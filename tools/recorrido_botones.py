@@ -1,6 +1,6 @@
 """Pulsa de verdad todo lo que hay en un espacio, dentro de la ventana de PhootFlow y con un trabajo ya hecho, y lo apunta.
 
-    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|food|live [1366x768] [aceptar] [solo=<apartado>]
+    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|food|live [1366x768] [aceptar] [superficies] [solo=<apartado>]
 
 El trabajo sale del recorrido de pruebas de cada espacio (fotos dibujadas, Drive simulado). En cada apartado se pulsa cada botón, casilla, lista
 desplegable y entrada de menú. Sin «aceptar», todo diálogo que se abre se cancela, y entonces el trabajo no puede cambiar. Con «aceptar» se
@@ -231,7 +231,12 @@ class Walk:
         return json.dumps(d, sort_keys=True, default=str, ensure_ascii=False)
 
     def look(self) -> bytes:
-        im = self.sh.grab().toImage()
+        """Solo el espacio y sin foco: la mascota se mueve sola y el botón pulsado se queda marcado, y con eso todo parecía responder."""
+        f = QApplication.focusWidget()
+        if f is not None:
+            f.clearFocus()
+            pump(.02)
+        im = self.v.grab().toImage()
         return bytes(im.constBits())
 
     def idle(self, secs: float = 60) -> None:
@@ -257,6 +262,32 @@ class Walk:
                     out.append(w)
         return out
 
+    def surfaces(self) -> list:
+        """Lo que se toca con el ratón y no es un botón: miniaturas, planos, guías… (dos de cada clase, las que hacen algo al tocarlas)."""
+        out, n = [], {}
+        for w in self.v.findChildren(QWidget):
+            t = type(w)
+            if not w.isVisible() or w.visibleRegion().isEmpty() or isinstance(w, (QAbstractButton, QAbstractItemView)) or not t.__module__.startswith(self.v.__class__.__module__.split(".")[0] + "."):
+                continue
+            if any(k in t.__dict__ for k in ("mousePressEvent", "mouseReleaseEvent", "mouseDoubleClickEvent")) and n.get(t, 0) < 2:
+                n[t] = n.get(t, 0) + 1
+                out.append((w, n[t]))
+        return out
+
+    def touch(self, w, how: str) -> None:
+        if how == "arrastrar":
+            a, b = QPoint(w.width() // 3, w.height() // 3), QPoint(w.width() * 2 // 3, w.height() * 2 // 3)
+            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, a)
+            for i in range(1, 6):
+                QTest.mouseMove(w, a + (b - a) * i / 5)
+                pump(.01)
+            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, b)
+        elif how == "doble clic":
+            QTest.mouseDClick(w, Qt.LeftButton, Qt.NoModifier, w.rect().center())
+        else:
+            x, y = (float(k) for k in how.split()[1:])
+            QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(int(w.width() * x), int(w.height() * y)))
+
     def press(self, w, kind: str, choice=None) -> dict:
         nm = self.name(w)
         row = self.now = {"page": self.page, "control": nm, "kind": kind, "did": []}
@@ -265,7 +296,11 @@ class Walk:
         before, look, opened = self.doc(), self.look(), len(aislar.OPENED)
         tops = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            if kind == "lista":
+            if kind == "superficie":
+                row["control"] = f"{type(w).__name__} · {choice}"
+                self.choice = None
+                self.touch(w, choice)
+            elif kind == "lista":
                 n = w.count()
                 if not n:
                     row["did"].append("lista vacía")
@@ -377,6 +412,8 @@ class Walk:
         pump(.3)
         self.shot(self.sh, f"apartado_{key}")
         self.rows.append({"page": key, "control": "(el apartado)", "kind": "pantalla", "did": [], "layout": self.layout(self.sh)})
+        if "superficies" in sys.argv:
+            return self.surface_sweep()
         done, off = set(), {}
         pages = self.v.frame.pages
         for tb in [t for t in pages.findChildren(QTabBar) if t.isVisible()]:
@@ -449,6 +486,24 @@ class Walk:
                 except RuntimeError:                            # se rehízo la página
                     pass
 
+    def surface_sweep(self) -> None:
+        self.unfold()
+        self.pick(1)
+        did, again = set(), 0
+        while len(did) < 80:                                    # tocar abre otra vista con superficies nuevas: hasta agotarlas
+            new = next(((w, t, h) for w, i in self.surfaces() for t in [(type(w).__name__, i)]
+                        for h in ("clic .5 .5", "clic .2 .3", "clic .8 .7", "arrastrar", "doble clic") if (t, h) not in did), None)
+            if new is None:
+                if again == len(did):
+                    break
+                again = len(did)                                # se vuelve a entrar, por si quedó algo en la primera vista
+                self.go("panel")
+                self.go(self.page)
+                self.pick(1)
+                continue
+            did.add(new[1:])
+            self.press(new[0], "superficie", new[2])
+
     def common(self, w) -> bool:
         """Fuera de las páginas (cabecera, lados): basta una vez."""
         return not self.v.frame.pages.isAncestorOf(w)
@@ -516,7 +571,7 @@ class Walk:
         self.save()
 
     def save(self) -> None:
-        with open(os.path.join(self.dest, f"{self.space}_{SIZE}{'_aceptar' if ACCEPT else ''}.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.dest, f"{self.space}_{SIZE}{'_superficies' if 'superficies' in sys.argv else ''}{'_aceptar' if ACCEPT else ''}.json"), "w", encoding="utf-8") as f:
             json.dump(self.rows, f, ensure_ascii=False, indent=1)
 
 
