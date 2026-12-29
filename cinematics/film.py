@@ -10,6 +10,7 @@ from fractions import Fraction as F
 import cinematics.anim as A
 import cinematics.camera as C
 import cinematics.model as M
+import cinematics.to_video as TV
 from ai_core.jobs import CANCELLED, DONE, FAILED
 from cinematics.store import STORE
 from render3d import motion as MO
@@ -41,23 +42,35 @@ def _film(run: Q.Run) -> str:
     return MO.write_mp4(Q.free_path(t["folder"], t["name"], "mp4"), run.stills(takes(doc, run.sc, ts), len(ts), SAMPLES[t["quality"]], size), len(ts), size, float(M.fps_of(doc)))
 
 
+def _one_shot(run: Q.Run) -> str:
+    """Un plano para VIDEO, en su sitio y con su nombre. Si ya estaba hecho, ese."""
+    c = run.task["card"]
+    if TV.made(c):
+        return c["path"]
+    got = _film(run)
+    os.replace(got, c["path"])
+    return c["path"]
+
+
 class FilmQueue(Q.Queue):
     home = "cinematics"
 
     def __init__(self, cfg: str, on_update=None):
         self._film = None
-        self.kinds = {**Q.KINDS, "film": self._shoot}
+        self.kinds = {**Q.KINDS, "film": self._shoot, "shot": self._shoot}
         super().__init__(cfg, on_update)
 
     def _shoot(self, run: Q.Run) -> str:
         run.doc = self._film
-        return _film(run)
+        return (_one_shot if run.task["kind"] == "shot" else _film)(run)
 
     def _open(self, d: dict) -> tuple[dict, SD.Blobs]:
         self._film = M.normalize(d["doc"])                         # hay un solo trabajo a la vez
         return self._film["scene"], STORE.blobs(self.cfg, self._film["id"])
 
     def _note(self, path: str, pid: str) -> None:
+        if os.path.dirname(path) == TV.folder(self.cfg, pid):
+            return                                                  # no es algo que se saque: es material del vídeo
         import export_visible as XV
         XV.note_exports([path], STORE.path_of(self.cfg, pid), "cinematics")
 
@@ -74,10 +87,12 @@ class Export:
     noted = True                                                    # la cola ya lo apunta en Library, y pasa por la versión gratuita
 
     def __init__(self, queue: FilmQueue, doc: dict | None = None, folder: str = "", name: str = "", quality: str = "normal", sid: str = "", kind: str = "film",
-                 t=0, fmt: str = "png", resume: str = ""):
+                 t=0, fmt: str = "png", resume: str = "", cards: list[dict] | None = None):
         self.q, self.error, self.path, self.stage, self.resume = queue, "", "", "Preparando", resume
-        self.job, self.doc = None, doc
-        if doc is not None:
+        self.job, self.doc, self.tasks = None, doc, []
+        if cards is not None:
+            self.tasks = [TV.task(c, cards) for c in cards if not TV.made(c)]
+        elif doc is not None:
             if kind == "film":
                 self.task = {"kind": "film", "shot": {"name": name}, "sid": sid, "folder": folder, "quality": quality, "format": "mp4", "name": Q.plain(name) or "Cinematics",
                              "path": "", "done": False, "error": ""}
@@ -88,8 +103,14 @@ class Export:
                 self.doc = {**doc, "scene": {**doc["scene"], **_as_it_is(doc, now)}, "tracks": []}      # la foto es de ese momento
 
     def start(self) -> "Export":
-        self.job = self.q.resume(self.resume) if self.resume else self.q.add(M.to_json(self.doc), [self.task])
+        self.job = self.q.resume(self.resume) if self.resume else self.q.add(M.to_json(self.doc), self.tasks or [self.task])
         return self
+
+    @property
+    def cards(self) -> list[dict]:
+        """Los planos que iban a VIDEO y ya están hechos, en orden; también al seguir lo que quedó a medias."""
+        ts = self.job.data["d"]["tasks"] if self.job is not None else []
+        return [c for c in ts[0].get("every", []) if TV.made(c)] if ts else []
 
     @property
     def state(self) -> str:

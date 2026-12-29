@@ -2008,6 +2008,25 @@ Puedes seguir trabajando mientras se hace. Si cierras a medias, al volver te ofr
 ## Consejo
 Un movimiento lento y corto queda mejor que uno grande. Entre tres y cinco segundos por plano suele bastar.
 """),
+    dict(id="cinematics-planos-a-video", title="Lleva tus planos 3D a Video",
+         envs=["cinematics", "video"], categories=["fotografia.producto"], level="inicial", minutes=4,
+         techniques=["montaje de vídeo", "animación 3D"], programs=["Blender", "Premiere", "DaVinci Resolve"],
+         actions=["cinematics.file.to_video", "video.file.export"],
+         summary="Los planos de Cinematics, en orden, dentro del vídeo que estás montando.",
+         result="Un montaje en Video con tus planos enlazados.",
+         body_md="""## 1. Hazlos
+En Cinematics, pulsa **A Video**. Elige **Todos** o **Este plano** y la calidad: **Borrador** para montar pronto, **Normal** para el final. Te
+dice cuánto tardará, y puedes seguir trabajando mientras se hacen.
+
+## 2. Ponlos
+Cuando acaba, pulsa **Ponerlos en Video**. Entran detrás de lo que ya tengas, en el mismo orden. Ahí les añades música, títulos y color.
+
+## 3. Cambia lo que quieras
+Si luego cambias un plano en Cinematics, Video te avisa y sigue enseñando el de antes. Con **Actualizar** se hace otra vez solo ese plano. Al
+llevarlo, cambia en su sitio. Si no te convence, deshacer vuelve al anterior.
+
+Para ir al rodaje desde Video, elige el trozo y pulsa **Editar en Cinematics**.
+"""),
     dict(id="video-primer-video", title="Tu primer vídeo",
          envs=["video"], categories=["fotografia"], level="inicial", minutes=10,
          techniques=["montaje de vídeo", "títulos", "color"], programs=["CapCut", "Premiere", "DaVinci Resolve"],

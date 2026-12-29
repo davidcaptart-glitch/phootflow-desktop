@@ -143,7 +143,7 @@ class Cinema(FrameCase):
     def test_icons_with_their_name(self):
         import shell_buttons as B
         d = self.deck()
-        self.assertEqual(set(d.icons), set(d.bt))
+        self.assertEqual(set(d.icons) - {"video"}, set(d.bt) - {"video"})             # «A Video», solo con Video encendido
         self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
         for mode in ("mouse", "pen", "touch"):
             self.sh.menus.input.set_mode(mode, emit=True)

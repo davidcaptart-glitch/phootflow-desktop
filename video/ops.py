@@ -143,6 +143,35 @@ def update_motion(doc: dict, rec: dict) -> int:
     return n
 
 
+def shot_clips(doc: dict, orig: str, shot: str) -> list[dict]:
+    """Los trozos que son ese plano de CINEMATICS."""
+    key = os.path.normcase(os.path.abspath(orig))
+    mids = {i for i, m in doc["media"].items() if m.get("shot") == shot and os.path.normcase(os.path.abspath(m.get("orig") or "")) == key}
+    return [c for t in doc["tracks"] for c in t["clips"] if c.get("media") in mids]
+
+
+def update_shot(doc: dict, rec: dict) -> int:
+    """El mismo plano como está ahora, en todos los sitios donde se puso. El que se enseñaba entero sigue entero. Cuántos cambian."""
+    clips = shot_clips(doc, rec["orig"], rec["shot"])
+    if not clips:
+        return 0
+    new = add_media(doc, rec)
+    d, n = doc["media"][new]["duration"], 0
+    with _stuck(doc):
+        for c in clips:
+            old = doc["media"][c["media"]]
+            if old["id"] == new:
+                continue
+            whole = not c["in"] and c["dur"] >= _whole(doc, old["duration"])
+            if c["in"] >= d:
+                c["in"] = F(0)
+            c["media"], c["dur"] = new, _whole(doc, d) if whole else min(c["dur"], _whole(doc, d - c["in"]))
+            for k in ("fade_in", "fade_out"):
+                c[k] = min(c[k], c["dur"])
+            n += 1
+    return n
+
+
 def set_place(doc: dict, cid: str, **values) -> None:
     c = M.find(doc, cid)[2]
     if "place" not in c:

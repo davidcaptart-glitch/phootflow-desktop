@@ -223,6 +223,10 @@ class VideoView(Room):
         self.b_motion = QPushButton("Editar en Motion")
         self.b_motion.setToolTip("Se abre en Motion con este vídeo detrás. Al volver, aquí ya está cambiada")
         self.b_motion.clicked.connect(lambda: self.edit_motion(self.tl.sel))
+        self.b_shot = QPushButton("Editar en Cinematics")
+        self.b_shot.setToolTip("Se abre su rodaje. Lo que cambies se trae desde allí, con «A Video»")
+        self.b_shot.clicked.connect(lambda: self.edit_shot(self.doc["media"][self.picked()[1]["media"]]["orig"]))
+        self.frame_box.layout().addWidget(self.b_shot)
         self.b_fresh = QPushButton("Actualizar")
         self.b_fresh.clicked.connect(lambda: self.update_motion([self.doc["media"][self.picked()[1]["media"]]["orig"]]))
         for w in (self.b_motion, self.b_fresh, self.l_motion):
@@ -487,6 +491,7 @@ class VideoView(Room):
                                    "missing": "El original ya no está. Aquí se guarda una copia: al editarla se recupera."}.get(now, ""))
             self.l_motion.setVisible(now != "ok")
         if kind == "video":
+            self.b_shot.setVisible(any(x is m for x in self.shots()))
             fr = M.clean_frame(c["frame"].get(self.doc["format"]))
             self.frame_name.setText(f"Encuadre en {FMT[self.doc['format']].lower()}")
             self.whole.setChecked(fr["fit"] == "whole")
@@ -593,6 +598,11 @@ class VideoView(Room):
             text, word, do = self._said
         elif old := self._old_motions():
             name = next((m["name"] for m in self.doc["media"].values() if m.get("orig") == old[0]), "")
+            if shots := [o for o in old if isinstance(o, tuple)]:
+                name = next((m["name"] for m in self.shots() if (m["orig"], m["shot"]) == shots[0]), "")
+                self._show_notice(f"«{name}» ha cambiado en Cinematics." if len(shots) == 1 else f"{len(shots)} planos han cambiado en Cinematics.", "Actualizar",
+                                  lambda: self.edit_shot(shots[0][0], [s for o, s in shots if o == shots[0][0]]), later=lambda: (self.later.update(shots), self._sync()))
+                return
             text = f"«{name}» ha cambiado en Motion." if len(old) == 1 else f"{len(old)} animaciones han cambiado en Motion."
             self._show_notice(text, "Actualizar", lambda: self.update_motion(old), later=lambda: (self.later.update(old), self._sync()))
             return
@@ -777,6 +787,10 @@ class VideoView(Room):
         import video.over as OV
         ms = [self.doc["media"][i] for i in M.used_media(self.doc) if self.doc["media"][i]["kind"] == "motion"]
         self.motions = {m["orig"]: OV.state(m) for m in ms}
+        shots = self.shots()
+        if shots:
+            import cinematics.to_video as TV
+            self.motions.update({(m["orig"], m["shot"]): TV.state(m) for m in shots})
         back, self.editing = self.editing, ""
         if back and self.motions.get(back) == "changed":
             self.update_motion([back])
@@ -788,6 +802,41 @@ class VideoView(Room):
         if recs:
             self.act("Actualizar la animación", lambda d: [O.update_motion(d, r) for r in recs])
             self.look_motions()
+
+    # ------------------------------------------------------------- planos de CINEMATICS (`cinematics.to_video`)
+    def put_shots(self, cards: list[dict]) -> None:
+        """Planos ya hechos, en orden y enlazados: el que ya estaba se pone al día en su sitio, y los demás van detrás."""
+        if self.bringing is not None:                  # está leyendo otra cosa: en cuanto acabe
+            QTimer.singleShot(200, lambda: self.put_shots(cards))
+            return
+        by = {os.path.normcase(os.path.abspath(c["path"])): c for c in cards}
+
+        def put(b):
+            for r in b.recs:
+                r.update(by[os.path.normcase(os.path.abspath(r["path"]))])
+            old = [r for r in b.recs if O.shot_clips(self.doc, r["orig"], r["shot"])]
+            if old:
+                self.act("Actualizar los planos", lambda d: [O.update_shot(d, r) for r in old])
+            b.recs = [r for r in b.recs if r not in old]
+            if b.recs or b.bad:
+                self._put(b)
+            self.look_motions()
+        self.bring([c["path"] for c in cards], then=put)
+
+    def shots(self) -> list[dict]:
+        """Las fichas de los planos de CINEMATICS que se usan, solo si CINEMATICS está encendido."""
+        import video_shell as VS
+        return [m for m in (self.doc["media"][i] for i in M.used_media(self.doc)) if m.get("shot")] if VS.has("cinematics") else []
+
+    def edit_shot(self, orig: str, sids: list[str] | None = None) -> None:
+        """Se abre su rodaje. Con `sids`, además, se ponen al día esos planos."""
+        shell = self._shell()
+        if shell is None or not os.path.isfile(orig):
+            self.say("El rodaje ya no está. Aquí se queda el plano como estaba." if shell else "Para eso hay que abrir Video dentro de PhootFlow.")
+            return
+        self.player.stop()
+        if self.save() and shell.open_in("cinematics", orig, "video", True) and sids:
+            shell.made("cinematics").to_video(sids, next((m["quality"] for m in self.shots() if m["shot"] in sids and m.get("quality")), "normal"))
 
     def _old_motions(self) -> list[str]:
         return [o for o, s in self.motions.items() if s == "changed" and o not in self.later]

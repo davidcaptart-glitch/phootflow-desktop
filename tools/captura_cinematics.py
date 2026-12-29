@@ -84,6 +84,8 @@ def main(out: str, video: bool) -> None:
     import cinematics.ops as O
     from tests.shell_frame_case import FrameCase
     os.makedirs(out, exist_ok=True)
+    import video_shell
+    os.environ[video_shell.ENV_VAR] = "1"
 
     def wait(ms):
         end = time.time() + ms / 1000
@@ -166,6 +168,28 @@ def main(out: str, video: bool) -> None:
     shot("3_mover_objeto")
     v.show_page("export")
     shot("2_exportar")
+    v.v_quality.set("draft")
+    v.show_page("video")
+    shot("4_a_video")
+    if video:                                          # los planos de verdad, y puestos en VIDEO
+        for s in v.doc["shots"]:
+            v.act("Duración", O.set_dur, s["id"], F(1))
+        t0 = time.time()
+        v.to_video()
+        while v.job is not None:
+            wait(50)
+        print("planos a Video:", round(time.time() - t0), "s", len(v._said), flush=True)
+        shot("4_listos")
+        v._said[2]()
+        w = sh.made("video")
+        while w.bringing is not None:
+            wait(20)
+        wait(1500)
+        w.tl.choose(w.doc["tracks"][0]["clips"][1]["id"])
+        w.show_page("clip")
+        wait(800)
+        sh.grab().save(os.path.join(out, "4_en_video.png"))
+        sh.switch("cinematics")
     v.show_page("camera")
     sh.resize(1366, 768)
     shot("2_portatil")

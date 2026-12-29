@@ -1,0 +1,40 @@
+{
+ "id": "cinematics-planos-a-video",
+ "schema": 1,
+ "title": "Lleva tus planos 3D a Video",
+ "summary": "Los planos de Cinematics, en orden, dentro del vídeo que estás montando.",
+ "body_md": "## 1. Hazlos\nEn Cinematics, pulsa **A Video**. Elige **Todos** o **Este plano** y la calidad: **Borrador** para montar pronto, **Normal** para el final. Te\ndice cuánto tardará, y puedes seguir trabajando mientras se hacen.\n\n## 2. Ponlos\nCuando acaba, pulsa **Ponerlos en Video**. Entran detrás de lo que ya tengas, en el mismo orden. Ahí les añades música, títulos y color.\n\n## 3. Cambia lo que quieras\nSi luego cambias un plano en Cinematics, Video te avisa y sigue enseñando el de antes. Con **Actualizar** se hace otra vez solo ese plano. Al\nllevarlo, cambia en su sitio. Si no te convence, deshacer vuelve al anterior.\n\nPara ir al rodaje desde Video, elige el trozo y pulsa **Editar en Cinematics**.",
+ "level": "inicial",
+ "minutes": 4,
+ "result": "Un montaje en Video con tus planos enlazados.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "cinematics",
+  "video"
+ ],
+ "workspaces": [],
+ "actions": [
+  "cinematics.file.to_video",
+  "video.file.export"
+ ],
+ "techniques": [
+  "montaje de vídeo",
+  "animación 3D"
+ ],
+ "programs": [
+  "Blender",
+  "Premiere",
+  "DaVinci Resolve"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

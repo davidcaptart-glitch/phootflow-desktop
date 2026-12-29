@@ -19,6 +19,7 @@ import cinematics.camera as C
 import cinematics.film as X
 import cinematics.model as M
 import cinematics.ops as O
+import cinematics.to_video as TV
 import motion.moves as MV
 import shell_buttons as B
 import shell_inside as IN
@@ -43,7 +44,8 @@ TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colo
          ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"), None,
          ("preview", "Vista previa", "Ver el rodaje entero por la cámara"), ("format", "Formato", "La medida del vídeo")]
 SAMPLES = {"anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
-PANELS = {"anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar"}
+PANELS = {"anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
+TO_VIDEO = ("video", "A Video", "Los planos, en orden, al vídeo que montas en Video")
 CARDS = {"still": "camara_quieta", "in": "camara_acercar", "side": "camara_lado", "around": "camara_rodear", "follow": "camara_seguir", "hand": "camara_mano"}
 TIPS = {"still": "La cámara no se mueve", "in": "Se acerca a lo que mira, o se aleja", "side": "Se desliza hacia un lado", "around": "Da la vuelta alrededor",
         "follow": "Se queda en su sitio y no pierde de vista un objeto", "hand": "Por los puntos que tú pongas"}
@@ -58,6 +60,10 @@ ENVS = {"studio": "Estudio", "outdoor": "Exterior", "showroom": "Exposición"}
 BRING = {"scene": "De Render", "part": "De Forms", "figure": "De Sculpt", "garment": "De Fashion", "vehicle": "De Signage"}
 FILES = "Modelos 3D (*.glb *.gltf *.obj *.stl *.ply *.3mf)"
 THUMB_H = 44
+
+
+def _wait(s: float) -> str:
+    return f"{round(s)} s" if s < 90 else f"{round(s / 60)} min"
 
 
 def _secs(v: float) -> str:
@@ -111,6 +117,9 @@ class CinemaView(Room):
 
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
+        import video_shell as VS
+        if VS.has("video"):
+            self.TASKS = [*TASKS, TO_VIDEO]
         T.load_ui_fonts()
         self.cfg = cfg
         self.setObjectName("videoView")
@@ -401,6 +410,20 @@ class CinemaView(Room):
         p.addWidget(self.b_film)
         self.b_still = IN.button("Solo la imagen de ahora…", self.export_still)
         p.addWidget(self.b_still)
+        p.addStretch(1)
+        # a VIDEO
+        p = self._page("video")
+        self.v_what = IN.Segments((("all", "Todos"), ("one", "Este plano")), "all")
+        self.v_quality = IN.Segments(X.QUALITY.items(), "normal")
+        for title, w in (("Qué planos", self.v_what), ("Calidad", self.v_quality)):
+            p.addWidget(IN.section(title))
+            w.changed.connect(lambda _k: self._fill())
+            p.addWidget(w)
+        self.l_video = IN.text("")
+        p.addWidget(self.l_video)
+        self.b_video = IN.button("Llevar a Video", lambda: self.to_video(), "inMain")
+        p.addWidget(self.b_video)
+        p.addWidget(IN.text("Quedan enlazados: si cambias un plano aquí, Video te avisa y tú decides."))
         p.addStretch(1)
 
     def _slider(self, key, name, lo, hi, start, step, fmt, fn, label) -> IN.Slider:
@@ -824,11 +847,24 @@ class CinemaView(Room):
         sid = s["id"] if self.x_what.value() == "one" and s else ""
         dur = float(M.find(self.doc, sid)["dur"] if sid else M.duration(self.doc))
         left = X.left(self.cfg, self.x_quality.value(), self.doc, sid)
-        much = f"{round(left)} s" if left < 90 else f"{round(left / 60)} min"
+        much = _wait(left)
         w, h = X.MO.video_size(self.shape())
         self.l_export.setText(f"{_secs(dur)} · {w} × {h} · tardará unos {much} en este equipo. Puedes seguir trabajando.")
         self.b_film.setEnabled(self.job is None)
         self.b_still.setEnabled(self.job is None)
+
+    def _fill_video(self) -> None:
+        s, many = self.shot(), len(self.doc["shots"]) > 1
+        self.v_what.setVisible(many)
+        q = self.v_quality.value()
+        cards = self._cards([s["id"]] if self.v_what.value() == "one" and s else None, q)
+        todo = [c for c in cards if not TV.made(c)]
+        n, w = len(cards), sum(X.left(self.cfg, q, self.doc, c["shot"]) for c in todo)
+        name = "Un plano" if n == 1 else f"{n} planos"
+        self.l_video.setText(f"{name} · ya {'está hecho' if n == 1 else 'están hechos'}." if not todo else
+                             f"{name}{'' if len(todo) == n else f', {n - len(todo)} ya hechos'} · hacer lo que falta tardará unos {_wait(w)}. Puedes seguir trabajando.")
+        self.b_video.setText("Llevar a Video" if not todo else "Hacer los planos" if len(todo) > 1 else "Hacer el plano")
+        self.b_video.setEnabled(self.job is None and bool(cards))
 
     # ------------------------------------------------------------- tareas
     def menu_of(self, key: str):
@@ -1430,6 +1466,49 @@ class CinemaView(Room):
         return self._pending
 
     _pending = None
+
+    # ------------------------------------------------------------- a VIDEO (`cinematics.to_video`)
+    def _cards(self, sids: list[str] | None, quality: str) -> list[dict]:
+        return [TV.card(self.cfg, self.doc, s["id"], quality) for s in self.doc["shots"] if sids is None or s["id"] in sids]
+
+    def to_video(self, sids: list[str] | None = None, quality: str = "") -> None:
+        """Hace los planos que falten y los lleva, en orden y enlazados. Los que ya están hechos no se repiten."""
+        import video_shell as VS
+        if not VS.has("video") or self.job is not None:
+            return
+        s = self.shot()
+        if sids is None and self.v_what.value() == "one" and len(self.doc["shots"]) > 1 and s:
+            sids = [s["id"]]
+        self.player.stop()
+        if not self.save():
+            return
+        cards = self._cards(sids, quality or self.v_quality.value())
+        if not cards:
+            self.say("Ese plano ya no está en el rodaje." if sids else "Aún no hay planos que llevar.")
+        elif all(map(TV.made, cards)):
+            self.put_in_video(cards)
+        else:
+            self.run_job(X.Export(self.films, self.doc, cards=cards))
+
+    def _export_step(self) -> None:
+        e = self.job
+        super()._export_step()
+        cards = e.cards if self.job is None and e.state == "done" else []
+        if cards:                                      # no te saca de donde estés
+            self.say("✓  El plano está listo." if len(cards) == 1 else f"✓  {len(cards)} planos listos.", "Ponerlo en Video" if len(cards) == 1 else "Ponerlos en Video",
+                     lambda: self.put_in_video(cards))
+
+    def put_in_video(self, cards: list[dict]) -> None:
+        import shell_open as SO
+        shell = next((w for w in (self.window(), *QApplication.topLevelWidgets()) if hasattr(w, "open_in") and hasattr(w, "made")), None)
+        if shell is None:
+            self.say("Para eso hay que abrir Cinematics dentro de PhootFlow.")
+            return
+        self._said = None
+        self._sync()
+        trip = SO.trip(shell)
+        if SO.go_back(shell) if trip and trip["desde"] == "video" and trip["destino"] == "cinematics" else shell.switch("video"):
+            shell.view("video").put_shots(cards)
 
     def _go_on(self, jid: str) -> None:
         self._pending = [h for h in self._half if h["id"] != jid]

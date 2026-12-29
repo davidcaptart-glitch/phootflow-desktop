@@ -5,6 +5,7 @@ import cinematics.model as M
 import cinematics.ops as O
 from actions import bind as AB
 from actions import registry as R
+import video_shell as VS
 from video_actions import RecipeHistory as _History
 
 EMPTY = "Aún no hay nada: trae algo que rodar."
@@ -21,6 +22,7 @@ def handlers(v) -> dict:
     h = {
         "file.new": v.new_doc, "file.rename": v.rename, "file.save": v.save, "file.export": v.export,
         **{"bring." + k: (lambda k=k: v.bring(k)) for k, _n, _w in AC.SOURCES}, "bring.file": v.from_disk,
+        **({"file.to_video": need(lambda: v.show_page("video"))} if VS.has("video") else {}),
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.remove": v.remove, "shot.add": v.add_shot, "shot.duplicate": need(v.duplicate),
         **{"camera." + k: need(lambda k=k: v.set_move(k)) for k, _n, _w in AC.MOVES}, "camera.key": need(v.add_key),
         **{"anim." + k: need(lambda k=k: v.set_anim(k)) for k, _n, _w in AC.ANIMS}, "anim.point": need(v.add_point), "anim.none": need(v.remove_anim),

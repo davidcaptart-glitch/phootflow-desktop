@@ -28,6 +28,7 @@ ACTIONS = [
     _a("file.rename", "Cambiar el nombre del rodaje…", kind="panel", effect="document", undo="history", keywords="renombrar"),
     _a("file.save", "Guardar el rodaje", ("Ctrl+S",), effect="disk"),
     _a("file.export", "Exportar en MP4…", ("Ctrl+E",), effect="disk", keywords="sacar video guardar"),
+    _a("file.to_video", "Llevar los planos a Video…", kind="panel", keywords="montar enlazar editor montaje"),
     *[_doc("bring." + k, n, keywords="importar enlazar " + w) for k, n, w in SOURCES],
     _doc("bring.file", "Traer un archivo 3D…", ("Ctrl+I",), keywords="importar glb obj"),
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),

@@ -217,7 +217,7 @@ def optional() -> None:
     import video_shell
     from actions import cinematics, motion, video
     for a in (*video.ACTIONS, *motion.ACTIONS, *cinematics.ACTIONS):
-        if video_shell.has(a.env):
+        if video_shell.has(a.env) and (a.id != "cinematics.file.to_video" or video_shell.has("video")):
             register(a)
         else:
             _REGISTRY.pop(a.id, None)
