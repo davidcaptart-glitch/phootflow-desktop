@@ -7,6 +7,7 @@
 - `axes`: los dos ejes en línea, mirando al mismo lado; con `flip`, al contrario.
 - `angle`: las dos direcciones forman `value` grados. Con `turn` (el eje de la bisagra, en la primera pieza) el ángulo tiene sentido,
   y −90 es hacia el otro lado; sin él, va de 0 a 180.
+- `gear`: dos engranajes (`forms.gearing.mesh`): la distancia, el plano y los dientes encajados, siempre en el hueco más cercano. Con `side`, además, hacia dónde queda.
 
 Se parte de lo que está quieto y se coloca cada pieza respecto a las ya puestas, moviéndola lo mínimo desde donde está. Si hay
 uniones en círculo y así no sale, se mueven todas a la vez. Lo que no se puede cumplir no se fuerza: `clash` dice qué unión sobra, con
@@ -42,6 +43,10 @@ class Joint:
     flip: bool = False
     turn: tuple | None = None
     rel: list | None = None              # 3 × 4
+    xa: tuple | None = None              # en un engrane: hacia dónde mira un diente de cada una
+    xb: tuple | None = None
+    mesh: dict | None = None
+    side: tuple | None = None            # en los ejes del ensamblaje
 
 
 @dataclass
@@ -88,6 +93,8 @@ def _locals(j: Joint) -> tuple[list, list, list, list]:
     if j.type == "fixed":
         m = j.rel
         return ([(m[3], m[7], m[11])], [(m[0], m[4], m[8]), (m[1], m[5], m[9])], [(0.0, 0.0, 0.0)], [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)])
+    if j.type == "gear":
+        return [j.pa], [j.na, j.xa], [j.pb], [j.nb, j.xb]
     return [j.pa], [j.na] + ([j.turn] if j.turn else []), [j.pb], [j.nb]
 
 
@@ -101,11 +108,78 @@ def between(na, nb, t=None) -> float:
     return math.degrees(math.atan2(math.sqrt(_dot(c, c)), _dot(na, nb)))
 
 
+def _ang(x, y, n):
+    """De `x` a `y` alrededor de `n`, en radianes. Vale con el paso complejo: lo imaginario es su derivada."""
+    c, s = complex(_dot(x, y)), complex(_dot(_cross(x, y), n))
+    q = c.real ** 2 + s.real ** 2
+    return complex(math.atan2(s.real, c.real), (c.real * s.imag - s.real * c.imag) / q) if q > 1e-18 else 0.0
+
+
+def _toward(j: Joint, PA, DA, PB, DB) -> tuple:
+    """Hacia dónde queda la segunda rueda desde la primera."""
+    kind, na, nb = j.mesh["kind"], DA[0], DB[0]
+    if kind == "rack":
+        return _cross(DB[1], nb)
+    if kind == "wheel":
+        return _cross(na, nb)
+    if kind == "bevel":
+        return -nb[0], -nb[1], -nb[2]
+    return _flat(_side(PB[0], PA[0], -1.0), na) or DA[1]
+
+
+def _geared(j: Joint, PA, DA, PB, DB, L: float) -> list:
+    g, (na, xa), (nb, xb) = j.mesh, DA, DB
+    kind, w, u = g["kind"], _side(PB[0], PA[0], -1.0), _toward(j, PA, DA, PB, DB)
+    ta = _ang(xa, u, na)
+    if kind in ("spur", "rack"):
+        r = [*(L * c for c in _side(nb, na, -1.0)), _dot(w, na), _dot(w, u) - g["d"]]
+    elif kind == "wheel":
+        r = [L * _dot(na, nb), *_side(_side(_side(w, nb, g["hb"]), na, -g["ha"]), u, -g["d"])]
+    else:
+        r = [L * _dot(na, nb), *_side(_side(w, nb, g["hb"]), na, -g["ha"])]
+    if kind == "rack":
+        p, k = 2 * _dot(w, xb) / g["m"] + g["za"] * ta - g["c"], g["m"] / 2
+    else:
+        p, k = g["zb"] * _ang((-na[0], -na[1], -na[2]) if kind == "bevel" else (-u[0], -u[1], -u[2]), xb, nb) + g["k"] * ta + g["c"] - math.pi, L / g["zb"]
+    r.append(k * (p - math.tau * round(complex(p).real / math.tau)))
+    if j.side:
+        v = _flat(j.side, na)
+        r.append(L * _ang(v, u, na) if v else 0.0)
+    return r
+
+
+def beside(j: Joint, A: np.ndarray, B: np.ndarray) -> np.ndarray | None:
+    """El sitio de la segunda rueda con la primera en `A`: por su lado, y con los dientes en el hueco más cercano a como está en `B`."""
+    g = j.mesh
+    pa, na, xa = np.array(_put(A.tolist(), j.pa)), np.array(_turn(A.tolist(), j.na)), np.array(_turn(A.tolist(), j.xa))
+    now = _toward(j, [tuple(pa)], [tuple(na), tuple(xa)], [_put(B.tolist(), j.pb)], [_turn(B.tolist(), j.nb), _turn(B.tolist(), j.xb)])
+    u = _flat(j.side or now, tuple(na))
+    if u is None:
+        return None
+    u = np.array([complex(c).real for c in u])
+    ta = complex(_ang(xa, u, na)).real
+    nb = {"wheel": np.cross(u, na), "bevel": -u}.get(g["kind"], na)
+    if g["kind"] == "rack":
+        xb, step = np.cross(na, u), math.pi * g["m"]
+        s, was = (g["c"] - g["za"] * ta) * g["m"] / 2, float((np.array(_put(B.tolist(), j.pb)) - pa) @ xb)
+        o = pa + u * g["d"] + xb * (s + step * round((was - s) / step))
+    else:
+        ref, step = -na if g["kind"] == "bevel" else -u, math.tau / g["zb"]
+        t, was = (math.pi - g["k"] * ta - g["c"]) / g["zb"], complex(_ang(ref, _turn(B.tolist(), j.xb), nb)).real
+        xb = _exp(nb * (t + step * round((was - t) / step))) @ ref
+        o = pa + na * g.get("ha", 0.0) - nb * g.get("hb", 0.0) + u * g["d"]
+    nl, xl = np.array(j.nb, float), np.array(j.xb, float)
+    R = np.column_stack([xb, np.cross(nb, xb), nb]) @ np.column_stack([xl, np.cross(nl, xl), nl]).T
+    return np.column_stack([R, o - R @ np.array(j.pb, float)])
+
+
 def _miss(j: Joint, PA, DA, PB, DB, L: float) -> list:
     """Lo que falta para cumplirla: en mm, y las direcciones por `L` para que cuenten como mm."""
     if j.type == "fixed":
         d = _side(PB[0], PA[0], -1.0)
         return [*d, *(L * c for x, y in zip(DA, DB) for c in _side(y, x, -1.0))]
+    if j.type == "gear":
+        return _geared(j, PA, DA, PB, DB, L)
     na, nb, w = DA[0], DB[0], _side(PB[0], PA[0], -1.0)
     if j.type == "faces":
         return [*(L * c for c in _side(nb, na, -1.0 if j.flip else 1.0)), _dot(w, na) - j.value]
@@ -249,6 +323,11 @@ class _World:
         """Los sitios que cumplen todas, o None. Si desde aquí no sale (dos caras justo del revés), se prueba girando."""
         if self.ok(js, poses):
             return poses
+        for j in js if len(who) == 1 else ():                 # una rueda: su sitio se sabe sin buscarlo
+            if j.type == "gear" and j.b == who[0]:
+                at = beside(j, poses[j.a], poses[j.b])
+                if at is not None and self.ok(js, {**poses, j.b: at}):
+                    return {**poses, j.b: at}
         got = self.settle(js, poses, who)
         if self.ok(js, got):
             return got
@@ -346,6 +425,9 @@ def _gap(w: _World, j: Joint, poses) -> tuple[float, float]:
     """(mm, grados) que le faltan a la unión."""
     PA, DA, PB, DB = w.world(j, poses)
     r = [complex(x).real for x in _miss(j, PA, DA, PB, DB, 1.0)]
+    if j.type == "gear":
+        k = {"wheel": (1, 4), "bevel": (1, 4)}.get(j.mesh["kind"], (3, 5))
+        return math.sqrt(sum(c * c for c in r[slice(*k)])), math.degrees(max(map(abs, [*r[:k[0]], *r[k[1] + (j.mesh["kind"] == "rack"):]]), default=0.0))
     if j.type == "faces":
         k = 1.0 if j.flip else -1.0
         return abs(r[3]), between(tuple(k * c for c in DA[0]), DB[0])

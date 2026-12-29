@@ -15,7 +15,7 @@ puede estar muchas veces. Una pieza sin `link` lleva su receta dentro, como en e
 `joints` = las uniones (`forms.joints`): {"id", "type", "a", "b"} con los extremos {"copy", "face" | "edge": referencia, "d": la dirección que
 tenía en su pieza al elegirla}; `distance` o `angle` son números o cuentas con los parámetros del ensamblaje. Se guardan como en una operación, por
 referencia y nunca por número de cara: si la cara se pierde o podría ser otra, esa unión se para y se dice. `m` de cada copia es siempre
-la última posición buena.
+la última posición buena. La unión «gear» (dos ruedas que engranan) está en `forms.gearing`.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ import os
 import re
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import doc as D
 from . import importer as IM
@@ -41,7 +41,7 @@ from . import store as ST
 KIND, PIECES = "assembly", "piezas"
 MAX_COPIES = 2000
 TOUCH = 0.01                                                    # mm³: con menos que esto en común, se tocan, no chocan
-JOINTS = {"fixed": "Fija", "faces": "Cara con cara", "axes": "Eje con eje", "angle": "Ángulo"}
+JOINTS = {"fixed": "Fija", "faces": "Cara con cara", "axes": "Eje con eje", "angle": "Ángulo", "gear": "Engrane"}
 VALUE = {"faces": "distance", "angle": "angle"}                # dónde va la medida de cada una
 STATES = {"ok": "", "changed": "ha cambiado desde que la pusiste", "missing": "no está donde estaba", "damaged": "no se puede leer"}
 
@@ -289,7 +289,9 @@ def add_joint(doc: dict, kind: str, a: dict, b: dict, value=None, **more) -> str
         raise ValueError("Una unión es entre dos piezas distintas")
     for e in (a, b):
         item(doc, "copies", e["copy"])
-        if kind != "fixed" and not ("face" in e or "edge" in e):
+        if kind == "gear" and "gear" not in e:
+            raise ValueError("Falta elegir un engranaje en cada pieza")
+        if kind not in ("fixed", "gear") and not ("face" in e or "edge" in e):
             raise ValueError("Falta elegir una cara o una arista en cada pieza")
     j = {"id": _id(doc, "j"), "type": kind, "a": a, "b": b, **more}
     if kind in VALUE:
@@ -417,6 +419,7 @@ class Assembly:
         self._info: dict[str, dict] = {}
         self._ends: dict[str, dict] = {}
         self._report: tuple[dict, Report] | None = None
+        self._wheels: dict[tuple, object] = {}
 
     @property
     def folder(self) -> str:
@@ -471,7 +474,7 @@ class Assembly:
         """Coloca las copias de `doc` según sus uniones, sin cambiarlo."""
         of = {c["id"]: c["part"] for c in doc["copies"]}
         js = [j for j in doc["joints"] if not j.get("off")]
-        want = [(of[j[k]["copy"]], j[k]) for j in js if j["type"] != "fixed" for k in "ab"]
+        want = [(of[j[k]["copy"]], j[k]) for j in js if j["type"] not in ("fixed", "gear") for k in "ab"]
         got = iter(self.ends(doc, want))
         ready, bad = [], {}
         try:
@@ -479,19 +482,60 @@ class Assembly:
         except PA.ParamError as e:
             vals, bad = {}, {j["id"]: f"Un parámetro no se puede calcular: {e}" for j in js if j["type"] in VALUE}
         for j in js:
-            ends = [next(got), next(got)] if j["type"] != "fixed" else []
+            ends = [next(got), next(got)] if j["type"] not in ("fixed", "gear") else []
             try:
-                x = _joint(j, ends, vals)
+                x = self._gear(doc, j) if j["type"] == "gear" else _joint(j, ends, vals)
                 if j["id"] not in bad:
                     ready.append(x)
             except (ValueError, KeyError, TypeError) as e:
                 bad.setdefault(j["id"], str(e) if isinstance(e, ValueError) else "La unión está dañada")
-        r = J.solve({c["id"]: c["m"] for c in doc["copies"]}, [c["id"] for c in doc["copies"] if c.get("fixed")], ready, stop)
+        at, still = {c["id"]: c["m"] for c in doc["copies"]}, [c["id"] for c in doc["copies"] if c.get("fixed")]
+        r = J.solve(at, still, ready, stop)
+        if r.clash and any(x.side for x in ready):             # hacia dónde queda una rueda es lo primero que cede: si sus ejes ya van en otra pieza, mandan ellos
+            free = J.solve(at, still, [replace(x, side=None) if x.side else x for x in ready], stop)
+            r = free if len(free.clash) < len(r.clash) else r
         names = joint_names(doc)
+        spun = self.train(doc).copies
+        for k in spun:
+            f = r.free.get(k)
+            if f and not f["n"]:
+                f["text"] = "Su eje no se mueve; gira con las que engrana"
         for c in r.clash:
             bad[c.joint] = _say_clash(c, names)
         return Report({k: [float(v) for v in m.ravel()] for k, m in r.poses.items()}, bad, {c.joint: c.with_ for c in r.clash}, r.free, r.extra,
                       r.dof, r.loose)
+
+    def wheel(self, doc: dict, pid: str, fid: str) -> dict:
+        """Un engranaje de una pieza, resuelto (`forms.gearing.wheel`). Se guarda por la huella de su receta."""
+        from . import gearing
+        key = ((item(doc, "parts", pid).get("link") or {}).get("sig"), fid)
+        if key[0] is None or key not in self._wheels:
+            try:
+                r = recipe(doc, self.folder, pid)
+                self._wheels[key] = gearing.wheel(r["part"], r["params"], fid)
+            except ValueError as e:
+                self._wheels[key] = e
+        got = self._wheels[key]
+        if isinstance(got, ValueError):
+            raise got
+        return got
+
+    def train(self, doc: dict | None = None):
+        from . import gearing
+        doc = doc or self.doc
+        return gearing.Train(doc, self.folder, lambda pid, fid: self.wheel(doc, pid, fid))
+
+    def _gear(self, doc: dict, j: dict) -> J.Joint:
+        from . import gearing
+        a, b = (self.wheel(doc, item(doc, "copies", j[k]["copy"])["part"], j[k]["gear"]) for k in "ab")
+        (pa, xa, na), (pb, xb, nb) = a["frame"], b["frame"]
+        side = j.get("side")
+        return J.Joint(j["id"], "gear", j["a"]["copy"], j["b"]["copy"], pa, na, pb, nb, xa=xa, xb=xb, mesh=gearing.mesh(a, b), side=tuple(map(float, side)) if side else None)
+
+    def turn(self, cid: str, amount: float) -> None:
+        """Gira una rueda esos grados (una cremallera, esos mm) y con ella todas las que engranan."""
+        got = self.train().turn(cid, amount)
+        self.change("Girar", lambda d: [item(d, "copies", k).update(m=m) for k, m in got.items()])
 
     def pick(self, cid: str, what: dict) -> dict:
         """El extremo de una unión: una copia y una de las caras o aristas de `info(pieza)["topology"]`. Guarda hacia dónde mira."""
@@ -584,12 +628,22 @@ class Assembly:
             raise ValueError("Una copia solo puede girarse y moverse")
         if item(self.doc, "copies", cid).get("fixed"):
             raise ValueError("Está quieta: suéltala para moverla")
-        self.change("Mover", lambda d: item(d, "copies", cid).update(m=[float(v) for v in m]))
+
+        def go(d):
+            from . import gear_asm
+            item(d, "copies", cid)["m"] = [float(v) for v in m]
+            for j in d["joints"]:                              # una rueda se lleva alrededor de la otra
+                if j["type"] == "gear" and j.get("side") and cid in (j["a"]["copy"], j["b"]["copy"]) and not item(d, "copies", j["b"]["copy"]).get("fixed"):
+                    try:
+                        j["side"] = gear_asm._side(d, self.folder, j["a"], j["b"])
+                    except ValueError:
+                        continue
+        self.change("Mover", go)
 
     def trial(self) -> "Assembly":
         """Otro igual para probar: lo que se le haga no toca este documento, ni su deshacer, ni el disco. Comparte lo ya medido."""
         t = Assembly(self.engine, self.cfg, copy.deepcopy(self.doc), self.mesh)
-        t._info, t._ends = self._info, self._ends
+        t._info, t._ends, t._wheels = self._info, self._ends, self._wheels
         return t
 
     # ------------------------------------------------------------------ choques y lista

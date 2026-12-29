@@ -234,6 +234,12 @@ def partner(t1: dict, z2: float, gap: float, shift=None) -> tuple[dict, float, f
     t2 = tooth(m, z2, a, x2, gap, cut, c)
     room = d * math.sin(aw) - math.sqrt(max(0.0, t1["form"] ** 2 - t1["rb"] ** 2))
     t2["tip"] = min(t2["tip"], math.hypot(t2["rb"], max(0.0, room)))       # su punta no baja de donde empieza el flanco del otro
+    return t2, d, rubs(t1, t2, d, aw)
+
+
+def rubs(t1: dict, t2: dict, d: float, aw: float) -> float:
+    """Cuántos dientes tocan a la vez. `ValueError` si a ratos no se tocan, o si la punta de uno rasca el pie del otro."""
+    m, z2 = t1["m"], t2["z"]
     n = overlap(t1, t2, d, aw)
     if n < 1.0:
         raise ValueError(f"Con {mm(t1['z'])} y {mm(z2)} dientes, a ratos no se tocan: pon más dientes o menos ángulo de presión")
@@ -241,10 +247,15 @@ def partner(t1: dict, z2: float, gap: float, shift=None) -> tuple[dict, float, f
         low = d * math.sin(aw) - math.sqrt(two["tip"] ** 2 - two["rb"] ** 2)
         if low < 0 or math.hypot(one["rb"], low) < one["form"] - 1e-6 * m or d - two["tip"] - one["root"] < 0.05 * m:
             raise ValueError(f"Con {mm(t1['z'])} y {mm(z2)} dientes, la punta de uno roza el pie del otro: pon más dientes")
-    return t2, d, n
+    return n
 
 
 # ------------------------------------------------------------------------------------------------ la operación
+def rack_head(t1: dict, m: float, a: float) -> float:
+    """Lo que puede sobresalir el diente de una cremallera para esa rueda, en módulos."""
+    return min(HEAD, t1["x"] + (t1["r"] * math.sin(a) - math.sqrt(max(0.0, t1["form"] ** 2 - t1["rb"] ** 2))) * math.sin(a) / m)
+
+
 def _size(v, vals, what) -> float:
     n = PA.number(v, vals)
     if not math.isfinite(n) or n <= 0:
@@ -268,8 +279,18 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
         raise ValueError(f"No conozco el engranaje «{kind}»")
     if mate and kind not in PAIRS.get(mate["gear"], ()):
         raise ValueError(f"{NAMES[kind]} no hace pareja con «{NAMES[mate['gear']].lower()}»")
-    if kind == "wheel" and not mate:
+    if kind == "wheel" and not mate and not f.get("pair"):
         raise ValueError("Una corona se hace para un sinfín: elige con cuál va")
+    if mate is None and f.get("pair"):                         # es su propia pieza, hecha para engranar con otra que está en la suya: el mismo diente
+        own = {k: v for k, v in f.items() if k not in ("pair", "dir")}
+        one = {**f["pair"], **{k: f[k] for k in ("module", "gap", "angle") if f.get(k) is not None}}
+        if kind == "bevel":
+            one.update(teeth=f["other"], other=f["teeth"])
+        s = resolve(own, vals, resolve(one, vals))
+        at, turn = _at(f, vals)
+        s.pop("centers", None)
+        s.update(plane=f.get("plane", "XY"), offset=PA.number(f.get("offset") or 0, vals), pose=[[*at, 0.0], [math.cos(turn), math.sin(turn), 0.0], [0.0, 0.0, 1.0]])
+        return s
     s = {"gear": kind, "width": _size(f["width"], vals, "El ancho")}
     if mate is None:
         s["module"] = _size(f["module"], vals, "El módulo")
@@ -291,10 +312,10 @@ def resolve(f: dict, vals: dict, mate: dict | None = None) -> dict:
         head = HEAD
         if mate:                                               # su punta no baja de donde empieza el flanco de la rueda
             t1 = mate["tooth"]
-            head = min(HEAD, t1["x"] + (t1["r"] * math.sin(a) - math.sqrt(max(0.0, t1["form"] ** 2 - t1["rb"] ** 2))) * math.sin(a) / m)
+            head = rack_head(t1, m, a)
             if head < 0.8 * HEAD:
                 raise ValueError("La cremallera rascaría el pie de esa rueda: pon más dientes en la rueda o quítale la corrección")
-        s["outline"] = rack_outline(m, n, a, gap, s["back"], head)
+        s["head"], s["outline"] = head, rack_outline(m, n, a, gap, s["back"], head)
         if mate is None:
             at, turn = _at(f, vals)
             s["pose"] = [[*at, 0.0], [math.cos(turn), math.sin(turn), 0.0], [0.0, 0.0, 1.0]]
@@ -370,7 +391,7 @@ def _wheel(s: dict, z: int, m: float, a: float, gap: float, worm: dict, way: flo
     need, c = no_undercut(z, a, gap / m)
     t = tooth(m, z, a, need if x is None else x, gap, 0.0, c if x is None else _least(z, a, gap / m, x))
     d = s["centers"] = worm["size"] / 2 + t["r"] + t["x"] * m
-    s["ratio"] = z / worm["starts"]
+    s["ratio"], s["made"] = z / worm["starts"], [worm["size"], worm["starts"], float(worm["left"])]
     o, wx, _n = worm["pose"]
     u = (math.cos(way), math.sin(way), 0.0)                    # hacia la corona
     n = (u[1], -u[0], 0.0)                                     # su eje: u × eje del sinfín
