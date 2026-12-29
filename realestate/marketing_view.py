@@ -302,7 +302,7 @@ class MarketingPage:
     def save_pdf(self, out: str | None = None) -> str:
         if self.doc is None:
             return ""
-        if out is None:
+        if not out:                                            # el clic del botón manda False
             out, _ = QFileDialog.getSaveFileName(self.page, "Guardar en PDF",
                                                  f"{self.doc['name']} - {MK.KINDS[self.tab]}.pdf", "PDF (*.pdf)")
             if not out:

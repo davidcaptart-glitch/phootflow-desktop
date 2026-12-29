@@ -184,14 +184,14 @@ def export_portals(cfg: str, doc: dict, dest: str, portal_ids, progress=None, ca
         with open(os.path.join(folder_of(pid), "aviso_para_el_anuncio.txt"), "w", encoding="utf-8") as fh:
             fh.write("Pon este aviso también en el texto del anuncio (la foto ya lo lleva, pero no se ha "
                      "comprobado que el portal admita texto sobre la foto):\n\n" + "\n".join(lines) + "\n")
-        notes.append(f"{ps[pid]['name']}: {len(lines)} imagen(es) con modificaciones; el aviso va en la foto y en "
+        notes.append(f"{ps[pid]['name']}: {RM.count(len(lines), 'imagen', 'imágenes')} con modificaciones; el aviso va en la foto y en "
                      "«aviso_para_el_anuncio.txt», para el texto del anuncio.")
     if files:
         write_csv(doc, files, os.path.join(root, "lista.csv"))
     entry = {"id": RM.new_id("e"), "kind": "delivery", "what": "portals", "t": time.time(), "dest": dest,
              "portals": list(portal_ids), "files": files, "cancelled": res["cancelled"], "notes": notes}
     doc["deliveries"].append(entry)
-    RM.log(doc, f"Fotos para portales: {len(files)} archivo(s)" + (" (cancelado)" if res["cancelled"] else ""))
+    RM.log(doc, f"Fotos para portales: {RM.count(len(files), 'archivo', 'archivos')}" + (" (cancelado)" if res["cancelled"] else ""))
     return entry
 
 
@@ -227,7 +227,7 @@ def plan_gallery(cfg: str, doc: dict) -> dict:
     notes = list(plan["notes"])
     comp = sum(1 for x in keep if RM.disclosure(x))
     if comp:
-        notes.append(f"{comp} imagen(es) con modificaciones virtuales: llevan el aviso al pie.")
+        notes.append(f"{RM.count(comp, 'imagen', 'imágenes')} con modificaciones virtuales: llevan el aviso al pie.")
     return {"rows": keep, "out": plan["out"], "notes": notes}
 
 
@@ -281,5 +281,5 @@ def publish_delivery(drive, cfg: str, doc: dict, entry: dict, title: str = "", d
     entry["ref"], entry["url"] = delivery_ref(doc), out.get("url", "")
     if doc["status"] in ("captacion", "sesion", "edicion"):
         doc["status"] = "entregado"
-    RM.log(doc, f"Entrega por Drive: {len(items)} archivo(s)")
+    RM.log(doc, f"Entrega por Drive: {RM.count(len(items), 'archivo', 'archivos')}")
     return out

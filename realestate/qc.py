@@ -229,7 +229,7 @@ def apply_picks(doc: dict, picks: dict[str, str]) -> int:
             RM.set_item(doc, iid, pick=v)
             n += 1
     if n:
-        RM.log(doc, f"Selección propuesta aplicada a {n} foto(s)")
+        RM.log(doc, f"Selección propuesta aplicada a {RM.count(n, 'foto', 'fotos')}")
     return n
 
 
@@ -308,7 +308,7 @@ def propose_rooms(doc: dict, ai, progress=None) -> int:
         if progress:
             progress(i + 1, len(todo))
     if n:
-        RM.log(doc, f"Estancia propuesta por la IA en {n} foto(s) (revisable)")
+        RM.log(doc, f"Estancia propuesta por la IA en {RM.count(n, 'foto', 'fotos')} (revisable)")
     return n
 
 

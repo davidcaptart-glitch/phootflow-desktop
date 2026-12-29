@@ -406,7 +406,7 @@ def prepare(cfg: str, doc: dict, progress=None, cancel=lambda: False) -> dict:
     doc["deliveries"].append(entry)
     if doc["status"] in ("captacion", "sesion", "edicion"):
         doc["status"] = "entregado"
-    RM.log(doc, f"Entrega preparada: {len(files)} archivo(s)" + (" (cancelada)" if entry["cancelled"] else ""))
+    RM.log(doc, f"Entrega preparada: {RM.count(len(files), 'archivo', 'archivos')}" + (" (cancelada)" if entry["cancelled"] else ""))
     return entry
 
 
@@ -444,7 +444,7 @@ def redo(cfg: str, doc: dict, entry: dict, ids=None, progress=None, cancel=lambd
         entry["sigs"][x["id"]] = _sig(doc, x)
     entry["notes"] = entry.get("notes", []) + notes
     entry["redone"] = entry.get("redone", []) + [{"t": time.time(), "items": [x["id"] for x in xs]}]
-    RM.log(doc, f"Entrega puesta al día: {len(xs)} foto(s)")
+    RM.log(doc, f"Entrega puesta al día: {RM.count(len(xs), 'foto', 'fotos')}")
     return files
 
 
@@ -471,7 +471,7 @@ def share(drive, cfg: str, doc: dict, entry: dict, title: str = "", days=DRIVE_D
                      kind="delivery", profile="delivery", days=days, comments=comments, progress=progress,
                      prune=True)
     entry["ref"], entry["url"], entry["sent"] = DL.delivery_ref(doc), out.get("url", ""), time.time()
-    RM.log(doc, f"Entrega por Drive: {len(entry['files'])} archivo(s)")
+    RM.log(doc, f"Entrega por Drive: {RM.count(len(entry['files']), 'archivo', 'archivos')}")
     return out
 
 

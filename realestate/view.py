@@ -45,7 +45,8 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 STATE_MARK = {"done": "✓", "next": "", "todo": "", "unavailable": ""}
 STEP_NAME = {"done": "stepDone", "next": "stepNext", "todo": "step", "unavailable": "step"}
-STEP_PAGE = {"property": "property", "photos": "photos", "selection": "selection", "process": "hdr"}
+STEP_PAGE = {"property": "property", "photos": "photos", "selection": "selection", "process": "hdr", "gallery": "handover",
+             "marketing": "marketing", "delivery": "handover"}
 PICK_MARK = {"yes": "✓ ", "no": "✕ ", "": ""}
 SEL_FILTERS = (("Todas", "all"), ("Sin decidir", "todo"), ("Elegidas", "yes"), ("Descartadas", "no"),
                ("Con avisos", "issues"))
@@ -61,10 +62,10 @@ def _light_text(rep: dict) -> str:
         if not w.get("count"):
             out.append("Sin ventanas quemadas.")
         elif w.get("source") == "dark":
-            out.append(f"{w['count']} ventana(s) con la vista de la toma oscura"
+            out.append(f"{RM.count(w['count'], 'ventana', 'ventanas')} con la vista de la toma oscura"
                        + ("" if w.get("aligned") else " (sin alinear: revisa los bordes)") + ".")
         else:
-            out.append(f"{w['count']} ventana(s), solo suavizadas.")
+            out.append(f"{RM.count(w['count'], 'ventana', 'ventanas')}, solo suavizadas.")
     p = rep.get("walls")
     if p and p.get("cast"):
         out.append(f"Tinte de la luz corregido (paredes medidas en el {p['measured'] * 100:.0f} % de la foto).")
@@ -652,8 +653,8 @@ class RealEstateView(QWidget):
         self.pp_warn = ctl.add(VK.note("", "warn"))
         self.pp_view = ImagePane()
         self.pp_view.guidesChanged.connect(lambda: self.pp_why.setText(
-            f"{sum(g['axis'] == 'v' for g in self.pp_view.guides)} vertical(es) y "
-            f"{sum(g['axis'] == 'h' for g in self.pp_view.guides)} horizontal(es). Clic derecho quita la última."))
+            f"{RM.count(sum(g['axis'] == 'v' for g in self.pp_view.guides), 'vertical', 'verticales')} y "
+            f"{RM.count(sum(g['axis'] == 'h' for g in self.pp_view.guides), 'horizontal', 'horizontales')}. Clic derecho quita la última."))
         view.add(self.pp_view, 1)
         return page
 
@@ -1125,11 +1126,13 @@ class RealEstateView(QWidget):
         except (OSError, ValueError) as e:
             self._info(claro(e))
             return
+        if not added:
+            self._changed("Enlazar sesión de Events")          # la carpeta queda enlazada aunque no traiga fotos nuevas
         self._after_add(added, [])
 
     def _after_add(self, added: list, warns: list) -> None:
         if added:
-            self._changed(f"Añadir {len(added)} archivo(s)")
+            self._changed(f"Añadir {RM.count(len(added), 'archivo', 'archivos')}")
         self._refresh_all()
         if warns:
             self._info("No se pudieron añadir:\n" + "\n".join(warns[:12]))
@@ -1203,7 +1206,7 @@ class RealEstateView(QWidget):
 
     def remove_items(self) -> None:
         ids = self._selected_ids()
-        if not ids or not self._ask(f"¿Quitar {len(ids)} archivo(s) de la propiedad? Los archivos siguen en su "
+        if not ids or not self._ask(f"¿Quitar {RM.count(len(ids), 'archivo', 'archivos')} de la propiedad? Los archivos siguen en su "
                                     "sitio (tampoco se borran los resultados ya generados)."):
             return
         for i in ids:
@@ -1336,7 +1339,7 @@ class RealEstateView(QWidget):
         self._lazy_icons(todo)
         n = {k: sum(1 for x in photos if x["pick"] == k) for k in RM.PICKS}
         measured = sum(1 for x in photos if x["qc"].get("sig"))
-        self.sel_info.setText(f"{n['yes']} elegida(s), {n['no']} descartada(s), {n['']} sin decidir. "
+        self.sel_info.setText(f"{RM.count(n['yes'], 'elegida', 'elegidas')}, {RM.count(n['no'], 'descartada', 'descartadas')}, {n['']} sin decidir. "
                               f"Analizadas: {measured} de {sum(1 for x in photos if x['edit'] == 'original')} "
                               "originales.")
         self.b_rooms.setEnabled(QC.rooms_available())
@@ -1363,7 +1366,7 @@ class RealEstateView(QWidget):
             self.cov_list.addItem(it)
         miss = [r for r in rows if not r["ok"] and not r["optional"]]
         no_fact = [r for r in rows if r["note"] and not r["from_fact"] and "datos verificados" in r["note"]]
-        txt = (f"Faltan {len(miss)} toma(s) de la lista de {RM.TYPES[self.doc['type']].lower()}."
+        txt = (f"{'Falta' if len(miss) == 1 else 'Faltan'} {RM.count(len(miss), 'toma', 'tomas')} de la lista de {RM.TYPES[self.doc['type']].lower()}."
                if miss else "Están todas las tomas que pide la lista.")
         if no_fact:
             txt += " Sin el número de dormitorios o baños en la ficha se cuenta el mínimo."
@@ -1374,7 +1377,7 @@ class RealEstateView(QWidget):
         x = RM.item(self.doc, ids[0]) if self.doc is not None and len(ids) == 1 else None
         self.b_fix.hide()
         if x is None:
-            self.sel_warn.setText(f"{len(ids)} foto(s) elegidas en la lista." if len(ids) > 1 else "")
+            self.sel_warn.setText(f"{RM.count(len(ids), 'foto', 'fotos')} elegidas en la lista." if len(ids) > 1 else "")
             return
         found = QC.issues(self.doc).get(x["id"], [])
         q = x["qc"]
@@ -1418,7 +1421,7 @@ class RealEstateView(QWidget):
                 RM.set_item(self.doc, i, pick=value)
                 n += 1
         if n:
-            self._changed(f"{RM.PICKS[value]}: {n} foto(s)")
+            self._changed(f"{RM.PICKS[value]}: {RM.count(n, 'foto', 'fotos')}")
             keep = set(ids)
             self._refresh_selection()
             for r in range(self.sel_list.count()):
@@ -1490,10 +1493,10 @@ class RealEstateView(QWidget):
                 RM.set_item(self.doc, iid, room=room, room_auto=True)
                 n += 1
         if n:
-            RM.log(self.doc, f"Estancia propuesta por la IA en {n} foto(s) (revisable)")
+            RM.log(self.doc, f"Estancia propuesta por la IA en {RM.count(n, 'foto', 'fotos')} (revisable)")
             self._changed("Proponer estancias")
         self._refresh_selection()
-        self._info(f"La IA propuso la estancia de {n} foto(s). Aparecen con «?» hasta que la confirmes."
+        self._info(f"La IA propuso la estancia de {RM.count(n, 'foto', 'fotos')}. Aparecen con «?» hasta que la confirmes."
                    if n else "La IA no estaba segura de ninguna: clasifícalas a mano en Fotografías.")
 
     # ------------------------------------------------------------------ HDR
@@ -1557,7 +1560,7 @@ class RealEstateView(QWidget):
         if rep.get("ghost", 0) > 0.002:
             txt += f"Movimiento corregido en un {coma(rep['ghost'] * 100):.1f} % de la imagen. "
         if bad:
-            txt += f"{bad} toma(s) sin alinear: comprueba los bordes. "
+            txt += f"{RM.count(bad, 'toma', 'tomas')} sin alinear: comprueba los bordes. "
         self.h_report.setText(txt + "Vista previa reducida.")
 
     def run_hdr(self) -> None:
@@ -1906,11 +1909,11 @@ class RealEstateView(QWidget):
         lines = [f"{RM.TYPES[d['type']]} · {RM.STATUSES[d['status']]}" + (f" · {d['address']}" if d["address"] else "")]
         facts = RM.fact_lines(d)
         lines.append(" · ".join(facts) if facts else "Sin datos verificados todavía.")
-        lines.append(f"{s['by_kind']['photo']} foto(s), {s['by_kind']['video']} vídeo(s), "
-                     f"{s['by_kind']['plan']} plano(s), {s['by_kind']['document']} documento(s). "
+        lines.append(f"{RM.count(s['by_kind']['photo'], 'foto', 'fotos')}, {RM.count(s['by_kind']['video'], 'vídeo', 'vídeos')}, "
+                     f"{RM.count(s['by_kind']['plan'], 'plano', 'planos')}, {RM.count(s['by_kind']['document'], 'documento', 'documentos')}. "
                      f"Corregidas: {s['by_edit']['photo']}.")
         if s["broken_links"]:
-            lines.append(f"⚠ {s['broken_links']} archivo(s) cambiaron o no se encuentran.")
+            lines.append(f"⚠ {RM.count(s['broken_links'], 'archivo', 'archivos')} cambiaron o no se encuentran.")
         self.p_summary.setText("\n".join(lines))
         self._fill_properties()
 
@@ -1918,7 +1921,7 @@ class RealEstateView(QWidget):
         self.prop_list.clear()
         for r in RS.STORE.list_projects(self.cfg):
             txt = f"{r['name']}\n{RM.TYPES.get(r['type'], '')} · {RM.STATUSES.get(r['status'], '')}" + \
-                  (f" · {r['agency']}" if r.get("agency") else "") + f" · {r['photos']} foto(s)"
+                  (f" · {r['agency']}" if r.get("agency") else "") + f" · {RM.count(r['photos'], 'foto', 'fotos')}"
             it = QListWidgetItem(txt + ("  (cambios por recuperar)" if r["recovery"] else ""))
             it.setData(Qt.UserRole, r["id"])
             self.prop_list.addItem(it)

@@ -264,7 +264,7 @@ def add_files(doc: dict, paths, module: str = "file") -> tuple[list[dict], list[
             before.add(x["id"])
             added.append(x)
     if added:
-        log(doc, f"Añadidos {len(added)} archivo(s)")
+        log(doc, f"Añadidos {count(len(added), 'archivo', 'archivos')}")
     return added, warns
 
 
@@ -376,7 +376,7 @@ def relink_moved(doc: dict, iid: str, new_path: str) -> tuple[int, str, str]:
         for f in e.get("files") or []:
             if f.get("source"):
                 f["source"] = PS.rebase(f["source"], old, new)
-    log(doc, f"Carpeta movida: {n + 1} archivo(s) enlazados en «{new}»")
+    log(doc, f"Carpeta movida: {count(n + 1, 'archivo', 'archivos')} enlazados en «{new}»")
     return n, old, new
 
 
@@ -466,7 +466,11 @@ STEPS = (("property", "Propiedad"), ("photos", "Fotografías"), ("selection", "S
          ("process", "HDR, perspectiva y luz"),
          ("staging", "Staging"), ("gallery", "Galería"), ("marketing", "Material comercial"),
          ("delivery", "Entrega"))
-AVAILABLE = {"property", "photos", "selection", "process"}
+AVAILABLE = {"property", "photos", "selection", "process", "gallery", "marketing", "delivery"}
+
+
+def count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -481,8 +485,8 @@ def pipeline(doc: dict) -> list[dict]:
             "marketing": any(d.get("kind") == "marketing" for d in doc["deliveries"]),
             "delivery": any(d.get("kind") == "delivery" for d in doc["deliveries"])}
     detail = {"property": TYPES[doc["type"]] + (f" · {doc['address']}" if doc["address"] else ""),
-              "photos": f"{len(photos)} foto(s)" if photos else "Añade las fotos de la sesión",
-              "selection": f"{sum(x['pick'] == 'yes' for x in photos)} elegida(s), "
+              "photos": f"{count(len(photos), 'foto', 'fotos')}" if photos else "Añade las fotos de la sesión",
+              "selection": f"{count(sum(x['pick'] == 'yes' for x in photos), 'elegida', 'elegidas')}, "
                            f"{sum(not x['pick'] for x in photos)} sin decidir" if photos else "",
               "process": "", "staging": "", "gallery": "", "marketing": "", "delivery": ""}
     out, nxt = [], False

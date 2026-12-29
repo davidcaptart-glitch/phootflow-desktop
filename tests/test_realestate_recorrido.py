@@ -7,11 +7,12 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -181,7 +182,9 @@ class Recorrido(unittest.TestCase):
         v.show_section("marketing")
         mp = v.extra["marketing"]
         mp.wait()
-        sheet = mp.save_pdf(os.path.join(self.base, "ficha.pdf"))
+        sheet = os.path.join(self.base, "ficha.pdf")
+        with mock.patch("realestate.marketing_view.QFileDialog.getSaveFileName", lambda *a, **k: (sheet, "")):
+            mp.b_pdf.click()                         # con el botón: antes el clic mandaba «False» como ruta y fallaba
         self.assertTrue(os.path.isfile(sheet))
         mp.set_tab("brochure")
         mp._ensure()
@@ -212,7 +215,8 @@ class Recorrido(unittest.TestCase):
         v.show_section("handover")
         hp = v.extra["handover"]
         hp._primary()
-        hp.choose_dest(os.path.join(self.base, "Entrega"))
+        with mock.patch("realestate.handover_view.QFileDialog.getExistingDirectory", lambda *a, **k: os.path.join(self.base, "Entrega")):
+            next(b for b in hp.page.findChildren(QPushButton) if b.text() == "Elegir carpeta…").click()
         hp.prepare(wait=True)
         e1 = HO.latest(v.doc)
         self.assertTrue(e1["files"])

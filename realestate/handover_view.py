@@ -178,7 +178,7 @@ class HandoverPage:
     def choose_dest(self, path: str | None = None) -> None:
         if self.doc is None:
             return
-        if path is None:
+        if not path:                                           # el clic del botón manda False
             path = QFileDialog.getExistingDirectory(self.page, "Dónde se guarda la entrega",
                                                     HO.settings(self.doc)["dest"])
             if not path:
@@ -448,7 +448,7 @@ class HandoverPage:
         def done(files):
             self._merge(snap)
             self._commit("Poner la entrega al día")
-            self.view._info(f"Puesta al día: {len(files)} archivo(s) rehechos; lo demás no se ha tocado." +
+            self.view._info(f"Puesta al día: {RM.count(len(files), 'archivo rehecho', 'archivos rehechos')}; lo demás no se ha tocado." +
                             (" Vuelve a subirla para que el enlace lo tenga." if e.get("url") else ""))
 
         self._run(lambda pr: HO.redo(cfg, snap, work, progress=pr), done, wait)
