@@ -24,6 +24,7 @@ import video.light as LI
 import video.media as MD
 import video.model as M
 import video.ops as O
+from video.make_ui import Bring, MakeDialog, look
 from video.player import Copies, Player, Renderer, Sounds
 from video.stage import Full, Stage
 from video.store import STORE
@@ -138,6 +139,7 @@ class VideoView(QWidget):
         T.load_ui_fonts()
         self.cfg, self.im, self.open_page, self.job, self.full = cfg, None, "", None, None
         self.lost: list = []
+        self.bringing, self.count = None, (0, 0)
         self.setObjectName("videoView")
         self.setMinimumSize(980, 620)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -236,7 +238,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.tl = Timeline(self, TONE)
         self.tl.seeked.connect(self.player.seek)
         self.tl.picked.connect(lambda _id: self._sync())
-        self.tl.dropped.connect(lambda ps, t: self.add_files(ps, t))
+        self.tl.dropped.connect(lambda ps, t: self.bring(ps, t))
         head = QHBoxLayout()                           # los mandos de ver, en el centro
         head.setContentsMargins(10, 0, 0, 0)
         head.setSpacing(2)
@@ -296,6 +298,14 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         v.addStretch(1)
         for w in (a, b, self.b_start):
             v.addWidget(w, 0, Qt.AlignHCenter)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        self.b_session = self._frame_button(self.session_menu, "Desde una sesión de Events", "", "Eliges fotos y vídeos de una sesión y sale montado", arrow=True)
+        self.b_library = self._frame_button(self.make_from_library, "Desde Library", "", "Eliges fotos y vídeos de Library y sale montado")
+        h.addWidget(self.b_session)
+        h.addWidget(self.b_library)
+        h.addStretch(1)
+        v.addLayout(h)
         v.addStretch(1)
         for g in (self.left, self.right, self.low, self.line, self.bar):
             g.show()
@@ -610,6 +620,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.b_undo.setEnabled(self.ed.history.can_undo())
         self.b_redo.setEnabled(self.ed.history.can_redo())
         self.b_export.setEnabled(M.frames(self.doc) > 0 and self.job is None)
+        for b in (self.b_back, self.b_play, self.b_next, self.b_full):
+            b.setEnabled(M.frames(self.doc) > 0)
         n = len(self.copies.todo)
         self.l_busy.setText("" if not n else "Preparando el vídeo para verlo con soltura…")
         self._notices()
@@ -674,6 +686,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if self.job is not None:
             e = self.job
             text, word, do = f"{e.stage or 'Sacando el vídeo'} · {round(e.progress * 100)} %", "Cancelar", e.cancel
+        elif self.bringing is not None:
+            text, word, do = f"Leyendo {self.count[0] + 1} de {self.count[1]}…", "Cancelar", self.bringing.cancel
         elif self.lost:
             n = len(self.lost)
             text = f"⚠  No se encuentra «{self.lost[0].get('name')}»." if n == 1 else f"⚠  No se encuentran {n} archivos de este vídeo."
@@ -769,10 +783,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             import engine as E
             exts = sorted({*MD.VIDEO_EXT, *E.IMG_EXT, *E.RAW_EXT})
             ps = QFileDialog.getOpenFileNames(self, "Añadir fotos y vídeos", "", f"Fotos y vídeos ({' '.join('*' + e for e in exts)})")[0]
-            self.add_files(ps)
+            self.bring(ps)
         elif key == "music":
             ps = QFileDialog.getOpenFileNames(self, "Añadir música", "", f"Sonido ({' '.join('*' + e for e in MD.AUDIO_EXT)})")[0]
-            self.add_files(ps[:1])
+            self.bring(ps[:1])
         elif key == "split":
             got = self.act("Partir", O.split, self._cut_at(), self.player.t)
             if got:
@@ -795,17 +809,32 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.show_page("" if self.open_page == key else key)
 
     def add_files(self, paths: list[str], at=None) -> int:
-        """Los pone en el vídeo, en su orden, en un solo paso. Lo que no se puede leer se dice y lo demás entra."""
-        recs, bad = [], []
-        for p in paths:
-            try:
-                r = MD.probe(p)
-                if r["kind"] == "audio":
-                    r["duration"] = self._length(p)
-                recs.append(r)
-            except M.VideoError as e:
-                bad.append(str(e))
-        last = []
+        """Los pone en el vídeo, en su orden, en un solo paso, esperando a leerlos. Desde la ventana, `bring`."""
+        b = Bring(self.cfg, paths)
+        b.run()
+        return self._put(b, at)
+
+    def bring(self, paths: list[str], at=None, then=None) -> None:
+        """Lee los archivos en un hilo y los pone (o los da a `then`). Uno cada vez."""
+        if not paths or self.bringing is not None:
+            return
+        b = self.bringing = Bring(self.cfg, paths, self)
+        self.count = (0, len(paths))
+        b.step.connect(lambda i, n: (setattr(self, "count", (i, n)), self._notices()))
+        b.finished.connect(lambda: self._brought(b, at, then))
+        b.start()
+        self._notices()
+
+    def _brought(self, b, at, then) -> None:
+        self.bringing = None
+        if not b.stop:
+            then(b) if then else self._put(b, at)
+        self._notices()
+        b.deleteLater()
+
+    def _put(self, b, at=None) -> int:
+        """Lo leído, al vídeo. Lo que no se puede usar se dice y lo demás entra."""
+        recs, bad, last = b.recs, b.bad, []
 
         def put(doc):
             i = None if at is None else O.index_at(doc, at)
@@ -823,23 +852,68 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 self.tl.choose(last[0]["id"])
             if not was:
                 self.tl.fit()
-        if bad:
-            self.say(bad[0] if len(bad) == 1 else f"{len(bad)} archivos no se pueden usar. {bad[0]}")
+        self._say_bad(bad)
         return len(recs)
 
-    def _length(self, path: str) -> F:
-        """Lo que dura un sonido. Hay que sacarlo entero: se hace una vez, con el cursor de espera."""
-        import video.sound as S
-        from PySide6.QtWidgets import QApplication
-        from video import sound_qt as SQ
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            n = os.path.getsize(SQ.decode(path, self.cfg)) // 4
-        finally:
-            QApplication.restoreOverrideCursor()
-        if not n:
-            raise M.VideoError(f"«{os.path.basename(path)}» no tiene sonido que se pueda leer.")
-        return F(n, S.RATE)
+    def _say_bad(self, bad: list[str]) -> None:
+        if bad:
+            self.say(bad[0] if len(bad) == 1 else f"{len(bad)} archivos no se pueden usar. {bad[0]}")
+
+    # ------------------------------------------------------------- hacer un vídeo con lo que ya tienes
+    def session_menu(self) -> None:
+        """Las sesiones de Events que conoce Library, o cualquier carpeta."""
+        import video.gather as G
+        m = QMenu(self)
+        for d in G.sessions(self.cfg)[:12]:
+            m.addAction(os.path.basename(d).replace("&", "&&"), lambda d=d: self.make_from_session(d)).setToolTip(d)
+        if m.actions():
+            m.addSeparator()
+        m.addAction("Otra carpeta…", lambda: self.make_from_session(QFileDialog.getExistingDirectory(self, "La carpeta de la sesión")))
+        m.setToolTipsVisible(True)
+        m.exec(self.cursor().pos())
+
+    def make_from_session(self, folder: str) -> None:
+        import video.gather as G
+        if folder:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                items = G.from_session(folder)
+            except OSError:
+                items = []
+            finally:
+                QApplication.restoreOverrideCursor()
+            self.make_from(items, os.path.basename(os.path.normpath(folder)))
+
+    def make_from_library(self) -> None:
+        from ai_order_files_ui import LibraryPicker
+        d = LibraryPicker(self.cfg, self)
+        if d.exec():
+            rows = [d.rows[li.data(Qt.UserRole)] for li in d.grid.selectedItems()]
+            items = [{"path": r["path"], "name": r["name"], "kind": MD.kind_of(r["path"]), "fav": False, "thumb": ""} for r in rows]
+            items = [x for x in items if x["kind"] in ("photo", "video")]
+            self.make_from(items, "", list(range(len(items))))
+            if not items:
+                self.say("Lo que has elegido no son fotos ni vídeos.")
+
+    def make_from(self, items: list[dict], name: str = "", marked: list[int] | None = None) -> None:
+        """`items` = [{path, name, kind, fav, thumb}]. Se eligen y se ordenan, y sale un vídeo nuevo."""
+        if not items:
+            self.say("En esa carpeta no hay fotos ni vídeos.")
+            return
+        d = MakeDialog(items, TONE, self._css(), marked, self.doc["format"], self)
+        if d.exec():
+            self.make_with(d.chosen(), d.seconds, name, d.shape)
+
+    def make_with(self, paths: list[str], seconds, name: str = "", fmt: str = "16:9") -> None:
+        import video.gather as G
+
+        def go(b):
+            if b.recs and self.save():
+                self.open_doc(G.make(b.recs, seconds or None, name, fmt))
+                self.ed.history.mark_unsaved()
+                self.save()
+            self._say_bad(b.bad)
+        self.bring(paths, then=go)
 
     def _typed(self) -> None:
         if self.picked()[0] == "title":
@@ -874,9 +948,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 return
 
             def go(p=p, m=m):
-                r = MD.probe(p)
-                if r["kind"] == "audio":
-                    r["duration"] = self._length(p)
+                r = look(p, self.cfg)
                 self.ed.do("Volver a enlazar", O.relink, m["id"], r)
             self._try(go)
 
@@ -919,6 +991,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         m = QMenu(self)
         m.addAction("Cambiar el nombre…", self.rename)
         m.addAction("Vídeo nuevo", lambda: self.save() and self.open_doc(M.new_project()))
+        m.addAction("Hacer un vídeo de una sesión de Events…", self.session_menu)
+        m.addAction("Hacer un vídeo con lo de Library…", self.make_from_library)
         old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]
         if old:
             m.addSeparator()
@@ -986,7 +1060,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        self.add_files([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+        self.bring([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
         e.acceptProposedAction()
 
     def mousePressEvent(self, e):
@@ -1004,6 +1078,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             e.ignore()
             return
         self.full_screen(False)
+        if self.bringing is not None:
+            self.bringing.cancel()
+            self.bringing.wait()
         self.player.stop()
         self.render.finish()
         self.sounds.finish()
