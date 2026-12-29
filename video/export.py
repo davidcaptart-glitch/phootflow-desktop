@@ -21,6 +21,7 @@ import time
 import uuid
 from fractions import Fraction as F
 
+import free_export as FE
 import video.model as M
 from video.model import VideoError
 
@@ -46,6 +47,14 @@ def check(doc: dict) -> list[str]:
     if gone:
         out.append("No se encuentra " + ", ".join(f"«{n}»" for n in gone[:5]) + (f" y {len(gone) - 5} más" if len(gone) > 5 else "") + ".")
     return out
+
+
+def allowed(size: tuple[int, int]) -> tuple[int, int]:
+    """La medida que deja la versión gratuita (D-274, D-289), en números pares: se pinta ya a esa, sin comprimir dos veces."""
+    top = FE.policy("video").max_px
+    if not top or max(size) <= top:
+        return size
+    return tuple(max(2, int(x * top / max(size)) // 2 * 2) for x in size)
 
 
 def verify(path: str, n: int, size: tuple[int, int], fps: F) -> str:
@@ -139,7 +148,7 @@ class Export:
     def __init__(self, doc: dict, out: str, cfg: str, short: int = 1080, on_change=None):
         self.doc, self.cfg, self.on_change = M.clone(doc), cfg, on_change
         self.out = out if out.lower().endswith(".mp4") else out + ".mp4"
-        self.size = M.size_for(doc["format"], short)
+        self.size = allowed(M.size_for(doc["format"], short))
         self.n, self.fps = M.frames(doc), M.fps_of(doc)
         self.state, self.stage, self.progress, self.error, self.path = RUNNING, "Preparando", 0.0, "", ""
         self._stop = threading.Event()
@@ -211,6 +220,7 @@ class Export:
                 return bad
             if self._stop.is_set():
                 raise VideoError("Cancelado.")
+            FE.finish("video", [part])                      # la puerta de todos: si aún no cabe, lo reduce o no sale
             self.path = place(part, self.out)
             return ""
         finally:

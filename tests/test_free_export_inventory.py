@@ -237,6 +237,7 @@ INVENTORY = {
     "free_export.py::_limit_tiff16": ENGINE + " (la propia pieza de la gratuita)",
     "visor/window.py::open_at": NOT_EXPORT + " (Visor: «Abrir en…» pasa la ruta a PhootFlow)",
     "workspace_context_ui.py::export": OWN + " (perfil de trabajo .pfperfil)",
+    "video/view.py::session_menu": OWN + " (solo elige de qué carpeta traer fotos y vídeos)",
 }
 
 
@@ -262,7 +263,8 @@ class InventoryTest(unittest.TestCase):
                   "engine.py::save_sizes", "edits_engine.py::export_for_events", "export_visible.py::run",
                   "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
                   "vectorize_ui.py::_common", "forms_files.py::export_dialog", "forms_sheet_view.py::save_dxf",
-                  "sculpt_view.py::export_dialog", "signage/produce.py::produce", "engraving/gcode.py::save", "render_view.py::render", "render3d/queue.py::_note"):
+                  "sculpt_view.py::export_dialog", "signage/produce.py::produce", "engraving/gcode.py::save", "render_view.py::render", "render3d/queue.py::_note",
+                  "video/view.py::export", "video/export.py::_once"):
             self.assertTrue(uses_free(k), k)
 
 

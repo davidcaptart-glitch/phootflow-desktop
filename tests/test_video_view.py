@@ -212,6 +212,17 @@ class Screen(unittest.TestCase):
         v.b_pos.click()
         self.assertTrue(v.rows["tx"].isVisible())
 
+    def test_free_version_is_told_before_saving(self):
+        import free_export as FE
+        import free_export_ui as FEU
+        said = []
+        with mock.patch.object(FE, "policy", lambda env: FE.Policy(env, True, 2048)), mock.patch.object(FEU, "_told", set()), \
+                mock.patch.object(FEU, "ask_fn", lambda title, text, buttons: said.append(text) or -1), \
+                mock.patch.object(VV.QFileDialog, "getSaveFileName") as ask:
+            self.v.export()
+        self.assertIn("Versión gratuita de Video", said[0])
+        ask.assert_not_called()                                  # dijo que no: ni pregunta dónde
+
     def test_step_and_shape(self):
         v = self.v
         v.tl.choose(self.clips()[1]["id"])

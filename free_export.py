@@ -34,7 +34,8 @@ IMAGE, VIDEO, VECTOR, PRINT, OWN = "image", "video", "vector", "print", "own"
 RASTER = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".avif")
 VIDEOS = (".mp4", ".mov", ".m4v")
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-             "fashion": "Fashion", "flow": "Flow", "render": "Render", "forms": "Forms", "sculpt": "Sculpt"}
+             "fashion": "Fashion", "flow": "Flow", "render": "Render", "forms": "Forms", "sculpt": "Sculpt",
+             "video": "Video"}
 
 _source = None             # fn() -> Entitlements; por defecto, la licencia de este equipo
 _cache: list = [0.0, None]

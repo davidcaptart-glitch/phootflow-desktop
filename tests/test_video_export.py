@@ -15,6 +15,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
+import free_export as FE
 import video.export as X
 import video.media as MD
 import video.model as M
@@ -143,6 +144,24 @@ class ExportTest(Base):
         self.assertEqual(X.clean_leftovers(self.cfg), 1)
         self.assertEqual(self.left(), ([], []))
 
+    def test_free_version_comes_out_smaller_and_whole(self):
+        self.add(V.photo(self.p("b.jpg")), dur=F(1))
+        with mock.patch.object(FE, "policy", lambda env: FE.Policy(env, env == "video", 300)):
+            e = X.Export(self.doc, os.path.join(self.out, "a"), self.cfg).start()
+            self.assertEqual(e.wait(120), X.DONE, e.error)
+        self.assertEqual(e.size, (300, 168))
+        self.assertEqual(X.verify(e.path, 25, (300, 168), F(25)), "")
+
+    def test_never_full_size_if_it_cannot_be_reduced(self):
+        self.add(V.photo(self.p("b.jpg")), dur=F(1))
+        with mock.patch.object(FE, "policy", lambda env: FE.Policy(env, True, 300)), \
+                mock.patch.object(X, "allowed", lambda size: size), \
+                mock.patch.object(FE, "_limit_video", side_effect=OSError("no")):
+            e = X.Export(self.doc, os.path.join(self.out, "a"), self.cfg, short=360).start()
+            self.assertEqual(e.wait(120), X.FAILED)
+        self.assertIn("versión gratuita", e.error)
+        self.assertEqual(self.left(), ([], []))
+
     def test_silent_video(self):
         from PySide6.QtCore import QCoreApplication
         app = QCoreApplication.instance() or QCoreApplication([])
@@ -152,6 +171,12 @@ class ExportTest(Base):
 
 
 class GuardTest(Base):
+    def test_free_size(self):
+        with mock.patch.object(FE, "policy", lambda env: FE.Policy(env, True, 2048)):           # la medida de hoy: cabe el 1080p
+            self.assertEqual([X.allowed(s) for s in ((1920, 1080), (1080, 1920))], [(1920, 1080), (1080, 1920)])
+        with mock.patch.object(FE, "policy", lambda env: FE.Policy(env, True, 1280)):
+            self.assertEqual([X.allowed(s) for s in ((1920, 1080), (1080, 1920))], [(1280, 720), (720, 1280)])
+
     def child(self, code):
         """Otro proceso en lugar del que saca el vídeo."""
         return mock.patch.object(X, "command", lambda job: ([sys.executable, "-c", code, job], self.dir))

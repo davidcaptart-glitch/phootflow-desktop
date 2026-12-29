@@ -1053,6 +1053,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if why:
             self.say("⚠  " + " ".join(why))
             return
+        import free_export_ui as FEU
+        if not FEU.ask(self, "video"):                       # versión gratuita (D-274): qué sale limitado, una vez
+            return
         import export_visible as EV
         from PySide6.QtCore import QStandardPaths
         folder = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation)
