@@ -19,17 +19,37 @@ ROUND = ("cylinder", "cone", "sphere", "torus", "revolution")
 
 def sew(part: dict) -> dict:
     for f in part["faces"]:
-        f["loops"] = [q for q in f["loops"] if not isinstance(q, dict)]     # la punta suelta de un cono la pone la costura
+        # la punta suelta de un cono la pone la costura; una línea que va y vuelve dentro de la cara no separa nada
+        f["loops"] = [_no_slits(q) for q in f["loops"] if not isinstance(q, dict)]
     for i, e in enumerate(part["edges"]):
         if e["a"] is None and e["curve"]["type"] == "bspline":              # un aro libre: su principio, donde empieza la curva
             e["a"] = e["b"] = _vertex(part, G.curve_points(e["curve"], _range(e["curve"])[0])[0])
+    for i, e in enumerate(list(part["edges"])):
+        if e["a"] != e["b"] and _looped(e["curve"]):                        # una arista que pasa por donde la curva cerrada empieza
+            a, b = (_param(e["curve"], part["vertices"][k]["p"]) for k in ((e["b"], e["a"]) if e["flip"] else (e["a"], e["b"])))
+            lo, hi = _range(e["curve"])
+            if b < a and b - lo > 1e-9 * (hi - lo) and hi - a > 1e-9 * (hi - lo):
+                _split(part, i, _vertex(part, G.curve_points(e["curve"], lo)[0]))
     for f in part["faces"]:
         if f["surface"]["type"] in ROUND and f["loops"]:
             _face(part, f)
     for e in part["edges"]:
         if e["a"] is None:
             e["a"] = e["b"] = _vertex(part, G.curve_points(e["curve"], 0.0)[0])
+    for i, e in enumerate(part["edges"]):
+        t = span(part, i)
+        e["t"] = [min(t), max(t)]
     return part
+
+
+def _no_slits(loop: list) -> list:
+    k = 0
+    while len(loop) > 2 and k < len(loop):
+        if loop[k][0] == loop[k - 1][0] and loop[k][1] != loop[k - 1][1]:
+            loop, k = [q for j, q in enumerate(loop) if j not in (k, (k - 1) % len(loop))], 0
+        else:
+            k += 1
+    return loop
 
 
 def _vertex(part, p) -> int:
@@ -65,8 +85,15 @@ def span(part, i: int) -> tuple[float, float]:
         a, b = (_param(c, part["vertices"][k]["p"]) for k in ((e["b"], e["a"]) if e["flip"] else (e["a"], e["b"])))
         if closed and b <= a + 1e-9:
             b += TAU
+        elif b <= a and _looped(c):     # el principio y el fin de una curva cerrada son el mismo punto
+            lo, hi = _range(c)
+            a, b = (lo, b) if hi - a < b - lo else (a, hi)
         t = (a, b)
     return (t[1], t[0]) if e["flip"] else t
+
+
+def _looped(c) -> bool:
+    return c["type"] == "bspline" and bool(np.linalg.norm(np.subtract(c["poles"][0], c["poles"][-1])) < 1e-4)
 
 
 def c_round(c) -> bool:

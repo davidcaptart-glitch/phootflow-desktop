@@ -11,6 +11,9 @@ import sys
 import time
 
 
+SURE = 1e-5                             # mm: la precisión con que el archivo guarda sus puntos
+
+
 def main() -> int:
     packages, folder = sys.argv[1:3]
     sys.path.insert(0, packages)
@@ -120,27 +123,22 @@ class Build:
 
     def __init__(self, s: dict):
         from OCP.BRep import BRep_Builder
-        self.s, self.b, self.edges, self.points = s, BRep_Builder(), {}, {}
+        self.s, self.b, self.edges, self.points, self.worst = s, BRep_Builder(), {}, {}, 0.0
+        self.changed, self.count = [], -1
 
     def vertex(self, i: int):
         from OCP.TopoDS import TopoDS_Vertex
         if i not in self.points:
             v, d = TopoDS_Vertex(), self.s["vertices"][i]
-            self.b.MakeVertex(v, _pnt(d["p"]), max(1e-7, d["tol"]))
+            self.b.MakeVertex(v, _pnt(d["p"]), max(SURE, d["tol"]))
             self.points[i] = v
         return self.points[i]
 
-    def _at(self, c, i: int) -> float:
-        """El parámetro de un vértice en su curva; lo que se separe agranda su tolerancia."""
-        from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
-        p = _pnt(self.s["vertices"][i]["p"])
-        best = [(c.Value(t).Distance(p), t) for t in (c.FirstParameter(), c.LastParameter()) if abs(t) < 1e90]
-        q = GeomAPI_ProjectPointOnCurve(p, c)
-        best += [(q.Distance(k), q.Parameter(k)) for k in range(1, q.NbPoints() + 1)]
-        d, t = min(best)
-        self.b.UpdateVertex(self.vertex(i), max(1e-7, d * 1.01))
-        self.worst = max(getattr(self, "worst", 0.0), d)
-        return t
+    def _at(self, c, i: int, t: float) -> None:
+        """Lo que un vértice se separe de su curva agranda su tolerancia."""
+        d = c.Value(t).Distance(_pnt(self.s["vertices"][i]["p"]))
+        self.b.UpdateVertex(self.vertex(i), max(SURE, d * 1.01))
+        self.worst = max(self.worst, d)
 
     def edge(self, i: int):
         from OCP.TopAbs import TopAbs_Orientation as O
@@ -149,15 +147,13 @@ class Build:
             return self.edges[i]
         d = self.s["edges"][i]
         c = _curve(d["curve"])
-        period = c.Period() if c.IsPeriodic() else 0.0
         a, b = (d["b"], d["a"]) if d["flip"] else (d["a"], d["b"])
+        t0, t1 = d["t"]
         e = TopoDS_Edge()
-        self.b.MakeEdge(e, c, max(1e-7, d["tol"], self.s.get("approx", 0) * 1.1))
-        va, vb, t0, t1 = self.vertex(a), self.vertex(b), self._at(c, a), self._at(c, b)
-        if period and t1 <= t0 + 1e-9:
-            t1 += period
-        elif not period and c.Value(c.FirstParameter()).Distance(c.Value(c.LastParameter())) < 1e-4 and t1 <= t0:
-            t0, t1 = (t0 if t0 < c.LastParameter() - 1e-9 else c.FirstParameter()), c.LastParameter()    # acaba donde empieza la curva
+        self.b.MakeEdge(e, c, max(SURE, d["tol"], 3 * self.s.get("approx", 0)))
+        self._at(c, a, t0)
+        self._at(c, b, t1)
+        va, vb = self.vertex(a), self.vertex(b)
         if not t1 > t0:
             raise ValueError(f"la arista {i} ({d['curve']['type']}) no tiene largo: {t0:.9g} a {t1:.9g}")
         self.b.Add(e, va.Oriented(O.TopAbs_FORWARD))
@@ -191,6 +187,10 @@ class Build:
         fix.Perform()
         if not d["loops"]:
             fix.FixAddNaturalBound()
+        n = sum(len(q) for q in d["loops"])
+        got = len(each(fix.Result(), "EDGE"))
+        if n and got != n:
+            self.changed.append([self.count, n, got])
         return fix.Result(), flip
 
     def run(self):
@@ -199,6 +199,7 @@ class Build:
         sh = TopoDS_Shell()
         self.b.MakeShell(sh)
         for d in self.s["faces"]:
+            self.count += 1
             f, flip = self.face(d)
             for q in each(f, "FACE"):
                 self.b.Add(sh, q.Reversed() if flip else q)
@@ -206,11 +207,11 @@ class Build:
         s = TopoDS_Solid()
         self.b.MakeSolid(s)
         self.b.Add(s, sh)
-        BRepLib.SameParameter_s(s, 1e-6, True)
-        BRepLib.UpdateTolerances_s(s)
+        BRepLib.SameParameter_s(s, 1e-6, False)
         info = measure(s)
         info["faces_file"] = len(self.s["faces"])
-        info["vertex_off"] = getattr(self, "worst", 0.0)
+        info["changed"] = self.changed[:20]
+        info["vertex_off"] = self.worst
         info["ok"] = info["valid"] and info["open"] == 0 and info["volume"] > 0 and info["faces"] == info["faces_file"]
         return s, info
 
@@ -244,14 +245,34 @@ def measure(s) -> dict:
     faces = each(s, "FACE")
     for k, f in enumerate(faces):
         if not BRepCheck_Analyzer(f).IsValid():
-            bad.append(k)
+            bad.append([k, *why(f)])
         for e in each(f, "EDGE"):
             if not BRep_Tool.Degenerated_s(TopoDS.Edge(e)):
                 uses.setdefault(table.Add(e), []).append(e.Orientation())
+    loose = [k for k, o in uses.items() if len(o) != 2 or o[0] == o[1]]
     tol = max((BRep_Tool.Tolerance_s(TopoDS.Edge(e)) for e in each(s, "EDGE")), default=0.0)
     return {"volume": v.Mass(), "area": a.Mass(), "faces": len(faces), "valid": BRepCheck_Analyzer(s).IsValid(), "bad": bad[:20],
-            "open": sum(len(o) != 2 or o[0] == o[1] for o in uses.values()), "edges": len(uses), "tol": tol,
+            "open": len(loose), "where": [_ends(TopoDS.Edge(table.FindKey(k))) for k in loose[:10]], "edges": len(uses), "tol": tol,
             "box": [round(q.Coord(i), 6) for q in (box.CornerMin(), box.CornerMax()) for i in (1, 2, 3)], "centre": [v.CentreOfMass().Coord(i) for i in (1, 2, 3)]}
+
+
+def _ends(e) -> list:
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    c = BRepAdaptor_Curve(e)
+    return [[round(c.Value(t).Coord(i), 4) for i in (1, 2, 3)] for t in (c.FirstParameter(), c.LastParameter())]
+
+
+def why(face) -> list[str]:
+    """Qué no le gusta a OCCT de una cara."""
+    from OCP.BRepCheck import BRepCheck_Face, BRepCheck_Wire
+    from OCP.TopoDS import TopoDS, TopoDS_Edge
+    f, out = TopoDS.Face(face), set()
+    c = BRepCheck_Face(f)
+    out |= {c.IntersectWires(), c.ClassifyWires(), c.OrientationOfWires()}
+    for w in each(f, "WIRE"):
+        c = BRepCheck_Wire(TopoDS.Wire(w))
+        out |= {c.Orientation(f), c.Closed(), c.SelfIntersect(f, TopoDS_Edge(), TopoDS_Edge())}
+    return sorted(s.name.replace("BRepCheck_", "") for s in out if s.name != "BRepCheck_NoError")
 
 
 def other(path: str) -> list:

@@ -162,6 +162,10 @@ class _Geo:
             return c, np.stack([a, c + m * (abs(r1) / w)[:, None], b], 1), w
 
         c, p, w = arcs(t)
+        # la normal natural de un redondeo va de su centro hacia fuera: por ahí se sabe de qué apoyo a cuál va el arco
+        if np.sum(np.cross(c[1:] - c[:-1], p[:-1, 2] - p[:-1, 0]) * (p[:-1, 1] - c[:-1])) < 0:
+            (s1, r1), (s2, r2), o1, o2 = (s2, r2), (s1, r1), o2, o1
+            c, p, w = arcs(t)
         h = np.concatenate([p, np.ones((len(t), 3, 1))], 2)
         h[:, 1] *= w[:, None]
         b = G.interpolate(h.reshape(len(t), 12), t)
