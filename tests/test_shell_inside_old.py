@@ -186,6 +186,17 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(self.d.property("inTone"), "#5FB4FF")
         self.assertIn("#5FB4FF", self.own.styleSheet())
 
+    def test_coming_back_the_owner_is_known_late(self):
+        """Al volver de «Módulos», la pantalla se enseña antes de que el marco sepa de quién es: el color llega igual."""
+        self.fc.on = True
+        OLD.wear(self.d)
+        self.d.hide()
+        self.fc.key_ = ""
+        self.d.show()
+        self.fc.key_ = "events"
+        pump()
+        self.assertEqual(self.d.property("inTone"), TONE)
+
     def test_a_message_and_a_question_are_dressed_and_go_back(self):
         box = QMessageBox(QMessageBox.Question, "Borrar", "¿Borrar el preset?", QMessageBox.Yes | QMessageBox.No, self.win)
         OLD.ask(box)

@@ -148,7 +148,7 @@ QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}
 QPushButton#flat:checked {{ color: {B.ink_of(tone)}; }}
-QPushButton#step {{ font-size: {px - 1}px; font-weight: 500; padding: 6px 9px; }}
+QPushButton#step, QPushButton#stepDone {{ min-height: {hit - 2}px; font-size: {px - 1}px; font-weight: 500; padding: 0 9px; }}
 QPushButton#small {{ min-height: {hit - 6}px; padding: 0 9px; }}
 QPushButton:checked {{ font-weight: 500; }}
 QPushButton#seg {{ min-height: {hit - 6}px; border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 11px; font-weight: 600; }}
@@ -316,12 +316,15 @@ class _Keeper(QObject):
         self.tall, self.narrow = {}, {}
         self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
         self.soon.timeout.connect(lambda: self.now is not None and self.fresh())
+        self.late = QTimer(self, singleShot=True, interval=0)            # al enseñarse, el Shell aún no ha dicho de quién es (venía de Módulos o de Ajustes)
+        self.late.timeout.connect(self.sync)
         w.installEventFilter(self)
         self.sync()
 
     def eventFilter(self, _o, e):     # noqa: N802
         if e.type() == QEvent.Show:
             self.sync()
+            self.late.start()
             if _o is self.w and self.now is not None:
                 fit(self.w)
         elif self.now is not None and e.type() in (QEvent.StyleChange, QEvent.LayoutRequest):
