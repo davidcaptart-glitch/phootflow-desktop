@@ -440,6 +440,25 @@ class Window(Base):
         self.assertIs(v.design.tools.parentWidget(), v.design.main)
         self.assertGreaterEqual(v.frame.body.indexOf(v.props_side.holder), 0)
 
+    def test_long_notices_fit_in_the_floating_panel_and_it_settles(self):
+        """Un aviso de varias líneas se lee entero, y el panel deja de medirse en cuanto no cambia."""
+        import workspaces.view_kit as VK
+        v = self.start(shop=False)
+        v.resize(1500, 900)
+        v.show()
+        v.frame.go("cost")
+        v.set_air([20, 60, 0, 80])
+        v.show_shop(True)
+        end = time.time() + 1.2
+        while time.time() < end:
+            app.processEvents()
+            time.sleep(.01)
+        self.assertFalse(v.fit_timer.isActive())
+        self.assertEqual(v.card.height(), min(v._card_need(), v.height() - 140))
+        for w in v.props.pages["shop"].findChildren(VK.Words):
+            self.assertGreaterEqual(w.height(), w.heightForWidth(w.width()), w.text())
+        v.hide()
+
     def test_the_shop_is_not_part_of_check_and_shows_first_what_is_missing(self):
         v = self.start(shop=False)
         v.frame.go("cost")

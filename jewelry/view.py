@@ -125,10 +125,11 @@ class JewelryView(QWidget):
         fr.sides_for("panel", False, False)
         self.air: tuple | None = None                          # lo que ocupa el marco nuevo; None = apagado
         self.card = None                                       # con él, el panel de la derecha flota en este grupo
+        self._tall = 0                                         # el alto que pidió la última vez
         self.fit_timer = QTimer(self, singleShot=True, interval=0, timeout=self._lay_card)
         self.props_side = fr._sides.right
         self.props.body.installEventFilter(self)               # lo que cambia dentro del panel cambia su alto
-        self.props_side.fold.changed.connect(lambda _on: self.fit_timer.start())
+        self.props_side.fold.changed.connect(lambda _on: self.fit_timer.start(0))
         self.foot = QLabel()
         self.foot.setObjectName("jwFoot")
         self.foot.setStyleSheet(f"QLabel#jwFoot {{ background: {T.SURFACE}; color: {T.TEXT}; border-radius: 8px; }}")
@@ -1114,7 +1115,7 @@ class JewelryView(QWidget):
 
     def eventFilter(self, o, e) -> bool:
         if e.type() == QEvent.LayoutRequest and o is self.props.body and self.card is not None:
-            self.fit_timer.start()
+            self.fit_timer.start(0)
         return super().eventFilter(o, e)
 
     def _lay_card(self) -> None:
@@ -1133,6 +1134,9 @@ class JewelryView(QWidget):
         if on:
             wide = g.layout().sizeHint().width()
             tall = min(max(120, h - t - b), self._card_need() if self.props_side.fold.is_open() else 260)
+            if self._tall != tall:
+                self._tall = tall
+                self.fit_timer.start(60)                       # los avisos de varias líneas toman su alto un paso después: se mide otra vez hasta que no cambie
             g.setGeometry(w - free - wide, t, wide, tall)
             free += wide + 14
         g.setVisible(on)
@@ -1146,9 +1150,17 @@ class JewelryView(QWidget):
         """El alto que piden los ajustes de esta página: el panel no tapa más visor del que hace falta."""
         p = self.props
         lay = p.lay
-        for w in p.pages[self.page()].findChildren(QWidget) if self.page() in p.pages else ():      # los avisos de varias líneas se miden otra vez, ya con su ancho
-            if isinstance(w, QLabel) and w.wordWrap():
-                w.updateGeometry()
+        page = p.pages.get(self.page())
+        words = page.findChildren(VK.Words) if page is not None else []
+        was = [w.minimumHeight() for w in words]
+        for w in words:
+            w._fit()
+        if was != [w.minimumHeight() for w in words]:          # el alto de un aviso largo llega a cada caja de una vez, sin que el panel crezca a la vista
+            for x in reversed([page, *page.findChildren(QWidget)]):
+                if x.layout() is not None:
+                    x.layout().invalidate()
+                    x.layout().activate()
+            lay.invalidate()
         lay.activate()
         body = lay.totalHeightForWidth(p.width() - 20) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
         rest = sum(x.sizeHint().height() + 8 for x in (p.next_lab, p.b_next) if not x.isHidden())

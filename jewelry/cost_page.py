@@ -58,6 +58,7 @@ class Column(QFrame):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(name + (": el elegido" if on else ""))
+        self.setProperty("assistantAvoid", True)               # la mascota no tapa los totales
         self.setStyleSheet(f"QFrame#jwCol {{ background: {T.SURFACE_2}; border-radius: 10px; border: {f'2px solid {color}' if on else f'1px solid {T.LINE}'}; }}"
                            f"QFrame#jwCol:hover, QFrame#jwCol:focus {{ border-color: {color if on else T.EDGE_HOVER}; }}")
         v = QVBoxLayout(self)
