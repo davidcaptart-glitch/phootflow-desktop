@@ -1,13 +1,13 @@
-"""VECTOR · abrir y guardar DXF en capas técnicas (D-216, pieza 6; maqueta aprobada VTec4).
+"""VECTOR · abrir DXF y DWG, y guardar DXF, en capas técnicas (D-216, pieza 6; maqueta aprobada VTec4; DWG: D-531).
 
-- `open_dxf(view, ruta)`: lee en un hilo con una ventana de progreso con Cancelar (`_Reader`). Si el DXF no dice sus
+- `open_dxf(view, ruta)` (.dxf o .dwg, la misma puerta y el mismo informe): lee en un hilo con una ventana de progreso con Cancelar (`_Reader`). Si el DXF no dice sus
   unidades (`$INSUNITS`) y no hay unas recordadas para su carpeta, pregunta con `UnitsDialog`: cada medida con el
   tamaño que saldría y con qué se compara, **ninguna marcada**, «Abrir» desactivado hasta elegir, y «Recordar para
   los archivos de esta carpeta». Un dibujo que pasa del tope de elementos pregunta si traer solo una parte (no sirve
   para fabricar). Se abre como documento nuevo con una capa técnica por capa del DXF y el informe en el panel.
 - `DxfPanel(view)` («dxf» en el DockHost): el informe del último DXF abierto en tres bloques (✓ traído exacto,
   ≈ aproximado, ✕ no se ha podido traer) y «Guardar DXF» (para el taller: R12 en mm) con lo que pasará antes de
-  guardar, la casilla de las líneas de construcción, «Guardar DXF…» y «DWG · Próximamente».
+  guardar, la casilla de las líneas de construcción, «Guardar DXF…» y «Guardar en DWG · Próximamente».
 - `save_dialog(view)`: pide la ruta y guarda las capas técnicas con `vector_technical_dxf.save`.
 
 Diálogos por `_ask_units`, `_ask_partial`, `_ask_open`, `_ask_save`, `_info` (sustituibles en las pruebas); `SYNC`
@@ -119,13 +119,13 @@ def _ask_units(view, filename: str, hint: dict) -> tuple[str | None, bool]:
 
 
 def _ask_partial(view, msg: str) -> bool:
-    return QMessageBox.question(view, tr("Abrir DXF"), msg + "\n\n" + tr(
+    return QMessageBox.question(view, tr("Abrir un plano"), msg + "\n\n" + tr(
         "¿Traer solo una parte para mirarla? Le faltará el resto: no sirve para fabricar.")) == QMessageBox.Yes
 
 
 def _ask_open(view) -> str:
-    return QFileDialog.getOpenFileName(view, tr("Abrir DXF"), getattr(view, "_dxf_dir", "") or os.path.expanduser("~"),
-                                       tr("Dibujos DXF (*.dxf);;DWG · Próximamente (*.dwg)"))[0]
+    return QFileDialog.getOpenFileName(view, tr("Abrir DXF o DWG"), getattr(view, "_dxf_dir", "") or os.path.expanduser("~"),
+                                       tr("Dibujos DXF y DWG (*.dxf *.dwg);;DXF (*.dxf);;DWG (*.dwg)"))[0]
 
 
 def _ask_save(view, start: str) -> str:
@@ -154,7 +154,7 @@ class _Reader(QThread):
 
     def run(self):
         try:
-            sk, rep = DX.read(self.path, self.units, progress=self._tick, partial=self.partial)
+            sk, rep = VX.reader(self.path).read(self.path, self.units, progress=self._tick, partial=self.partial)
         except DX.DxfCancelled:
             self.failed.emit("", False)
             return
@@ -165,9 +165,13 @@ class _Reader(QThread):
             self.failed.emit(tr(f"No se pudo leer el archivo: {e.strerror or e}"), False)
             return
         except Exception as e:                      # noqa: BLE001  (un archivo de fuera roto no tumba nada)
-            self.failed.emit(tr(f"El archivo no se entiende como DXF ({type(e).__name__})."), False)
+            self.failed.emit(tr(f"El archivo no se entiende como {_kind(self.path)} ({type(e).__name__})."), False)
             return
         self.finished_ok.emit(sk, rep)
+
+
+def _kind(path: str) -> str:
+    return "DWG" if VX.is_dwg(path) else "DXF"
 
 
 def read(view, path: str, units: str | None = None, partial: bool = False):
@@ -181,7 +185,7 @@ def read(view, path: str, units: str | None = None, partial: bool = False):
         r.run()
         return out.get("sk"), out.get("rep"), out.get("err"), out.get("cap", False)
     dlg = QProgressDialog(tr(f"Leyendo «{name}»…"), tr("Cancelar"), 0, 0, view)
-    dlg.setWindowTitle(tr("Abrir DXF"))
+    dlg.setWindowTitle(tr(f"Abrir {_kind(path)}"))
     dlg.setMinimumDuration(300)
     r = _Reader(path, units, partial)
     out = {}
@@ -204,16 +208,13 @@ def read(view, path: str, units: str | None = None, partial: bool = False):
 # ------------------------------------------------------------------ abrir
 
 def open_dxf(view, path: str | None = None) -> bool:
-    """Abre un DXF como documento nuevo con capas técnicas. True si se abrió."""
+    """Abre un DXF o un DWG como documento nuevo con capas técnicas. True si se abrió."""
     path = path or _ask_open(view)
     if not path:
         return False
-    title = tr("Abrir DXF")
+    title = tr(f"Abrir {_kind(path)}")
     name = os.path.basename(path)
     view._dxf_dir = os.path.dirname(path)
-    if path.lower().endswith(".dwg"):
-        _info(view, title, tr(f"{VX.DWG_SOON}: guarda «{name}» como DXF en tu programa de CAD y ábrelo aquí."))
-        return False
     units = VX.remembered(view.dir, path)
     sk, rep, err, cap = read(view, path, units)
     if cap:
@@ -265,7 +266,7 @@ def open_dxf(view, path: str | None = None) -> bool:
     if panel is not None:
         panel.refresh()
     show(view)
-    view.st_msg.setText(tr(f"DXF abierto: {name}"))
+    view.st_msg.setText(tr(f"{_kind(path)} abierto: {name}"))
     return True
 
 
@@ -291,7 +292,7 @@ def save_dialog(view, include_construction: bool | None = None) -> str:
     if not p:
         return ""
     if p.lower().endswith(".dwg"):
-        _info(view, title, tr(f"{VX.DWG_SOON}: se guarda en DXF."))
+        _info(view, title, tr("En DWG todavía no se guarda: va en DXF, que abren los mismos programas."))
         p = p[:-4] + ".dxf"
     if not p.lower().endswith(".dxf"):
         p += ".dxf"
@@ -324,7 +325,7 @@ class DxfPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 12)
         lay.setSpacing(8)
-        lay.addWidget(_label(tr("Informe del DXF"), "dxTitle"))
+        lay.addWidget(_label(tr("Informe del plano"), "dxTitle"))
         self.report_box = QVBoxLayout()
         self.report_box.setSpacing(8)
         lay.addLayout(self.report_box)
@@ -351,7 +352,7 @@ class DxfPanel(QWidget):
         self.dwg.setEnabled(False)
         sv.addWidget(self.dwg)
         lay.addWidget(self.save_card)
-        self.open_btn = QPushButton(tr("Abrir otro DXF…"))
+        self.open_btn = QPushButton(tr("Abrir otro DXF o DWG…"))
         self.open_btn.setObjectName("dxBtn")
         self.open_btn.clicked.connect(lambda: open_dxf(self.view))
         lay.addWidget(self.open_btn)
@@ -386,7 +387,7 @@ class DxfPanel(QWidget):
         self._clear(self.report_box)
         b = self.blocks()
         if b is None:
-            self.report_box.addWidget(_label(tr("Abre un DXF para ver qué se ha traído y qué no. Lo que dibujes en las "
+            self.report_box.addWidget(_label(tr("Abre un DXF o un DWG para ver qué se ha traído y qué no. Lo que dibujes en las "
                                                 "capas técnicas se guarda aquí abajo."), "dxMuted"))
         else:
             self.report_box.addWidget(_label(b["head"], "dxMuted"))

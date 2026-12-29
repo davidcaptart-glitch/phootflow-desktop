@@ -262,7 +262,7 @@ class VectorDeck(FT.Deck):
         g = QGridLayout(self.tech_box)
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(6)
-        for n, (text, aid) in enumerate((("Abrir DXF…", "file.open_dxf"), ("Guardar DXF…", "file.save_dxf"), ("Volver a capa normal", "tech.make_normal"))):
+        for n, (text, aid) in enumerate((("Abrir DXF o DWG…", "file.open_dxf"), ("Guardar DXF…", "file.save_dxf"), ("Volver a capa normal", "tech.make_normal"))):
             b = QPushButton(tr(text))
             b.clicked.connect(lambda _=False, a=aid: _go(a))
             g.addWidget(b, n // 2, n % 2, 1, 2 if n == 2 else 1)
@@ -817,7 +817,7 @@ QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
         m.addSeparator()
         sub = m.addMenu(tr("Capa técnica"))
         for text, aid in (("Capa técnica nueva", "tech.new_layer"), ("Hacer técnica la capa", "tech.make"), ("Volver a capa normal", "tech.make_normal"),
-                          ("Abrir DXF…", "file.open_dxf"), ("Guardar DXF…", "file.save_dxf")):
+                          ("Abrir DXF o DWG…", "file.open_dxf"), ("Guardar DXF…", "file.save_dxf")):
             add(text, lambda a=aid: _go(a), menu=sub)
         add("Importar SVG o imagen…", lambda: _go("file.import"))
         add("Abrir PDF o Illustrator (AI)…", lambda: _go("file.open_pdf"))

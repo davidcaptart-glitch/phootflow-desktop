@@ -274,9 +274,33 @@ class ViewTest(unittest.TestCase):
         r.run()
         self.assertEqual(got.get("m"), "")
 
-    def test_dwg_is_coming_soon(self):
-        self.assertFalse(VDU.open_dxf(self.v, self.write("a.dwg", b"AC1032")))
-        self.assertIn("Próximamente", self.infos[-1])
+    def test_a_dwg_opens_like_a_dxf(self):
+        from tests.dwg_maker import Dwg
+        d = Dwg(2018)
+        d.line((0.0, 0.0), (100.0, 0.0), "Corte")
+        d.line((100.0, 0.0), (100.0, 50.0))
+        d.text()
+        self.assertTrue(VDU.open_dxf(self.v, self.write("plano.dwg", d.data())))
+        self.assertEqual(self.asked, [])
+        self.assertEqual(sorted(x["name"] for x in VTE.technical_layers(self.v.doc)), ["Capa 0 del DWG", "Corte"])
+        b = self.v.dxf_panel.blocks()
+        self.assertIn(("Líneas", "2"), b["exact"])
+        self.assertIn(("Textos (TEXT)", "1"), b["missing"])
+        self.assertIn("el DWG original", b["untouched"])
+        sk = VX.drawing_sketch(self.v.doc)[0]
+        self.assertAlmostEqual(GE.bbox(sk, True)[2], 100.0, places=9)
+        # sin unidades se pregunta; dañado, con contraseña o cortado se dice y no se abre
+        path = self.v.path
+        self.assertFalse(VDU.open_dxf(self.v, self.write("mal.dwg", d.data()[:900])))
+        self.assertIn("mal.dwg", self.infos[-1])
+        d.locked = 1
+        self.assertFalse(VDU.open_dxf(self.v, self.write("clave.dwg", d.data())))
+        self.assertIn("contraseña", self.infos[-1])
+        self.assertEqual(self.v.path, path)
+        d = Dwg(2010, units=0)
+        d.line((0.0, 0.0), (10.0, 0.0))
+        VDU.open_dxf(self.v, self.write("sin.dwg", d.data()))
+        self.assertEqual(len(self.asked), 1)
 
     def test_many_entities_open_in_reasonable_time(self):
         import time

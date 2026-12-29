@@ -1548,9 +1548,10 @@ class VectorView(QWidget):
 
     def open_dialog(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "Abrir", self.dir,
-                                           "Documentos, PDF, Illustrator, SVG y DXF (*.pfvector *.pdf *.ai *.svg *.dxf);;"
+                                           "Documentos, PDF, Illustrator, SVG, DXF y DWG "
+                                           "(*.pfvector *.pdf *.ai *.svg *.dxf *.dwg);;"
                                            "PhootFlow Vector (*.pfvector);;PDF e Illustrator (*.pdf *.ai);;SVG (*.svg);;"
-                                           "DXF (*.dxf)")
+                                           "DXF y DWG (*.dxf *.dwg)")
         if p:
             self.open_path(p)
 

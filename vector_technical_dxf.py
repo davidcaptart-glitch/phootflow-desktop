@@ -10,7 +10,7 @@ El motor es `sketch2d.dxf` (leer y escribir, unidades, límites); aquí solo lo 
 - **Guardar**: `drawing_sketch(doc)` junta las capas técnicas en un croquis (cada una en su capa del DXF),
   `save_preview` = lo que pasará antes de guardar y `save(doc, ruta)` = `sketch2d.dxf.write`.
 
-DWG: no se lee ni se escribe (Próximamente). Nada de aquí toca el archivo de partida."""
+DWG (D-531): se abre igual que el DXF, con `sketch2d.dwg` (`reader`); escribirlo, todavía no. Nada de aquí toca el archivo de partida."""
 from __future__ import annotations
 
 import json
@@ -35,8 +35,25 @@ SKIP_NAMES = {"MTEXT": "Textos (MTEXT)", "TEXT": "Textos (TEXT)", "HATCH": "Somb
               "3DFACE": "Objeto en 3D", "3DSOLID": "Objeto en 3D", "SOLID": "Relleno (SOLID)", "IMAGE": "Imagen",
               "LEADER": "Flecha de cota (LEADER)", "MLEADER": "Flecha de cota (MLEADER)", "REGION": "Región",
               "INSERT": "Bloque", "Números no válidos": "Números que no valen (vacíos, «nan» o texto)",
-              "SPLINE (solo puntos de paso)": "Curvas libres solo con puntos de paso"}
-DWG_SOON = "DWG · Próximamente"
+              "SPLINE (solo puntos de paso)": "Curvas libres solo con puntos de paso",
+              "ATTRIB": "Textos de bloque (ATTRIB)", "ATTDEF": "Textos de bloque (ATTDEF)",
+              "MULTILEADER": "Flecha de cota (MULTILEADER)", "ACAD_TABLE": "Tabla", "WIPEOUT": "Tapado (WIPEOUT)",
+              "TOLERANCE": "Tolerancia geométrica", "XLINE": "Línea sin fin (XLINE)", "RAY": "Línea sin fin (RAY)",
+              "MLINE": "Línea múltiple (MLINE)", "BODY": "Objeto en 3D", "MESH": "Objeto en 3D",
+              "SURFACE": "Objeto en 3D", "POLYLINE 3D o malla": "Objeto en 3D", "OLE2FRAME": "Objeto de otro programa"}
+DWG_SOON = "Guardar en DWG · Próximamente"
+
+
+def is_dwg(path: str) -> bool:
+    return str(path).lower().endswith(".dwg")
+
+
+def reader(path: str):
+    """Quien lee ese archivo: los dos devuelven lo mismo (croquis e informe) y avisan con `DxfError`."""
+    if is_dwg(path):
+        from sketch2d import dwg
+        return dwg
+    return DX
 
 
 def fmt(v: float, dec: int = 1) -> str:
@@ -137,7 +154,7 @@ def build_document(sk: dict, rep: dict, name: str, tx=None) -> dict:
     tx = tx or _NoHistory()
     pts_used = SM.used_points(sk)
     for L in reversed(layer_names(sk)):              # la primera del DXF, arriba en Capas
-        lid = VTE.new_layer(tx, doc, name=_layer_label(L), origin=origin)
+        lid = VTE.new_layer(tx, doc, name=_layer_label(L, _what(rep)), origin=origin)
         lay = VM.find(doc, lid)[0]
         lay["dxf_layer"] = L
         ents = [VB.inline(sk, e) for e in sk["entities"]
@@ -150,8 +167,12 @@ def build_document(sk: dict, rep: dict, name: str, tx=None) -> dict:
     return doc
 
 
-def _layer_label(L: str) -> str:
-    return L if L and L != "0" else tr("Capa 0 del DXF")
+def _what(rep: dict) -> str:
+    return "DWG" if is_dwg(rep.get("file", "")) else "DXF"
+
+
+def _layer_label(L: str, what: str = "DXF") -> str:
+    return L if L and L != "0" else tr(f"Capa 0 del {what}")
 
 
 class _NoHistory:
@@ -170,7 +191,9 @@ class _NoHistory:
 # ------------------------------------------------------------------ abrir: informe
 
 def is_cut(path: str) -> bool:
-    """True si el DXF no termina en «EOF» (se cortó al copiarlo o descargarlo)."""
+    """True si el DXF no termina en «EOF» (se cortó al copiarlo o descargarlo). Un DWG cortado lo dice su lector."""
+    if is_dwg(path):
+        return False
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -193,7 +216,7 @@ def counts(sk: dict) -> dict:
 
 def report_blocks(sk: dict | None, rep: dict) -> dict:
     """El informe en tres bloques: {"exact": [(qué, cuántos)], "approx": [...], "missing": [...], "head": str,
-    "notes": [...]}. Lo que no se ha traído no se pierde: el DXF original no se toca."""
+    "notes": [...]}. Lo que no se ha traído no se pierde: el archivo original no se toca."""
     c = counts(sk) if sk else {}
     exact = []
     for key, label in (("line", "Líneas"), ("arc", "Arcos (también los de las polilíneas)"), ("circle", "Círculos"),
@@ -226,7 +249,7 @@ def report_blocks(sk: dict | None, rep: dict) -> dict:
                                   tr(f"{nl} capa{'s' if nl != 1 else ''}") if sk else "") if x)
     notes = [n for n in rep.get("notes", []) if "hay que elegirlas" not in n]
     return {"exact": exact, "approx": approx, "missing": missing, "head": head, "notes": notes,
-            "untouched": tr("Lo que no se ha traído no se pierde: el DXF original no se toca.")}
+            "untouched": tr(f"Lo que no se ha traído no se pierde: el {_what(rep)} original no se toca.")}
 
 
 # ------------------------------------------------------------------ guardar
@@ -303,6 +326,6 @@ def save_preview(doc: dict, include_construction: bool = False) -> dict:
 def save(doc: dict, path: str, include_construction: bool = False) -> dict:
     """Guarda las capas técnicas en DXF R12 (mm). Devuelve el informe de `sketch2d.dxf.write`."""
     if path.lower().endswith(".dwg"):
-        raise DX.DxfError(tr("DWG todavía no: guarda en DXF (Próximamente)."))
+        raise DX.DxfError(tr("Guardar en DWG, todavía no: guarda en DXF."))
     sk, _names = drawing_sketch(doc)
     return DX.write(sk, path, chord_mm=CHORD_MM, include_construction=include_construction)
