@@ -327,6 +327,7 @@ class NowPage(QWidget):
         g = QGridLayout(box)
         g.setContentsMargins(12, 10, 12, 10)
         g.setVerticalSpacing(7)
+        self.state_grid = g
         self.state: dict[str, QLabel] = {}
         for i, (k, name) in enumerate((("folder", tr("Carpeta")), ("disk", tr("Disco")), ("wall", tr("Pantalla")), ("more", tr("Avisos")))):
             val = QLabel("")
@@ -583,6 +584,7 @@ class NowPage(QWidget):
             for b, h in self.tall:
                 b.setFixedHeight(44 if low else h)
             self.col.setSpacing(6 if low else 10)
+            self.state_grid.setContentsMargins(12, 10, 52 if low else 12, 10)      # sin sitio debajo, la mascota se queda a su derecha
         QTimer.singleShot(150, self, self._show_photo)
 
     def showEvent(self, e):

@@ -15,10 +15,10 @@ import time
 
 from PySide6.QtCore import (QAbstractListModel, QDate, QModelIndex, QObject, QRect, QRectF, QRunnable, QSize, Qt, QThreadPool, QTime, QTimer,
                             Signal)
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTextCharFormat
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCalendarWidget, QDialog, QDialogButtonBox, QFrame,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPushButton,
-                               QSizePolicy, QStyle, QStyledItemDelegate, QTimeEdit, QVBoxLayout, QWidget)
+                               QSizePolicy, QStyle, QStyledItemDelegate, QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
 import theme as T
@@ -371,6 +371,17 @@ class Bits:
         cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         cal.setMinimumSize(400, 310)
         cal.setStyleSheet("QAbstractItemView, QAbstractItemView::item { padding: 0; }")     # el relleno de las tablas no dejaba sitio a los días
+        weekend = QTextCharFormat()
+        weekend.setForeground(QColor(T.DANGER))                 # el rojo de Qt no se lee de noche
+        for day in (Qt.Saturday, Qt.Sunday):
+            cal.setWeekdayTextFormat(day, weekend)
+        for name, sign, tip in (("prevmonth", "‹", tr("Mes anterior")), ("nextmonth", "›", tr("Mes siguiente"))):
+            b = cal.findChild(QToolButton, "qt_calendar_" + name)      # las flechas de Qt son negras: de noche no se ven
+            if b is not None:
+                b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+                b.setText(sign)
+                b.setToolTip(tip)
+                b.setStyleSheet(f"color: {T.TEXT_STRONG}; font-size: 20px; font-weight: 700;")
         cal.setMinimumDate(QDate.currentDate().addDays(1))
         cal.setMaximumDate(QDate.currentDate().addDays(365))
         cal.setSelectedDate(dt.date.fromtimestamp(at))
