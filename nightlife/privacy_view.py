@@ -212,6 +212,7 @@ class PrivacySection(QObject):
             b.setChecked(k == self.when)
             b.clicked.connect(lambda _=False, k=k: self.set_when(k))
             self.chips.addWidget(b)
+            b.show()                                    # ya, no en la vuelta siguiente: al rehacerlas parpadeaban
         self.chips.addStretch(1)
         ps = self.shown()
         self._tiles(ps)

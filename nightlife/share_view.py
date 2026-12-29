@@ -97,6 +97,7 @@ class People(QWidget):
             w = _Row(r, n, state, color, r["id"] == self.sec.rid, acc)
             w.picked.connect(self.sec.pick)
             self.rows.addWidget(w)
+            w.show()                                    # ya, no en la vuelta siguiente: al rehacerla parpadeaba vacía
         self.b_del.setVisible(any(r["id"] == self.sec.rid and r["kind"] == "other" for r, *_x in items))
 
 
