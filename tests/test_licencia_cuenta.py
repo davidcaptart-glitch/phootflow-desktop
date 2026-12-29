@@ -176,6 +176,7 @@ class LicenciaCuenta(Base):
             LIC._online_account()
         self.assertIn("dos pasos", str(c.exception))
         self.assertNotIn("no está activa", str(c.exception))
+        self.assertEqual(Servidor.pedidos[-1].get("dos_pasos"), 1)   # dice que sabe del código (si no, «actualizar»)
 
     def test_elegir_el_entorno_gratuito(self):
         """D-484/D-485: se elige en el servidor y el token nuevo lo trae; el «no» se dice con su fecha."""

@@ -179,8 +179,10 @@ test("A: tienda y licencias también lo exigen", async () => {
   const t = await pedir(tienda, dt, { accion: "estado" });
   assert.deepEqual([t.status, t.body.error, t.body.paso], [403, "segundo_factor", "codigo"]);
   const dl = { rpc: deps.rpc, usuario: async () => ({ uid: U, sesion: S }) };
-  const l = await pedir(licencias, dl, { accion: "cuenta", huella: "a".repeat(32) });
+  const l = await pedir(licencias, dl, { accion: "cuenta", huella: "a".repeat(32), dos_pasos: 1 });
   assert.deepEqual([l.status, l.body.error], [403, "segundo_factor"]);
+  const v = await pedir(licencias, dl, { accion: "cuenta", huella: "a".repeat(32) });    // un programa antiguo (P1)
+  assert.deepEqual([v.status, v.body.error], [426, "actualizar"]);
 });
 
 // ---------------------------------------------------------------- B: códigos

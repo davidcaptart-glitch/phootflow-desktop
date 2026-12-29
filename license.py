@@ -498,7 +498,7 @@ def _account_request(timeout: float, a, extra: dict | None = None) -> tuple[int,
     import cuenta_phootflow as CP
     from version import __version__
     pedido = {"accion": "cuenta", "huella": fingerprint(), "nombre": machine_name(), "version": __version__,
-              "producto": "escritorio", **(extra or {})}
+              "producto": "escritorio", "dos_pasos": 1, **(extra or {})}   # sabe del código (si no: «actualizar»)
     if fingerprint2():
         pedido["huella2"] = fingerprint2()
     code, body = 0, {}

@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, sign, verify } from "node:crypto";
-import { manejar } from "../servidor_licencias/functions/licencias/logica.ts";
+import { MINIMA_DOS_PASOS, manejar } from "../servidor_licencias/functions/licencias/logica.ts";
 import { manejar as admin } from "../servidor_licencias/functions/admin/logica.ts";
 
 const PG = process.env.PF_PG_CONTENEDOR;
@@ -52,6 +52,17 @@ test("peticiones que no valen y la cuenta sin sesión", async () => {
   const mala = "Bearer " + jwtDe("00000000-0000-4000-8000-000000000000", "00000000-0000-4000-8000-000000000001", "mala");
   assert.equal((await pedir(sinBase, { accion: "cuenta", huella: hex() }, mala)).status, 401);
   assert.equal((await pedir(sinBase, { accion: "cuenta", huella: hex(), producto: "pro" }, mala)).status, 400);
+});
+
+test("P1: con los dos pasos pendientes, un programa antiguo recibe «actualizar», uno nuevo el paso", async () => {
+  const U = "00000000-0000-4000-8000-000000000000", S = "00000000-0000-4000-8000-000000000001";
+  const deps = { ...sinBase, rpc: async (fn) => fn === "identidad.sesion_valida" ? { data: true, error: null }
+    : fn === "identidad.segundo_paso" ? { data: "codigo", error: null } : { data: null, error: null } };
+  const vieja = await pedir(deps, { accion: "cuenta", huella: hex(), producto: "escritorio" }, "Bearer " + jwtDe(U, S));
+  assert.deepEqual(vieja, { status: 426, body: { error: "actualizar", minima: MINIMA_DOS_PASOS } });
+  const nueva = await pedir(deps, { accion: "cuenta", huella: hex(), producto: "escritorio", dos_pasos: 1 },
+    "Bearer " + jwtDe(U, S));
+  assert.deepEqual(nueva, { status: 403, body: { error: "segundo_factor", paso: "codigo" } });
 });
 
 // ------------------------------------------------------------------------------- con la base

@@ -16,6 +16,10 @@
 // limite_equipos (solo con la clave), 426 actualizar, 429 demasiadas, 500 servidor.
 import { type Catalogo, needsUpdate, type Regla, resolve, type Resultado, uso, VERSION_DERECHOS } from "./derechos.ts";
 
+// La primera versión del programa que trae la entrada con el código y `programa_vincular` (la que se publique antes de
+// encender los dos pasos). Se enseña en «Necesitas PhootFlow … o posterior».
+export const MINIMA_DOS_PASOS = "1.02.0";
+
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
 export type Fila = Record<string, unknown>;
@@ -245,7 +249,12 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       {
         const { data, error } = await deps.rpc("identidad.segundo_paso", { uid: u.uid, sesion: u.sesion });
         if (error && !["PGRST202", "42883"].includes(String(error.code))) return json(500, { error: "servidor" });
-        if (!error && data !== "ok") return json(403, { error: "segundo_factor", paso: String(data) });
+        if (!error && data !== "ok") {
+          // Un programa que no sabe de los dos pasos (no manda `dos_pasos`) no saldría del 403 volviendo a entrar:
+          // recibe «actualizar», que todos los programas publicados enseñan con su propio texto (P1).
+          if (body.dos_pasos !== 1) return json(426, { error: "actualizar", minima: MINIMA_DOS_PASOS });
+          return json(403, { error: "segundo_factor", paso: String(data) });
+        }
       }
       const ok = await llamar(deps, "identidad.limite", { clave: "licencias:" + await sha256("cuenta|" + u.uid),
         segundos: 3600, maximo: POR_HORA });
