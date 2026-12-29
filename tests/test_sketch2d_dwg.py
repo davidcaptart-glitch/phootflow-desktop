@@ -11,7 +11,7 @@ from sketch2d import dxf as D
 from sketch2d import geom as GE
 from tests.dwg_maker import Dwg
 
-ALL = (2000, 2004, 2010, 2013, 2018)
+ALL = (2000, 2004, 2007, 2010, 2013, 2018)
 
 
 def of(sk, kind):
@@ -124,9 +124,10 @@ class DwgTest(unittest.TestCase):
         return str(c.exception)
 
     def test_what_is_not_opened_says_what_to_do(self):
-        d = self.sample(2018)
-        d.locked = 1
-        self.assertIn("contraseña", self.bad("password", d.data()))
+        for v in (2004, 2007, 2018):
+            d = self.sample(v)
+            d.locked = 1
+            self.assertIn("contraseña", self.bad("password", d.data()))
         good = self.sample(2018).data()
         for v in (b"AC1009", b"AC1014"):
             self.assertIn("DXF", self.bad("version", v + good[6:]))
@@ -136,6 +137,18 @@ class DwgTest(unittest.TestCase):
         hurt = bytearray(good)
         hurt[0x140] ^= 1
         self.assertIn("suma de control", self.bad("damaged", bytes(hurt)))
+
+    def test_the_two_compressions(self):
+        # 2004: 4 letras, copiar 10 de 4 atrás (se repite), 1 letra y fin
+        self.assertEqual(W._unpack(b"\x01abcd" + bytes([0x21 + 7, 3 << 2 | 1, 0]) + b"z\x11", 99), b"abcd" + b"abcdabcdab" + b"z")
+        # 2007: 8 letras (0 + 8), copiar 4 de 2 atrás y una letra detrás
+        self.assertEqual(W._unpack21(bytes([0]) + b"abcdefgh" + bytes([0x41, 0x01]) + b"z", 99), b"abcdefgh" + b"ghgh" + b"z")
+        # 18 letras: van barajadas
+        src = bytes(range(18))
+        self.assertEqual(sorted(W._unpack21(bytes([10]) + src, 99)), sorted(src))
+        for f, bad in ((W._unpack, b"\x01abcd\x28\xff\xff"), (W._unpack21, b"\0abcdefgh\x4f\xf8z"), (W._unpack, b"\0\0")):
+            with self.assertRaises(W.DwgError):
+                f(bad, 99)
 
     def test_a_damaged_2000_file_says_something_is_missing(self):
         d = self.sample(2000)

@@ -1,5 +1,5 @@
-"""Un DWG mínimo inventado para las pruebas: escribe los mismos campos que lee `sketch2d.dwg`, en 2000 o en
-2004/2010/2013/2018. No sirve para guardar dibujos: PhootFlow no escribe DWG."""
+"""Un DWG mínimo inventado para las pruebas: escribe los mismos campos que lee `sketch2d.dwg`, en 2000, 2004,
+2007, 2010, 2013 o 2018. No sirve para guardar dibujos: PhootFlow no escribe DWG."""
 from __future__ import annotations
 
 import math
@@ -117,7 +117,7 @@ class Dwg:
         return name
 
     def _text(self, d, s, txt):
-        if self.v >= 2010:
+        if self.v >= 2007:
             s.BS(len(txt))
             s.raw(txt.encode("utf-16-le"))
         else:
@@ -136,9 +136,10 @@ class Dwg:
         tail.H(handle, 0)
         tail.BS(0)
         rest = tail.text() + body.text()
-        if self.v >= 2010:
+        if self.v >= 2007:
             t = strings.text() if strings else ""
             rest += t + (format(int.from_bytes(struct.pack("<H", len(t)), "big"), "016b") + "1" if t else "0")
+        if self.v >= 2010:
             data = head.text() + rest
         else:
             size = Out()
@@ -177,8 +178,10 @@ class Dwg:
         d.BS(256)
         d.BD(1.0)
         d.bits(line, 2).bits(0, 2)
+        if self.v >= 2007:
+            d.bits(0, 2).bits(0, 8)
         if self.v >= 2010:
-            d.bits(0, 2).bits(0, 8).bits(0, 3)
+            d.bits(0, 3)
         d.BS(0)
         d.bits(29, 8)
         body(d, s)
@@ -309,7 +312,7 @@ class Dwg:
             d.BS(5)
             d.BS(1)
             d.BD(1.0, value)
-            if self.v >= 2010:
+            if self.v >= 2007:
                 d.B(0, 0, 0)
             d.RD(0.0, 0.0)
             for p in (a, b, at):
@@ -377,8 +380,8 @@ class Dwg:
         bits = o.text() + z.o.text()[:-2]                            # sin las unidades, que van detrás
         o = Out()
         o.BS(self.units)
-        hv = W._SENTINEL_VARS + bytes(4 if self.v < 2010 else 8 if self.v < 2018 else 12) + pack(bits + o.text()) + bytes(8)
-        return self._r15(body, table, hv) if self.v == 2000 else self._r18(body, table, hv)
+        hv = W._SENTINEL_VARS + bytes(4 if self.v < 2007 else 8 if self.v < 2018 else 12) + pack(bits + o.text()) + bytes(8)
+        return {2000: self._r15, 2007: self._r21}.get(self.v, self._r18)(body, table, hv)
 
     def _r15(self, body, table, hv):
         out = bytearray(b"AC1015".ljust(0x15, b"\0"))
@@ -431,6 +434,43 @@ class Dwg:
         out[0x0B] = 6
         struct.pack_into("<I", out, 0x18, self.locked)
         out[0x80:0xEC] = bytes(a ^ b for a, b in zip(head, W._mask()))
+        return bytes(out)
+
+    def _r21(self, body, table, hv):
+        """Sin comprimir y con la paridad a cero: el lector comprueba la suma, no corrige."""
+        out, pages, info = bytearray(0x480), [], b""
+
+        def coded(b, k):
+            n = -(-len(b) // k)
+            b = b.ljust(n * k, b"\0")
+            q = bytearray(n * 255)
+            for i in range(n):
+                q[i:n * k:n] = b[i * k:(i + 1) * k]
+            return bytes(q).ljust((n * 255 + 31) // 32 * 32, b"\0")
+
+        def put(blob):
+            pages.append((len(blob), len(pages) + 1))
+            out.extend(blob)
+        pad = lambda b: b + bytes(-len(b) % 8)
+        for name, data in (("AcDb:AcDbObjects", bytes(body)), ("AcDb:Handles", table), ("AcDb:Header", hv)):
+            rows = b""
+            for i in range(0, len(data), 0x800):
+                c = data[i:i + 0x800]
+                rows += struct.pack("<7Q", i, len(c), len(pages) + 1, len(c), len(c), W._check21(c), 0)
+                put(coded(pad(c), 251))
+            nm = (name + "\0").encode("utf-16-le")
+            info += struct.pack("<8Q", len(data), 0x800, self.locked, 0, len(nm), 0, 4, len(rows) // 56) + nm + rows
+        put(coded(pad(info), 239))
+        where = len(out) - 0x480
+        rows = b"".join(struct.pack("<qq", *p) for p in pages)
+        out.extend(coded(pad(rows), 239))
+        h = [0] * 34
+        h[7], h[10], h[11], h[3] = where, len(rows), len(rows), 1
+        h[24], h[22], h[25], h[27] = len(pages), len(info), len(info), 1
+        head = struct.pack("<3Q2i34Q", 0, 0, 0, -0x110, 0, *h)
+        out[0x80:0x80 + 765] = coded(head.ljust(717, b"\0"), 239)[:765]
+        out[:6] = CODE[self.v]
+        struct.pack_into("<I", out, 0x18, self.locked)
         return bytes(out)
 
     locked = 0

@@ -1,11 +1,11 @@
-"""DWG → croquis, lector propio y de solo lectura, sin Qt ni librerías (D-531; plan aprobado, tandas 1 y 2).
+"""DWG → croquis, lector propio y de solo lectura, sin Qt ni librerías (D-531; plan aprobado, tandas 1 a 3).
 
 Hecho con el manual público de la Open Design Alliance (5.4.1) y dibujos de licencia libre; nada de código ni
 programas de otros. Saca del archivo **las mismas fichas** que `dxf` de un DXF y de ahí en adelante es la misma pieza
 (`dxf.build`, `dxf.with_units`): unidades —si faltan, se preguntan—, capas, bloques, cotas, límites e informe.
 
 `read(ruta)` → `(croquis, informe)`, como `dxf.read`. Se lee el espacio modelo; lo del papel (las presentaciones) se
-cuenta en las notas. Versiones: AutoCAD 2000, 2004, 2010, 2013 y 2018 (`VERSIONS`). Con contraseña, dañado, cortado
+cuenta en las notas. Versiones: AutoCAD 2000, 2004, 2007, 2010, 2013 y 2018 (`VERSIONS`). Con contraseña, dañado, cortado
 o de otra versión: `DwgError` con lo que se puede hacer. La suma de control de cada página se comprueba.
 
 Capas de lectura: `_sections` (contenedor: páginas comprimidas) → `_objects` (mapa de objetos) → `Bits` (campos por
@@ -20,7 +20,7 @@ import zlib
 
 from . import dxf as D
 
-VERSIONS = {b"AC1015": 2000, b"AC1018": 2004, b"AC1024": 2010, b"AC1027": 2013, b"AC1032": 2018}
+VERSIONS = {b"AC1015": 2000, b"AC1018": 2004, b"AC1021": 2007, b"AC1024": 2010, b"AC1027": 2013, b"AC1032": 2018}
 MAX_BYTES = D.MAX_BYTES
 MAX_DATA = 512 * 1024 * 1024       # descomprimido, en total
 MAX_OBJECTS = 2_000_000
@@ -271,6 +271,132 @@ def _unpack(src: bytes, limit: int) -> bytes:
     return bytes(out)
 
 
+def _blocks(b: bytes, n: int, k: int, mixed: bool) -> bytes:
+    """Los datos de n bloques de 255 bytes, con k de datos cada uno, sin su paridad: alternados byte a byte o seguidos."""
+    return b"".join(b[i::n][:k] for i in range(n)) if mixed else b[:n * k]
+
+
+def _order(n: int, *parts) -> tuple[int, ...]:
+    out = []
+    for size, at in parts:                                          # los trozos de 2, 3 y 16 también van al revés
+        out += [*range(at + 8, at + 16), *range(at, at + 8)] if size == 16 else \
+            range(at + size - 1, at - 1, -1) if size in (2, 3) else range(at, at + size)
+    return tuple(out)
+
+
+# en 2007 cada tanda de literales va barajada según su largo (de 1 a 32)
+_ORDER = {n: _order(n, *p) for n, p in {
+    1: ((1, 0),), 2: ((1, 1), (1, 0)), 3: ((1, 2), (1, 1), (1, 0)), 4: ((4, 0),), 5: ((1, 4), (4, 0)),
+    6: ((1, 5), (4, 1), (1, 0)), 7: ((2, 5), (4, 1), (1, 0)), 8: ((8, 0),), 9: ((1, 8), (8, 0)),
+    10: ((1, 9), (8, 1), (1, 0)), 11: ((2, 9), (8, 1), (1, 0)), 12: ((4, 8), (8, 0)), 13: ((1, 12), (4, 8), (8, 0)),
+    14: ((1, 13), (4, 9), (8, 1), (1, 0)), 15: ((2, 13), (4, 9), (8, 1), (1, 0)), 16: ((8, 8), (8, 0)),
+    17: ((8, 9), (1, 8), (8, 0)), 18: ((1, 17), (16, 1), (1, 0)), 19: ((3, 16), (16, 0)), 20: ((4, 16), (16, 0)),
+    21: ((1, 20), (4, 16), (16, 0)), 22: ((2, 20), (4, 16), (16, 0)), 23: ((3, 20), (4, 16), (16, 0)),
+    24: ((8, 16), (16, 0)), 25: ((8, 17), (1, 16), (16, 0)), 26: ((1, 25), (8, 17), (1, 16), (16, 0)),
+    27: ((2, 25), (8, 17), (1, 16), (16, 0)), 28: ((4, 24), (8, 16), (16, 0)),
+    29: ((1, 28), (4, 24), (8, 16), (16, 0)), 30: ((2, 28), (4, 24), (8, 16), (16, 0)),
+    31: ((1, 30), (4, 26), (8, 18), (16, 2), (2, 0)), 32: ((16, 16), (16, 0))}.items()}
+
+
+def _unpack21(src: bytes, limit: int) -> bytes:
+    """La compresión de 2007."""
+    out, n = bytearray(), len(src)
+    try:
+        op, i, lit = src[0], 1, 0
+        if op >> 4 == 2:
+            lit = src[3] & 7
+            i = 4
+        while i < n:
+            if not lit:
+                lit = op + 8
+                if lit == 0x17:
+                    k = src[i]
+                    i += 1
+                    lit += k
+                    if k == 0xFF:
+                        while True:
+                            k = src[i] | src[i + 1] << 8
+                            i += 2
+                            lit += k
+                            if k != 0xFFFF:
+                                break
+            if i + lit > n or len(out) + lit > limit:
+                raise _broken("página")
+            for at in range(i, i + lit, 32):
+                m = min(32, i + lit - at)
+                out += bytes([src[at + j] for j in _ORDER[m]])
+            i += lit
+            lit = 0
+            if i >= n:
+                break
+            op = src[i]
+            i += 1
+            while True:
+                kind = op >> 4
+                if kind == 0:
+                    size, off = (op & 15) + 0x13, src[i]
+                    op = src[i + 1]
+                    i += 2
+                    size += op >> 3 & 0x10
+                    off += ((op & 0x78) << 5) + 1
+                elif kind == 1:
+                    size, off = (op & 15) + 3, src[i]
+                    op = src[i + 1]
+                    i += 2
+                    off += ((op & 0xF8) << 5) + 1
+                elif kind == 2:
+                    off = src[i] | src[i + 1] << 8
+                    i += 2
+                    size = op & 7
+                    if op & 8:
+                        off += 1
+                        size += src[i] << 3
+                        op = src[i + 1]
+                        i += 2
+                        size += ((op & 0xF8) << 8) + 0x100
+                    else:
+                        op = src[i]
+                        i += 1
+                        size += op & 0xF8
+                else:
+                    size, off = kind, op & 15
+                    op = src[i]
+                    i += 1
+                    off += ((op & 0xF8) << 1) + 1
+                at = len(out) - off
+                if at < 0 or len(out) + size > limit:
+                    raise _broken("página")
+                if size <= off:
+                    out += out[at:at + size]
+                else:
+                    piece = bytes(out[at:])
+                    out += (piece * (size // len(piece) + 1))[:size]
+                lit = op & 7
+                if lit or i >= n:
+                    break
+                op = src[i]
+                i += 1
+                if op >> 4 == 0:
+                    break
+                if op >> 4 == 15:
+                    op &= 15
+    except IndexError:
+        raise _broken("página cortada") from None
+    return bytes(out)
+
+
+def _check21(b: bytes) -> int:
+    """La suma de cada página de 2007: la de siempre, con los bytes de cada ocho en otro orden y otro arranque."""
+    n = len(b) & ~7
+    q = bytearray(b)
+    for k, j in enumerate((6, 7, 4, 5, 2, 3, 0, 1)):
+        q[k:n:8] = b[j:n:8]
+    m, tail = len(b) - n, b[n:]
+    order = {4: (2, 3, 0, 1), 5: (2, 3, 0, 1, 4), 6: (2, 3, 0, 1, 4, 5), 7: (2, 3, 0, 1, 4, 5, 6)}.get(m, range(m))
+    q[n:] = bytes(tail[j] for j in order)
+    return zlib.adler32(q, (len(b) * 0x343FD + 0x269EC3) & 0xFFFFFFFF)
+
+
 class _File:
     """Las secciones que hacen falta, ya enteras."""
 
@@ -280,9 +406,6 @@ class _File:
         if raw[:2] != b"AC" or not raw[2:6].isdigit():
             raise DwgError("damaged", "No es un DWG de AutoCAD")
         if not self.version:
-            if raw[:6] == b"AC1021":
-                raise DwgError("version", "Este DWG es del formato de AutoCAD 2007, que PhootFlow aún no lee. "
-                                          "Guárdalo como DWG 2010 o posterior, o como DXF")
             if int(raw[2:6]) < 1015:
                 raise DwgError("version", "Este DWG es de una versión anterior a AutoCAD 2000. Guárdalo como DWG 2010 "
                                           "o posterior, o como DXF")
@@ -293,8 +416,8 @@ class _File:
         self.maint = raw[0x0B]
         self.objects = self.handles = self.vars = self.classes = b""
         try:
-            self._r15() if self.version == 2000 else self._r18()
-        except (struct.error, IndexError, EOFError):
+            {2000: self._r15, 2007: self._r21}.get(self.version, self._r18)()
+        except (struct.error, IndexError, EOFError, OverflowError):
             raise _broken("cabecera") from None
 
     # AutoCAD 2000: las secciones van seguidas, sin comprimir
@@ -364,6 +487,69 @@ class _File:
             i += 16 * npages
         if not self.objects or not self.handles:
             raise _broken("sin dibujo")
+
+    def _r21(self):
+        """AutoCAD 2007: páginas con código de corrección de errores (aquí solo se quita: los datos van tal cual) y
+        otra compresión. Cada página se comprueba con su suma."""
+        raw = self.raw
+        if struct.unpack_from("<I", raw, 0x18)[0] & 3:
+            raise self._locked()
+        head = _blocks(self._cut(0x80, 3 * 255), 3, 239, True)
+        size = struct.unpack_from("<i", head, 0x18)[0]
+        if not -0x110 <= size <= len(head) - 0x20:
+            raise _broken("cabecera")
+        body = head[0x20:0x20 + abs(size)]
+        h = struct.unpack("<34Q", (_unpack21(body, 0x110) if size > 0 else body).ljust(0x110, b"\0")[:0x110])
+        table = self._sys21(0x480 + h[7], h[10], h[11], h[3])
+        pages, at = {}, 0x480
+        for i in range(0, len(table) - 15, 16):
+            n, num = struct.unpack_from("<qq", table, i)
+            if n < 0:
+                raise _broken("páginas")
+            pages[abs(num)] = (at, n)
+            at += n
+        if h[24] not in pages:
+            raise _broken("páginas")
+        info = self._sys21(pages[h[24]][0], h[22], h[25], h[27])
+        want = {"AcDb:AcDbObjects": "objects", "AcDb:Handles": "handles", "AcDb:Header": "vars",
+                "AcDb:Classes": "classes"}
+        i = total = 0
+        while i + 64 <= len(info):
+            size, psize, enc, _, nlen, _, coding, count = struct.unpack_from("<8Q", info, i)
+            i += 64
+            if nlen > 1000 or count > len(info):
+                raise _broken("secciones")
+            name = info[i:i + nlen].decode("utf-16-le", "replace").split("\0")[0]
+            i += nlen
+            if name in want:
+                if enc == 1:
+                    raise self._locked()
+                total += size
+                if total > MAX_DATA:
+                    raise DwgError("big", "El DWG es demasiado grande para abrirlo aquí")
+                data = bytearray(size)
+                for k in range(count):
+                    start, _, num, full, comp, check, _ = struct.unpack_from("<7Q", info, i + 56 * k)
+                    if num not in pages or start >= size or full > 1 << 24 or comp > 1 << 24:
+                        raise _broken("páginas")
+                    n = max(1, -(-(comp + 7 & ~7) // 251))
+                    page = _blocks(self._cut(pages[num][0], n * 255), n, 251, coding == 4)[:comp]
+                    if comp < full:
+                        page = _unpack21(page, full)
+                    if len(page) != full or _check21(page) != check & 0xFFFFFFFF:
+                        raise _broken("suma de control")
+                    data[start:start + full] = page[:size - start]
+                setattr(self, want[name], bytes(data))
+            i += 56 * count
+        if not self.objects or not self.handles:
+            raise _broken("sin dibujo")
+
+    def _sys21(self, at: int, comp: int, full: int, times: int) -> bytes:
+        if not (0 < comp <= 1 << 26 and 0 < full <= 1 << 26 and 0 < times <= 1 << 16):
+            raise _broken("páginas")
+        n = -(-(comp + 7 & ~7) * times // 239)
+        data = _blocks(self._cut(at, n * 255), n, 239, True)[:comp]
+        return _unpack21(data, full) if comp < full else data
 
     @staticmethod
     def _locked():
@@ -461,7 +647,7 @@ class _Drawing:
             at = 20 + (4 if v >= 2018 or v >= 2010 and self.f.maint > 3 else 0)
             r = Bits(b, at * 8, min((at + size) * 8, len(b) * 8))
             text = r
-            if v >= 2010:
+            if v >= 2007:
                 bits = r.RL()
                 r.end = at * 8 + bits
                 text = _strings(b, r.end) or Bits(b, 0, 0)
@@ -484,7 +670,7 @@ class _Drawing:
 
     def _text(self, r: Bits) -> str:
         n = r.BS() & 0xFFFF
-        if self.v >= 2010:
+        if self.v >= 2007:
             return r.raw(n * 2).decode("utf-16-le", "replace").rstrip("\0")
         return r.raw(n).decode("cp1252", "replace").rstrip("\0")
 
@@ -524,7 +710,7 @@ class _Drawing:
             d.H()
             d.skip((n & 0xFFFF) * 8)
         o.d, o.s = d, d
-        if v >= 2010:
+        if v >= 2007:
             o.s = _strings(d.b, split) or Bits(b"")
         return o
 
@@ -562,9 +748,10 @@ class _Drawing:
         d.BD()
         line, plot = d.u(2), d.u(2)
         extra = (line == 3) + (plot == 3)                          # referencias que irán detrás de la de la capa
-        if v >= 2010:
+        if v >= 2007:
             extra += d.u(2) == 3
             d.RC()
+        if v >= 2010:
             extra += d.B() + d.B() + d.B()
         d.BS()
         d.RC()
@@ -832,7 +1019,7 @@ class _Drawing:
             d.BD()
         d.BS(), d.BS(), d.BD()
         t += [(70, DIMS[o.type]), (42, d.BD())]
-        if self.v >= 2010:
+        if self.v >= 2007:
             d.B(), d.B(), d.B()
         d.RD2()
         pt(11, mid)
@@ -867,7 +1054,7 @@ class _Drawing:
     def _walk(self, r: Bits) -> int:
         """Pasa por las variables de la cabecera, en su orden, hasta `$INSUNITS`."""
         v = self.v
-        inline = v < 2010                                           # textos y referencias, mezclados con los datos
+        inline = v < 2007                                           # textos y referencias, mezclados con los datos
 
         def go(spec: str):
             for part in spec.split():
@@ -890,7 +1077,7 @@ class _Drawing:
                                         self._text(r)
                     else:
                         getattr(r, op)()
-        new, x04, x10 = v >= 2010, v >= 2004, v >= 2010
+        new, x04, x10 = v >= 2007, v >= 2004, v >= 2010
         go("BD*3 T*4 BL*2")
         if not x04:
             go("H")
