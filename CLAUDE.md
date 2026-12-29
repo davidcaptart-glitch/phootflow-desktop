@@ -135,6 +135,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   de caras). La vista ocupa el sitio de `m._ev_page` (`open_pick`; `events.session.pick_exact`); las caras se leen en
   `FaceReader` y viven en memoria; exportar = `Worker("people")` y copia a `Entregas/<nombre>/`. Sesión dibujada en
   `tests/pick_session.py`; capturas: `python tools/captura_entregame.py <carpeta>`. Pruebas en `tests/test_events_pick*.py`.
+- `events_adelanto.py` (sin Qt) + `events_adelanto_ui.py` — **«Adelanto»** de Events (D-405, D-408): 24 fotos hoy mismo (20/30) sobre
+  `events_pick`. No cuentan como entregadas: se revelan en `<salida>/.phootflow/adelanto` con su propio `exportadas.json` y quedan en
+  `<salida>/Adelanto/`; enlace = galería propia (`module_share.publish("events", …)`, ref `#adelanto`). `check` (en un hilo) deja fuera a
+  quien no se puede publicar. `EPK.open_pick(m, adelanto=True)`; en `m.pick_view` hay una vista u otra. Pruebas en
+  `tests/test_events_adelanto.py`; capturas: `python tools/captura_adelanto.py <carpeta> [marco]`.
 - `styles.py` — presets por tipo de evento, `detect_scene()` heurístico, `apply_color()` y aprendizaje:
   `learn_style()` (parejas original↔edición, curva L por CDF + color) y `learn_from_finals()` (solo acabadas:
   distribución objetivo). Estilos en `%APPDATA%\PhootFlow\estilos\*.json`.

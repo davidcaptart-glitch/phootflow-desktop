@@ -926,24 +926,33 @@ def scroll(w: QWidget, width: int = 0) -> QScrollArea:
 
 
 # ------------------------------------------------------------------ enganche en Events
-def view_of(m) -> PickBase:
-    v = getattr(m, "pick_view", None)
+def view_of(m, adelanto: bool = False) -> PickBase:
+    """La vista de «Entrégame» o la de «Adelanto»: cada una vive aparte y la que se usa es `m.pick_view`."""
+    views = m.__dict__.setdefault("_pick_views", {})
+    if not views:
+        m.src.textChanged.connect(lambda _t: close_pick(m))       # otra carpeta: la propuesta era de la de antes
+    v = views.get(adelanto)
     if v is None:
-        from events_pick_pages import PickView
-        v = m.pick_view = PickView(m)
+        if adelanto:
+            from events_adelanto_ui import AdelantoView as View
+        else:
+            from events_pick_pages import PickView as View
+        v = views[adelanto] = View(m)
         m._ev_root.addWidget(v, 1)
         v.hide()
-        m.src.textChanged.connect(lambda _t: close_pick(m))       # otra carpeta: la propuesta era de la de antes
+    if getattr(m, "pick_view", None) is not v:
+        close_pick(m)
+        m.pick_view = v
     return v
 
 
-def open_pick(m) -> bool:
-    """«Entrégame N»: la vista ocupa la zona de trabajo de Events. Sin sesión analizada, lo dice."""
+def open_pick(m, adelanto: bool = False) -> bool:
+    """«Entrégame N» (o «Adelanto»): la vista ocupa la zona de trabajo de Events. Sin sesión analizada, lo dice."""
     if m._working():
         m.status.setText("Espera a que termine lo que está haciendo.")
         toast(m, "Espera a que termine lo que está haciendo")
         return False
-    v = view_of(m)
+    v = view_of(m, adelanto)
     if v.isVisibleTo(m) and v.pick is not None:
         return True
     if not v.start():

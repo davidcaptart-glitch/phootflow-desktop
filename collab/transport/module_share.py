@@ -31,7 +31,8 @@ import temporales
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
            "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "portrait": "Portrait Studio",
            "celebration": "Celebration Studio", "nightlife": "Nightlife Studio",
-           "realestate": "Real Estate Studio", "jewelry": "Joyería"}
+           "realestate": "Real Estate Studio", "jewelry": "Joyería",
+           "events": "Events"}                     # el adelanto (events_adelanto); la entrega va por `transport.events`
 ROOT = "PhootFlow · Compartido"
 RETIRED = "PhootFlow · retirado de lo compartido"
 EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "

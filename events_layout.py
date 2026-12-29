@@ -947,7 +947,10 @@ def _build_export(m) -> None:
     m.ev_ex_drive = _row("Todo el recorrido a Drive", FLOW_C, "", False, "evExRow")
     m.ev_ex_drive.setToolTip("Exporta la sesión y la sube a Google Drive con su enlace (⚙ › Nube)")
     m.ev_ex_drive.clicked.connect(lambda: export_drive(m))
-    for b in (m.ev_ex_session, m.ev_ex_print, m.ev_ex_drive):
+    m.ev_ex_adelanto = _row("Adelanto…", ACCENT, "", False, "evExRow")
+    m.ev_ex_adelanto.setToolTip("Unas pocas fotos, hoy mismo, mientras preparas el resto")
+    m.ev_ex_adelanto.clicked.connect(lambda: open_adelanto(m))
+    for b in (m.ev_ex_session, m.ev_ex_adelanto, m.ev_ex_print, m.ev_ex_drive):
         rows.addWidget(b)
 
 
@@ -962,6 +965,12 @@ def export_session(m) -> None:
     import free_export_ui as FEU
     if not m.worker and m.photos and FEU.ask(m, "events"):   # versión gratuita (D-274): qué sale limitado, una vez
         m.start_export()
+
+
+def open_adelanto(m) -> bool:
+    """«Adelanto» (events_adelanto): 24 fotos hoy mismo. No cuentan como entregadas."""
+    import events_pick_ui as EPK
+    return EPK.open_pick(m, adelanto=True)
 
 
 def export_print(m) -> None:
@@ -1001,6 +1010,7 @@ def refresh_export(m) -> None:
         m._ev_print_doc = best[1]
     m.ev_ex_print.setVisible(bool(best))
     m.ev_ex_drive.setEnabled(kept > 0 and not m.worker)
+    m.ev_ex_adelanto.setEnabled(kept > 0 and not m.worker)
     m.ev_export.setVisible(bool(m.photos) and m.ev_center.isVisible() and getattr(m, "mc", None) is None)     # en el marco, tarea
     place_overlays(m)
 

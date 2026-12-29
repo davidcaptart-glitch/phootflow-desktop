@@ -49,3 +49,19 @@ programa y no solo una guía. Primero, propuesta corta.
 ## Derechos
 
 Nada copiado de los reels ni de las plantillas estudiadas: solo la técnica. Fichas y capturas no van al repositorio.
+
+## C5 · Adelanto, hecho (29/12/2026)
+
+`events_adelanto.py` (sin Qt) y `events_adelanto_ui.py`, sobre `events_pick` («Entrégame») y `export_state`. Se abre desde
+«Exportar lo que ves», el menú Sesión, Ctrl+K y, en el marco nuevo, Entregar › Adelanto. 24 fotos, 20 y 30 a un clic.
+
+- **No cuentan como entregadas**: se revelan en `<salida>/.phootflow/adelanto`, con su propio registro, y quedan en
+  `<salida>/Adelanto/`. Lo que ya no va pasa a «Retiradas».
+- **Quien ha dicho que no, no entra** (`module_share.plan`, al proponer y otra vez al subir). Si los permisos no se pueden leer, no
+  hay enlace. De quien no ha contestado se avisa: solo se sabe si la carpeta está en un proyecto de CELEBRATION.
+- **Con enlace, también en la carpeta**: así hay copia aunque el enlace caduque. 30 días de fábrica; repetirlo usa el mismo enlace.
+- La marca es el perfil `basic` de `protection`, con «Tu nombre» de Ajustes, apagada de fábrica.
+- Se revelan los dos tamaños a la vez: cambiar de tamaño no vuelve a editar, y una foto de menos de 2048 px también sale.
+
+Pruebas: `tests/test_events_adelanto.py`. Capturas: `python tools/captura_adelanto.py <carpeta> [marco]`. Sin probar: un Drive de
+verdad.

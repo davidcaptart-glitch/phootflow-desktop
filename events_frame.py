@@ -36,6 +36,7 @@ TASKS = [("folder", "Abrir carpeta", "Elegir la carpeta de la sesión", (), ""),
          ("ai", "Mejorar", "Mejorar con IA: enfoca, limpia, restaura caras y aclara esta foto", (), ""),
          ("presets", "Presets", "Elegir cómo se ven las fotos de la sesión", (), ""),
          ("pick", "Entrégame", "Dices cuántas fotos quieres entregar y te propongo cuáles", (), ""),
+         ("adelanto", "Adelanto", "Unas pocas fotos, hoy mismo, mientras preparas el resto", (), ""),
          ("export", "Exportar", "Exporta las aprobadas como está configurada la sesión (Ctrl+E)", ("8888 fotos",), ""),
          ("drive", "A Drive", "Exporta la sesión y la sube a Google Drive con su enlace", (), ""),
          ("out", "Carpeta", "Abrir la carpeta de salida", (), ""), None,
@@ -51,7 +52,7 @@ class EventsDeck(FT.Deck):
     specs = TASKS
     parts = (("review", "Revisar", ("loupe", "grid", "compare", "review", "approve", "discard")),
              ("adjust", "Ajustar", ("photo", "crop", "level", "bw", "ai", "presets")),
-             ("deliver", "Entregar", ("pick", "export", "drive", "out")))
+             ("deliver", "Entregar", ("pick", "adelanto", "export", "drive", "out")))
     overflow = ("out", "drive", "compare", "presets", "ai", "review", "grid", "bw", "level")
 
     # ------------------------------------------------------------ montar
@@ -143,8 +144,9 @@ class EventsDeck(FT.Deck):
         self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
 
     def drop_steps(self) -> None:
+        pages = getattr(self.view, "_pick_views", {}).values()
         for b, x in self.step_of:
-            if shiboken6.isValid(b):
+            if shiboken6.isValid(b) and any(p.foot.indexOf(b) >= 0 for p in pages):       # los del paso de antes ya están retirados
                 b.show()
             x.hide()
             x.deleteLater()
@@ -547,7 +549,7 @@ class EventsDeck(FT.Deck):
             self._pop(menu, b)
         else:
             {"folder": lambda: self.fc.shell.open_folder(), "analyze": m.b_an.click, "auto": m.b_auto.click, "progress": m.show_progress, "cancel": m.do_cancel,
-             "review": m.b_rev.click, "presets": lambda: EVL.open_presets(m), "pick": m.ev_pick.click, "export": lambda: EVL.export_session(m),
+             "review": m.b_rev.click, "presets": lambda: EVL.open_presets(m), "pick": m.ev_pick.click, "adelanto": lambda: EVL.open_adelanto(m), "export": lambda: EVL.export_session(m),
              "drive": lambda: EVL.export_drive(m), "out": m.b_open.click}[key]()
         self.sync()
 

@@ -193,6 +193,33 @@ las enseña de mejor a peor y marcas las que aceptes.
 ## 5. Aceptar
 **Aceptar** guarda la entrega con su nombre y, si quieres, exporta solo esas a la carpeta **Entregas**, junto a las
 editadas. No se borra ni se marca nada, y puedes hacer **Otra selección aparte**, por ejemplo 20 para el club."""),
+    dict(id="events-adelanto", title="Un adelanto hoy mismo: 24 fotos mientras preparas el resto",
+         envs=["events"], categories=["fotografia.eventos"], level="inicial", minutes=4,
+         techniques=["selección", "entrega"], programs=["Lightroom", "Pic-Time"],
+         actions=["events.session.adelanto", "events.session.export"],
+         summary="PhootFlow te propone 24 fotos variadas, edita solo esas y te las deja en una carpeta o en un enlace. "
+                 "El resto de la sesión sigue igual.",
+         result="Un puñado de fotos editadas para mandar hoy, sin que cuenten como entregadas.",
+         body_md="""## Antes de empezar
+La sesión tiene que estar **analizada**. No hace falta haberla revisado entera.
+
+## 1. Elegir
+Pulsa **Adelanto…** en «Exportar lo que ves», en el menú Sesión o en Ctrl+K. Salen 24 fotos por momentos: nítidas, con los
+ojos abiertos y sin repetidas. Arriba puedes pasar a 20 o a 30. Toca una y a la derecha tienes otras buenas de ese mismo
+momento: toca la que quieras poner. Con **X** entra otra, con **F** la fijas y con Ctrl+Z deshaces.
+
+Las fotos de alguien que ha dicho que no se publiquen **no entran**, ni se ofrecen para cambiar.
+
+## 2. Entregar
+Elige el tamaño (**Para móvil y redes** o **Entero**) y, si quieres, **Marca pequeña** con tu nombre en una esquina. Luego,
+**En una carpeta** o **Con un enlace**: el enlace se crea en tu Google Drive, caduca a los 30 días si no lo cambias y lleva
+solo esas fotos. PhootFlow no se lo manda a nadie: copia el mensaje con el enlace y lo mandas tú.
+
+Si hay personas que aún no han contestado si se las puede publicar, te lo dice, con **Ver cuáles** y **Cambiarlas**.
+
+## Bueno saber
+- Las del adelanto **no cuentan como entregadas**: cuando exportes la sesión, saldrán con las demás.
+- Si cambias alguna y lo repites, el enlace es el mismo. La que quitas pasa a **Retiradas**, no se borra."""),
     dict(id="events-ajustes-guardados", title="Guardar tus ajustes de sesión como perfil",
          envs=["events"], categories=["fotografia.eventos"], level="inicial", minutes=4,
          techniques=["presets", "flujo de trabajo"],

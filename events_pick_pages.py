@@ -863,23 +863,25 @@ class PickView(PickBase):
         if m._working():
             self.export_note = "Hay otro trabajo en marcha. Exporta esta entrega cuando termine, en «Entregas guardadas»."
             return False
-        import review
-        A = __import__("events_layout")._app_module(m)
         photos = [self.photos[k] for k in it["keys"] if k in self.photos]
-        m.save()
-        st = m.settings()
-        w = A.Worker("people", photos, st, self.folder, self.out, None)
-        w.overrides = review.pending_studio_paths(self.folder)
-        w.people_folders = {}
         self._exporting = True
         self.export_note = f"Exportando las {fmt(len(photos))}…"
-        w.finished.connect(lambda w=w: self._exported(w, it, photos))
-        m.run(w)
-        pp = m.prog_panel
-        if pp is not None:
-            pp.setWindowTitle(f"Exportando «{it['name']}»")
-            pp.head.setText(f"Exportando «{it['name']}»")
+        self.reveal(photos, m.settings(), self.out, f"Exportando «{it['name']}»", lambda w: self._exported(w, it, photos))
         return True
+
+    def reveal(self, photos: list, st, out: str, head: str, then) -> None:
+        """El revelado de siempre, solo de esas fotos y en `out`. `then(worker)` al acabar."""
+        import review
+        m = self.m
+        m.save()
+        w = __import__("events_layout")._app_module(m).Worker("people", photos, st, self.folder, out, None)
+        w.overrides = review.pending_studio_paths(self.folder)
+        w.people_folders = {}
+        w.finished.connect(lambda w=w: then(w))
+        m.run(w)
+        if m.prog_panel is not None:
+            m.prog_panel.setWindowTitle(head)
+            m.prog_panel.head.setText(head)
 
     def export_now(self) -> None:
         """«Exportar ahora», desde la página final."""

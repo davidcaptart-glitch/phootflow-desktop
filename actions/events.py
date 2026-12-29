@@ -23,6 +23,8 @@ ACTIONS = [
     _a("session.export", "Exportar", effect="disk", icon="export", keywords="guardar jpg editar entrega"),
     _a("session.pick_exact", "Entrégame 120…", effect="document", icon="check",
        keywords="entregar numero exacto elegir seleccion cuantas fotos por persona equipo momento justas"),
+    _a("session.adelanto", "Adelanto: unas pocas fotos hoy…", effect="document", icon="send",
+       keywords="adelanto avance sneak peek preview redes hoy mismo 24 fotos enlace cliente"),
     _a("session.process_all", "Procesar todo", effect="disk", icon="zap", keywords="automatico desatendido"),
     _a("session.setup", "¿Cómo editar esta sesión?", ("Ctrl+Shift+E",), kind="panel", icon="wand",
        keywords="panel tipo recorte retrato ojeras mejorar ia desenfoque bokeh lut color camara blanco negro "

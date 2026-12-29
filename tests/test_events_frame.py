@@ -32,6 +32,14 @@ def tree(m) -> dict:
     return out
 
 
+def wait_page(v, page: str) -> bool:
+    for _ in range(200):
+        if v.page == page:
+            return True
+        QTest.qWait(20)
+    return False
+
+
 class Events(FrameCase):
     @classmethod
     def setUpClass(cls):
@@ -130,7 +138,7 @@ class Events(FrameCase):
         self.assertEqual(self.shown(d), {"photo", "crop", "level", "bw", "ai", "presets", "more"})
         d.picks["deliver"].click()
         pump()
-        self.assertEqual(self.shown(d), {"pick", "export", "drive", "out", "more"})
+        self.assertEqual(self.shown(d), {"pick", "adelanto", "export", "drive", "out", "more"})
         with mock.patch.object(EVL, "export_session") as ex:
             d.bt["export"].click()
         ex.assert_called_once()
@@ -316,6 +324,22 @@ class Events(FrameCase):
         d.sync()
         pump(12)
         self.assertTrue(d.bar.isVisible() and not d.steps.isVisible())
+
+    def test_the_steps_of_adelanto_go_to_the_bar(self):
+        d, m = self.deck(), self.m
+        d.choose("deliver")
+        d.press("adelanto")
+        self.assertTrue(wait_page(m.pick_view, "grid"))
+        for page, words in (("grid", {"Salir", "Seguir"}), ("accept", {"‹ Elegir", "Editar y guardar en la carpeta"})):
+            m.pick_view.go(page)
+            d.sync()
+            pump(12)
+            self.assertTrue(words <= {x.word() for _b, x in d.step_of}, (page, [x.word() for _b, x in d.step_of]))
+            self.assertEqual([], [b.text() for b in m.pick_view.findChildren(QAbstractButton, options=Qt.FindDirectChildrenOnly) if b.isVisible()])   # ni uno del paso de antes
+        m.pick_view.close_view()
+        d.sync()
+        pump(12)
+        self.assertTrue(d.bar.isVisible())
 
     def test_session_slider_stays_alone(self):
         d, m = self.deck(), self.m

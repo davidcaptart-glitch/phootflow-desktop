@@ -1,0 +1,38 @@
+{
+ "id": "events-adelanto",
+ "schema": 1,
+ "title": "Un adelanto hoy mismo: 24 fotos mientras preparas el resto",
+ "summary": "PhootFlow te propone 24 fotos variadas, edita solo esas y te las deja en una carpeta o en un enlace. El resto de la sesión sigue igual.",
+ "body_md": "## Antes de empezar\nLa sesión tiene que estar **analizada**. No hace falta haberla revisado entera.\n\n## 1. Elegir\nPulsa **Adelanto…** en «Exportar lo que ves», en el menú Sesión o en Ctrl+K. Salen 24 fotos por momentos: nítidas, con los\nojos abiertos y sin repetidas. Arriba puedes pasar a 20 o a 30. Toca una y a la derecha tienes otras buenas de ese mismo\nmomento: toca la que quieras poner. Con **X** entra otra, con **F** la fijas y con Ctrl+Z deshaces.\n\nLas fotos de alguien que ha dicho que no se publiquen **no entran**, ni se ofrecen para cambiar.\n\n## 2. Entregar\nElige el tamaño (**Para móvil y redes** o **Entero**) y, si quieres, **Marca pequeña** con tu nombre en una esquina. Luego,\n**En una carpeta** o **Con un enlace**: el enlace se crea en tu Google Drive, caduca a los 30 días si no lo cambias y lleva\nsolo esas fotos. PhootFlow no se lo manda a nadie: copia el mensaje con el enlace y lo mandas tú.\n\nSi hay personas que aún no han contestado si se las puede publicar, te lo dice, con **Ver cuáles** y **Cambiarlas**.\n\n## Bueno saber\n- Las del adelanto **no cuentan como entregadas**: cuando exportes la sesión, saldrán con las demás.\n- Si cambias alguna y lo repites, el enlace es el mismo. La que quitas pasa a **Retiradas**, no se borra.",
+ "level": "inicial",
+ "minutes": 4,
+ "result": "Un puñado de fotos editadas para mandar hoy, sin que cuenten como entregadas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [
+  "events.session.adelanto",
+  "events.session.export"
+ ],
+ "techniques": [
+  "selección",
+  "entrega"
+ ],
+ "programs": [
+  "Lightroom",
+  "Pic-Time"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

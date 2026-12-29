@@ -35,6 +35,10 @@ def handlers(main) -> dict:
         import events_pick_ui as EPK
         EPK.open_pick(m)
 
+    def adelanto():
+        import events_layout as EVL
+        EVL.open_adelanto(m)
+
     def split():
         m.preview.cmp.next_split()
         m.set_compare(m.preview.cmp.mode)
@@ -49,6 +53,7 @@ def handlers(main) -> dict:
         "events.session.review": m.open_review,
         "events.session.export": m.start_export,
         "events.session.pick_exact": pick_exact,
+        "events.session.adelanto": adelanto,
         "events.session.process_all": lambda: m.start_analyze(True),
         "events.session.setup": lambda: m.open_setup(),
         "events.session.settings": m.open_settings,
