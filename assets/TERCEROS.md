@@ -9,6 +9,8 @@
   [OpenCV Zoo](https://huggingface.co/opencv/face_recognition_sface), Apache-2.0, para reconocer personas en Events.
   Se descarga al usarlo (39 MB) y se comprueba su SHA-256. Las caras conocidas se guardan solo en este equipo.
 - Paquetes: onnxruntime (Microsoft, MIT), mediapipe (Google, Apache-2.0).
+- Paquete manifold3d 4.0.0: [Manifold](https://github.com/elalish/manifold) (Emmett Lalish y colaboradores, Apache-2.0), para unir, restar y partir en SCULPT con aristas
+  exactas. Sin modificar; su licencia va dentro del paquete.
 - Paquetes `winrt-Windows.*` ([PyWinRT](https://github.com/pywinrt/pywinrt), MIT): la puerta a lo que ya trae Windows. Solo en Windows y opcionales: Windows Hello (`storage/vault.py`)
   y el lector de textos de Windows para «Convertir un cartel en diseño» (`flat_reader.py`: Media.Ocr, Graphics.Imaging, Globalization). La imagen no sale del equipo.
 - Archivos de otros programas: psd-tools (Mikhail Korobov y Kota Yamaguchi, MIT) con attrs (Hynek Schlawack, MIT) para PSD; pypdfium2 (BSD-3-Clause / Apache-2.0) con

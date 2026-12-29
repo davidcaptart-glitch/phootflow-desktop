@@ -4,10 +4,11 @@ Es una sola pieza, en el mismo sitio que la de las líneas y la de doblar.
 """
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QVBoxLayout, QWidget
 
 import settings_link as SL
 from sculpt import doc as D
+from sculpt import exact as EX
 
 tr = SL.tr
 
@@ -31,18 +32,24 @@ class JoinCard(QWidget):
         self.what = label("", "fmHint")
         lay.addWidget(self.what)
         self.does = QWidget()
-        r = QHBoxLayout(self.does)
+        r = QGridLayout(self.does)
         r.setContentsMargins(0, 0, 0, 0)
         r.setSpacing(6)
         self.ops = {}
-        for op, t, tip in (("add", "Unir", "Una sola piel: lo de dentro desaparece"), ("cut", "Restar", "Quita a la elegida lo que ocupa la otra: un agujero, una ranura"),
-                           ("common", "Lo común", "Se queda solo donde están las dos a la vez")):
+        for n, (op, t, tip) in enumerate((("add", "Unir", "Una sola piel: lo de dentro desaparece"), ("cut", "Restar", "Quita a la elegida lo que ocupa la otra: un agujero, una ranura"),
+                           ("common", "Lo común", "Se queda solo donde están las dos a la vez"),
+                           ("split", "Partir", "Dos trozos que encajan: la elegida sin la otra, y lo que le quita, aparte"))):
             b = self.ops[op] = button(t, lambda op=op: self.v.join(op), tip)
-            r.addWidget(b, 1)
+            r.addWidget(b, n // 2, n % 2)
         lay.addWidget(self.does)
         self.keep = QCheckBox(tr("Conservar también la otra parte"))
         self.keep.setToolTip(tr("Para hacer varios agujeros con la misma, o para que encaje en su hueco"))
         lay.addWidget(self.keep)
+        self.exact = QCheckBox(tr("Aristas exactas"))
+        self.exact.setChecked(True)
+        self.exact.setToolTip(tr("El canto sale vivo y lo que no toca el corte se queda igual. Sin marcar, se rehace con triángulos parejos: mejor si vas a esculpir justo encima del corte"))
+        self.exact.clicked.connect(lambda _on: self.v.ui.sync())
+        lay.addWidget(self.exact)
 
     def sync(self) -> None:
         v = self.v
@@ -52,6 +59,7 @@ class JoinCard(QWidget):
         self.open.setChecked(on)
         for w in (self.other, self.what, self.does, self.keep):
             w.setVisible(on)
+        self.exact.setVisible(on and EX.available())
         if not on:
             return
         self.other.blockSignals(True)
@@ -67,5 +75,8 @@ class JoinCard(QWidget):
         self.what.setText(tr("Mirando por dónde se cortan…") if lines is None else
                           tr("No se tocan. Mete una en la otra con Mover") if not touch else
                           tr("La línea de la figura es el corte. Restar quita a «{a}» lo que ocupa «{b}»").format(a=v.part["name"], b=name))
+        bad = next((D.get(v.model.doc, i)["name"] for i in v.joining["bad"]), "") if touch and EX.available() and self.exact.isChecked() else ""
+        if bad:
+            self.what.setText(f"«{bad}» {tr(EX.OPEN)}. {tr('Quita «Aristas exactas» para hacerlo con triángulos parejos')}")
         for b in self.ops.values():
-            b.setEnabled(touch and not v.busy)
+            b.setEnabled(touch and not bad and not v.busy)

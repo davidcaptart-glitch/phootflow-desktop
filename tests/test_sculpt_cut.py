@@ -1,11 +1,13 @@
 """SCULPT: separar una zona, y unir o restar partes."""
 import math
 import unittest
+from unittest import mock
 
 import numpy as np
 
 from sculpt import cut as CT
 from sculpt import doc as D
+from sculpt import exact as EX
 from sculpt import mesh as M
 from sculpt import shapes as SH
 from tests.test_sculpt_view import Base
@@ -84,7 +86,7 @@ class Dos(unittest.TestCase):
         ball = 4 / 3 * math.pi * 27000
         for op, want in (("add", ball + math.pi * r * r * 88 - common), ("cut", ball - common), ("common", common)):
             d, (a, b) = figure(("sphere", 60, "#C8C8C8", 0, 1), ("cylinder", 40, "#D04040", 0, np.array([0.5, 2.2, 0.5])))
-            CT.combine(d, a, b, op, keep=op == "cut")
+            CT.combine(d, a, b, op, keep=op == "cut", exact=False)
             m = d.mesh(a)
             self.assertTrue(M.closed(m["tri"]), op)
             self.assertEqual(M.components(m["tri"], len(m["pos"]))[0], 1)
@@ -113,6 +115,86 @@ class Dos(unittest.TestCase):
         self.assertTrue(touch)
         np.testing.assert_allclose(np.linalg.norm(s.reshape(-1, 3), axis=1), 30, atol=0.15)
         np.testing.assert_allclose(np.hypot(*s.reshape(-1, 3)[:, [0, 2]].T), 10, atol=0.15)
+
+
+@unittest.skipUnless(EX.available(), "sin manifold3d")
+class Exacto(unittest.TestCase):
+    """Con `manifold3d`: el canto justo, lo demás igual, y sin arreglar nada a escondidas."""
+
+    def test_los_volumenes_cuadran(self):
+        got = {}
+        for op in ("add", "cut", "common"):
+            d, (a, b) = figure(("cube", 20, "#C8C8C8", 0, 1), ("cube", 20, "#D04040", [10, 10, 10], 1))
+            va, vb = volume(d.mesh(a)), volume(d.mesh(b))
+            CT.combine(d, a, b, op)
+            m = d.mesh(a)
+            got[op] = volume(m)
+            self.assertTrue(M.closed(m["tri"]))
+            self.assertEqual(len(M.self_cuts(m["pos"], m["tri"])), 0)
+        self.assertAlmostEqual((got["add"] + got["common"]) / (va + vb), 1, delta=1e-9)
+        self.assertAlmostEqual((got["cut"] + got["common"]) / va, 1, delta=1e-9)
+
+    def test_el_canto_esta_en_las_dos_y_lo_demas_no_cambia(self):
+        d, (a, b) = figure(("sphere", 60, "#C8C8C8", 0, 1), ("cylinder", 40, "#D04040", 0, np.array([0.5, 2.2, 0.5])))
+        old = {k: v.copy() for k, v in d.mesh(a).items() if isinstance(v, np.ndarray)}
+        old["mask"][:] = d.mesh(a)["mask"][:] = (old["pos"][:, 0] > 0) * 1.0
+        m, of, face = EX.merge(d.mesh(a), d.mesh(b), "cut")
+        far = np.hypot(m["pos"][:, 0], m["pos"][:, 2]) > 12                                     # lejos del agujero, los puntos de siempre
+        kept = set(map(tuple, old["pos"].round(9).tolist()))
+        self.assertTrue(all(tuple(p) in kept for p in m["pos"][far].round(9).tolist()))
+        rim = np.intersect1d(m["tri"][of == 0], m["tri"][of == 1])
+        self.assertGreater(len(rim), 40)
+        np.testing.assert_allclose(np.linalg.norm(m["pos"][rim], axis=1), 30, atol=0.15)
+        np.testing.assert_allclose(np.hypot(*m["pos"][rim][:, [0, 2]].T), 10, atol=0.1)
+        self.assertTrue((m["mask"][far] == (m["pos"][far][:, 0] > 0)).all())                    # la máscara sigue en su sitio
+        self.assertLess(face[of == 0].max(), len(old["tri"]))
+        self.assertFalse(D.Model.sculpted(m))                                                   # cortar no es esculpir
+
+    def test_cada_una_con_su_color(self):
+        from sculpt import skin as SK
+        d, (a, b) = figure(("cube", 20, "#C8C8C8", 0, 1), ("cube", 20, "#D04040", [0, 15, 0], 1))
+        _m, of, _face = EX.merge(d.mesh(a), d.mesh(b), "add")
+        CT.combine(d, a, b, "add")
+        c = SK.rgb_at(d, a, np.arange(len(of)), np.full((len(of), 3), 1 / 3)) * 255              # en todos, también en los del canto
+        np.testing.assert_allclose(c, np.where(of[:, None] == 1, [0xD0, 0x40, 0x40], [0xC8] * 3), atol=4)
+
+    def test_partir_da_dos_que_encajan(self):
+        d, (a, b) = figure(("sphere", 60, "#C8C8C8", 0, 1), ("cube", 30, "#D04040", [0, 30, 0], 1))
+        whole = volume(d.mesh(a))
+        CT.combine(d, a, b, "split")
+        ps = d.doc["parts"]
+        self.assertEqual((len(ps), ps[1]["name"], ps[1]["color"]), (2, ps[0]["name"] + " · trozo", ps[0]["color"]))
+        self.assertAlmostEqual((volume(d.mesh(a)) + volume(d.mesh(ps[1]["id"]))) / whole, 1, delta=1e-9)
+
+    def test_lo_que_no_se_toca_se_dice(self):
+        d, (a, b) = figure(("cube", 20, "#C8C8C8", 0, 1), ("cube", 20, "#C8C8C8", [50, 0, 0], 1))
+        for op in ("cut", "common", "split"):
+            with self.assertRaises(ValueError):
+                CT.combine(d, a, b, op)
+        self.assertEqual(len(d.doc["parts"]), 2)
+
+    def test_sin_cerrar_o_del_reves_se_dice(self):
+        d, (a, b) = figure(("cube", 20, "#C8C8C8", 0, 1), ("cube", 20, "#C8C8C8", [10, 0, 0], 1))
+        m = d.mesh(a)
+        self.assertEqual(EX.why(m), "")
+        self.assertEqual(EX.why({**m, "tri": m["tri"][:, ::-1]}), EX.OPEN)
+        d._mesh[a] = {**m, "tri": m["tri"][:-1], "side": m["side"][:-1]}
+        with self.assertRaisesRegex(ValueError, "tiene huecos.*Aristas exactas"):
+            CT.combine(d, a, b, "cut")
+        self.assertEqual(len(d.doc["parts"]), 2)                                                # no se ha tocado nada
+
+
+class Sin(unittest.TestCase):
+    def test_sin_la_libreria_sigue_lo_de_antes(self):
+        with mock.patch.dict("sys.modules", {"manifold3d": None}):
+            EX._lib.cache_clear()
+            try:
+                self.assertFalse(EX.available())
+                d, (a, b) = figure(("cube", 20, "#C8C8C8", 0, 1), ("cube", 20, "#C8C8C8", [10, 10, 10], 1))
+                CT.combine(d, a, b, "cut", exact=True)
+                self.assertAlmostEqual(volume(d.mesh(a)) / 7000, 1, delta=0.02)
+            finally:
+                EX._lib.cache_clear()
 
 
 class Ventana(Base):
@@ -148,6 +230,17 @@ class Ventana(Base):
         self.wait(1500)
         self.assertGreater(len(w.viewer.seam), 20)
         self.assertTrue(w.ui.join.ops["cut"].isEnabled())
+        if EX.available():                                                                          # con un hueco se dice, y se ofrece lo de siempre
+            card = w.ui.join
+            w.joining["bad"] = [b]
+            card.sync()
+            self.assertFalse(card.ops["cut"].isEnabled())
+            self.assertIn("tiene huecos", card.what.text())
+            card.exact.click()
+            self.assertTrue(card.ops["cut"].isEnabled())
+            card.exact.click()
+            w.joining["bad"] = []
+            card.sync()
         w.join("cut")
         self.assertIsNone(w.viewer.seam)
         self.wait()

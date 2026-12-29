@@ -2793,10 +2793,14 @@ Lo que la parte lleva encima se dobla con ella. Con **Toda la figura**, se dobla
 Añade un **Cilindro** y mételo en la figura con **Mover**. Elige la figura y pulsa **Unir o restar con otra…**: una línea marca el corte.
 **Restar** quita lo que ocupa el cilindro. **Unir** las deja en una sola piel, y **Lo común** se queda con lo que comparten.
 
+**Partir** da los dos trozos, que encajan: la figura con su hueco y, aparte, lo que ocupaba el cilindro. Sirve para imprimir una figura en
+piezas con su espiga.
+
 Marca **Conservar también la otra parte** para hacer varios agujeros con el mismo cilindro.
 
 ## Consejo
-Las aristas muy vivas salen un poco redondeadas. Para una pieza que tiene que encajar al milímetro, hazla en Forms.
+Deja marcado **Aristas exactas**: el canto sale vivo y lo demás no cambia. Quítalo solo si vas a esculpir justo encima del corte, porque
+entonces la malla se rehace con triángulos parejos.
 """),
     dict(id="sculpt-unas-dientes-mascara", title="Sculpt: uñas, dientes y manos con la máscara",
          envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=15,

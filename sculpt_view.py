@@ -37,6 +37,7 @@ from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
 from sculpt import cut as CT
+from sculpt import exact as EX
 from sculpt import tube as TB
 from sculpt import warp as WP
 import sculpt_jewel as JW
@@ -571,7 +572,7 @@ class SculptView(QWidget):
         self.join_with(max(reversed(parts), key=shared))
 
     def join_with(self, pid: str) -> None:
-        self.joining = {"with": pid, "lines": None, "inside": False, "key": None}
+        self.joining = {"with": pid, "lines": None, "inside": False, "key": None, "bad": []}
         self._cutting.start()
         self.ui.sync()
 
@@ -602,12 +603,17 @@ class SculptView(QWidget):
         def end(got, err):
             if self.joining is not j or j["key"] != key:
                 return
-            j["lines"], j["inside"] = got if err is None else (np.zeros((0, 2, 3)), False)
+            (j["lines"], j["inside"]), j["bad"] = got if err is None else ((np.zeros((0, 2, 3)), False), [])
             self.viewer.seam = j["lines"]
             self.viewer.update()
-            self.ui.join.sync()
+            self.ui.sync()                                   # el panel se estira si el aviso ocupa más
         a, b = ({k: m[k].copy() for k in ("pos", "tri")} for m in (a, b))
-        self.bg.run(lambda: CT.touching(a, b), end)
+
+        def look():
+            bad = [i for i, m in ((self_id, a), (j["with"], b)) if EX.why(m)] if EX.available() else []
+            return CT.touching(a, b), bad
+        self_id = self.sel
+        self.bg.run(look, end)
 
     def join(self, op: str) -> None:
         j, why = self.joining, self._stuck()
@@ -615,11 +621,12 @@ class SculptView(QWidget):
             self.ui.say(why or "Elige antes con qué parte")
             return
         model, a, b, keep = self.model, self.sel, j["with"], self.ui.join.keep.isChecked()
+        exact = EX.available() and self.ui.join.exact.isChecked()
         if D.get(model.doc, b)["locked"] and not keep:
             self.ui.say("La otra parte está bloqueada: quítale el candado o marca «Conservar también la otra parte»")
             return
         self.join_end()
-        self.run(CT.OPS[op], lambda: CT.combine(model, a, b, op, keep), None, {"add": "Uniendo:", "cut": "Restando:", "common": "Buscando lo común:"}[op])
+        self.run(CT.OPS[op], lambda: CT.combine(model, a, b, op, keep, exact), None, {"add": "Uniendo:", "split": "Partiendo:", "cut": "Restando:", "common": "Buscando lo común:"}[op])
 
     def line_apart(self) -> None:
         """La próxima línea, en otra parte: para darle otro color u otro grosor."""

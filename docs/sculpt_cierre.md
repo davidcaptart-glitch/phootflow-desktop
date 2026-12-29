@@ -53,11 +53,31 @@ Fluidez del pincel «Textura» en una parte de 500 000 triángulos: 5 ms por toq
 - **Separar la zona** de la máscara en otra parte, o **sacarla con grosor**, y **unir, restar o quedarse con lo común** de dos partes
   (`sculpt/cut.py`).
 
+## Añadido el 29/12 (aristas exactas)
+
+- **Unir, restar, lo común y partir**, con el canto exacto (`sculpt/exact.py`, con manifold3d 4.0.0, Apache-2.0; hay versión para Windows y para Mac).
+  Lo que no toca el corte conserva sus triángulos, su color, su máscara y lo esculpido. «Partir» da los dos trozos, que encajan.
+- **Sin la librería** todo sigue como antes, con triángulos parejos. También se puede elegir quitando «Aristas exactas».
+- **Una malla con huecos o caras del revés** no se arregla a escondidas: se dice cuál es y hay que quitar «Aristas exactas» para seguir.
+
+| Dos partes, en total | Restar, exacto | Unir, exacto | Restar, como antes | Unir, como antes |
+|---|---|---|---|---|
+| 200 000 triángulos, sin pintar | 1,0 s | 5,0 s | 166 s | 146 s |
+| 200 000 triángulos, una pintada | 6,6 s | 7,8 s | 175 s | 160 s |
+| 1 000 000 triángulos, sin pintar | 5,0 s | 14,7 s | — | — |
+
+Medido con otras sesiones trabajando en el mismo equipo. Las partes son una esfera y una cápsula de distinto color, con relieve.
+
+**A quién más le sirve** (sin hacer):
+
+- **IMPRESIÓN 3D**, sí: «una sola piel» (`print3d.check.repair`) rehace hoy todos los triángulos y mueve un poco la superficie. Uniendo los trozos
+  cerrados con `sculpt.exact`, solo cambiaría lo que se cruza. También valdría para partir una pieza que no cabe en la impresora.
+- **FORMS**, no para sus sólidos: su motor ya une y resta exacto. Podría servir para mallas traídas de fuera (STL), que ese motor no corta bien.
+
 ## Lo que falta
 
-- **Aristas exactas al unir o restar**: hoy salen algo redondeadas, según el detalle de la malla. La librería manifold3d lo haría exacto: 1,2 MB
-  en Windows y 1,0 MB en Mac con Apple Silicon (versión 4.0.0), licencia Apache-2.0. No está instalada: lo decide David.
-
+- El canto es exacto, pero la luz de la vista lo suaviza: de cerca se ven sombras finas alrededor del corte.
+- El .exe con la librería dentro no se ha compilado aún: lo comprobará el build.
 - No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.
 - «Crear con IA» solo está probado con respuestas simuladas.
 

@@ -2,10 +2,11 @@
 
     split(m)                    # (lo tapado con la máscara, lo demás): dos mallas cerradas que encajan por el corte
     peel(m, 2.0)                # lo tapado, como una pieza de 2 mm de grosor puesta encima; la de antes no cambia
-    combine(model, a, b, "cut") # una sola piel: las dos partes juntas, una menos la otra o lo que comparten
+    combine(model, a, b, "cut") # una sola piel: las dos partes juntas, una menos la otra o lo que comparten; «split», los dos trozos
     seam(m, n)                  # por dónde se cortan dos partes, para verlo antes
 
-Unir y restar rehacen la malla con triángulos parejos (`remesh`): el borde del corte queda limpio, con la finura de esos triángulos.
+Unir y restar salen con las aristas exactas (`sculpt.exact`). Sin esa librería, o si se pide, rehacen la malla con triángulos parejos (`merge`): el
+borde del corte queda limpio, con la finura de esos triángulos.
 """
 from __future__ import annotations
 
@@ -17,13 +18,14 @@ import numpy as np
 from print3d.check import _loops
 
 from . import doc as D
+from . import exact as EX
 from . import mesh as M
 from . import place as PL
 from . import remesh as RM
 from . import skin as SK
 from .progress import tick
 
-OPS = {"add": "Unir", "cut": "Restar", "common": "Quedarse con lo común"}
+OPS = {"add": "Unir", "cut": "Restar", "common": "Quedarse con lo común", "split": "Partir"}
 THIN = "Ahí no queda un trozo entero, solo una lámina: usa «Sacar con grosor»"
 
 
@@ -425,39 +427,61 @@ def _look(model, pid: str) -> tuple:
     return p["color"], SK.seen(model, pid) is not None or bool(model.paint(pid)[0])
 
 
-def combine(model, a: str, b: str, op: str, keep: bool = False) -> bool:
-    """`a` pasa a ser las dos juntas, ella menos la otra o lo común. `keep`: la otra se queda como estaba. ¿Ha dejado de salir de su dibujo?"""
+def _made(model, a: str, b: str, op: str, exact: bool, wear: str) -> dict:
+    """La malla de `op`, con su piel si hace falta. `wear` = «cut»: la cara del corte lleva el color de `a`, no el de la otra."""
+    ma, mb = model.mesh(a), model.mesh(b)
+    (ca, wa), (cb, wb) = _look(model, a), _look(model, b)
+    if exact:
+        for m, i in ((ma, a), (mb, b)):
+            if why := EX.why(m):
+                raise ValueError(f"«{D.get(model.doc, i)['name']}» {why}. Quita «Aristas exactas» para hacerlo con triángulos parejos")
+        tick(0.2)
+        m, *src = EX.merge(ma, mb, op)
+        tick(0.6)
+    else:
+        m, *src = merge(ma, mb, op)
+    if wear == "cut" and wa or wear != "cut" and (wa or wb or ca != cb):
+        m["skin"] = _dyed(model, (a, b), m, *src, wear, (wa, wb or ca != cb), exact)
+    return m
+
+
+def combine(model, a: str, b: str, op: str, keep: bool = False, exact: bool | None = None) -> bool:
+    """`a` pasa a ser las dos juntas, ella menos la otra o lo común; con «split», ella menos la otra, y el trozo que falta en una parte nueva
+    que encaja. `keep`: la otra se queda como estaba. `exact`: con sus aristas justas; None = si se puede. ¿Ha dejado de salir de su dibujo?"""
     if a == b:
         raise ValueError("Elige dos partes distintas")
     pa, pb = D.get(model.doc, a), D.get(model.doc, b)
-    ma, mb = model.mesh(a), model.mesh(b)
-    (ca, wa), (cb, wb) = _look(model, a), _look(model, b)
-    m, ref, of = merge(ma, mb, op)
-    if op == "cut" and wa or op != "cut" and (wa or wb or ca != cb):
-        m["skin"] = _dyed(model, (a, b), m, ref, of, op, (wa, wb or ca != cb))
+    exact = EX.available() if exact is None else exact and EX.available()
+    m = _made(model, a, b, "cut" if op == "split" else op, exact, "cut" if op == "split" else op)
+    bit = _made(model, a, b, "common", exact, "cut") if op == "split" else None
     baked = not pa["own"]
     on = {p["id"]: p["on"] for p in model.doc["parts"]}
     pa["tex"], pa["box"], pa["paint"], pa["mirror"] = None, None, "color", None
     model.set_mesh(a, m, {"kind": "model"})
     pa["rings"] = D._frame(np.vstack([m["pos"], m["pos"].min(axis=0) + 0.01]))
+    if bit is not None:
+        _beside(model, pa, bit, "trozo")
     if not keep:
         for q in model.doc["parts"]:
-            if on[q["id"]] == b and q["id"] != a:                     # lo que iba encima de ella, ahora va en la nueva
+            if on.get(q["id"]) == b and q["id"] != a:                     # lo que iba encima de ella, ahora va en la nueva
                 q["on"] = a
         model.remove(b)
     return baked
 
 
-def _dyed(model, ids: tuple, m: dict, ref: dict, of: np.ndarray, op: str, paint: tuple) -> SK.Skin:
-    """La piel de la nueva con los colores que tenía cada una."""
+def _dyed(model, ids: tuple, m: dict, ref, of: np.ndarray, op: str, paint: tuple, exact: bool = False) -> SK.Skin:
+    """La piel de la nueva con los colores que tenía cada una. Con `exact` se sabe de qué triángulo sale cada uno: `ref` = de cuál, `of` = cuál."""
     k = SK.density(RM.surface_area(m["pos"], m["tri"]))
     out = SK.Skin(*SK.lay(m["pos"], m["tri"], k))
     parts = [model.mesh(i) for i in ids]
-    sf = [RM.Surface(x["pos"], x["tri"], _edge(x) * 1.5) for x in parts]
-    whole = RM.Surface(ref["pos"], ref["tri"], _edge(m) * 1.5)
-    n = M.face_normals(m["pos"], m["tri"])
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
-    src = of[whole.at(m["pos"][m["tri"]].mean(axis=1), n)[0]]
+    if exact:
+        src = ref
+    else:
+        sf = [RM.Surface(x["pos"], x["tri"], _edge(x) * 1.5) for x in parts]
+        whole = RM.Surface(ref["pos"], ref["tri"], _edge(m) * 1.5)
+        n = M.face_normals(m["pos"], m["tri"])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+        src = of[whole.at(m["pos"][m["tri"]].mean(axis=1), n)[0]]
     flat = out.px.reshape(-1, 4)
     for j, x in enumerate(parts):
         if not paint[j] or op == "cut" and j:
@@ -468,7 +492,8 @@ def _dyed(model, ids: tuple, m: dict, ref: dict, of: np.ndarray, op: str, paint:
             f, to, b = out.of(faces[i:i + 20_000])
             if not len(f):
                 continue
-            g, bar, _d = sf[j].at(np.einsum("ij,ijk->ik", b, m["pos"][m["tri"][f]]), n[f], k=3)
+            at = np.einsum("ij,ijk->ik", b, m["pos"][m["tri"][f]])
+            g, bar, _d = (of[f], _bary(at, x["pos"][x["tri"][of[f]]]), 0) if exact else sf[j].at(at, n[f], k=3)
             bar = np.clip(bar, 0, 1)
             flat[to] = np.column_stack([255 * SK.rgb_at(model, ids[j], g, bar / bar.sum(axis=1, keepdims=True)), np.full(len(to), 255.0)]).round().clip(0, 255)
     return out
@@ -487,17 +512,22 @@ def apart(model, pid: str, thick: float | None = None) -> str:
         model.set_mesh(pid, b, own)
     else:
         a = peel(m, thick)
+    return _beside(model, p, a, "zona" if thick is None else "encima", thick is not None)
+
+
+def _beside(model, p: dict, m: dict, what: str, bare: bool = False) -> str:
+    """Esa malla, en una parte nueva justo delante de `p` y como ella. `bare`: sin su dibujo encima. Devuelve su id."""
     import copy
     q = copy.deepcopy(p)
-    names, base = {x["name"] for x in model.doc["parts"]}, f"{p['name']} · {'zona' if thick is None else 'encima'}"
+    names, base = {x["name"] for x in model.doc["parts"]}, f"{p['name']} · {what}"
     name, n = base, 1
     while name in names:
         n += 1
         name = f"{base} {n}"
     q.update(id=D.new_id(), name=name[:200], own={"kind": "model"}, mirror=None, link=None, seat="plane", on=None)
-    if thick is not None:
+    if bare:
         q.update(tex=None, box=None, paint="color")
-    q["rings"] = D._frame(np.vstack([a["pos"], a["pos"].min(axis=0) + 0.01]))
+    q["rings"] = D._frame(np.vstack([m["pos"], m["pos"].min(axis=0) + 0.01]))
     model.doc["parts"].insert(model.doc["parts"].index(p) + 1, q)
-    model.set_mesh(q["id"], a, q["own"])
+    model.set_mesh(q["id"], m, q["own"])
     return q["id"]

@@ -36,6 +36,14 @@ class Compilar(unittest.TestCase):
             for src, _dst in C.DATA:
                 self.assertTrue(os.path.isdir(os.path.join(ROOT, src)))
 
+    def test_la_libreria_de_cortes_va_fijada_y_dentro(self):
+        with open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8") as f:
+            self.assertRegex(f.read(), r"(?m)^manifold3d==\d+\.\d+\.\d+ ")
+        a = C.args("onefile")
+        self.assertEqual(a[a.index("manifold3d") - 1], "--hidden-import")
+        with open(os.path.join(ROOT, "assets", "TERCEROS.md"), encoding="utf-8") as f:
+            self.assertIn("manifold3d", f.read())
+
     def test_el_build_los_usa(self):
         with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
             y = f.read()

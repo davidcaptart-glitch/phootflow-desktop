@@ -31,8 +31,8 @@ aparta, se abre lo último bueno y se dice. (El documento general lo llamaba `.p
 | `vector_*` | Leer el dibujo, contornos del texto y del trazo, y el pintor, para la textura |
 
 **Dependencias.** Ninguna nueva para la v1: numpy y OpenCV, que ya están. `scipy` está instalado en este PC pero **no**
-en `requirements.txt`: no se usa. Faltarían, y se pregunta antes: `manifold3d` (Apache-2.0) para unir las partes en un
-solo cuerpo, que es lo que pide una impresora 3D; `xatlas` (MIT) para UV de una malla traída de fuera.
+en `requirements.txt`: no se usa. Desde el 29/12, `manifold3d` (Apache-2.0) une, resta y parte con aristas exactas
+(`sculpt/exact.py`). Faltaría, y se pregunta antes: `xatlas` (MIT) para UV de una malla traída de fuera.
 
 ## 2. Volumen por capas
 
@@ -54,7 +54,7 @@ solo cuerpo, que es lo que pide una impresora 3D; `xatlas` (MIT) para UV de una 
   salvo que esté esculpida: se conserva o se añade otra al lado.
 
 Límites: lo más fino que el detalle lo afina solo hasta ocho veces; si aun así no cabe, lo dice (`lost`). Las partes son
-piezas sueltas que se meten unas en otras: para una sola piel hace falta `manifold3d`.
+piezas sueltas que se meten unas en otras: para una sola piel, «Unir o restar con otra…».
 
 ## 3. Pinceles
 

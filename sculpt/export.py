@@ -8,7 +8,7 @@ mismas medidas. Solo entonces ocupa su sitio. Si algo no cuadra, `ExportError` y
 GLB (en metros, como pide el formato) y OBJ (en mm, con su .mtl y sus .png) llevan color y dibujo; lo pintado va en su textura (`skin`). 3MF (en
 mm y de pie sobre Z, para imprimir) lleva la misma textura. STL (en mm y también de pie sobre Z), solo forma.
 Las partes salen como cuerpos sueltos que se meten unos en otros. Los programas de impresión 3D suelen juntarlos solos, pero **no**
-es una sola piel: para eso hace falta unirlas (`manifold3d`, por decidir).
+es una sola piel: para eso hay que unirlas antes (`sculpt.cut.combine`).
 """
 from __future__ import annotations
 
