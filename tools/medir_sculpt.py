@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sculpt import brush as B  # noqa: E402
 from sculpt import doc as D  # noqa: E402
+from sculpt import texture as TX  # noqa: E402
 
 GOAL, DABS = 16.0, 60
 
@@ -47,14 +48,14 @@ def measure(thousands: int) -> bool:
     print(f"{'pincel':<11}{'puntos':>8}{'ø mm':>7}{'normal':>9}{'el 95 %':>9}{'con simetría':>14}{'el 95 %':>9}{'deshacer':>11}")
     for want in (500, 2000, 5000, 15000):
         r = math.sqrt(want / n * 4) * 50
-        for kind in ("inflate", "smooth", "grab", "pinch", "mask"):
+        for kind in ("inflate", "smooth", "grab", "pinch", "mask", "texture"):
             row, size, undo = [], 0, []
             for sym in (None, 0.0):
                 ms = []
                 for _ in range(4):                        # cuatro trazos cruzando la bola
                     a = rng.uniform(-0.6, 0.6, 2)
                     hit = s.pick((50 * a[0], 50 * a[1], 300), (0, 0, -1))
-                    st = s.stroke(B.Brush(kind, r, 0.3), hit["point"], hit["normal"], sym)
+                    st = s.stroke(B.Brush(kind, r, 0.3, tex=TX.height("scales"), period=r), hit["point"], hit["normal"], sym)
                     size = max(size, len(s.near(np.float32(hit["point"]), r)[0]))
                     c = np.asarray(hit["point"])
                     for i in range(DABS // 4):

@@ -23,6 +23,7 @@ from sculpt import brush as B
 from sculpt import live as LV
 from sculpt import place as PL
 from sculpt import skin as SK
+from sculpt import texture as TX
 
 ACCENT = BI.ACCENT["sculpt"]
 AXIS = QColor("#E5484D")
@@ -62,8 +63,10 @@ class SculptViewer(SceneViewer):
         self.model = None
         self.live = LV.Live()
         self.kind = ""                        # el pincel; «» = solo mirar y elegir
-        self.dials = {False: [48, 0.35], True: [24, 0.75]}          # tamaño y fuerza: los de esculpir y los de pintar
-        self.falloff = "soft"
+        self.dials = {False: [48, 0.35], True: [24, 0.75], "texture": [90, 1.0]}          # tamaño y fuerza: los de esculpir, los de pintar y los de la textura
+        self.falls = {False: "soft", True: "flat"}                 # cómo se apaga: la textura llega entera casi hasta el borde
+        self.relief = {"id": "scales", "stamp": False, "own": {}}   # «Textura»: cuál, cómo, y lo que se ha tocado de cada una
+        self.cfg = ""
         self.color, self.edge = "#E86060", 0.4
         self.symmetry: float | None = 0.0
         self.free = True                      # False = la malla se está rehaciendo
@@ -89,23 +92,62 @@ class SculptViewer(SceneViewer):
         return self.kind in COLOR_TOOLS
 
     @property
+    def _dial(self) -> list:
+        return self.dials["texture" if self.kind == "texture" else self.coloring]
+
+    @property
+    def falloff(self) -> str:
+        return self.falls[self.kind == "texture"]
+
+    @falloff.setter
+    def falloff(self, k: str) -> None:
+        self.falls[self.kind == "texture"] = k
+
+    @property
     def px(self) -> int:
-        return self.dials[self.coloring][0]
+        return self._dial[0]
 
     @px.setter
     def px(self, v: int) -> None:
-        self.dials[self.coloring][0] = v
+        self._dial[0] = v
 
     @property
     def strength(self) -> float:
-        return self.dials[self.coloring][1]
+        return self._dial[1]
 
     @strength.setter
     def strength(self, v: float) -> None:
-        self.dials[self.coloring][1] = v
+        self._dial[1] = v
+
+    # ------------------------------------------------------------------ textura
+    def figure(self) -> float:
+        """Lo más largo de la figura, en mm."""
+        lo, hi = self.bbox()
+        return max(float(np.max(hi - lo)), 1.0)
+
+    def texture(self) -> dict:
+        """La textura de ahora, con lo que no se ha tocado a la medida de la figura."""
+        r = self.relief
+        q, one = r["own"].get(r["id"], {}), TX.motifs(r["id"]) == 1
+        size = q.get("size") or max(0.5, round(self.figure() / (4 if one else 14), 1))
+        return {"id": r["id"], "stamp": r["stamp"], "size": size, "deep": q.get("deep") or max(0.05, round(size * (0.05 if one else 0.2), 2)), "turn": q.get("turn", 0.0)}
+
+    def coarse(self, mm: float | None = None) -> bool:
+        """¿La malla de la parte elegida es demasiado gruesa para este dibujo? `mm` = lo que mide al estamparlo."""
+        m = self.model._mesh.get(next(iter(self.nodes), None)) if self.model else None
+        if m is None or not len(m["tri"]):
+            return False
+        t, now = m["pos"][m["tri"][::max(1, len(m["tri"]) // 4000)]], self.texture()
+        edge = float(np.median(np.linalg.norm(t[:, 1] - t[:, 0], axis=1)))
+        if now["stamp"]:
+            mm = mm or (2 * self.mm(self._hit) if self._hit else 0)
+            return bool(mm) and edge * TX.few(now["id"]) > mm / TX.motifs(now["id"])
+        return edge * TX.few(now["id"]) > now["size"]
 
     # ------------------------------------------------------------------ figura
     def show_model(self, model, refit: bool = False) -> None:
+        if model is not self.model:
+            self.relief["own"].clear()                 # otra figura, otras medidas
         self.model = model
         self._stroke = None
         self.sculptors = {k: s for k, s in self.sculptors.items() if model._mesh.get(k) is s.m}
@@ -169,6 +211,11 @@ class SculptViewer(SceneViewer):
             return B.Brush("paint", self.mm(h), self.strength * (1.0 if pressure is None else pressure), invert=(self.kind == "erase") != bool(mods & Qt.ControlModifier),
                            color=self.color, edge=self.edge)
         kind = "smooth" if mods & Qt.ShiftModifier else self.kind
+        if kind == "texture":
+            q = self.texture()
+            self.relief["own"][q["id"]] = {k: q[k] for k in ("size", "deep", "turn")}          # la figura crece al esculpir: la medida ya no se mueve sola
+            return B.Brush(kind, self.mm(h), self.strength * (1.0 if pressure is None else pressure), self.falloff, bool(mods & Qt.ControlModifier),
+                           tex=TX.height(q["id"], self.cfg), period=q["size"] * TX.motifs(q["id"]), deep=q["deep"], turn=q["turn"], stamp=q["stamp"])
         return B.Brush(kind, self.mm(h), self.strength * (1.0 if pressure is None else pressure), self.falloff,
                        bool(mods & Qt.ControlModifier) and kind != "smooth")
 
@@ -213,7 +260,7 @@ class SculptViewer(SceneViewer):
         st = d["st"]
         if pressure is not None:
             st.b.strength = min(1.0, max(0.0, d["full"] * pressure))
-        if st.b.kind == "grab":                       # va con el ratón en el plano de la pantalla
+        if st.b.kind == "grab" or st.b.stamp:         # va con el ratón en el plano de la pantalla
             i, o, r = self._ray(d["pane"], x, y)
             n = self.layout3d.cams[i].axes()[2]
             q = o + r * (((d["at"] - o) @ n) / min(-1e-9, r @ n) if r @ n < 0 else 0)

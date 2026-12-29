@@ -29,6 +29,7 @@ def handlers(v) -> dict:
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "part.duplicate": v.copy_part, "part.mirror": lambda: v.copy_part(True),
+        "brush.texture_photo": lambda: (v.kind == "texture" or v.press("texture"), ui.tex.bring()),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
     }
     for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS}.items():
@@ -45,7 +46,7 @@ def handlers(v) -> dict:
                 return ui.say("Elige antes una parte")
             return fn()
         return go
-    for k in ("part.depth", "file.refresh", "file.duplicate", "file.save_version"):
+    for k in ("brush.texture_photo", "part.depth", "file.refresh", "file.duplicate", "file.save_version"):
         h[k] = need(h[k], False)
     for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "part.duplicate", "part.mirror"):
         h[k] = need(h[k], True)

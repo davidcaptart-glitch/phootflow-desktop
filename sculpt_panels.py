@@ -52,7 +52,8 @@ GROUPS = (
                   ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde", 1), 
                   ("flatten", "Aplanar", "Alisa hasta dejar la zona plana; con Ctrl, marca más el relieve", 1),
                   ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), 
-                  ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1))),
+                  ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1),
+                  ("texture", "Textura", "Escamas, poros, cuero… o el relieve de una foto tuya; con Ctrl, hacia dentro", 1))),
     ("Colocar", (("move", "Mover", "Lleva la parte a su sitio con el asa; puedes escribir los milímetros", 1),
                  ("rotate", "Girar", "Gira la parte por sus aros, de 15 en 15 grados; con Ctrl, libre", 1),
                  ("scale", "Escalar", "Más grande o más pequeña; por un solo eje, la estira", 1),
@@ -69,7 +70,7 @@ GROUPS = (
 )
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
 PLACE = ("move", "rotate", "scale")
-BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
+BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "texture", "mask")
 TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("color", "Color", 1), ("vector", "Crear", 1), ("pose", "Pose", 0))
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"), ("shape", "Silueta"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
@@ -78,11 +79,12 @@ MESHES = {"reduce": (("Tres cuartas partes", 0.75), ("La mitad", 0.5), ("Una cua
           "remesh": (("Los mismos", 1.0), ("El doble", 2.0), ("La mitad", 0.5))}
 OWN = "Tiene su propia malla: ya no cambia con el grosor ni el relieve. «Quitar lo esculpido» la devuelve a su dibujo."
 SEATS = (("plane", "En su plano, sin apoyarse"), ("wrap", "Sobre otra, siguiendo su curva"), ("surface", "Sobre otra, sin doblarse"))
-HINT = {"": "Clic elige una parte; arrastrar por fuera gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
+HINT = {"stamp": "Toca para estampar; sin soltar, arrastra para girarla · Ctrl, hacia dentro", "": "Clic elige una parte; arrastrar por fuera gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
         "inflate": "Arrastra sobre la figura · Ctrl hunde · Mayús suaviza", "pinch": "Arrastra por la arista · Ctrl abre",
         "clay": "Arrastra para poner una capa · Ctrl quita · Mayús suaviza", "draw": "Arrastra y dibuja un cordón · Ctrl, un surco",
         "flatten": "Arrastra para dejarlo plano · Ctrl marca el relieve",
         "plane_cut": "El primer toque pone el plano; arrastra para cortar · Ctrl rellena",
+        "texture": "Arrastra para llenar · Ctrl, hacia dentro · Mayús suaviza",
         "mask": "Lo pintado no se mueve · Ctrl lo quita", "paint": "Pinta sobre la figura · Alt + clic coge un color de ella",
         "pick": "Toca la figura para coger su color", "fill": "Toca una zona para cambiarla de color", "erase": "Arrastra para volver al color de debajo"}
 HINT_PLACE = {"move": "Arrastra una flecha · Ctrl sin imán · escribe la medida y pulsa Intro", "rotate": "Arrastra un aro · Ctrl sin saltos · escribe los grados y pulsa Intro",
@@ -98,6 +100,9 @@ QWidget#scTool QToolButton:disabled {{ background: transparent; border-color: {T
 QLabel#scName {{ color: {T.TEXT_SOFT}; font-size: 10.5px; }}
 QLabel#scOff {{ color: {T.FAINT}; font-size: 10.5px; }}
 QFrame#scStep {{ background: {T.SURFACE_2}; border: 1px solid {ACCENT}; border-radius: 12px; }}
+QToolButton#scTex {{ border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 13px; padding: 2px; }}
+QToolButton#scTex:hover {{ border-color: {T.EDGE_HOVER}; }}
+QToolButton#scTex:checked {{ border: 2px solid {ACCENT}; color: {T.WHITE}; }}
 QToolButton#fmBtn:checked {{ color: {T.WHITE}; border-color: {ACCENT}; background: {T.SURFACE_4}; }}
 QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
 QLabel#scBig {{ color: {T.WHITE}; font-size: 13px; font-weight: 600; }}
@@ -272,6 +277,10 @@ class Ui(QObject):
         vw.cameraChanged.connect(lambda _i: self._camera())
         vw.sizeWanted.connect(self.set_size)
         vw.installEventFilter(self)
+        vw.cfg = v.cfg
+        from sculpt_texture_card import Sheet, TextureCard
+        self.tex = TextureCard(self)
+        self.tex_sheet = Sheet(self, self.tex)
         self.brush()
 
     # ------------------------------------------------------------------ arriba
@@ -357,6 +366,8 @@ class Ui(QObject):
         e.addWidget(self.edge)
         e.addWidget(self.edge_lbl)
         r.addWidget(self.edge_box)
+        self.tex_btn = button("Escamas", lambda: self.tex_sheet.open_at(self.tex_btn), "Qué dibujo, a qué tamaño y cuánto sale")
+        r.addWidget(self.tex_btn)
         # --- Malla
         w, r = self._opts("mesh")
         self.fine = QToolButton()
@@ -1242,5 +1253,9 @@ class Ui(QObject):
         self.force_lbl.setText(f"{round(vw.strength * 100)} %")
         self.edge_lbl.setText(f"{round(vw.edge * 100)} %")
         self.fall.setCurrentIndex(max(0, self.fall.findData(vw.falloff)))
-        self.hint.setText(tr(HINT_PLACE.get(vw.tool) or HINT[vw.kind]))
+        self.hint.setText(tr(HINT_PLACE.get(vw.tool) or HINT["stamp" if vw.kind == "texture" and vw.relief["stamp"] else vw.kind]))
+        self.tex_btn.setVisible(vw.kind == "texture")
+        if vw.kind == "texture":
+            self.tex.sync()
+            self.tex_btn.setText(self.tex.items[vw.relief["id"]].toolTip() + "  ▾")
         self.place()

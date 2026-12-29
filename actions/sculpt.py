@@ -27,6 +27,7 @@ BRUSHES = {
     "grab": ("brush.grab", "Pincel: estirar", ("G",), "arrastrar mover coger tirar"),
     "inflate": ("brush.inflate", "Pincel: inflar", ("I",), "volumen hinchar hundir"),
     "pinch": ("brush.pinch", "Pincel: pellizcar", ("P",), "arista marcar juntar"),
+    "texture": ("brush.texture", "Pincel: textura (escamas, poros, tu foto)", ("T",), "escamas poros piel cuero corteza piedra tejido relieve foto estampar sello alpha"),
     "mask": ("brush.mask", "Pincel: máscara", ("Ctrl+M",), "tapar proteger"),
 }
 COLOURS = {
@@ -71,6 +72,7 @@ ACTIONS = [
     _doc("mesh.reduce", "Reducir los triángulos de la parte…", keywords="malla menos poligonos decimar simplificar ligera"),
     _doc("mesh.remesh", "Remallar la parte…", ("Ctrl+R",), keywords="malla triangulos parejos rehacer retopologia"),
     _a("brush.symmetry", "Simetría X", ("X",), effect="view", keywords="espejo lados iguales"),
+    _a("brush.texture_photo", "Textura con una foto tuya…", (), effect="view", keywords="relieve imagen alpha sello estampar"),
     _a("brush.bigger", "Pincel más grande", ("]",), effect="view", repeat=True, keywords="tamaño"),
     _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
     _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),

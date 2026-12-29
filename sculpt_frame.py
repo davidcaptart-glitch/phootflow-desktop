@@ -174,6 +174,7 @@ class SculptDeck(Stage):
         o.addWidget(PN.label("Caída", "fmBody"))
         o.addWidget(self.take(ui.fall), 1)
         lay.addWidget(w)
+        lay.addWidget(self.take(ui.tex))
         lay.addStretch(1)
         for w in self.pages.values():
             self.panel.box.addWidget(w, 1)
@@ -240,7 +241,7 @@ class SculptDeck(Stage):
         self.watch = _Covers(self)
         for w in (v.create.shade, vw):
             w.installEventFilter(self if w is vw else self.watch)
-        links = ((v.changed, self.soon.start), (v.busyChanged, lambda _b: self.soon.start()), (v.toolChanged, lambda _k: self.soon.start()), (vw.layoutChanged, self.soon.start),
+        links = ((v.changed, self.soon.start), (v.busyChanged, lambda _b: self.soon.start()), (v.toolChanged, self._tool), (vw.layoutChanged, self.soon.start),
                  (vw.cameraChanged, lambda _i: self.soon.start()))
         for sig, fn in links:
             sig.connect(fn)
@@ -254,6 +255,11 @@ class SculptDeck(Stage):
         if part != self.part:
             self.set_part(part)
             self._home(part)
+        self.soon.start()
+
+    def _tool(self, k: str) -> None:
+        if k == "texture" and self.ready and self.fc.on and not self.solo:       # sus dibujos y medidas, a la vista
+            self.open("size")
         self.soon.start()
 
     def _home(self, part: str) -> None:
@@ -457,6 +463,7 @@ class SculptDeck(Stage):
         ui.edge.show()
         ui.edge_lbl.show()
         ui.fall.show()
+        ui.tex.setVisible(v.kind == "texture" and not paint)
         lay, tone = v.viewer.layout3d, self.fc.color(self.env)
         now = "quad" if lay.mode == "quad" else getattr(lay.cams[lay.active], "view", "")
         for k, b in self.v_btn.items():
@@ -477,6 +484,8 @@ class SculptDeck(Stage):
 {name}QPushButton:checked, {name}QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
 {name}QPushButton#mcSmall {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; font-weight: 400; }}
 {name}QPushButton#mcSmall:checked {{ background: {T.SURFACE_3}; border-color: transparent; color: {T.TEXT_STRONG}; }}
+{name}QToolButton#scTex {{ border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_2}; font-size: 13px; padding: 2px; }}
+{name}QToolButton#scTex:checked {{ border: 2px solid {tone}; color: {T.TEXT_STRONG}; }}
 {name}QTreeWidget {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; }}
 {name}QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 {name}QSlider::handle:horizontal {{ background: {T.WHITE}; }}

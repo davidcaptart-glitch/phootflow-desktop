@@ -15,6 +15,8 @@
 - **Dibujar** empuja todo el toque hacia el mismo lado, el de la zona (`inflate`, cada punto hacia el suyo). **Arcilla** pone una
   capa: rellena primero lo hundido y queda llana por arriba. **Aplanar** lleva la zona a su plano medio, que cambia con cada toque.
   **Recortar plano** fija el plano en el primer toque y solo quita lo que asoma: deja una cara plana, no baja más al insistir.
+- **Textura** levanta un dibujo (`texture`): escamas, poros, el relieve de una foto. En un trazo cada punto recibe **una sola capa**, así que
+  insistir no lo engorda; y otro trazo igual sigue esa misma capa. Se lee en mm de la parte. Con `stamp` se estampa una vez, a lo ancho del pincel; arrastrar la gira.
 - Los que pintan color (`COLOURS`) no mueven nada: su trazo es `skin.Stroke`, con la misma fuerza, simetría y máscara.
 - Un pincel solo mueve puntos: no añade triángulos. Estirar mucho una zona la deja con triángulos largos, y a mano sí se
   puede hacer que la malla se atraviese; `mesh.self_cuts` lo encuentra.
@@ -29,9 +31,10 @@ import numpy as np
 
 from . import doc as D
 from . import mesh as M
+from . import texture as TX
 
 KINDS = {"clay": "Arcilla", "draw": "Dibujar", "inflate": "Inflar", "smooth": "Suavizar", "flatten": "Aplanar", "plane_cut": "Recortar plano",
-          "grab": "Arrastrar", "pinch": "Pellizcar", "mask": "Máscara"}
+          "grab": "Arrastrar", "pinch": "Pellizcar", "mask": "Máscara", "texture": "Textura"}
 COLOURS = {"paint": "Pintar color"}         # los que cambian el color y no la forma
 FALLOFFS = {"soft": "Suave", "linear": "Recta", "sharp": "En punta", "flat": "Plana"}
 CUT = 0.06                       # cuánto entra «Recortar plano» por debajo de la zona, respecto al radio
@@ -49,12 +52,19 @@ class Brush:
     front: bool = True
     color: str = "#C8C8C8"           # el que se pinta…
     edge: float = 0.4                # … y qué parte del radio se deshace hacia el borde
+    tex: object = None               # «Textura»: el dibujo (`texture.height`)…
+    period: float = 10.0             # … los mm que mide el cuadro que se repite…
+    deep: float = 1.0                # … lo que sale o se hunde con toda la fuerza, en mm…
+    turn: float = 0.0                # … su giro en grados…
+    stamp: bool = False              # … y si se estampa una vez en lugar de ir llenando
 
     def __post_init__(self):
         if not (isinstance(self.color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", self.color)):
             raise ValueError("Ese color no existe")
         if self.kind not in {**KINDS, **COLOURS} or self.falloff not in FALLOFFS:
             raise ValueError("Ese pincel no existe")
+        if self.kind == "texture" and self.tex is None:
+            raise ValueError("Falta el dibujo de la textura")
         self.radius = max(float(self.radius), 1e-3)
         self.strength = min(1.0, max(0.0, float(self.strength)))
 
@@ -123,6 +133,7 @@ class Sculptor:
     """Una parte lista para esculpir. Mueve los puntos de `model.mesh(pid)` en su sitio."""
 
     def __init__(self, model: D.Model, pid: str):
+        self.ver, self.coat = 0, None                     # cuántas veces se ha movido, y la última capa del pincel «Textura»
         self.model, self.pid = model, pid
         self.m = model.mesh(pid)
         if self.m.get("shape") is None:
@@ -165,6 +176,7 @@ class Sculptor:
     def moved(self, ids: np.ndarray) -> np.ndarray:
         """Pone al día normales y cajas alrededor de lo movido. Devuelve los puntos que hay que volver a mandar a la tarjeta."""
         s = self.s
+        self.ver += 1
         f, cnt, at = s.rings.tris(ids)
         s.points.dirty[s.points.of[ids]] = True
         s.faces.dirty[s.faces.of[f]] = True
@@ -202,7 +214,20 @@ class Stroke:
         self.dirty = np.zeros(0, np.int64)                # lo que ha cambiado al empezar (el primer toque)
         self.dabs, self.done = 0, False
         self.cut = [self._plane(c, n) for c, n in self._sides(self.last, self.normal)] if brush.kind == "plane_cut" else []
-        if brush.kind == "grab":
+        if brush.kind == "texture":
+            key = (id(brush.tex), brush.period, brush.deep, brush.turn, bool(brush.invert), symmetry)
+            c = s.coat                                # otro trazo igual sigue la misma capa, si nada más ha tocado la parte
+            if c is None or c["key"] != key or c["ver"] != s.ver:
+                c = {"key": key, "tex": brush.tex, "cover": np.zeros(len(s.pos), np.float32), "lift": np.zeros((len(s.pos), 3), np.float32),
+                     "pos": s.pos.copy(), "nrm": s.nrm.copy()}         # el dibujo se lee de la superficie sin tocar: lo que ya ha salido no lo tuerce
+            s.coat = c if not brush.stamp else None
+            self.coat, self.cover, self.lift = c, c["cover"], c["lift"]
+        if brush.kind == "texture" and brush.stamp:
+            self._start = self.last.copy()
+            self._hold = [(*self._weights(c, n)[:2], c, n) for c, n in self._sides(self.last, self.normal)]
+            self._from = [(s.pos[i].copy(), s.nrm[i].copy()) for i, *_r in self._hold]
+            self.dirty = self._stamp(np.zeros(3, np.float32))
+        elif brush.kind == "grab":
             self._hold = [self._weights(c, n) for c, n in self._sides(self.last, self.normal)]
             self._from = [s.pos[i].copy() for i, _w, _d in self._hold]
             self._start = self.last.copy()
@@ -261,6 +286,55 @@ class Stroke:
         d = np.stack([np.bincount(inv, d[:, k], len(u)) for k in range(d.shape[1])], axis=1) * (top / np.maximum(total, 1e-20))[:, None]
         return u, d.astype(np.float32)
 
+    # ------------------------------------------------------------------ texturas
+    def _sum(self, got: list) -> tuple[np.ndarray, np.ndarray]:
+        """Los dos lados sin promediar: `_relief` ya le da a cada punto solo lo que le falta."""
+        if len(got) == 1:
+            return got[0][0], got[0][2]
+        ids, inv = np.unique(np.concatenate([g[0] for g in got]), return_inverse=True)
+        d = np.concatenate([g[2] for g in got])
+        return ids, np.stack([np.bincount(inv, d[:, k], len(ids)) for k in range(3)], axis=1).astype(np.float32)
+
+    def _relief(self, ids: np.ndarray, w: np.ndarray) -> np.ndarray:
+        """Lo que falta para que estos puntos tengan su capa del dibujo: la de más cobertura de todo el trazo."""
+        b = self.b
+        new = ids[(self.cover[ids] == 0)]
+        if len(new):                                      # el dibujo se lee una vez, donde estaba cada punto al empezar
+            p, n = self.coat["pos"][new], self.coat["nrm"][new]
+            if self.sym is not None:                      # un lado es el espejo del otro, venga el trazo de donde venga
+                p = np.column_stack([np.abs(p[:, 0] - self.sym), p[:, 1:]])
+            self.lift[new] = n * (TX.sample(b.tex, p, n, b.period, b.turn) * (-b.deep if b.invert else b.deep))[:, None]
+        want = np.maximum(w * b.strength, 1e-6).astype(np.float32)
+        more = np.maximum(want - self.cover[ids], 0)
+        self.cover[ids] += more
+        return self.lift[ids] * more[:, None]
+
+    def _stamp(self, way: np.ndarray) -> np.ndarray:
+        """El dibujo, una vez y a lo ancho del pincel. `way` = hacia dónde se ha arrastrado: ahí mira su parte de arriba."""
+        b, got = self.b, []
+        for side, ((ids, w, c, n), (p0, n0)) in enumerate(zip(self._hold, self._from)):
+            up = self._flip(way, 0.0) if side else way
+            up = up - n * (up @ n)
+            if np.linalg.norm(up) < 0.15 * b.radius:
+                up = np.float32([0, 1, 0]) if abs(n[1]) < 0.9 else np.float32([0, 0, -1])
+                up = up - n * (up @ n)
+            up = up / np.linalg.norm(up)
+            right = np.cross(up, n) * (-1 if side else 1)
+            a, q = np.radians(b.turn), p0 - c
+            u, v = q @ right / (2 * b.radius), q @ up / (2 * b.radius)
+            h = TX.read_at(b.tex, u * np.cos(a) + v * np.sin(a) + 0.5, v * np.cos(a) - u * np.sin(a) + 0.5, False)
+            got.append((ids, w, n0 * (h * w * (b.strength * (-b.deep if b.invert else b.deep)))[:, None]))
+        got = [g for g in got if len(g[0])]
+        if not got:
+            return np.zeros(0, np.int64)
+        ids, move = self._merge(got)
+        if not self.ids:
+            self._keep(ids)
+            self._base = self.s.pos[ids].copy()
+        self.s.pos[ids] = self._base + move
+        self.dabs += 1
+        return self.s.moved(ids)
+
     # ------------------------------------------------------------------ un toque
     def dab(self, point, normal) -> np.ndarray:
         """Un toque del pincel. Devuelve los puntos que han cambiado (de sitio, de normal o de máscara)."""
@@ -288,6 +362,8 @@ class Stroke:
                 move = m * (-w * b.strength * (np.minimum(h, 0) if b.invert else np.maximum(h, 0)))[:, None]
             elif b.kind == "smooth":
                 move = (s.mean(ids) - s.pos[ids]) * (w * b.strength)[:, None]
+            elif b.kind == "texture":
+                move = self._relief(ids, w)
             elif b.kind == "pinch":
                 to = c - s.pos[ids]
                 move = (to - n * (to @ n)[:, None]) * (w * (sign * 0.12 * b.strength))[:, None]
@@ -297,7 +373,7 @@ class Stroke:
         self.dabs += 1
         if not got:
             return np.zeros(0, np.int64)
-        ids, move = self._merge(got)
+        ids, move = self._merge(got) if b.kind != "texture" else self._sum(got)
         self._keep(ids)
         if b.kind == "mask":
             s.m["mask"][ids] = np.clip(s.m["mask"][ids] + move.reshape(-1), 0, 1)
@@ -311,6 +387,8 @@ class Stroke:
         n = self.normal if normal is None else np.asarray(normal, np.float32)
         if self.b.kind == "grab":
             return self._grab(p - self._start)
+        if self.b.kind == "texture" and self.b.stamp:
+            return self._stamp(p - self._start)
         gap, out = SPACING * self.b.radius, []
         way = p - self.last
         length = float(np.linalg.norm(way))
@@ -343,6 +421,8 @@ class Stroke:
         if self.done or not self.ids:
             return None
         self.done = True
+        if self.b.kind == "texture" and self.s.coat:
+            self.s.coat["ver"] = self.s.ver
         ids = np.concatenate(self.ids)
         of = self.s.m["mask"] if self.b.kind == "mask" else self.s.pos
         before, after = np.concatenate(self.before), of[ids].copy()
