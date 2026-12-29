@@ -204,9 +204,11 @@ class PropsMixin:
                 r.addWidget(b)
             r.addSpacing(8)
             grp = QButtonGroup(self.props_host)
-            for a, txt in (("left", "⯇"), ("center", "≡"), ("right", "⯈"), ("justify", "☰")):
-                b = _btn(txt, "seg", {"left": "Izquierda", "center": "Centro", "right": "Derecha",
-                                      "justify": "Justificado"}[a])
+            for a, ic, tip in (("left", "text_l", "Texto a la izquierda"), ("center", "text_c", "Texto al centro"), ("right", "text_r", "Texto a la derecha"),
+                               ("justify", "text_j", "Texto justificado")):
+                b = _btn("", "seg", tip)
+                b.setIcon(I.icon(ic))
+                b.setAccessibleName(tip)
                 b.setCheckable(True)
                 b.setChecked(el.get("align") == a)
                 grp.addButton(b)
@@ -394,11 +396,14 @@ class PropsMixin:
         unit = " mm" if self._mm() else " px"
         g = QGridLayout()
         g.setHorizontalSpacing(6)
+        g.setColumnStretch(1, 1)                            # el sitio, para los números: «1920,0 px» se lee entero
+        g.setColumnStretch(3, 1)
         for i, (k, lab) in enumerate((("x", "X:"), ("w", "An:"), ("y", "Y:"), ("h", "Al:"))):
             sb = self._spin(self._to_unit(el[k]), -100000, 100000, 2 if self._mm() else 1, unit)
             sb.valueChanged.connect(lambda v, k=k: self._set_geo(el, k, self._from_unit(v)))
             ll = QLabel(lab)
             ll.setObjectName("muted")
+            sb.setToolTip({"w": "Ancho", "h": "Alto", "x": "Desde la izquierda", "y": "Desde arriba"}[k])
             g.addWidget(ll, i // 2, (i % 2) * 2)
             g.addWidget(sb, i // 2, (i % 2) * 2 + 1)
             self._geo[k] = sb
@@ -590,14 +595,15 @@ class PropsMixin:
     def _layer_thumb(self, el) -> QPixmap:
         """Miniatura del elemento para Capas (en caché mientras no cambie, salvo de sitio)."""
         cache = self.__dict__.setdefault("_lthumbs", {})
-        sig = json.dumps({k: v for k, v in el.items() if k not in ("x", "y", "locked", "hidden", "name")},
-                         sort_keys=True, default=str)
+        paper = self.d.get("bg") if isinstance(self.d.get("bg"), str) else ""      # sobre el color de su página: un texto oscuro se ve también de noche
+        sig = paper + json.dumps({k: v for k, v in el.items() if k not in ("x", "y", "locked", "hidden", "name")},
+                                 sort_keys=True, default=str)
         hit = cache.get(el["id"])
         if hit and hit[0] == sig:
             return hit[1]
         S = 36
         pm = QPixmap(S, S)
-        pm.fill(QColor(T.SURFACE_3))
+        pm.fill(G.qcolor(paper) if paper else QColor(T.SURFACE_3))
         p = QPainter(pm)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
         k = (S - 4) / max(el["w"], el["h"], 1e-6)

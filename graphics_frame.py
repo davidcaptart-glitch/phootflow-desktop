@@ -660,6 +660,8 @@ class GraphicsDeck(FT.Deck):
         elif key == "series":
             v.series_band.refresh()
         super().open(key)
+        if key == "mine":                                                  # al ensancharse se colocan de nuevo y quedaba empezada
+            QTimer.singleShot(60, v.mine, v.mine.scrollToTop)
         self.fc.shell.s.setValue(self._key("open"), key)
 
     def close(self) -> None:

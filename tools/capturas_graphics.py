@@ -298,15 +298,16 @@ class Shots:
         import graphics_versions as GV
         import graphics_versions_ui as GVU
         v = self.v
-        v.load_design(self.made[0])
+        v.load_design(self.made[1])                                 # el que tiene versiones
         v.open_editor()
-        v.add_text("body")
-        v.commit()
+        el = G.text_el(v.d, "Aparcamiento gratuito", "body", color="#D9B45F")
+        v._add(el)
         late = GV.behind(v.d)
         if late:
             self.want, self.wait = ("version_atrasada", "Una versión se ha quedado atrás: qué falta y cómo ponerla al día", False), 2
             GVU.BehindDialog(v, late[0]["id"]).exec()
         v.undo()
+        v.load_design(self.made[0])
         t = GT.to_mine(cfg, TEMPLATE)
         ex = t.get("examples") or {}
         for name in ("Sesión de invierno", "Sesión de primavera", "Bono regalo"):

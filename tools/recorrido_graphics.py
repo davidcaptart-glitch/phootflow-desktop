@@ -356,6 +356,64 @@ class Graphics(RB.Walk):
                 self.one(f"{a.id} ({a.name})", "acción", lambda: AB.run(a.id))
             self.save()
 
+    def windows(self) -> None:
+        """Las ventanas que solo salen con un trabajo ya empezado, y el botón derecho del lienzo, con el ratón."""
+        if ONLY and "ventanas" not in ONLY:
+            return
+        import tempfile
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QContextMenuEvent
+        import tools.capturas_graphics as CG
+        import app as A
+        v, c = self.v, self.v.canvas
+        self.page, self.where = "ventanas", ("", "", False)
+        self.fresh()
+
+        def right(x: float, y: float) -> None:
+            q = c.mapFromScene(x, y)
+            QApplication.sendEvent(c.viewport(), QContextMenuEvent(QContextMenuEvent.Mouse, q, c.viewport().mapToGlobal(q)))
+        self.one("botón derecho en un texto", "ratón", lambda: right(300, 830))
+        if self.v.selected() != [e for e in v.d["elements"] if e.get("text") == "TORNEO DE VERANO"]:
+            self.rows[-1]["did"].append("ERROR: no elige el texto que hay debajo")
+        self.one("botón derecho en la página", "ratón", lambda: right(20, 20))
+        s = CG.Shots(tempfile.mkdtemp())
+        s.sh, s.v, s.save, s.made = self.sh, v, lambda *a, **k: None, []
+        for tid in (CG.TEMPLATE, "celebracion-bodas-oro"):
+            import graphics_engine as G
+            import graphics_mytemplates as GT
+            t = next(x for x in GT.catalog() if x["id"] == tid)
+            d = GT.fill(t, {"photo": (t.get("examples") or {}).get("photo")})
+            GT.own_examples(d, v.ddir)
+            d["id"] = G.new_id()
+            G.save(d, v.ddir)
+            s.made.append(d)
+        self.one("diseñar con las fotos de la sesión", "ventana", lambda: s.session(A.CFG_DIR))
+        self.one("versión atrasada y plantilla cambiada", "ventana", lambda: s.changed(A.CFG_DIR))
+        self.one("vista previa de la animación", "ventana", v.preview_animation)
+
+        def loose(w, name: str, *_a, **_k) -> None:                      # las que no son un diálogo: se recorren igual
+            pump(1)
+            self.depth += 1
+            self.rows.append({"page": f"ventana «{name}»", "control": "(la ventana)", "kind": "pantalla", "did": [], "layout": self.layout(w)})
+            self.inside(w, name)
+            self.depth -= 1
+            w.hide()
+        s.window = loose
+        import graphics_mytemplates as GT
+        import graphics_mytemplates_ui as GTU
+        t = next(x for x in GT.catalog() if x["id"] == CG.TEMPLATE)
+        self.one("usar una plantilla", "ventana", lambda: GTU.UseDialog(v, t).exec())
+        self.one("la serie, con equipos", "ventana", lambda: s.series(A.CFG_DIR))
+        self.one("packs", "ventana", lambda: s.packs(A.CFG_DIR))
+        self.one("comprobar la marca", "ventana", lambda: s.brand(A.CFG_DIR))
+        self.part("marca puesta", "brand")
+
+        def flat(*_a, **_k) -> None:                                     # la página que se abre en el sitio del diseño
+            loose(v.flat_page, "Cartel en diseño")
+            v.flat_page.show()
+        s.save = flat
+        self.one("cartel plano", "página", lambda: s.flat(A.CFG_DIR))
+
     def run(self) -> None:
         import tempfile
 
@@ -394,6 +452,7 @@ class Graphics(RB.Walk):
         for s in ("image", "text", "shape", "many"):
             self.part(f"elegido {s}", "layers", s, True)
         self.actions()
+        self.windows()
         self.save()
 
 

@@ -302,6 +302,7 @@ class SayLabel(QLabel):
             import theme as T
             self.pill = QLabel(self.view, objectName="gSay", alignment=Qt.AlignCenter, wordWrap=True)
             self.pill.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.view.root_stack.currentChanged.connect(self.pill.hide)          # al salir del diseño, el aviso se va con él
             self.pill.setStyleSheet(f"QLabel#gSay {{ color: {T.TEXT_STRONG}; background: {T.CHROME}; border: 1px solid {T.EDGE_HOVER}; "
                                     f"border-radius: 10px; padding: 9px 16px; font-size: 13px; }}")
         p, c = self.pill, self.view.canvas
