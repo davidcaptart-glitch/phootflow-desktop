@@ -1630,13 +1630,30 @@ class Frame(QObject):
             v.addWidget(_sec(tr("Zoom")))
             h = QHBoxLayout()
             h.setSpacing(8)
-            for k, text, tip in (("fit", tr("Encajar"), tr("La foto entera")), ("100", "100 %", tr("Tamaño real")), ("-", "−", tr("Alejar")), ("+", "+", tr("Acercar"))):
+            for k, text, tip in (("fit", tr("Encajar"), getattr(deck, "whole", tr("La foto entera"))), ("100", "100 %", tr("Tamaño real")), ("-", "−", tr("Alejar")), ("+", "+", tr("Acercar"))):
                 b = _btn("mcCard", text, "", tip)
                 b.setProperty("low", True)
                 b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 b.clicked.connect(lambda _=False, k=k: deck.zoom(k))
                 h.addWidget(b, 1)
             v.addLayout(h)
+        marks = deck.view_marks() if deck is not None and hasattr(deck, "view_marks") else []
+        if marks:                                             # las casillas del módulo: las mismas, no otras
+            v.addWidget(_sec(tr("En la página")))
+            g = QGridLayout()
+            g.setSpacing(8)
+            self.view_marks = {}
+            for i, src in enumerate(marks):
+                b = _btn("mcCard", tr(src.text()), "", src.toolTip())
+                b.setProperty("low", True)
+                b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                b.setCheckable(True)
+                b.setChecked(src.isChecked())
+                b.color, b.round_ = self.color(self.key()), 11
+                b.toggled.connect(src.setChecked)
+                g.addWidget(b, i // 2, i % 2)
+                self.view_marks[src.text()] = b
+            v.addLayout(g)
         d = getattr(s, "detach", None)
         if d is not None:
             v.addWidget(_sec(tr("Otras pantallas")))

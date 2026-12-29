@@ -141,3 +141,16 @@ Comprobado en Windows a 1920×1080, 1366×768 y al 125 %. Sin probar al 150 % ni
 - Exportar (formato, tamaño, calidad) y Referencias son otras páginas del panel, en «Más». Los menús Filtro, Capa, Imagen, Selección y Texto también están en «Más».
 - Con el lápiz y el panel cerrado, los reguladores verticales del pincel siguen junto a las herramientas.
 - Sin foto, un mensaje con su botón (`shell_frame_tasks.Blank`, común con Events).
+
+## FLOW (trozo 8)
+
+`flow_frame.FlowDeck` (dibujo `final/flow.png`). Tres partes en el selector: Maquetar (Elegir, Marco, Conectar, Fotos, Texto, Diseño), Imprenta (Revisar, Taller, Técnicas,
+Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Páginas y Más, siempre.
+- **Dos paneles:** a la izquierda la tarea (`v.fl_lstack`, el de siempre, con solo sus secciones); a la derecha lo elegido (medidas, alinear, lo propio de la foto o el texto,
+  imprenta y exportar). Si no caben los dos, se ve el último que has tocado (`tight`).
+- La página se encaja en el hueco que dejan los paneles (`canvas.mc_pad`) mientras no la hayas ampliado tú.
+- Mover la vista está en «Elegir ▾» y en «Más». Taller y Precio abren las ventanas de siempre.
+- «Revisar» enseña los avisos de imprenta en el panel, con «Ir al sitio». «N marcos vacíos · Rellenar» sale solo mientras los haya.
+- Doble página, Cuadrícula, Imán y Vista previa, en Vista (`view_marks`). El inicio de Flow no lleva mandos; sus tarjetas van de dos en dos si no caben tres.
+- Arreglado, también con el marco apagado: «Dentro del sangrado» decía siempre «correcto».
+- Sin arreglar, con el marco apagado: al volver de Táctil a Ratón, los botones de alto fijo (la paleta de Flow) se quedan aplastados hasta reabrir el módulo.

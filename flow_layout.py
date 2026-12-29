@@ -274,6 +274,7 @@ def install(view, shell=None) -> None:
     toggle_left(v, v.fl_settings.value("flow/left_open", True) not in (False, "false"), remember=False)
     toggle_right(v, v.fl_settings.value("flow/right_open", True) not in (False, "false"), remember=False)
     refresh(v)
+    v.st_ready = True                                          # ya se puede repartir en el marco nuevo (flow_frame)
 
 
 def _build_ctx(v) -> QFrame:
@@ -708,6 +709,8 @@ def place(v) -> None:
 def select_group(v, key: str, open_: bool = True) -> None:
     if key not in GROUP_NAME and not key.startswith("x:"):
         key = "pages"
+    if getattr(v, "mc", None) is not None:                    # el marco nuevo reparte él los paneles
+        return v.mc.group(key, open_)
     v.fl_group = key
     for k, b in v.fl_group_btn.items():
         b.setChecked(k == key)
@@ -733,6 +736,8 @@ def _set_pinned(v, side: str, on: bool) -> None:
 
 
 def toggle_left(v, on: bool | None = None, remember: bool = True) -> None:
+    if getattr(v, "mc", None) is not None:
+        return v.mc.press("pages") if on is None or bool(on) != bool(v.mc.at) else None
     on = (not v.fl_left.isVisible()) if on is None else on
     v.fl_left.setVisible(on)
     v.fl_left_rail.setVisible(not on)
@@ -741,6 +746,8 @@ def toggle_left(v, on: bool | None = None, remember: bool = True) -> None:
 
 
 def toggle_right(v, on: bool | None = None, remember: bool = True) -> None:
+    if getattr(v, "mc", None) is not None:
+        return v.mc.show_chosen(not v.mc.chosen.isVisible() if on is None else on)
     on = (not v.fl_right.isVisible()) if on is None else on
     v.fl_right.setVisible(on)
     v.fl_right_rail.setVisible(not on)
@@ -874,16 +881,16 @@ def _checks(v, el: dict) -> None:
         state = "error" if dpi < min_dpi else "warn" if dpi < rec_dpi else "ok"
         v.fl_chk["dpi"].set(state, f"{dpi:.0f} ppp · mín. {coma(rec_dpi):g}" if state != "ok" else f"{dpi:.0f} ppp",
                             f"Mínimo del fabricante {coma(min_dpi):g} ppp, recomendado {coma(rec_dpi):g}")
-    issues = [i for i in getattr(v, "fl_issues", []) if i.get("el") == el.get("id")]
+    issues = [i for i in getattr(v, "fl_issues", []) if i.get("element") == el.get("id")]
     edge = next((i for i in issues if i.get("code") in ("outside", "no_bleed", "safe_area")), None)
     if edge:
         v.fl_chk["bleed"].set("warn", {"outside": "fuera", "no_bleed": "sin sangrado",
-                                       "safe_area": "zona de seguridad"}[edge["code"]], edge.get("msg", ""))
+                                       "safe_area": "zona de seguridad"}[edge["code"]], edge.get("message", ""))
     else:
         v.fl_chk["bleed"].set("ok", "correcto")
     icc = next((i for i in getattr(v, "fl_issues", []) if i.get("code") == "icc"), None)
     if icc:
-        v.fl_chk["icc"].set("error" if icc.get("level") == "error" else "warn", "revisar", icc.get("msg", ""))
+        v.fl_chk["icc"].set("error" if icc.get("level") == "error" else "warn", "revisar", icc.get("message", ""))
     else:
         v.fl_chk["icc"].set("ok", "correcto")
     v.fl_ai.setEnabled(dpi is not None and dpi < rec_dpi and not getattr(v, "fl_upscaling", False))
@@ -1091,7 +1098,9 @@ def refresh(v) -> None:
         if not getattr(v, "fl_upscaling", False):
             v.fl_ai.setText("Sustituir por la versión ampliada con IA")
     _show_more(v, v.fl_more[el is not None])
-    if not _pinned(v, "right"):
+    if getattr(v, "mc", None) is not None:
+        v.mc.picked()
+    elif not _pinned(v, "right"):
         toggle_right(v, bool(el or v.canvas.sel), remember=False)
     _print_info(v)
 
@@ -1135,10 +1144,13 @@ def _run_preflight(v) -> None:
     if not v.doc:
         v.fl_issues = []
         return
+    mc = getattr(v, "mc", None)
     try:
-        v.fl_issues = PR.preflight(v.doc, v._profile(), v.cache, "pdf")
+        v.fl_issues = PR.preflight(v.doc, v._profile(), v.cache, "pdf") if mc is None else v.print_issues()
     except Exception:
         v.fl_issues = []
+    if mc is not None and mc.at == "check":
+        mc.list_issues()
     refresh(v)
 
 
@@ -1246,16 +1258,17 @@ def fill_window_menu(v, menu) -> list:
     out = []
     a = menu.addAction("Panel de la izquierda", lambda: toggle_left(v))
     a.setCheckable(True)
-    a.setChecked(v.fl_left.isVisible())
+    mc = getattr(v, "mc", None)
+    a.setChecked(v.fl_left.isVisible() if mc is None else bool(mc.at))
     out.append(a)
     a = menu.addAction("Panel de la derecha", lambda: toggle_right(v))
     a.setCheckable(True)
-    a.setChecked(v.fl_right.isVisible())
+    a.setChecked(v.fl_right.isVisible() if mc is None else mc.chosen.isVisible())
     out.append(a)
     out.append(menu.addSeparator())
     for key, name in GROUPS:
         b = menu.addAction(name, lambda key=key: select_group(v, key))
         b.setCheckable(True)
-        b.setChecked(v.fl_group == key and v.fl_left.isVisible())
+        b.setChecked(v.fl_group == key and (v.fl_left.isVisible() if mc is None else bool(mc.at)))
         out.append(b)
     return out

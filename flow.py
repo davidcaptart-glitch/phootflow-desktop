@@ -160,9 +160,12 @@ class Canvas(QWidget):
             return
         w, h = self.spread_size()
         b = self.doc["layout"].get("bleed", 0.0)
-        s = min((self.width() - 80) / (w + 2 * b), (self.height() - 80) / (h + 2 * b))
+        x0, y0, x1, y1 = getattr(self, "mc_pad", (0, 0, 0, 0))      # lo que tapan los mandos del marco nuevo
+        free_w, free_h = max(120, self.width() - x0 - x1), max(120, self.height() - y0 - y1)
+        air = 24 if any((x0, y0, x1, y1)) else 80
+        s = min((free_w - air) / (w + 2 * b), (free_h - air) / (h + 2 * b))
         self.scale = max(0.01, s)
-        self.off = QPointF((self.width() - w * self.scale) / 2, (self.height() - h * self.scale) / 2)
+        self.off = QPointF(x0 + (free_w - w * self.scale) / 2, y0 + (free_h - h * self.scale) / 2)
         self.update()
 
     def to_page(self, pos: QPointF, i: int | None = None) -> QPointF:
@@ -426,7 +429,7 @@ class Canvas(QWidget):
         for el in self.selected():
             p.save()
             p.setTransform(G.element_transform(el), True)
-            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5 * cos))
+            p.setPen(QPen(QColor(getattr(self.view, "fl_tone", "") or T.ACCENT_HOVER), 1.5 * cos))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(0, 0, el["w"], el["h"]))
             if len(self.sel) == 1 and abs(el.get("rot", 0.0)) <= 0.01:
@@ -2972,14 +2975,18 @@ class FlowView(QWidget):
     def _profile(self) -> dict:
         return self.profiles.get(PR.spec(self.doc).get("profile", PR.GENERIC_ID)) if self.doc else PR.generic_profile()
 
+    def print_issues(self, target: str = "pdf") -> list[dict]:
+        """Los avisos para la imprenta, con las letras y las notas del documento. No cambia nada."""
+        return PR.preflight(self.doc, self._profile(), self.cache, target, fonts=FX.fonts_available(self.doc)) \
+            + FX.extra_issues(self.doc, target)
+
     def preflight_dialog(self, target: str = "pdf", ask: bool = True) -> bool:
         """Muestra el preflight. Devuelve True si el usuario quiere seguir (o no hay errores)."""
         if not self.doc:
             return False
         if self.hist.dirty():
             self.save_now()
-        issues = PR.preflight(self.doc, self._profile(), self.cache, target, fonts=FX.fonts_available(self.doc)) \
-            + FX.extra_issues(self.doc, target)
+        issues = self.print_issues(target)
         s = PR.summary(issues)
         dlg = QDialog(self)
         dlg.setWindowTitle("Revisión para imprenta (preflight)")

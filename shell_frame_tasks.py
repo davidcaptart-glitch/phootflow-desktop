@@ -19,7 +19,7 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
-ENVS = ("studio", "events", "edits")            # los módulos ya repartidos
+ENVS = ("studio", "events", "edits", "flow")            # los módulos ya repartidos
 DASH = "–"
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
 
@@ -305,10 +305,10 @@ class Deck(QObject):
         w, r = g.layout().sizeHint().width(), d["r"]
         if self.host is self.view:
             y, a, b = r.top() + 6, r.left() + EDGE_GAP, r.right() + 1 - EDGE_GAP
-            if self.at and self.pen_side() != "left":
+            if self.at and self.panel_side() != "left":
                 b -= self.width_of(self.at) + 12
             elif self.at:
-                a += self.width_of(self.at) + self.bar.width() + 24
+                a += self.width_of(self.at) + (self.bar.width() if self.pen_side() else 0) + 24
             mid = (a + b) // 2
         else:
             y, a, b, mid = fc.left.y(), fc.left.geometry().right() + 13, fc.right.x() - 12, self.host.width() // 2
@@ -329,6 +329,10 @@ class Deck(QObject):
         lay, par, shown = FP.find_layout(w), w.parentWidget(), not w.isHidden()
         i = lay.indexOf(w) if lay is not None else -1
         stretch = lay.stretch(i) if hasattr(lay, "stretch") and i >= 0 else 0
+        cell = lay.getItemPosition(i) if i >= 0 and hasattr(lay, "getItemPosition") and hasattr(lay, "addWidget") else None      # en una rejilla
+        role = lay.getWidgetPosition(w) if i >= 0 and hasattr(lay, "getWidgetPosition") else None                               # en un formulario
+        if role is not None:
+            cell = None
         if i >= 0:
             lay.takeAt(i)
 
@@ -336,7 +340,11 @@ class Deck(QObject):
             own = FP.find_layout(w)
             if own is not None:
                 own.removeWidget(w)
-            if i >= 0:
+            if cell is not None and not hasattr(lay, "insertWidget"):
+                lay.addWidget(w, *cell)
+            elif role is not None:
+                lay.setWidget(role[0], role[1], w)
+            elif i >= 0:
                 lay.insertWidget(min(i, lay.count()), w, stretch)
             else:
                 w.setParent(par)
@@ -519,6 +527,10 @@ class Deck(QObject):
             return ""
         return "right" if self.fc.shell.s.value(HAND_KEY, "right") == "left" else "left"
 
+    def panel_side(self) -> str:
+        """El lado del panel de la tarea."""
+        return self.pen_side() or "right"
+
     def place(self) -> None:
         if self.solo or not self.fc.on:
             return
@@ -549,11 +561,12 @@ class Deck(QObject):
                 w = min(self.width_of(self.at), r.width() - 2 * EDGE_GAP)
                 self.panel.setFixedWidth(w)
                 gap = self.side_w() + 12 if side else 0
-                x = d["left"] + gap if side == "left" else r.right() + 1 - EDGE_GAP - w - gap
+                at_left = self.panel_side() == "left"
+                x = d["left"] + gap if at_left else r.right() + 1 - EDGE_GAP - w - gap
                 room = max(160, (d["floor"] if side else min(d["floor"], d["bottom"] - low_h - 4)) - d["top"])
                 self.panel.setGeometry(x, d["top"], w, min(room, self.need_h(w)))
                 if show and r.width() - w - 30 >= 400:          # la foto se aparta; en un panel muy estrecho, el panel va encima
-                    if side == "left":
+                    if at_left:
                         m[0] = x + w + 14 - r.left()
                     else:
                         m[2] = r.right() + 1 - x + 14
@@ -693,8 +706,9 @@ def _margins(m):
 def _makers() -> dict:
     import edits_frame as DF
     import events_frame as EF
+    import flow_frame as LF
     import studio_frame as SF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck}
 
 
 def decks(shell) -> list:

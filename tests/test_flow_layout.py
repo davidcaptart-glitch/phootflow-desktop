@@ -100,6 +100,23 @@ class TestFlowLayout(unittest.TestCase):
         self.assertFalse(v.fl_photo_box.isVisibleTo(v.fl_right))
         self.assertTrue(v.fl_r_title.text().startswith("Página"))
 
+    def test_a_photo_without_bleed_says_so(self):
+        """Fallo de antes: «Dentro del sangrado» decía siempre «correcto»."""
+        v = self.v
+        el = self.photo
+        old = {k: el[k] for k in ("x", "y", "w", "h")}
+        W, H = self.FM.page_size(v.doc, v.doc["pages"][v.page])
+        try:
+            for box, says in (((0, 40, W / 2, H / 2), "sin sangrado"), ((W * 3, 0, 100, 100), "fuera"), ((W / 4, H / 4, 200, 150), "correcto")):
+                el.update(zip(("x", "y", "w", "h"), box))
+                self.FLL._run_preflight(v)
+                self._select([el["id"]])
+                self.assertEqual(v.fl_chk["bleed"].val.text(), says)
+            self.assertIn("ICC", v.fl_chk["icc"].toolTip())          # el aviso cuenta por qué
+        finally:
+            el.update(old)
+            self._select([])
+
     def test_tools_and_folds(self):
         v, FLL = self.v, self.FLL
         n = len(v.doc["pages"][v.page]["elements"])
