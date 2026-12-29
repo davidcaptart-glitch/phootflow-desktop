@@ -130,6 +130,14 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   bien» se guarda en la ficha de la impresora (`fit_gap_mm`) y se usa desde entonces. Partir y las roscas siguen con la suya.
 - La fila de herramientas del marco nuevo ya no se queda flotando al irse a otro módulo con una en la mano.
 
+## Seis guías de Academy (29/12/2026)
+
+- Medidas con nombre, pomo torneado, nombre en una pieza redonda, chapa a DXF, pieza a medida de otra y maceta hueca. La maceta va aparte: transición + vaciado sale
+  bien. Cada ejemplo se hace entero en la ventana en `tests/test_forms_guides.py`; si cambias un botón o una medida, cambia también su guía.
+- Salió un fallo y está arreglado: el sitio de un agujero («Centro X» = `largo / 2`) guardaba solo el número y no seguía al parámetro. Ahora la cuenta va en la
+  restricción «fija» del punto (`at` = {"0": [cuenta, lo que daba]}, `forms/solve.py`); si mueves el punto a mano, se queda donde lo dejas.
+- «Encajar», sin pieza todavía, enseña también los planos auxiliares.
+
 ## Cómo repetirlo
 
 ```

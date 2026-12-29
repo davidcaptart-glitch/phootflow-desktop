@@ -1,0 +1,41 @@
+{
+ "id": "forms-nombre-en-redondo",
+ "schema": 1,
+ "title": "Forms: un nombre en una pieza redonda",
+ "summary": "Graba un nombre que rodea un bote, hundido o en relieve, sin que las letras se deformen.",
+ "body_md": "## 1. La pieza\nCon **Círculo** (C), pulsa en el suelo, escribe 50 y pulsa Intro. Con **Empujar / tirar** (P), tócalo y escribe 70. Pulsa **Alzado** para verlo de frente.\n\n## 2. Escribe\nElige **Grabar y relieve** (Mayús+X), toca la pared del cilindro y escribe el nombre en la tarjeta. Se ve en la pieza antes de hacerlo. Debajo\neliges la letra y su grosor.\n\n## 3. Que siga la curva\nEn **EN UNA CARA CURVA**:\n- **Envolver**: el texto rodea la pieza y conserva sus medidas.\n- **Recto**: va plano, como un sello, y a los lados se estira.\n\n## 4. Hundido o en relieve\nElige **Hundido** o **Relieve** y escribe cuánto. Arrastra el marco para moverlo, tira de una esquina para el tamaño o usa **Alto de la letra**.\n\n## 5. Mira lo que dice\nSi pone **Cabe y aguanta**, está bien. Si no, dice qué pasa y te ofrece el arreglo. En **TUS MÍNIMOS** puedes escribir el trazo más fino que hace\ntu máquina y la pared que quieres dejar: sin ellos, de eso no avisa.\n\nPulsa **Grabar**. Queda en el árbol con su nombre: tócalo y cambia el texto cuando quieras.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Un cilindro con un nombre grabado que sigue la curva.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.draw.circle",
+  "forms.volume.push",
+  "forms.finish.relief"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "texto",
+  "grabado",
+  "impresión 3D"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

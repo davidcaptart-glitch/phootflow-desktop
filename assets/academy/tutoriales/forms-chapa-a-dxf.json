@@ -1,0 +1,43 @@
+{
+ "id": "forms-chapa-a-dxf",
+ "schema": 1,
+ "title": "Forms: de una chapa doblada al DXF para cortarla",
+ "summary": "Dobla dos pestañas en una base, ábrela y guarda en DXF el corte y los pliegues, en milímetros.",
+ "body_md": "## 1. La base\nCon **Rectángulo** (R) dibuja 120x80. Con **Empujar / tirar** (P) dale el espesor de la chapa: 1,5.\n\n## 2. Las pestañas\nElige **Pestaña** y toca las aristas de arriba de dos lados. En la tarjeta están el **Largo por fuera**, el **Ángulo** y el **Radio interior**. Se ven\nantes de hacerlas; pulsa Intro.\n\nSi quieres una con otra medida, hazla aparte.\n\n## 3. Ábrela\nPulsa **Desplegar**. A un lado sigue la pieza doblada y al otro sale plana, con su medida y cada pliegue numerado. Si pone **Sale exacto**, cierra\nbien y nada se pisa. Si no, en **Por revisar** está cada aviso, con su sitio y, cuando se puede, su arreglo.\n\n## 4. Lo que se alarga al doblar\nAl doblar, la chapa se estira, y eso cambia la medida abierta. Lo dice el **Factor K** o el **Descuento**, y depende del material y de la plegadora. El\nque viene puesto es orientativo: pide el suyo a tu taller y escríbelo, o haz antes una prueba.\n\n## 5. El archivo\n**Guardar DXF…** guarda el corte y los pliegues en capas separadas y en milímetros. Con **Llevar a VECTOR** los tienes como dibujo, a tamaño real.\n\n## Consejo\nDile al taller qué capa se corta y cuál solo se dobla. La lista de pliegues lleva el ángulo, el radio y hacia dónde va cada uno.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Un DXF a tamaño real, con el corte y los pliegues en capas distintas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.draw.rect",
+  "forms.volume.push",
+  "forms.sheet.flange",
+  "forms.sheet.unfold"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "chapa",
+  "plegado",
+  "corte láser",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

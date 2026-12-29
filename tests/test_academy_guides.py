@@ -135,6 +135,12 @@ class Guides(unittest.TestCase):
         for gid in ("tres-luces", "sol-ventana-hojas", "encuadre-enfoque", "metal", "textura-tamano-real", "a-studio-cine"):
             self._check_guide("render-" + gid, files, skip=("Volver a RENDER",))      # el nombre del módulo lo pone Studio
 
+    def test_forms_guides(self):
+        """Los botones de las guías de FORMS que se han hecho en el programa (`tests/test_forms_guides.py`)."""
+        files = [f for f in os.listdir(ROOT) if f.startswith("forms_") and f.endswith(".py")] + [os.path.join("render3d", "views.py"), os.path.join("actions", "forms.py")]
+        for gid in ("medidas-con-nombre", "pomo-torneado", "nombre-en-redondo", "chapa-a-dxf", "pieza-a-medida", "maceta"):
+            self._check_guide("forms-" + gid, files)
+
     def test_dtf_guide(self):
         self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (
             "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")] + ["fashion.py"])
