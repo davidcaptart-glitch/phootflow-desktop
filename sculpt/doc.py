@@ -462,7 +462,7 @@ class Model:
         a = np.eye(4)
         a[:3, 3] = by
         get(self.doc, pid)["own"] = carried(get(self.doc, pid)["own"], a)
-        m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc", "skin") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
+        m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc", "skin", "patch") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
              "stamp": k, "rev": old["rev"] + 1}
         self._mesh[pid] = m
         return m
@@ -473,7 +473,7 @@ class Model:
             raise ValueError("La malla no queda cerrada")
         p, old = get(self.doc, pid), self._mesh.get(pid)
         p["own"] = own or ({**p["own"], "worked": True} if p["own"] and p["own"]["kind"] != "mesh" else {"kind": "mesh"})
-        n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc", "skin") if m.get(k) is not None}
+        n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc", "skin", "patch") if m.get(k) is not None}
         self._mesh[pid] = {**n, "xy": n["rest"][:, :2].copy(), "stamp": self._stamp(pid), "rev": old["rev"] + 1 if old else 0}
 
     # ------------------------------------------------------------------ tornear y extruir
@@ -622,7 +622,7 @@ class Model:
             self._wind(p)
             return
         if p["own"] and p["own"]["kind"] != "mesh":
-            self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "skin", "stamp") if old.get(k) is not None},
+            self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "skin", "patch", "stamp") if old.get(k) is not None},
                                "pos": old["rest"].copy(), "mask": np.zeros(len(old["rest"])), "rev": old["rev"] + 1}
             return
         p["own"] = None

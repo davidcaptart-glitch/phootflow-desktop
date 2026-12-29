@@ -78,7 +78,11 @@ def merge(a: dict, b: dict, op: str) -> tuple[dict, np.ndarray, np.ndarray]:
     ids, t = np.unique(same[t], return_inverse=True)
     v, t = v[ids], t.reshape(-1, 3)
     side = np.where(of == 0, a["side"][np.where(of == 0, face, 0)], b["side"][np.where(of == 1, face, 0)]).astype(np.uint8)
+    ka, kb = (x["patch"].astype(np.int64) if x.get("patch") is not None else np.zeros(len(x["tri"]), np.int64) for x in (a, b))
+    patch = np.where(of == 0, ka[np.where(of == 0, face, 0)], 256 + kb[np.where(of == 1, face, 0)])      # de qué trozo es cada cara: entre dos, la arista es viva
+    patch = np.unique(patch, return_inverse=True)[1].reshape(-1)
     p, rest = v[:, :3].copy(), v[:, 3:6].copy()
     still = np.abs(p - rest).max(axis=1) < 1e-9 * np.ptp(p, axis=0).max()    # un punto nuevo entre otros sin esculpir tampoco está esculpido
     rest[still] = p[still]
-    return {"pos": p, "rest": rest, "mask": np.clip(v[:, 6], 0, 1), "tri": t, "side": side}, of, face
+    return {"pos": p, "rest": rest, "mask": np.clip(v[:, 6], 0, 1), "tri": t, "side": side,
+            "patch": np.minimum(patch, 255).astype(np.uint8)}, of, face

@@ -54,7 +54,8 @@ def scene(model: Model, parts=None) -> dict:
         if not (p["visible"] if parts is None else p["id"] in parts):
             continue
         m, sides, png = dressed(model, p)
-        nrm, uv, mats = M.normals(m["pos"], m["tri"]), model.uv(p["id"]), {}
+        m, of = M.parted(m)
+        nrm, uv, mats = M.normals(m["pos"], m["tri"]), model.uv(p["id"])[of], {}
         for _side, drawn in sides:
             if drawn:
                 tid = SC.add_texture(sc, png, "image/png", p["name"], "clamp")

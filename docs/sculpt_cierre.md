@@ -76,7 +76,9 @@ Medido con otras sesiones trabajando en el mismo equipo. Las partes son una esfe
 
 ## Lo que falta
 
-- El canto es exacto, pero la luz de la vista lo suaviza: de cerca se ven sombras finas alrededor del corte.
+- El canto se ve vivo: cada triángulo recuerda de qué trozo viene (`patch`) y `mesh.parted` da a cada cara su luz en esa arista, también al
+  esculpir encima, guardar, subdividir y llevar a RENDER. Rehacer la malla (Reducir, triángulos parejos) lo olvida: el canto vuelve a verse suave.
+  Los cortes guardados antes del 29/12 por la tarde se ven como estaban.
 - El .exe con la librería dentro no se ha compilado aún: lo comprobará el build.
 - No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.
 - «Crear con IA» solo está probado con respuestas simuladas.

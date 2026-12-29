@@ -66,6 +66,8 @@ def _along(m: dict, f: np.ndarray) -> tuple[dict, np.ndarray]:
         side += [s, ~s, ~s]
     out["tri"], own = np.vstack(tri), np.concatenate(own)
     out["side"] = m["side"][own]
+    if m.get("patch") is not None:
+        out["patch"] = m["patch"][own]
     if m.get("uvc") is not None:                                      # dónde cae cada esquina nueva en su triángulo de antes
         p, q = out["pos"][out["tri"]], m["pos"][t[own]]
         bar = np.stack([_bary(p[:, k], q) for k in range(3)], axis=1)
@@ -182,6 +184,9 @@ def _close(m: dict, keep: np.ndarray, h: float, lids: dict) -> dict:
         faces += len(t)
     out = {"pos": np.vstack(pos), "rest": np.vstack(rest), "tri": np.vstack(tris), "mask": np.concatenate([m["mask"], np.zeros(n - len(m["mask"]))]),
            "side": np.concatenate([m["side"][keep], np.zeros(faces, np.uint8)])}
+    if m.get("patch") is not None:
+        k = m["patch"][keep]
+        out["patch"] = np.concatenate([k, np.full(faces, min(255, int(k.max()) + 1), np.uint8)])
     if m.get("uvc") is not None:                                      # la tapa, del color del borde
         first = np.zeros((len(m["pos"]), 2))
         first[m["tri"].reshape(-1)] = m["uvc"].reshape(-1, 2)

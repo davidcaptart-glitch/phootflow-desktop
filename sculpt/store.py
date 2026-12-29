@@ -90,6 +90,8 @@ def pack(m: dict) -> bytes:
         out["skin_uvc"], out["skin"] = m["skin"].uvc.astype("<f4"), cv2.imencode(".png", m["skin"].px, [cv2.IMWRITE_PNG_COMPRESSION, 3])[1].reshape(-1)
     if m.get("uvc") is not None:
         out["uvc"] = m["uvc"].astype("<f4")
+    if m.get("patch") is not None:                                        # los trozos de un corte: su arista se ve viva
+        out["patch"] = m["patch"].astype("u1")
     buf = io.BytesIO()
     np.savez_compressed(buf, **out)
     return buf.getvalue()
@@ -107,6 +109,7 @@ def unpack(data: bytes) -> dict:
         pos = a["pos"].astype(float) if "pos" in a else rest.copy()
         mask = a["mask"].astype(float) if "mask" in a else np.zeros(len(rest))
         uvc = a["uvc"].astype(float) if "uvc" in a else np.zeros((len(tri), 3, 2))
+        patch = a["patch"].astype(np.uint8) if "patch" in a and a["patch"].shape == (len(tri),) else None      # sin él solo cambia la luz
         skin = None
         if "skin" in a:
             px, on = cv2.imdecode(a["skin"], cv2.IMREAD_UNCHANGED), a["skin_uvc"]
@@ -120,7 +123,8 @@ def unpack(data: bytes) -> dict:
             or uvc.shape != (len(tri), 3, 2) or not all(np.isfinite(x).all() for x in (rest, pos, mask, uvc)) or not M.closed(tri)):
         raise ValueError("la malla no cuadra")
     return {"pos": pos, "rest": rest, "tri": tri, "side": side, "xy": rest[:, :2].copy(), "mask": np.clip(mask, 0, 1),
-            **({"uvc": uvc} if "uvc" in a else {}), **({"skin": skin} if skin else {})}
+            **({"uvc": uvc} if "uvc" in a else {}), **({"skin": skin} if skin else {}),
+            **({"patch": patch} if patch is not None else {})}
 
 
 def _written(model: D.Model, folder: str) -> dict:

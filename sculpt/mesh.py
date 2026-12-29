@@ -73,6 +73,24 @@ def normals(p: np.ndarray, t: np.ndarray) -> np.ndarray:
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 
 
+def parted(m: dict) -> tuple[dict, np.ndarray]:
+    """La malla para verla, con la luz partida en las aristas de un corte: el punto donde se encuentran dos trozos de `patch` sale una vez por
+    trozo, y así cada cara lleva su normal. (malla, de qué punto sale cada uno). Sin `patch`, la misma."""
+    t, n, patch = m["tri"], len(m["pos"]), m.get("patch")
+    if patch is None:
+        return m, np.arange(n)
+    c = np.repeat(patch.astype(np.int64), 3)
+    lo, hi = np.full(n, 1 << 16), np.full(n, -1)
+    np.minimum.at(lo, t.reshape(-1), c)
+    np.maximum.at(hi, t.reshape(-1), c)
+    on = np.nonzero((lo != hi)[t.reshape(-1)])[0]
+    u, inv = np.unique(t.reshape(-1)[on] * (1 << 16) + c[on], return_inverse=True)
+    at = t.reshape(-1).copy()
+    at[on] = n + inv.reshape(-1)
+    of = np.concatenate([np.arange(n), u >> 16])
+    return {**m, "tri": at.reshape(-1, 3), "pos": m["pos"][of]}, of
+
+
 # ------------------------------------------------------------------ comprobaciones
 def closed(t: np.ndarray) -> bool:
     """Cada lado, exactamente dos veces y en sentidos contrarios."""

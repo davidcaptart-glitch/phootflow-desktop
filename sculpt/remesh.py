@@ -207,6 +207,8 @@ def subdivide(m: dict) -> dict:
     x, y, z = (of + n).T
     out["tri"] = np.stack([A, x, z, x, B, y, z, y, C, x, y, z], axis=1).reshape(-1, 3)
     out["side"] = np.repeat(m["side"], 4)
+    if m.get("patch") is not None:
+        out["patch"] = np.repeat(m["patch"], 4)
 
     def split(c):                                         # el mismo corte, en la textura
         A, B, C = (c[:, k] for k in range(3))

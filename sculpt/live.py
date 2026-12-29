@@ -38,7 +38,11 @@ class _Piece:
     def __init__(self, model, p: dict, m: dict):
         self.m, self.rev, self.skin = m, m["rev"], m.get("skin")
         nrm = m["shape"].nrm if m.get("shape") is not None else M.normals(m["pos"], m["tri"])
-        uv, plain, drawn = model.uv(p["id"]), p["id"] + "-color", p["id"] + "-dibujo"
+        whole, self.of = M.parted(m)
+        self.vt, self.n = (whole["tri"] if whole is not m else None), len(m["pos"])
+        if self.vt is not None:
+            nrm = np.concatenate([nrm, self.rims(m["pos"], np.arange(len(m["tri"])))[1]])
+        uv, plain, drawn = model.uv(p["id"])[self.of], p["id"] + "-color", p["id"] + "-dibujo"
         self.mats, self.tex = {}, {}
         if self.skin is not None:
             self.skin.dress(model, p["id"])
@@ -53,8 +57,10 @@ class _Piece:
             self.mats[drawn] = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": tid})
         if not all(on for _side, on in sides):
             self.mats[plain] = SC.material(name=p["name"], color=p["color"], roughness=ROUGHNESS)
+        if self.vt is not None:
+            m = {**m, "tri": self.vt, "pos": whole["pos"]}
         sides = [(side, drawn if on else plain) for side, on in sides]
-        self.prims, self.ids, self.faces, self.at_point, self.at_face, self.many = [], [], [], [], [], m.get("uvc") is not None
+        self.prims, self.ids, self.faces, self.at_point, self.at_face, self.many = [], [], [], [], [], m.get("uvc") is not None or self.vt is not None
         for side, mat in sides:
             f, ids, t, uv_ = cut(m, uv, side)
             at = np.full(len(m["pos"]), -1, np.int64)
@@ -67,6 +73,17 @@ class _Piece:
             self.at_point.append(at)
             self.at_face.append(af)
 
+
+    def rims(self, pos: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """La normal de los puntos de las aristas partidas que tocan esos triángulos (hacen falta todos los de alrededor). (cuáles, normales)."""
+        t = self.vt[f]
+        t = t[(t >= self.n).any(axis=1)]
+        k = len(self.of) - self.n
+        nf = M.face_normals(pos, self.of[t])
+        row, face = (t - self.n).reshape(-1), np.repeat(np.arange(len(t)), 3)
+        ok = row >= 0
+        s = np.stack([np.bincount(row[ok], nf[face[ok], j], k) for j in range(3)], axis=1)
+        return np.unique(row[ok]), s / np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-30)
 
     def pack(self) -> dict:
         """{primitiva: lo que se sube a la tarjeta}: tres esquinas por triángulo y 12 números cada una."""
@@ -150,22 +167,34 @@ class Live:
         hit = np.zeros(len(s.m["tri"]), bool)
         hit[s.s.rings.tris(ids)[0]] = True
         f = np.nonzero(hit)[0]
+        rim = np.zeros((0, 3))
+        if q.vt is not None and len(near := np.nonzero((q.vt[f] >= q.n).any(axis=1))[0]):      # la luz partida del corte, con todas sus caras
+            own = np.zeros(len(s.pos), bool)
+            own[s.m["tri"][f[near]].reshape(-1)] = True
+            rim = q.rims(s.pos, np.unique(s.s.rings.tris(np.nonzero(own)[0])[0]))[1]
         if q.many:                                        # un punto, varios vértices
             on = np.zeros(len(s.pos), bool)
             on[ids] = True
         for k, prim in enumerate(q.prims):
             if q.many:
-                v = np.nonzero(on[q.ids[k]])[0]
-                i = q.ids[k][v]
+                i = q.of[q.ids[k]]
+                v = np.nonzero(on[i])[0]
+                i = i[v]
             else:
                 v = q.at_point[k][ids]
                 v, i = v[v >= 0], ids[v >= 0]
             prim["pos"][v], prim["nrm"][v] = s.pos[i], s.nrm[i]
+            if len(rim) and len(w := v[q.ids[k][v] >= q.n]):
+                prim["nrm"][w] = rim[q.ids[k][w] - q.n]
             af = q.at_face[k][f]
             ok = af >= 0
             if ok.any():
                 t = s.s.tri[f[ok]]
-                out.append((prim, af[ok], np.concatenate([s.pos[t], s.nrm[t]], axis=2).astype(np.float32)))
+                nrm = s.nrm[t]
+                if len(rim):
+                    c = q.vt[f[ok]]
+                    nrm[c >= q.n] = rim[c[c >= q.n] - q.n]
+                out.append((prim, af[ok], np.concatenate([s.pos[t], nrm], axis=2).astype(np.float32)))
         return out
 
     def masked(self, model) -> list[tuple]:

@@ -158,6 +158,66 @@ class Exacto(unittest.TestCase):
         c = SK.rgb_at(d, a, np.arange(len(of)), np.full((len(of), 3), 1 / 3)) * 255              # en todos, también en los del canto
         np.testing.assert_allclose(c, np.where(of[:, None] == 1, [0xD0, 0x40, 0x40], [0xC8] * 3), atol=4)
 
+    def bored(self):
+        """Un cubo con un agujero, y los puntos del canto de delante."""
+        d, (a, b) = figure(("cube", 40, "#C8C8C8", 0, 1), ("cylinder", 40, "#D04040", 0, np.array([0.4, 2, 0.4])))
+        CT.combine(d, a, b, "cut")
+        m = d.mesh(a)
+        t0, t1 = (m["tri"][m["patch"] == k] for k in (0, 1))
+        return d, a, m, np.intersect1d(t0, t1)
+
+    def test_la_luz_se_parte_en_el_corte_y_solo_ahi(self):
+        from sculpt import scene as SS
+        d, a, m, rim = self.bored()
+        whole, of = M.parted(m)
+        self.assertEqual(len(of), len(m["pos"]) + 2 * len(rim))
+        n = M.normals(whole["pos"], whole["tri"])[whole["tri"]]
+        on = np.isin(m["tri"], rim) & (np.abs(m["pos"][m["tri"]][..., 1]) > 19.9)
+        flat, wall = n[on & (m["patch"] == 0)[:, None]], n[on & (m["patch"] == 1)[:, None]]
+        self.assertGreater(np.abs(flat[:, 1]).min(), 0.999)                                     # la cara de arriba, llana hasta el borde
+        self.assertLess(np.abs(wall[:, 1]).max(), 0.05)
+        self.assertEqual(len(SS.scene(d)["nodes"]), 1)
+        d2, (c,) = figure(("cube", 40, "#C8C8C8", 0, 1))                                        # sin corte, la misma malla de siempre
+        self.assertIs(M.parted(d2.mesh(c))[0], d2.mesh(c))
+
+    def test_esculpir_en_el_canto_da_la_misma_luz_que_rehacerla(self):
+        from sculpt import brush as B
+        from sculpt.live import Live
+        d, a, m, rim = self.bored()
+        live = Live()
+        live.scene(d)
+        s = B.Sculptor(d, a)
+        ids = np.unique(m["tri"][np.isin(m["tri"], rim[:3]).any(axis=1)])
+        s.pos[ids] += [0.3, 0.5, 0.2]
+        ids = s.moved(ids)
+        got = live.moved(a, s, ids)
+        prim = got[0][0]
+        new = Live()
+        fresh = new.scene(d)
+        again = next(iter(fresh["meshes"].values()))["prims"][0]
+        np.testing.assert_allclose(prim["nrm"][prim["tri"]], again["nrm"][again["tri"]], atol=1e-5)
+        np.testing.assert_allclose(prim["pos"][prim["tri"]], again["pos"][again["tri"]], atol=1e-6)
+        _p, faces, data = got[0]
+        np.testing.assert_allclose(data[..., 3:6], again["nrm"][again["tri"][faces]], atol=1e-5)
+
+    def test_se_guarda_se_subdivide_y_se_corta_otra_vez(self):
+        from sculpt import remesh as RM
+        from sculpt import store as ST
+        d, a, m, _rim = self.bored()
+        np.testing.assert_array_equal(ST.unpack(ST.pack(m))["patch"], m["patch"])
+        self.assertEqual(len(RM.subdivide(m)["patch"]), 4 * len(m["tri"]))
+        b = d.add_models({"layers": [{"name": "otro", "color": "#C8C8C8", "mesh": SH.shape("sphere", 20, 3000), "tex": None}]})[0]
+        q = d.mesh(b)
+        by = np.array([20, 0, 0]) - q["pos"].mean(axis=0)
+        d.set_mesh(b, {**q, "pos": q["pos"] + by, "rest": q["pos"] + by}, {"kind": "model"})
+        CT.combine(d, a, b, "cut")
+        self.assertEqual(len(np.unique(d.mesh(a)["patch"])), 3)                                 # el agujero de antes sigue teniendo su arista
+
+    def test_las_formas_basicas_nunca_dan_el_aviso(self):
+        for k in SH.SHAPES:
+            for size in (0.5, 60, 1000):
+                self.assertEqual(EX.why(SH.shape(k, size, 6000)), "", (k, size))
+
     def test_partir_da_dos_que_encajan(self):
         d, (a, b) = figure(("sphere", 60, "#C8C8C8", 0, 1), ("cube", 30, "#D04040", [0, 30, 0], 1))
         whole = volume(d.mesh(a))
@@ -230,6 +290,7 @@ class Ventana(Base):
         self.wait(1500)
         self.assertGreater(len(w.viewer.seam), 20)
         self.assertTrue(w.ui.join.ops["cut"].isEnabled())
+        self.assertEqual(w.joining["bad"], [])                                                      # dos formas sin tocar: ningún aviso
         if EX.available():                                                                          # con un hueco se dice, y se ofrece lo de siempre
             card = w.ui.join
             w.joining["bad"] = [b]
