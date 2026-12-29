@@ -202,7 +202,7 @@ class Events(FrameCase):
         self.assertFalse(d.blank.isVisible())
         d.press("compare")
         d.sync()
-        self.assertTrue(d.blank.isVisible() and d.b_text.text() and not d.b_go.isVisible())
+        self.assertTrue(d.blank.isVisible() and d.blank.text.text() and not d.blank.go.isVisible())
         m.grid.setCurrentRow(m.grid.currentRow() + 1)
         d.sync()
         self.assertFalse(d.blank.isVisible())

@@ -128,3 +128,16 @@ Sin medir: escenas muy pesadas, otra tarjeta gráfica y un Mac.
 - Arreglado, también con el marco apagado: «Ver el antes» y la ventanilla tiraban el hilo que revela en Studio (pedía `persp_focal`, que no tiene valor de fábrica).
 
 Comprobado en Windows a 1920×1080, 1366×768 y al 125 %. Sin probar al 150 % ni en Mac.
+
+## EDITS (trozo 7)
+
+`edits_frame.EditsDeck` (dibujo `final/edits.png`). Nueve tareas, sin selector: caben a 1366.
+- **Tareas:** los seis grupos de siempre (Retoque, Pintar, Selección, Fotomontaje, Texto, Efectos), Fotos, Antes y Más. Debajo de cada una, su última herramienta;
+  al volver a la tarea se recupera. Pulsar otra vez la que está puesta esconde o trae el panel.
+- **Herramientas** (`Tool`): en una segunda fila, encima de las tareas, con su tecla (la del perfil de atajos). Con el lápiz, en columna junto a las tareas; con lápiz, dedo o
+  en un panel estrecho, sin las teclas. Los colores frontal y de fondo, al final de la fila de Pintar.
+- **Panel «Capas»** (fijado de fábrica): lista, ＋ Capa, ＋ Ajuste, Máscara, Grupo, Efectos, fusión y opacidad; debajo, un apartado con lo de la herramienta y otro con las
+  propiedades de la capa elegida (y el historial de la foto). Con poca altura solo queda abierto el de lo último tocado (`_sections`) y se ven tres capas a la vez.
+- Exportar (formato, tamaño, calidad) y Referencias son otras páginas del panel, en «Más». Los menús Filtro, Capa, Imagen, Selección y Texto también están en «Más».
+- Con el lápiz y el panel cerrado, los reguladores verticales del pincel siguen junto a las herramientas.
+- Sin foto, un mensaje con su botón (`shell_frame_tasks.Blank`, común con Events).

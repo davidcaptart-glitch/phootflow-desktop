@@ -95,28 +95,7 @@ class EventsDeck(FT.Deck):
             self.open("photo")
 
     def _blank(self) -> None:
-        """Lo que se dice cuando no hay nada que ver: qué hacer y su botón."""
-        m = self.view
-        w = self.blank = QWidget(m.ev_center)
-        w.setObjectName("mcBlank")
-        w.setAttribute(Qt.WA_StyledBackground, True)
-        v = QVBoxLayout(w)
-        v.setSpacing(12)
-        v.addStretch(1)
-        self.b_title, self.b_text = QLabel(), QLabel()
-        for x, name in ((self.b_title, "mcBTitle"), (self.b_text, "mcBText")):
-            x.setObjectName(name)
-            x.setAlignment(Qt.AlignCenter)
-            x.setWordWrap(True)
-            v.addWidget(x)
-        self.b_go = B.WordButton("", "", self.env)
-        self.b_go.clicked.connect(lambda _=False: self.press("analyze" if self.view.src.text().strip() else "folder"))
-        self.b_go.set_on(True)
-        v.addWidget(self.b_go, 0, Qt.AlignHCenter)
-        v.addStretch(1)
-        w.setStyleSheet(f"QWidget#mcBlank {{ background: {T.BG}; }} QLabel#mcBTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600; color: {T.TEXT_STRONG}; }}"
-                        f" QLabel#mcBText {{ {T.ui_css(T.UI_TEXT)} font-size: 16px; color: {T.TEXT_SOFT}; }}")
-        w.hide()
+        w = self.blank = FT.Blank(self.view.ev_center, self.env, lambda: self.press("analyze" if self.view.src.text().strip() else "folder"))
         self._undo.append(lambda: (w.hide(), w.setParent(None), w.deleteLater()))
 
     def sync_blank(self) -> None:
@@ -133,16 +112,9 @@ class EventsDeck(FT.Deck):
             say = (tr("Elige la otra foto"), tr("Toca en la tira la foto con la que quieres compararla."), "")
         else:
             return self.blank.hide()
-        self.b_title.setText(say[0])
-        self.b_text.setText(say[1])
-        self.b_go.set_word(say[2])
-        self.b_go.setVisible(bool(say[2]))
-        self.b_go.set_mode(self.fc.mode or "mouse")
-        self.b_go.set_key(self.env, self.fc.shade(self.env))
         half = c.width() // 2 if same else 0
         self.blank.setGeometry(half, 0, c.width() - half, c.height())
-        self.blank.show()
-        self.blank.raise_()
+        self.blank.say(self.fc, *say)
         if not m.ev_toast.isHidden():
             m.ev_toast.raise_()
 

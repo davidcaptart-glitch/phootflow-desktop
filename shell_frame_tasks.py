@@ -19,7 +19,7 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
-ENVS = ("studio", "events")            # los módulos ya repartidos
+ENVS = ("studio", "events", "edits")            # los módulos ya repartidos
 DASH = "–"
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
 
@@ -164,6 +164,43 @@ class Panel(Group):
         self.box.setSpacing(6)
         v.addLayout(self.box, 1)
         self.ring = Ring(self)
+
+
+class Blank(QWidget):
+    """Lo que se dice cuando no hay nada que ver: qué hacer y su botón."""
+
+    def __init__(self, parent, env: str, go):
+        super().__init__(parent)
+        self.env = env
+        self.setObjectName("mcBlank")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        v = QVBoxLayout(self)
+        v.setSpacing(12)
+        v.addStretch(1)
+        self.title, self.text = QLabel(), QLabel()
+        for x, name in ((self.title, "mcBTitle"), (self.text, "mcBText")):
+            x.setObjectName(name)
+            x.setAlignment(Qt.AlignCenter)
+            x.setWordWrap(True)
+            v.addWidget(x)
+        self.go = B.WordButton("", "", env)
+        self.go.clicked.connect(lambda _=False: go())
+        self.go.set_on(True)
+        v.addWidget(self.go, 0, Qt.AlignHCenter)
+        v.addStretch(1)
+        self.setStyleSheet(f"QWidget#mcBlank {{ background: {T.BG}; }} QLabel#mcBTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600; color: {T.TEXT_STRONG}; }}"
+                           f" QLabel#mcBText {{ {T.ui_css(T.UI_TEXT)} font-size: 16px; color: {T.TEXT_SOFT}; }}")
+        self.hide()
+
+    def say(self, fc, title: str, text: str, word: str = "") -> None:
+        self.title.setText(title)
+        self.text.setText(text)
+        self.go.set_word(word)
+        self.go.setVisible(bool(word))
+        self.go.set_mode(fc.mode or "mouse")
+        self.go.set_key(self.env, fc.shade(self.env))
+        self.show()
+        self.raise_()
 
 
 class Deck(QObject):
@@ -451,7 +488,7 @@ class Deck(QObject):
     def area(self) -> dict:
         """El sitio libre, en coordenadas de `host`: `r` (el de la vista), `top` y `low` (hasta dónde llegan los grupos) y `a`, `b` (el hueco de abajo)."""
         h, fc = self._host(), self.fc
-        r = QRect(self.view.mapTo(h, QPoint(0, 0)) if h is not self.view else QPoint(0, 0), self.view.size())
+        r = QRect(self.view.mapTo(h, QPoint(0, 0)) if h is not self.view else QPoint(0, 0), QWidget.size(self.view))     # en Edits, `size` es un selector
         d = {"r": r, "top": r.top() + 12, "low": r.bottom() + 1, "a": r.left() + EDGE_GAP, "b": r.right() + 1 - EDGE_GAP, "left": r.left() + EDGE_GAP}
         if h is self.view:
             seen = self.view.visibleRegion().boundingRect()          # en un panel estrecho la vista es más ancha que él y se desplaza
@@ -511,7 +548,7 @@ class Deck(QObject):
             if self.at and self.has_panel():
                 w = min(self.width_of(self.at), r.width() - 2 * EDGE_GAP)
                 self.panel.setFixedWidth(w)
-                gap = self.bar.width() + 12 if side else 0
+                gap = self.side_w() + 12 if side else 0
                 x = d["left"] + gap if side == "left" else r.right() + 1 - EDGE_GAP - w - gap
                 room = max(160, (d["floor"] if side else min(d["floor"], d["bottom"] - low_h - 4)) - d["top"])
                 self.panel.setGeometry(x, d["top"], w, min(room, self.need_h(w)))
@@ -521,7 +558,7 @@ class Deck(QObject):
                     else:
                         m[2] = r.right() + 1 - x + 14
                 elif show and side:
-                    m[0 if side == "left" else 2] = self.bar.width() + EDGE_GAP + 8
+                    m[0 if side == "left" else 2] = self.side_w() + EDGE_GAP + 8
             self.lay_extra(d, show, m)
         if self.sel is not None:
             self.sel.setVisible(show and self.has_sel())
@@ -538,6 +575,10 @@ class Deck(QObject):
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         """Los otros grupos del módulo; `m` = lo que se aparta la vista."""
+
+    def side_w(self) -> int:
+        """Con el lápiz, lo que ocupan de ancho las tareas."""
+        return self.bar.width()
 
     def width_of(self, key: str) -> int:
         return 360 if self.fc.mode == "touch" else PINNED_W if self.pinned() else PANEL_W
@@ -650,9 +691,10 @@ def _margins(m):
 
 # ---------------------------------------------------------------- lo que llama el marco
 def _makers() -> dict:
+    import edits_frame as DF
     import events_frame as EF
     import studio_frame as SF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck}
 
 
 def decks(shell) -> list:

@@ -1,0 +1,167 @@
+"""EDITS en el marco nuevo (`edits_frame`): las seis tareas, sus herramientas, el panel «Capas» y que al apagar cada mando vuelve a su sitio."""
+import os
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+from PIL import Image
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMenu
+
+import edits_layout as EDL
+from tests.test_shell_frame import FrameCase, pump
+
+
+def tree(v):
+    """Dónde está cada mando de Edits (los menús y las filas que se rehacen, no)."""
+    out = {}
+    names = ("film", "layer_list", "blend_cb", "opacity", "clip_chk", "opt_mode", "opt_size", "opt_hard", "opt_str", "opt_sel", "opt_shape", "opt_feather",
+             "opt_hint", "swatches", "ed_portrait", "ed_f_ok", "ed_f_ret", "lib_info", "banner_wrap", "refs", "hist_list", "b_export", "fmt", "size", "quality",
+             "cmp_bar", "ed_palette", "ed_vcard", "ed_pill", "ed_left", "ed_right", "props_title")
+    for n in names:
+        w = getattr(v, n)
+        p, path = w.parentWidget(), []
+        while p is not None and p is not v:
+            path.append(p.objectName() or type(p).__name__)
+            p = p.parentWidget()
+        out[n] = (path, w.isHidden(), w.minimumWidth(), w.maximumWidth(), w.height() if w.isVisibleTo(v) and n != "props_title" else 0)
+    for k, ws in v.ed_group_extra.items():
+        out[k] = [(type(w.parentWidget()).__name__, w.isHidden()) for w in ws]
+    return out
+
+
+class Edits(FrameCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.dir = tempfile.mkdtemp()
+        for n in ("uno.jpg", "dos.jpg"):
+            Image.new("RGB", (900, 600), (90, 120, 160)).save(os.path.join(cls.dir, n))
+        cls.sh.switch("edits")
+        cls.v = cls.sh.made("edits")
+
+    def setUp(self):
+        super().setUp()
+        for k in ("open", "pin", "film"):
+            self.sh.s.remove("marco/edits/" + k)
+        self.sh.switch("edits")
+        if self.v.cur is None and self._testMethodName != "test_a_empty":
+            self.v.open_folder(self.dir)
+            QTest.qWait(300)
+            self.v.film.setCurrentRow(0)
+            QTest.qWait(600)
+        EDL.select_group(self.v, "retouch")
+
+    def tearDown(self):
+        self.sh.menus.input.set_mode("auto", emit=True)
+        pump()
+
+    def deck(self):
+        self.on()
+        QTest.qWait(150)
+        self.f = self.sh.frame_c
+        return self.v.mc
+
+    def test_a_empty(self):
+        d = self.deck()
+        d.sync()
+        self.assertTrue(d.blank.isVisible() and d.blank.go.isVisible())
+
+    def test_b_everything_goes_back(self):
+        EDL.select_group(self.v, "paint")                               # la primera vez, los colores entran en la paleta
+        EDL.select_group(self.v, "retouch")
+        QTest.qWait(200)
+        before, look = tree(self.v), self.v.grab().toImage()
+        d = self.deck()
+        for k, _n, _t in EDL.GROUPS:
+            d.press(k)
+            QTest.qWait(30)
+        for k in ("photos", "export", "refs", "photos"):
+            d.press(k)
+            QTest.qWait(30)
+        EDL.select_group(self.v, "retouch")
+        self.f.set_on(False)
+        QTest.qWait(200)
+        after = tree(self.v)
+        for k in before:
+            self.assertEqual(after[k], before[k], k)
+        self.assertEqual(self.v.grab().toImage(), look)                  # y se ve igual, al píxel
+
+    def test_tasks_tools_and_keys(self):
+        d, v = self.deck(), self.v
+        self.assertEqual([k for k in d.bt], ["retouch", "paint", "select", "montage", "text", "effects", "photos", "before", "more"])
+        for k, _n, tools in EDL.GROUPS:
+            if v.ed_group != k:
+                d.press(k)
+            d.sync()
+            self.assertEqual([t for t, b in d.tb.items() if b.isVisible()], [t for t in d.tb if t in tools], k)
+            self.assertTrue(d.bt[k].is_on())
+            for t in tools:                                              # todas las herramientas se pulsan de verdad
+                d.tb[t].click()
+                self.assertEqual((v.tool, v.ed_group), (t, k))
+        v.set_tool("clone")                                              # una tecla: la tarea va con ella
+        d.sync()
+        self.assertTrue(d.bt["retouch"].is_on() and d.tb["clone"].is_on())
+        self.assertEqual(d.value("retouch"), "Clonar")
+        d.press("paint")
+        d.press("retouch")
+        self.assertEqual(v.tool, "clone")                                # se acuerda de la última de cada tarea
+        d.press("retouch")
+        self.assertEqual(d.at, "")                                       # otra vez la misma: esconde el panel
+        d.press("retouch")
+        self.assertEqual(d.at, "layers")
+        self.assertFalse(d.row.geometry().intersects(d.bar.geometry()))
+        self.assertFalse(d.row.geometry().intersects(d.panel.geometry()))
+
+    def test_nothing_is_lost(self):
+        d, v = self.deck(), self.v
+        for k, ws in v.ed_group_extra.items():
+            d.press(k)
+            d.sync()
+            for w in ws:
+                self.assertTrue(d.panel.isAncestorOf(w) and not w.isHidden(), (k, getattr(w, "text", lambda: w)()))
+        m = QMenu()
+        d.fill_more(m)
+        words = [a.text() for a in m.actions()]
+        for w in ("Referencias", "Exportar: formato, tamaño y calidad…", "Filtro", "Capa", "Imagen", "Selección", "Texto", "Guardar como PSD con capas…",
+                  "Vectorizar para imprenta…", "Descartar el retoque de esta foto…"):
+            self.assertIn(w, words)
+
+    def test_a_new_layer_opens_its_properties(self):
+        d, v = self.deck(), self.v
+        v.set_tool("heal")
+        QTest.qWait(80)
+        self.assertEqual(d.sec, "tool")
+        v.add_adjust("exposure")
+        QTest.qWait(400)
+        self.assertEqual(d.sec, "props")
+        self.assertTrue(d.props_box.isVisible())
+        v.undo()
+
+    def test_photos_and_empty(self):
+        d, v = self.deck(), self.v
+        self.assertTrue(d.blank.isHidden())
+        if not d.film_on:
+            d.press("photos")
+        self.assertTrue(d.strip.isVisible() and d.strip.isAncestorOf(v.film))
+        self.assertLessEqual(d.panel.geometry().bottom(), d.strip.y())
+        d.press("photos")
+        self.assertFalse(d.strip.isVisible())
+
+    def test_pen_and_touch(self):
+        d = self.deck()
+        inp = self.sh.menus.input
+        try:
+            for mode in ("touch", "pen"):
+                inp.set_mode(mode, emit=True)
+                QTest.qWait(150)
+                d.sync()
+                self.assertFalse(d.row.geometry().intersects(d.bar.geometry()), mode)
+                self.assertFalse(d.row.geometry().intersects(d.panel.geometry()), mode)
+                self.assertFalse(any(b.hint for b in d.tb.values()))
+        finally:
+            inp.set_mode("mouse", emit=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -215,7 +215,7 @@ class LibDelegate(ST.FilmDelegate):
                                s.width(), s.height()), pm)
             p.setClipping(False)
         if opt.state & QStyle.State_Selected or (self.view.cur is it):
-            p.setPen(QPen(QColor(BLUE), 2))
+            p.setPen(QPen(QColor(getattr(self.view, "ed_tone", "") or BLUE), 2))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 6, 6)
         p.restore()
@@ -237,7 +237,7 @@ class LayersDelegate(EUI.LayersDelegate):
             path = QPainterPath()
             path.addRoundedRect(r, 7, 7)
             p.fillPath(path, QColor("#1A2236"))
-            p.setPen(QPen(QColor(BLUE), 1))
+            p.setPen(QPen(QColor(getattr(self.view, "ed_tone", "") or BLUE), 1))
             p.drawPath(path)
         cy = r.center().y()
         # ojo (la zona de clic es la de edits_ui: los primeros EYE_W px)
@@ -489,6 +489,7 @@ def install(view, shell=None) -> None:
     FP.install_tab(v, [v.ed_fold, v.refs_fold])
     select_group(v, v.ed_settings.value("edits/group", "retouch") or "retouch")
     place(v)
+    v.st_ready = True                    # el marco nuevo ya puede repartirla (`edits_frame`)
 
 
 class Overflow(QWidget):
@@ -924,12 +925,14 @@ def _fit_layers(v) -> None:
     """Alto de la lista de capas = sus filas (de 1 a 6; con más, se desplaza)."""
     ll = v.layer_list
     n = sum(1 for i in range(ll.count()) if not ll.item(i).isHidden())
-    rows = max(1, min(6, n))
+    rows = max(1, min(getattr(v, "ed_rows", 6), n))        # con poca altura, el marco nuevo enseña menos
     ll.setFixedHeight(rows * LAYER_ROW + 4)
 
 
 def _fit_lib(v) -> None:
     """Alto de «Fotos de la sesión» = sus filas, sin hueco hasta el pie (con muchas, hasta donde quepa)."""
+    if getattr(v, "mc", None) is not None:      # en el marco nuevo es una tira
+        return
     f = v.film
     n = sum(1 for i in range(f.count()) if not f.item(i).isHidden())
     cols = max(1, (f.viewport().width() or 206) // f.gridSize().width())
@@ -1080,6 +1083,8 @@ def place(v) -> None:
     v.ed_toast.move((c.width() - v.ed_toast.width()) // 2, 18 + (v.ed_hints.height() + 10
                                                                  if v.ed_hints.isVisible() else 0))
     v.pb.setGeometry(0, 0, c.width(), 3)
+    if getattr(v, "mc", None) is not None:
+        v.mc.float_canvas()
 
 
 def select_group(v, key: str) -> None:
@@ -1144,6 +1149,8 @@ def _sync_tool(v) -> None:
     v.ed_vcard.setVisible(brush or t in v.hardness or t in v.strength)
     v.opt_hint.setVisible(bool(v.opt_hint.text()))
     place(v)
+    if getattr(v, "mc", None) is not None:
+        v.mc.tool_changed()
 
 
 def _wire(v) -> None:
