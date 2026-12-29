@@ -429,6 +429,7 @@ def main() -> None:
         traceback.print_exc()
     print(f"{len(s.rows)} capturas en {time.time() - t:.0f} s")
     sys.stdout.flush()
+    RG.aislar._finish()                                   # `os._exit` no pasa por atexit: si no, la carpeta temporal se queda
     os._exit(0)
 
 

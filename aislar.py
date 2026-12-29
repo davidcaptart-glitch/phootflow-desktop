@@ -14,13 +14,16 @@ La llaman `tests/__init__.py` (`python -m unittest tests.X`), `tests/test_000_ai
 los guiones de `tools/` que abren ventanas y `app.py --selftest`. Sin Qt al importarse: lo de Qt se cambia cuando alguien lo importa.
 """
 import atexit
+import errno
 import importlib.util
 import os
 import socket
 import sys
 import tempfile
+import threading
 
 ENV = "PHOOTFLOW_AISLADO"
+PREFIX, HOUR = "phootflow-aislado-", 3600.0
 READ_ONLY = ("modelos", "motores", "herramientas")
 PROBE = "Software\\PhootFlow-prueba-"      # clave propia que algunas pruebas crean y borran entera (test_visor_assoc)
 OPENED: list[str] = []
@@ -49,8 +52,9 @@ def activate(temp: bool = False) -> str:
         real = os.environ.get("APPDATA", "")
         REAL = os.path.join(real, "PhootFlow") if real else ""
         import temporales
-        temporales.limpiar(seconds=5)                     # lo de una prueba que se cayó hace más de un día
-        ROOT = temporales.carpeta("phootflow-aislado-")
+        # lo de un proceso que se cayó o acabó con `os._exit`; `base`, porque con `temp` el temporal de este proceso cambia enseguida
+        threading.Thread(target=_sweep, args=(tempfile.gettempdir(),), daemon=True, name="aislar-sobras").start()
+        ROOT = temporales.carpeta(PREFIX)
         _mine = os.path.join(ROOT, "Roaming", "PhootFlow")
         os.makedirs(_mine)
         os.makedirs(os.path.join(ROOT, "Local"))
@@ -71,16 +75,37 @@ def activate(temp: bool = False) -> str:
     return ROOT
 
 
+def _sweep(base: str) -> None:
+    """Las carpetas aisladas de procesos ya muertos, a la hora y no al día: cada una guarda un enlace de cada modelo y Windows solo admite
+    1024 por archivo. Lo demás, con el plazo de siempre."""
+    import temporales
+    temporales.limpiar(base, 120, age=HOUR, prefix=PREFIX)
+    temporales.limpiar(base)
+
+
 def _link(src: str, dst: str) -> None:
     """Los archivos de `src`, visibles en `dst` sin copiarlos. Borrar o sustituir el enlace no toca el de verdad."""
+    bad, why = [], None
     for folder, _dirs, files in os.walk(src):
         to = os.path.join(dst, os.path.relpath(folder, src))
         os.makedirs(to, exist_ok=True)
         for f in files:
             try:
                 os.link(os.path.join(folder, f), os.path.join(to, f))
-            except OSError:                               # otro disco: esa prueba se saltará por falta de modelo
-                pass
+            except OSError as e:
+                bad.append(f)
+                why = why or e
+    if bad:                                               # se dice: si no, parecería que el modelo no está descargado
+        full = why.errno == errno.EMLINK or getattr(why, "winerror", None) == 1142
+        text = ("ya tienen 1024 enlaces, el tope de Windows, por carpetas «phootflow-aislado-» de %TEMP% sin borrar; se están quitando las de "
+                "procesos muertos: repítelo en un minuto" if full else str(why))
+        _say(f"aislar: AVISO, {len(bad)} archivos de «{os.path.basename(src)}» están en el equipo pero aquí no se verán "
+             f"({', '.join(bad[:4])}{'...' if len(bad) > 4 else ''}): {text}")
+
+
+def _say(text: str) -> None:
+    utf = (getattr(sys.stderr, "encoding", "") or "").lower() in ("utf-8", "utf8")
+    print(text if utf else text.encode("ascii", "replace").decode(), file=sys.stderr)
 
 
 def _children() -> None:
@@ -98,10 +123,10 @@ def _children() -> None:
 
 
 def _finish() -> None:
+    """Al salir. Un guion que acaba con `os._exit` lo llama justo antes: si no, su carpeta se queda."""
     if BLOCKED:
         seen = list(dict.fromkeys(BLOCKED))
-        text = f"aislar: {len(BLOCKED)} intentos cortados: " + "; ".join(seen[:12]) + ("; ..." if len(seen) > 12 else "")
-        print(text.encode("ascii", "replace").decode() if (sys.stderr.encoding or "").lower() not in ("utf-8", "utf8") else text, file=sys.stderr)
+        _say(f"aislar: {len(BLOCKED)} intentos cortados: " + "; ".join(seen[:12]) + ("; ..." if len(seen) > 12 else ""))
     tempfile.tempdir = None
     import temporales
     if not temporales.quitar(ROOT):                       # bases de datos que nadie cerró: en Windows no dejan borrar

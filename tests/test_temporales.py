@@ -91,6 +91,40 @@ class Temporales(unittest.TestCase):
         with open(real, "rb") as f:
             self.assertEqual(f.read(), b"modelo")
 
+    def test_isolated_leftovers_go_after_an_hour(self):
+        """Al aislarse se quitan, aparte, las de procesos muertos de más de una hora; las recientes, las vivas y las de otro tipo, no."""
+        make = "import os, temporales as T; print(T.carpeta(%r), flush=True); os._exit(3)"
+        old, new, other = (run(make % n, self.base).stdout.strip() for n in ("phootflow-aislado-", "phootflow-aislado-", "pf_prueba_"))
+        alive = T.carpeta("phootflow-aislado-", self.base)
+        for p in (old, other, alive):
+            os.utime(os.path.join(p, T.MARK), (time.time() - 2 * aislar.HOUR,) * 2)
+        r = run("import aislar, threading; aislar.activate(); [t.join(60) for t in threading.enumerate() if t.name == 'aislar-sobras']",
+                self.base, fresh=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual({os.path.join(self.base, n) for n in os.listdir(self.base)}, {new, other, alive})
+
+    def test_finish_before_os_exit(self):
+        r = run("import os, aislar; aislar.activate(); aislar._finish(); os._exit(0)", self.base, fresh=True)
+        self.assertEqual((r.returncode, os.listdir(self.base)), (0, []), r.stderr)
+
+    def test_a_failed_link_is_said(self):
+        """Sin enlace, el modelo no se ve: se avisa y no se confunde con uno sin descargar."""
+        import contextlib
+        import errno
+        import io
+        from unittest import mock
+        src = os.path.join(self.base, "modelos")
+        os.mkdir(src)
+        open(os.path.join(src, "caras.onnx"), "wb").close()
+        for code, word in ((errno.EMLINK, "1024"), (errno.EXDEV, "otro disco")):
+            out = io.StringIO()
+            with mock.patch.object(os, "link", side_effect=OSError(code, "otro disco")), contextlib.redirect_stderr(out):
+                aislar._link(src, os.path.join(self.base, "aqui"))
+            self.assertIn("AVISO", out.getvalue())
+            self.assertIn("caras.onnx", out.getvalue())
+            self.assertIn(word, out.getvalue())
+        self.assertEqual(os.listdir(src), ["caras.onnx"])
+
     def test_the_tests_leave_nothing(self):
         """Una prueba que falla y deja una base de datos abierta: no queda nada en %TEMP%."""
         r = run("import tests, tempfile, sqlite3, os, aislar; d = tempfile.mkdtemp(); assert d.startswith(aislar.ROOT); "

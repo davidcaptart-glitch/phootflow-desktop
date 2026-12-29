@@ -475,6 +475,7 @@ def main() -> None:
         if flags or r.get("layout"):
             print("-", r["page"], "·", r["control"], "·", flags, *(["\n     " + x for x in r.get("layout", [])]))
     sys.stdout.flush()
+    aislar._finish()                                      # `os._exit` no pasa por atexit: si no, la carpeta temporal se queda
     os._exit(0)
 
 

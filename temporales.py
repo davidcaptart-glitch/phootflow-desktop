@@ -130,11 +130,13 @@ def sobras(base: str | None = None, now: float | None = None, age: float = DAY) 
     return out
 
 
-def limpiar(base: str | None = None, seconds: float = 20.0, now: float | None = None) -> int:
-    """Quita las sobras y devuelve cuántas. Si algo de dentro sigue abierto, no se toca. Nunca falla."""
+def limpiar(base: str | None = None, seconds: float = 20.0, now: float | None = None, age: float = DAY, prefix: str = "") -> int:
+    """Quita las sobras (de más de `age` segundos y cuyo nombre empiece por `prefix`) y devuelve cuántas. Si algo de dentro sigue abierto, no se toca. Nunca falla."""
     end, n = time.monotonic() + seconds, 0
     try:
-        for p in sobras(base, now):
+        for p in sobras(base, now, age):
+            if not os.path.basename(p).startswith(prefix):
+                continue
             if time.monotonic() > end:
                 break
             try:
