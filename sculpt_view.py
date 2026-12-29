@@ -37,9 +37,10 @@ from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
 from sculpt import tube as TB
+from sculpt import warp as WP
 import sculpt_jewel as JW
 from sculpt_ai_ui import IMAGE_EXT, Create
-from sculpt_canvas import COLOR_TOOLS, LINES, fixed
+from sculpt_canvas import COLOR_TOOLS, LINES, WARPS, fixed
 from textos import claro, coma
 
 tr = SL.tr
@@ -94,6 +95,9 @@ class SculptView(QWidget):
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
         self.shortcuts: list = []
+        self.bend: dict | None = None                       # lo que se está doblando: {"ids", "at", "w", "pts", "step"}
+        self.bend_all = False                               # doblar la figura entera, y no solo la parte tocada
+        self._bending = QTimer(self, interval=70, singleShot=True, timeout=self._warp_go)
         self.wound: dict = {}                               # los reguladores con los que se quedó cada tipo de línea
         self._apart = False                                 # la próxima línea empieza otra parte
         self._sculpting = "inflate"                          # el último pincel de esculpir
@@ -109,6 +113,8 @@ class SculptView(QWidget):
         self.viewer.said.connect(self.ui.say)
         self.viewer.touchedPart.connect(self._on_part)
         self.viewer.lineDrawn.connect(self.add_line)
+        self.viewer.warpAt.connect(self.warp_start)
+        self.viewer.warpTurned.connect(lambda v: self.warp_to(angle=v))
         self.viewer.selectionChanged.connect(self._picked)
         self.viewer.transformed.connect(self._placed)
         self.viewer.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la figura en 3D: ") + e))
@@ -162,7 +168,7 @@ class SculptView(QWidget):
             if not quiet:
                 self.ui.say("Espera un momento: aún está calculando")
             return False
-        self.viewer.finish()
+        self.viewer.finish(False)
         self.busy, self.viewer.free, self._brief = True, False, quiet
         self.cancel.clear()
         self.busyChanged.emit(True)
@@ -203,6 +209,8 @@ class SculptView(QWidget):
 
     def run(self, name: str, fn, done=None, text: str = "Calculando…", refit: bool = False, many: int = 0) -> bool:
         """Un cambio de las partes: un paso que se deshace, con sus mallas hechas en otro hilo."""
+        if self.bend is not None and name not in WP.KINDS.values():
+            self.warp_end(False)
         self._flush()
         model, notes = self.model, []
 
@@ -430,6 +438,88 @@ class SculptView(QWidget):
             self.sel, self._apart = pid, False
             self.show_model()
         return self.run(f"{base}: " + tr("otra línea" if to else "nueva parte"), go, end, "Haciendo la pieza:")
+
+    # --- doblar y retorcer
+    def warp_start(self, pid: str, at, axis: int | None = None) -> None:
+        """Por dónde: la parte tocada con lo que lleva encima, o la figura entera."""
+        model, kind = self.model, self.kind
+        ids = [p["id"] for p in model.doc["parts"] if p["visible"]] if self.bend_all else [pid, *PL.riders(model.doc, pid)]
+        ids = [i for i in ids if not D.get(model.doc, i)["locked"] and not fixed(model.doc, i)]
+        self.warp_end()
+        if not ids:
+            self.ui.say("Esa parte está bloqueada: quítale el candado para doblarla")
+            return
+        self._flush()
+        self.select(pid)
+        pts = WP.points(model, ids)
+        w = WP.start(pts, kind, at, axis)
+        self.bend = {"ids": ids, "part": pid, "at": np.asarray(at, float), "w": w, "pts": pts[::max(1, len(pts) // 20_000)], "step": None}
+        self.viewer.warp = self.bend
+        self.ui.sync()
+
+    def warp_end(self, last: bool = True) -> None:
+        """Se acaba de doblar: lo hecho queda como está. `last`: con lo último pedido, si aún no había dado tiempo."""
+        if self.bend is not None:
+            go = self._bending.isActive()
+            self._bending.stop()
+            if go and last and not self.busy:
+                self._warp_go()
+            self.bend = self.viewer.warp = None
+            self.viewer._turning = None
+            self.viewer.update()
+
+    def warp_to(self, **kw) -> None:
+        """Otros grados, otra zona, otro lado…: se rehace desde como estaba, y todo es un solo paso."""
+        if self.bend is None:
+            return
+        w = {**self.bend["w"], **kw}
+        most = 270.0 if w["kind"] == "bend" else 1440.0
+        w["angle"] = float(np.clip(w["angle"], -most, most))
+        if w == self.bend["w"]:
+            return
+        if "axis" in kw:
+            w = {**WP.start(self.bend["pts"], w["kind"], self.bend["at"], kw["axis"]), "angle": w["angle"]}
+        self.bend["w"] = w
+        self.viewer.update()
+        self.ui.warp.sync()
+        self._bending.start()
+
+    def _warp_go(self) -> None:
+        b = self.bend
+        if b is None:
+            return
+        if self.busy:
+            self._bending.start()
+            return
+        if b["step"] is not None and self.history.done and self.history.done[-1] is b["step"]:
+            self.history.undo()
+            self.history.undone.pop()
+        b["step"], w, model = None, dict(b["w"]), self.model
+        if abs(w["angle"]) < 0.05:
+            self.show_model()
+            return
+
+        def end(baked):
+            b["step"] = self.history.done[-1]
+            if baked and not self._told:
+                self._told = True
+                self.ui.say("Al doblarla se queda con su propia malla: ya no cambia con el grosor ni el relieve. Lo esculpido y lo pintado van con ella", 7000)
+        self.run(WP.KINDS[w["kind"]], lambda: WP.apply(model, b["ids"], w), end, {"bend": "Doblando:", "twist": "Retorciendo:"}[w["kind"]])
+
+    def set_bend_all(self, on: bool) -> None:
+        """Toda la figura, o solo la parte tocada: se empieza otra vez por el mismo sitio."""
+        self.bend_all = on
+        b = self.bend
+        if b is not None:
+            if b["step"] is not None and self.history.done and self.history.done[-1] is b["step"] and not self.busy:
+                self.history.undo()
+                self.history.undone.pop()
+                self.show_model()
+            angle, self.bend["w"]["angle"] = b["w"]["angle"], 0.0
+            self._bending.stop()
+            self.warp_start(b["part"], b["at"])
+            self.warp_to(angle=angle)
+        self.ui.sync()
 
     def line_apart(self) -> None:
         """La próxima línea, en otra parte: para darle otro color u otro grosor."""
@@ -786,6 +876,7 @@ class SculptView(QWidget):
 
     def select(self, pid: str) -> None:
         if pid and pid != self.sel:
+            self.warp_end()
             self._flush()
             self.sel = pid
             self._mark()
@@ -957,12 +1048,13 @@ class SculptView(QWidget):
                 self.ui.say("Aún no hay figura que pintar")
                 self.ui.set_tab(self.ui.tab)
             return
-        if k == "brush" and (self.ui.tab == "color" or self.kind in LINES) or self.kind in COLOR_TOOLS:
+        if k == "brush" and (self.ui.tab == "color" or self.kind in LINES + WARPS) or self.kind in COLOR_TOOLS:
             self.set_brush(self._sculpting)
         self.ui.set_tab(k)
         self.ui.sync()
 
     def set_brush(self, kind: str) -> None:
+        self.warp_end()
         self.kind = kind
         if kind:
             self._flush()
@@ -971,7 +1063,7 @@ class SculptView(QWidget):
                 self.ui.sync()
             if kind in COLOR_TOOLS:
                 self.ui.set_tab("color")
-            elif kind in LINES:
+            elif kind in LINES or kind in WARPS:
                 self.ui.set_tab("vector")
             elif not (kind == "mask" and self.ui.tab == "color"):
                 self.ui.set_tab("brush")
@@ -1125,6 +1217,7 @@ class SculptView(QWidget):
     def _step(self, way: str, text: str) -> None:
         if self.viewer.cancel():
             return
+        self.warp_end(False)
         self._flush()
         if self.busy:
             if self._brief:                                  # deshacer deprisa, o con el equipo cargado: ninguna tecla se pierde

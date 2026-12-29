@@ -45,6 +45,10 @@ LINES = {
     "braid": ("line.braid", "Trenza por una línea", (), "pelo trenzado tres cabos"),
     "beads": ("line.beads", "Cuentas por una línea", (), "collar perlas bolas remaches repetir"),
 }
+WARPS = {
+    "bend": ("place.bend", "Doblar por donde se toca", (), "codo rodilla curva arco pose doblez"),
+    "twist": ("place.twist", "Retorcer", (), "torsion girar espiral trenzar"),
+}
 STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"), ("shape", "silueta"))
 
 ACTIONS = [
@@ -84,7 +88,7 @@ ACTIONS = [
     _a("brush.bigger", "Pincel más grande", ("]",), effect="view", repeat=True, keywords="tamaño"),
     _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
     _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values(), *LINES.values())] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values(), *LINES.values(), *WARPS.values())] \
   + [_doc("shape." + k, f"Añadir una forma: {n}", keywords="basica primitiva empezar " + words) for k, n, words in SHAPES] \
   + [_a("view.style_" + k, f"Vista: {n}", effect="view", keywords="aspecto estilo") for k, n in STYLES]
 

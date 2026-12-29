@@ -40,7 +40,7 @@ def _shift(p: dict, m: dict, by: np.ndarray) -> dict:
     return {**m, "pos": m["pos"] + by, "rest": m["rest"] + by, "xy": m["xy"] + by[:2]}
 
 
-def _with_uv(model, p: dict, m: dict) -> dict:
+def with_uv(model, p: dict, m: dict) -> dict:
     """La malla con su dibujo pegado triángulo a triángulo: al girar ya no vale mirarlo de frente."""
     if m.get("uvc") is not None or not p["tex"]:
         return m
@@ -53,7 +53,7 @@ def _with_uv(model, p: dict, m: dict) -> dict:
 
 def _bake(model, p: dict, m: dict, a: np.ndarray, flip: bool = False) -> None:
     """La malla, con la matriz ya aplicada, como malla propia de la parte."""
-    m = _with_uv(model, p, m)
+    m = with_uv(model, p, m)
     n = {**m, **{k: m[k] @ a[:3, :3].T + a[:3, 3] for k in ("pos", "rest")}}
     if flip:
         n["tri"] = m["tri"][:, ::-1].copy()

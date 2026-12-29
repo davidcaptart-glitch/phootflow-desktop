@@ -25,10 +25,10 @@ SHARED = ("size", "force", "sym", "mask")                                       
 ROWS = {"brushes": [k for k in PN.BRUSHES if k != "mask"], "color": ["paint", "fill", "erase", "pick"]}
 WORDS = {"paint": "Pincel", "erase": "Borrar", "smooth": "Suavizar", "pick": "Cuentagotas"}
 KEYS = {"smooth": "Mayús", "pick": "Alt"}                                              # se usan sin soltar el pincel
-PLACE = ("move", "rotate", "scale", "copy", "flip")
+PLACE = ("move", "rotate", "scale", "bend", "twist", "copy", "flip")
 CREATE = (("puff", "Traer un dibujo", "file.vector"), ("ai", "Crear con IA", "file.ai"), ("lathe", "Tornear", "file.lathe"), ("ribbon", "Extruir", "file.ribbon"),
           ("model", "Modelo 3D", "file.model"), ("scan", "Escanear", ""))
-PLACED = {"move": "edit.move", "rotate": "edit.rotate", "scale": "edit.scale", "copy": "part.duplicate"}
+PLACED = {"move": "edit.move", "rotate": "edit.rotate", "scale": "edit.scale", "copy": "part.duplicate", "bend": "place.bend", "twist": "place.twist"}
 MASK = (("mask", "Pintar", "Pinta lo que no se debe mover; con Ctrl, lo quita"), ("invert", "Invertir", "Lo tapado queda libre, y al revés, en la parte elegida"),
         ("clear", "Quitar", "Quita la máscara de la parte elegida"))
 
@@ -51,7 +51,7 @@ class SculptDeck(Stage):
              ("create", "Crear", "De dónde sale la figura: un dibujo, una imagen, un perfil o un modelo", (), None),
              ("shapes", "Formas", "Una esfera, un cubo, un cilindro… para empezar sin dibujo", (), None),
              ("line", "Líneas", "Dibuja una línea sobre la figura: un tubo, un mechón, una cuerda, una trenza", ("Mechón",), None),
-             ("place", "Colocar", "Mover, girar, escalar y duplicar la parte elegida", ("Al otro lado",), None),
+             ("place", "Colocar", "Mover, girar, escalar, doblar y duplicar la parte elegida", ("Retorcer",), None),
              ("depth", "Profundidad", "Grosor, relieve y adelanto de cada parte", ("88,8 mm",), None),
              ("mesh", "Malla", "Cuántos triángulos tiene: más detalle o más ligera", ("888.888",), None),
              ("mask", "Máscara", "Tapa lo que no se debe mover", ("Pintar",), None), None,
@@ -121,6 +121,7 @@ class SculptDeck(Stage):
         r.addWidget(self.alone_btn, 1)
         r.addWidget(self.unsculpt, 1)
         o.addLayout(r)
+        o.addWidget(self.take(ui.warp))
         o.addWidget(self.take(ui.line))
         o.addWidget(PN.button("Profundidad de esta parte", lambda: self.press("depth") if self.at != "depth" else None, "Grosor, relieve, adelanto y dónde se apoya"))
         lay.addWidget(self.of)
@@ -261,7 +262,7 @@ class SculptDeck(Stage):
         self.soon.start()
 
     def _tool(self, k: str) -> None:
-        if k in ("texture", *PN.LINES) and self.ready and self.fc.on and not self.solo:       # sus dibujos y medidas, a la vista
+        if k in ("texture", *PN.LINES, *PN.WARPS) and self.ready and self.fc.on and not self.solo:       # sus dibujos y medidas, a la vista
             self.open("size" if k == "texture" else "parts")
         self.soon.start()
 
@@ -330,7 +331,7 @@ class SculptDeck(Stage):
         if key == "line":
             return tr(PN.NAMES[v.kind]) if v.kind in PN.LINES else ""
         if key == "place":
-            return tr(PN.NAMES[vw.tool]) if vw.tool in PN.PLACE else ""
+            return tr(PN.NAMES[vw.tool]) if vw.tool in PN.PLACE else tr(PN.NAMES[v.kind]) if v.kind in PN.WARPS else ""
         if key == "mask":
             return tr("Pintar") if v.kind == "mask" else tr("Sí") if self.masked() else FT.DASH
         if key == "size":
@@ -360,7 +361,7 @@ class SculptDeck(Stage):
         return key == self._menu_of or key == self.at or key in self.rows and self.task == key
 
     def _row_on(self, task: str, k: str) -> bool:
-        return self.view.viewer.tool == k if task == "place" else self.view.kind == k
+        return k in (self.view.viewer.tool, self.view.kind) if task == "place" else self.view.kind == k
 
     # ------------------------------------------------------------ pulsar
     def press(self, key: str) -> None:
@@ -389,7 +390,7 @@ class SculptDeck(Stage):
                 v.set_tool("select")
             if self.task == "line" and v.model.doc["parts"] and v.kind not in PN.LINES:
                 v.set_brush("lock")
-            elif self.task != "line" and v.kind in PN.LINES:
+            elif self.task != "line" and v.kind in PN.LINES + PN.WARPS:
                 v.set_brush("")
             if self.task == "brushes" and v.model.doc["parts"] and v.kind not in ROWS["brushes"]:
                 v.set_brush(v._sculpting)
@@ -445,7 +446,7 @@ class SculptDeck(Stage):
             return
         v, ui = self.view, self.ui
         ps, p = v.model.doc["parts"], v.part
-        if v.viewer.tool in PN.PLACE and self.part == "build":              # con su tecla, o al añadir una forma
+        if (v.viewer.tool in PN.PLACE or v.kind in PN.WARPS) and self.part == "build":              # con su tecla, o al añadir una forma
             self.task = "place"
         elif v.kind in PN.LINES and self.part == "build":
             self.task = "line"
@@ -486,6 +487,7 @@ class SculptDeck(Stage):
 
     def paint(self, tone: str) -> None:
         hit = {"touch": 44, "pen": 36}.get(self.fc.mode, 34) - 2
+        self.view.viewer.shade = tone
         name = "QWidget#mcPanel "
         self.panel.setStyleSheet(self.view.styleSheet() + FT.css(tone, self.fc.mode) + f"""
 {name}QLabel#fmLbl {{ {T.ui_css(T.UI_TITLE)} font-size: 13px; font-weight: 600; letter-spacing: 0px; color: {T.TEXT_SOFT}; padding-top: 4px; }}
@@ -512,6 +514,7 @@ class SculptDeck(Stage):
 
     def drop(self) -> None:
         self.ready = False
+        self.view.viewer.shade = ""
         dress_start(self.ui.empty, "fm", "sculpt")
         super().drop()
 

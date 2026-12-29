@@ -32,7 +32,7 @@ from sculpt import doc as D
 from sculpt import ai as AI
 from sculpt import lathe as LA
 from sculpt_ai_ui import QSS as AI_QSS
-from sculpt_canvas import ACCENT, COLOR_TOOLS, LINES, MAX_PX, MIN_PX, SculptViewer
+from sculpt_canvas import ACCENT, COLOR_TOOLS, LINES, MAX_PX, MIN_PX, WARPS, SculptViewer
 from sculpt_color_ui import ColorSide
 from textos import coma
 from sculpt.shapes import SHAPES
@@ -58,6 +58,8 @@ GROUPS = (
     ("Colocar", (("move", "Mover", "Lleva la parte a su sitio con el asa; puedes escribir los milímetros", 1),
                  ("rotate", "Girar", "Gira la parte por sus aros, de 15 en 15 grados; con Ctrl, libre", 1),
                  ("scale", "Escalar", "Más grande o más pequeña; por un solo eje, la estira", 1),
+                 ("bend", "Doblar", "Toca por dónde y arrastra: un codo, una rodilla, una cola. Se ven los grados", 1),
+                 ("twist", "Retorcer", "Toca y arrastra de lado: gira un extremo respecto al otro", 1),
                  ("copy", "Duplicar", "Una copia al lado, con lo que lleva encima", 1),
                  ("flip", "Al otro lado", "Una copia reflejada al otro lado del eje: el otro ojo, el otro brazo", 1))),
     ("Por una línea", (("tube", "Tubo", "Dibuja una línea sobre la figura y sale un tubo: un cable, un ribete, una manga", 1),
@@ -94,6 +96,7 @@ HINT = {"stamp": "Toca para estampar; sin soltar, arrastra para girarla · Ctrl,
         "mask": "Lo pintado no se mueve · Ctrl lo quita", "paint": "Pinta sobre la figura · Alt + clic coge un color de ella",
         "pick": "Toca la figura para coger su color", "fill": "Toca una zona para cambiarla de color", "erase": "Arrastra para volver al color de debajo",
         **dict.fromkeys(LINES, "Dibuja la línea sobre la figura · Alt + rueda, más gordo · con lápiz, la presión da el grosor"),
+        "bend": "Toca por dónde se dobla y arrastra · Ctrl, sin saltos de 5°", "twist": "Toca la figura y arrastra de lado · Ctrl, sin saltos de 5°",
         "lock": "Dibuja el mechón desde la raíz hasta la punta; puede salirse y colgar · Alt + rueda, más gordo"}
 HINT_PLACE = {"move": "Arrastra una flecha · Ctrl sin imán · escribe la medida y pulsa Intro", "rotate": "Arrastra un aro · Ctrl sin saltos · escribe los grados y pulsa Intro",
               "scale": "Arrastra el centro, o un eje para estirarla · escribe 150 % o los mm y pulsa Intro"}
@@ -1042,6 +1045,9 @@ class Ui(QObject):
         from sculpt_line_card import LineCard
         self.line = LineCard(self)
         p.addWidget(self.line)
+        from sculpt_warp_card import WarpCard
+        self.warp = WarpCard(self)
+        p.addWidget(self.warp)
         self.twin = QCheckBox(tr("Igual al otro lado"))
         self.twin.setToolTip(tr("Para una oreja o un brazo dibujados una vez, o para que los dos lados sean idénticos"))
         self.twin.clicked.connect(lambda on: self.v.set_twin(on))
@@ -1182,6 +1188,7 @@ class Ui(QObject):
             self.part_lbl.setText("")
             self.why.setText("")
             self.line.sync()
+            self.warp.sync()
             return
         n = v.place_of(p["id"])
         self.which.setText(f"{n + 1} {tr('de')} {len(v.model.doc['parts'])}")
@@ -1211,6 +1218,7 @@ class Ui(QObject):
             self.axis.setToolTip(tr("Ya está esculpida: para cambiar el eje, quita antes lo esculpido" if v.is_sculpted(p["id"]) else
                                     "Por qué lado del perfil pasa el eje"))
         self.line.sync()
+        self.warp.sync()
         if own and own.get("curves"):
             self.why.setText("")
         self.why.setVisible(bool(self.why.text()))
@@ -1261,7 +1269,7 @@ class Ui(QObject):
     def brush(self) -> None:
         """El pincel de ahora, en los botones y en la barra."""
         vw = self.viewer
-        for k in (*BRUSHES, *COLOR_TOOLS, *LINES):
+        for k in (*BRUSHES, *COLOR_TOOLS, *LINES, *WARPS):
             put(self.tool_btn[k], vw.kind == k)
         for k in (*PLACE, "copy", "flip"):
             put(self.tool_btn[k], vw.tool == k)

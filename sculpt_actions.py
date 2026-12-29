@@ -32,7 +32,7 @@ def handlers(v) -> dict:
         "brush.texture_photo": lambda: (v.kind == "texture" or v.press("texture"), ui.tex.bring()),
         "view.isolate": lambda: v.sel and v.alone(v.sel), "line.apart": v.line_apart,
     }
-    for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS, **AS.LINES}.items():
+    for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS, **AS.LINES, **AS.WARPS}.items():
         h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
     for k, *_r in AS.SHAPES:
         h["shape." + k] = lambda k=k: v.add_basic(k)
