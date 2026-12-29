@@ -156,6 +156,12 @@ def _mix(a: str, b: str, t: float) -> str:
     return QColor(*(round(u + (v - u) * t) for u, v in zip(x.getRgb()[:3], y.getRgb()[:3]))).name()
 
 
+def _over(color: str) -> str:
+    """El toque de un dibujo encima del color del módulo: blanco, o la tinta si ese color es tan claro que el blanco no se ve."""
+    lum = sum(k * (u / 12.92 if u <= .04045 else ((u + .055) / 1.055) ** 2.4) for k, u in zip((.2126, .7152, .0722), QColor(color).getRgbF()[:3]))
+    return "#FFFFFF" if 1.05 / (lum + .05) >= 1.6 else INK
+
+
 def task_icon(name: str, size: int, color: str, state: str = "") -> QPixmap:
     """El dibujo de una tarea (`assets/interfaz/barra`) con el color del módulo; `state` = "" normal, "on" elegida (sobre el color) u "off" apagada."""
     k = ("barra", name, size, color, state)
@@ -164,7 +170,7 @@ def task_icon(name: str, size: int, color: str, state: str = "") -> QPixmap:
             svg = f.read()
         faces = ("#EEF0F6", "#A9B0C2", "#6B738A", "#0B0E17", "#FF883C", "#3ED598", "#FF6B6B")
         if state == "on":
-            now = (INK, _mix(INK, color, .34), _mix(INK, color, .55), color, "#FFFFFF", "#FFFFFF", "#FFFFFF")
+            now = (INK, _mix(INK, color, .34), _mix(INK, color, .55), color) + (_over(color),) * 3
         elif state == "off":
             now = tuple(_mix(T.SURFACE, T.MUTED, q) for q in (.8, .55, .38)) + (T.SURFACE,) + (_mix(T.SURFACE, T.MUTED, .95),) * 3
         else:

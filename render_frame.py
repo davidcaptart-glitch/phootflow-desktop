@@ -60,6 +60,7 @@ QPushButton#chip {{ min-height: {IN.HIT[mode] - 2}px; max-height: {IN.HIT[mode] 
 class Stage(FT.Deck):
     """Lo común de los módulos con visor 3D de un solo juego de piezas (RENDER y SCULPT): el hueco libre, las filas de encima de la barra y las vistas."""
     names: dict = {}                                                      # la palabra de cada página del panel
+    row_icons: dict = {}                                                  # el dibujo de cada herramienta de las filas (`assets/interfaz/barra/`)
     ready = False
     stage = job = None                                                    # el visor (con lo que ocupe su sitio) y lo que se está haciendo
     pad_in, _pad, _seen, free = (0, 0, 0, 0), None, None, QRect()
@@ -115,7 +116,7 @@ class Stage(FT.Deck):
             g.cut, g.square = 14, True
             bs = {}
             for k, t, key, tip in items:
-                b = bs[k] = Tool(tr(t), key, self.env, tr(tip))
+                b = bs[k] = B.ToolButton(self.row_icons[k], tr(t), key, self.env, tr(tip)) if k in self.row_icons else Tool(tr(t), key, self.env, tr(tip))
                 b.setParent(g)
                 b.clicked.connect(lambda _=False, k=k, fn=fn: fn(k))
             self.rows[task] = (g, bs)
@@ -272,6 +273,11 @@ class RenderDeck(Stage):
     env, names = "render", PAGES
     parts = (("scene", "Escena", ("select", "place", "pieces", "lights", "materials", "env")),
              ("image", "Imagen", ("camera", "size", "focus", "expo", "output", "quality", "results")))
+    icons = {"select": "elegir_2d", "place": "mover_3d", "pieces": "piezas", "lights": "luces", "materials": "materiales", "env": "entorno", "camera": "camara",
+             "size": "medida", "focus": "enfoque", "expo": "exposicion", "output": "tipo_salida", "quality": "calidad", "results": "resultados",
+             "go": "renderizar", "more": "mas"}
+    row_icons = {"move": "mover_3d", "rotate": "girar", "scale": "escalar", "measure": "medir", "draft": "borrador_imagen", "normal": "imagen",
+                 **{k: "prop_" + k.replace(":", "x") for k in SH.RATIOS}}
     overflow = ("quality", "focus", "env", "expo", "select", "materials", "results", "size", "output")
     whole = tr("Todo dentro del encuadre")
     specs = (("select", "Elegir", "Tocar una pieza para elegirla (V)", (), None), ("place", "Colocar", "Mover, girar, escalar y medir", ("Escalar",), None), None,
@@ -615,6 +621,10 @@ class RenderDeck(Stage):
         if key == "expo":
             return f"{s['exposure']:+.1f}".replace(".", ",") if s["exposure"] else "0,0"
         return ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, las cifras; el fondo, la salida y la calidad, en la ayuda."""
+        return "" if key in ("place", "env", "output", "quality") or key == "focus" and not value.startswith("f/") else value
 
     def is_on(self, key: str) -> bool:
         if key == self._menu_of or key == "go" and self.busy():
