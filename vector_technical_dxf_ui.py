@@ -35,21 +35,21 @@ TITLE = "DXF"
 
 def _qss() -> str:
     return (f"QWidget#vxDxf, QDialog#vxDxfUnits {{ background: {T.SURFACE}; }}"
-            f"QLabel#dxTitle {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 700; }}"
-            f"QLabel#dxMuted {{ color: {T.MUTED}; font-size: 11.5px; }}"
-            f"QLabel#dxText {{ color: {T.TEXT_SOFT}; font-size: 12px; }}"
-            f"QLabel#dxHead {{ font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }}"
+            f"QLabel#dxTitle {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 700; }}"
+            f"QLabel#dxMuted {{ color: {T.MUTED}; font-size: 13px; }}"
+            f"QLabel#dxText {{ color: {T.TEXT_SOFT}; font-size: 13px; }}"
+            f"QLabel#dxHead {{ font-size: 12px; font-weight: 700; letter-spacing: 0.5px; }}"
             f"QFrame#dxCard {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 10px; }}"
             f"QPushButton#dxUnit {{ text-align: left; padding: 9px 12px; border-radius: 9px;"
-            f" border: 1px solid {T.EDGE}; background: {T.CHROME}; color: {T.TEXT_STRONG}; font-size: 12.5px; }}"
+            f" border: 1px solid {T.EDGE}; background: {T.CHROME}; color: {T.TEXT_STRONG}; font-size: 13px; }}"
             f"QPushButton#dxUnit:hover {{ border-color: {T.EDGE_HOVER}; }}"
             f"QPushButton#dxUnit:checked {{ border: 2px solid {T.OK}; }}"
             f"QPushButton#dxBtn {{ height: 28px; padding: 0 14px; border-radius: 8px; border: 1px solid {T.EDGE};"
-            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 12px; }}"
+            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 13px; }}"
             f"QPushButton#dxBtn:hover {{ border-color: {T.EDGE_HOVER}; }}"
             f"QPushButton#dxBtn:disabled {{ color: {T.MUTED}; }}"
             f"QPushButton#dxSoon {{ height: 28px; padding: 0 12px; border-radius: 8px; border: 1px dashed {T.EDGE};"
-            f" background: transparent; color: {T.MUTED}; font-size: 12px; }}")
+            f" background: transparent; color: {T.MUTED}; font-size: 13px; }}")
 
 
 def _label(text: str, name: str = "dxText") -> QLabel:

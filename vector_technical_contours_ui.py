@@ -30,15 +30,15 @@ READY = "✓ Cerrado · listo para FORMS"
 
 def _qss() -> str:
     return (f"QWidget#vxContours {{ background: {T.SURFACE}; }}"
-            f"QLabel#vcTitle {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 700; }}"
-            f"QLabel#vcMuted {{ color: {T.MUTED}; font-size: 11.5px; }}"
-            f"QLabel#vcText {{ color: {T.TEXT_SOFT}; font-size: 12px; }}"
+            f"QLabel#vcTitle {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 700; }}"
+            f"QLabel#vcMuted {{ color: {T.MUTED}; font-size: 13px; }}"
+            f"QLabel#vcText {{ color: {T.TEXT_SOFT}; font-size: 13px; }}"
             f"QFrame#vcCard {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 10px; }}"
             f"QPushButton#vcGo {{ height: 26px; padding: 0 12px; border-radius: 7px; border: 1px solid {T.EDGE};"
-            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 12px; }}"
+            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 13px; }}"
             f"QPushButton#vcGo:hover {{ border-color: {T.EDGE_HOVER}; }}"
             f"QPushButton#vcForms {{ height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid {T.OK};"
-            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 12px; font-weight: 600; }}"
+            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 600; }}"
             f"QPushButton#vcForms:hover {{ background: {T.CHROME}; }}"
             f"QPushButton#vcForms:disabled {{ border: 1px dashed {T.EDGE}; background: transparent; color: {T.MUTED}; font-weight: 400; }}")
 
@@ -47,7 +47,7 @@ def _pill(text: str, color: str) -> QLabel:
     lb = QLabel(text)
     c = QColor(color)
     lb.setStyleSheet(f"color: {color}; background: rgba({c.red()},{c.green()},{c.blue()},38); border-radius: 10px;"
-                     " padding: 2px 9px; font-size: 11px; font-weight: 600;")
+                     " padding: 2px 9px; font-size: 12px; font-weight: 600;")
     return lb
 
 
@@ -146,7 +146,7 @@ class ContoursPanel(QWidget):
         self.count.setText(text)
         self.count.setVisible(bool(text))
         self.count.setStyleSheet(f"color: {color}; background: rgba({c.red()},{c.green()},{c.blue()},38);"
-                                 " border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 600;")
+                                 " border-radius: 10px; padding: 2px 9px; font-size: 12px; font-weight: 600;")
 
     def _card(self, it: VCO.Item) -> QFrame:
         color = COLORS[it.severity]
@@ -158,7 +158,7 @@ class ContoursPanel(QWidget):
         g.setSpacing(4)
         top = QHBoxLayout()
         t = QLabel(tr(it.title))
-        t.setStyleSheet(f"color: {color}; font-size: 12.5px; font-weight: 700;")
+        t.setStyleSheet(f"color: {color}; font-size: 13px; font-weight: 700;")
         top.addWidget(t)
         top.addStretch(1)
         go = QPushButton(tr("Ir al punto"))
@@ -188,7 +188,7 @@ class ContoursPanel(QWidget):
                                   "FORMS los tendrá cuando no quede ningún aviso."), "vcMuted"))
             return f
         t = QLabel(tr(READY))
-        t.setStyleSheet(f"color: {color}; font-size: 12.5px; font-weight: 700;")
+        t.setStyleSheet(f"color: {color}; font-size: 13px; font-weight: 700;")
         g.addWidget(t)
         for c in r.closed:
             row = QHBoxLayout()
