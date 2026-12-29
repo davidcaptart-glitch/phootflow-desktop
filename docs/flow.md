@@ -79,7 +79,7 @@ Lo que **no** hace, a propósito:
 | 3 Creative modules | **Casi hecha**: álbumes (cubierta y lomo con el fabricante), presentación a pantalla completa (sección 6), diagramas con conectores (sección 6), BRAND con interfaz (sección 6). STORY: maquetar con fotos por capítulos (sección 9). Pendiente: línea temporal visual. |
 | 4 Ecosystem | **Hecha**: Events (con su análisis), Studio, Edits, Graphics y Vector a la biblioteca; vínculos con aviso de cambios; una página a Graphics; abrir un recurso en su módulo (doble clic en el lienzo o «Abrir en…» en la biblioteca; `Shell.open_from_flow`). Pendiente: arrastrar desde otro entorno directamente a Flow. |
 | 5 Collaboration | **Hecha con Google Drive** (sección 5): GALLERY (el cliente elige favoritas) y REVIEW (aprueba o pide cambios por página). Sin probar con una cuenta real de Drive. |
-| 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Pendiente: sugerencias de composición (`flow_suggest`); IA narrativa hecha como motor (sección 13). |
+| 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Sugerencias de composición (`flow_suggest`, sección 10) e IA narrativa (sección 13) hechas. |
 
 Pruebas: `tests/test_flow.py` (27: modelo, historial, guardado y recuperación, biblioteca, vínculos, render y
 archivos exportados reales), `tests/test_flow_compose.py` (8: conectores, marca, entrega, presentación, abrir en su
@@ -111,8 +111,8 @@ Decisión de David (diciembre de 2026): se comparte por **Google Drive**, con la
   duplicarían archivos); cada operación guarda el documento al momento.
 - La red va en un hilo; los JPG se hacen antes en el hilo de la interfaz (Qt pinta ahí).
 
-Pendiente: probarlo con una cuenta real de Drive; un PDF de la revisión además de los JPG; aviso de comentarios
-nuevos sin pulsar el botón.
+Hecho después: el informe de la revisión en PDF (`flow_review`) y el aviso de comentarios nuevos al abrir
+(`flow_notify`, sección 11). Pendiente: probarlo con una cuenta real de Drive (depende de David).
 
 ## 6. Diagramas, presentación, marca, entrega y abrir en su módulo
 
@@ -145,7 +145,9 @@ nuevos sin pulsar el botón.
   Edits si vienen de Edits), diseños en Graphics, vectores y SVG en Vector. Al volver, el vínculo sale como
   cambiado y «Actualizar vínculo» trae la versión nueva.
 
-Pendiente: STORY; arrastrar desde otro entorno directamente; conectores que salgan de un lado elegido a mano.
+STORY hecho (sección 8). Arrastrar desde otro entorno: el lienzo acepta lo que arrastran LIBRARY, la rejilla de
+Events, la tira de Studio y el Explorador (rutas + `library.link.MIME`), también en la vista dividida. Fuera a
+propósito: conectores que salgan de un lado elegido a mano (el lado lo elige el conector por la posición de las cajas).
 
 ## 7. Maquetación de texto: marcos enlazados y estilos (`flow_text.py`)
 
@@ -177,8 +179,8 @@ Funciones de maquetación al estilo de los programas de autoedición (Affinity P
   en «Editar artículo…» (doble clic en un marco de artículo: todo el texto, estilo de párrafo e importar).
 
 Límite del motor de texto de Graphics: un marco tiene una sola fuente y un solo tamaño, así que el estilo de
-párrafo es del marco o del artículo entero (títulos y destacados van en marcos propios). Pendiente: estilos por
-párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, índice, EPUB e IDML.
+párrafo es del marco o del artículo entero (títulos y destacados van en marcos propios). Fuera a propósito
+(es el motor de texto común de GRAPHICS): estilos por párrafo dentro de un mismo artículo. Hechos después: cuadrícula base, tablas, notas al pie, índice, EPUB e IDML.
 
 ## 8. Texto alrededor de objetos y combinación de datos
 
@@ -275,7 +277,7 @@ alarga; en los demás, `per_page` hitos por página. `remove` la quita con solo 
 `tests/test_flow_timeline.py`. En la ventana (`flow_extras`): sección «Línea temporal» de Elementos (grupo Diseño)
 con las fotos elegidas en Fotos: título, pausa, momentos por página (no en lienzo libre), fotos por momento y
 «Momentos con la IA»; va detrás de la página actual y salta a ella. «Quitar línea temporal» quita la de la selección
-(o la última). Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell).
+(o la última). Desde otro entorno: se arrastra directamente (LIBRARY, Events, Studio, el Explorador).
 
 ## 13. IA narrativa
 
@@ -353,5 +355,5 @@ crea el documento con la medida, páginas enfrentadas y el sangrado y zona segur
 En la ventana: filas «Álbumes y presupuesto» en Fabricantes… (`AlbumDialog` para cada álbum, tabla de extras),
 «Álbum de laboratorio» en el inicio, «Presupuesto…» en el bloque Imprenta y acciones `flow.file.new_album` y
 `flow.file.quote` (Ctrl+K). Los precios no salen del equipo. Pruebas en `tests/test_flow_albums.py`.
-Pendiente: el presupuesto en PDF para enviar al cliente (hoy, texto para copiar) y precios por papel o acabado
-dentro de un mismo álbum.
+Depende de David (con la tarifa de un laboratorio de verdad): el presupuesto en PDF para enviar al cliente (hoy,
+texto para copiar) y precios por papel o acabado dentro de un mismo álbum.
