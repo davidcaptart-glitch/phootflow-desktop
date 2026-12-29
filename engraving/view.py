@@ -90,7 +90,9 @@ class PiecePreview(QWidget):
         ox, oy = (self.width() - w * s) / 2, (self.height() - h * s) / 2
         r = QRectF(ox, oy, w * s, h * s)
         g.setPen(QPen(QColor(PR.GUIDE_COLORS["piece"]), 1.4))
-        g.setBrush(QColor(255, 255, 255, 18))
+        plate = QColor(theme.TEXT_STRONG)
+        plate.setAlpha(18)
+        g.setBrush(plate)
         if self.p["shape"] == "circle":
             g.drawEllipse(r)
         else:
