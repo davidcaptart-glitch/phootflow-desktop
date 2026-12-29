@@ -1,8 +1,10 @@
 # Plantillas de GRAPHICS: la biblioteca que las hace (D-434, D-435)
 
 Estado: estilo de la muestra **aprobado** (D-446). Hechas la **tanda 1** (deporte y celebraciones: 78 plantillas para 53
-usos distintos, 78 composiciones, 78 estilos), la **primera de Canvix** (D-444: 20 plantillas para 9 usos) y la **tanda 2**
-(retrato, noche, comida y producto: 18 de cada, 72 composiciones y 72 estilos). Juntas, 170 plantillas y 92 usos. El formato del archivo es el de
+usos distintos, 78 composiciones, 78 estilos), la **primera de Canvix** (D-444: 20 plantillas para 9 usos) la **tanda 2**
+(retrato, noche, comida y producto: 18 de cada, 72 composiciones y 72 estilos) y la **tanda 3** (casas, marca y negocio local,
+moda y taller, rótulos y DTF: 18 de cada, 90 composiciones y 90 estilos). Juntas, 260 plantillas; las 240 nuestras cubren 109 usos.
+El formato del archivo es el de
 `docs/graphics_plantillas_formato.md`; los usos, en `docs/graphics_plantillas_usos.md`.
 
 ## Cómo se hace una plantilla
