@@ -82,6 +82,7 @@ class Print3DView(QWidget):
         v.addWidget(fr)
         self._topbar()
         self.stage = S.Stage(self.color, self)
+        self.stage.hide()                                 # hasta que una página lo tome: suelto, tapaba la esquina de arriba
         self.stage.moved.connect(self._moved)
         self.stage.chosen.connect(lambda n: self.pick(n.split(":")[0], node=n))
         fr.add_page("panel", "Impresión 3D", "info", self._panel_page())
