@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "ws:real-estate",
+  "name": "Real Estate Studio",
+  "kind": "space",
+  "state": "available",
+  "order": 60,
+  "tagline": "Fotos de pisos y casas: rectas, con las ventanas bien y listas para la agencia.",
+  "purpose": "Junta las tomas de cada estancia en una sola foto con buena luz, endereza las paredes y arregla las ventanas quemadas. Con los datos que tú das hace la ficha, el folleto y el plano. No inventa nada del inmueble y avisa en las fotos que cambian algo.",
+  "use_when": [
+    "Fotografías pisos, casas o locales para venderlos o alquilarlos.",
+    "Haces varias tomas de cada estancia con distinta luz.",
+    "La agencia te pide las fotos numeradas, una ficha y un plano."
+  ],
+  "not_when": [
+    {
+      "when": "Es arreglar una foto suelta.",
+      "use": "studio"
+    },
+    {
+      "when": "Es quitar un objeto de una foto.",
+      "use": "edits"
+    },
+    {
+      "when": "Es una revista o un catálogo con muchas páginas.",
+      "use": "flow"
+    }
+  ],
+  "examples": [
+    "Quiero preparar las fotos de un piso.",
+    "Quiero arreglar las ventanas quemadas de un piso.",
+    "Quiero la ficha de una casa en venta."
+  ],
+  "inputs": [
+    "Fotos RAW o JPG de cada estancia.",
+    "Un plano en imagen, PDF, SVG o DXF.",
+    "Los datos del inmueble."
+  ],
+  "outputs": [
+    "Fotos para portales y para imprenta.",
+    "Ficha y folleto en PDF.",
+    "Plano en PDF y en imagen."
+  ],
+  "next": [
+    {
+      "module": "edits",
+      "why": "Quitar algo que estorba en una foto."
+    },
+    {
+      "module": "graphics",
+      "why": "Cambiar la ficha a tu gusto."
+    }
+  ],
+  "coming_from": [
+    {
+      "program": "Photomatix y Photoshop",
+      "text": "Juntar las tomas y enderezar, estancia por estancia."
+    }
+  ],
+  "guide": "inmobiliaria-fotos-hdr-luz",
+  "source": "realestate/"
+}

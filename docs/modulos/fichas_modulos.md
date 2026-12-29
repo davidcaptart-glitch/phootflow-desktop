@@ -278,6 +278,20 @@ Salen al pulsar «?» o F1 dentro del espacio. No puntúan: a qué espacio va un
 | Sigue con | · **Flow**: Hacer un catálogo con todos los productos. |
 | Si vienes de… | · **remove.bg y Canva**: Quitar el fondo y poner otro, para todos a la vez. |
 
+### Real Estate Studio
+
+| | |
+|---|---|
+| En una frase | Fotos de pisos y casas: rectas, con las ventanas bien y listas para la agencia. |
+| Para qué sirve | Junta las tomas de cada estancia en una sola foto con buena luz, endereza las paredes y arregla las ventanas quemadas. Con los datos que tú das hace la ficha, el folleto y el plano. No inventa nada del inmueble y avisa en las fotos que cambian algo. |
+| Cuándo usarlo | · Fotografías pisos, casas o locales para venderlos o alquilarlos.<br>· Haces varias tomas de cada estancia con distinta luz.<br>· La agencia te pide las fotos numeradas, una ficha y un plano. |
+| Cuándo no (y cuál entonces) | · Es arreglar una foto suelta. → **Studio**<br>· Es quitar un objeto de una foto. → **Edits**<br>· Es una revista o un catálogo con muchas páginas. → **Flow** |
+| «Quiero…» | · Quiero preparar las fotos de un piso.<br>· Quiero arreglar las ventanas quemadas de un piso.<br>· Quiero la ficha de una casa en venta. |
+| Qué entra | · Fotos RAW o JPG de cada estancia.<br>· Un plano en imagen, PDF, SVG o DXF.<br>· Los datos del inmueble. |
+| Qué sale | · Fotos para portales y para imprenta.<br>· Ficha y folleto en PDF.<br>· Plano en PDF y en imagen. |
+| Sigue con | · **Edits**: Quitar algo que estorba en una foto.<br>· **Graphics**: Cambiar la ficha a tu gusto. |
+| Si vienes de… | · **Photomatix y Photoshop**: Juntar las tomas y enderezar, estancia por estancia. |
+
 ## Los que se confunden
 
 Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con sus dos respuestas.
@@ -311,7 +325,7 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | dtf, plancha de dtf, transfer dtf, transfers dtf… | DTF PRODUCTION | DTF: los diseños preparados, la tinta blanca y la plancha de film llena, lista para imprimir. | Fashion: Fashion pone el diseño en la prenda y lo manda a DTF. |
 | grabar con laser, grabado laser, grabado con laser, laser… | ENGRAVING STUDIO | Grabado y corte láser: la pieza a su medida, el diseño y la foto tramada para la máquina. | Vector: Vector dibuja el diseño en vectores para la máquina. |
 | manual de marca, identidad de marca, identidad corporativa, guia de marca… | BRAND STUDIO | Marcas: logotipos, colores y letras en un solo sitio, el manual y la papelería, y que todo siga la marca. | Graphics: Graphics diseña piezas con los colores y letras de la marca. |
-| fotos del piso, fotos de la casa, fotos de la vivienda, fotos del inmueble… | REAL ESTATE STUDIO | Inmuebles: las fotos de cada estancia bien de luz y rectas, con los datos de verdad de la vivienda. | Studio: Studio revela y endereza las fotos. |
+| fotos de un piso, fotos de una casa en venta, ficha de una casa, ficha de un piso… | REAL ESTATE STUDIO | Inmuebles: las fotos de cada estancia bien de luz y rectas, con los datos de verdad de la vivienda. | Studio: Studio revela y endereza las fotos. |
 | fotos de comida, fotos de platos, foto del plato, fotos del plato… | FOOD STUDIO | Comida: la foto de cada plato limpia y apetecible, sin cambiar la comida, con un recorte para la carta, las redes y la web. | Studio: Studio revela la foto. |
 | evento en directo, revelar las fotos en directo, revelar segun llegan, segun van llegando… | LIVE STUDIO | El evento en directo: cada foto se revela según llega y se enseña en la sala. | Events: Events edita la sesión entera después. |
 | crear un personaje, disenar un personaje, diseno de personajes, hoja de personaje… | ILLUSTRATION STUDIO | Personajes: empiezas con uno hecho por piezas, cambias medidas, postura, cara y manos con una guía, y lo pintas por capas. | Vector: Vector tiene el mismo lienzo y los mismos pinceles, sin el muñeco ni la guía. |

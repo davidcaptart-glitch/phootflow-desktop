@@ -495,7 +495,7 @@ def pipeline(doc: dict) -> list[dict]:
             state = "done"
         elif key not in AVAILABLE:
             state = "unavailable"
-        elif not nxt:
+        elif not nxt and key != "gallery":             # la galería para que elijan es opcional: nunca «lo siguiente»
             state, nxt = "next", True
         else:
             state = "todo"

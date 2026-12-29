@@ -35,6 +35,7 @@ import stack as ST
 import shell_inside_old as OLD
 import theme as T
 import ui as UI
+import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from textos import claro, coma
 import sistema
@@ -124,6 +125,7 @@ class ImagePane(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.img: QImage | None = None
+        self.empty = "Sin vista previa"
         self.guides: list[dict] = []
         self.guide_mode = False
         self._drag: QPointF | None = None
@@ -132,6 +134,12 @@ class ImagePane(QWidget):
 
     def set_image(self, img: QImage | None) -> None:
         self.img = img
+        self.empty = "Sin vista previa"
+        self.update()
+
+    def wait_text(self, text: str) -> None:
+        """Lo que se lee mientras no hay imagen (con una puesta no se ve)."""
+        self.empty = text
         self.update()
 
     def _rect(self):
@@ -155,7 +163,7 @@ class ImagePane(QWidget):
         r = self._rect()
         if r is None:
             p.setPen(QColor(T.MUTED))
-            p.drawText(self.rect(), Qt.AlignCenter, "Sin vista previa")
+            p.drawText(self.rect(), Qt.AlignCenter, self.empty)
             return
         x, y, w, h = r
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -217,6 +225,7 @@ class _Slider(QWidget):
         self.box.setFixedWidth(72)
         h.addWidget(self.s, 1)
         h.addWidget(self.box)
+        self.setMinimumHeight(38)                    # el alto del campo con el marco: en una fila estrecha se cortaba la cifra
         self.set(value)
         self.s.valueChanged.connect(lambda v: self.box.blockSignals(True) or self.box.setValue(v * step) or
                                     self.box.blockSignals(False))
@@ -336,6 +345,7 @@ class RealEstateView(QWidget):
         self.b_redo.clicked.connect(self.redo)
         fr.header_right(self.b_undo)
         fr.header_right(self.b_redo)
+        self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
     def _panel_page(self) -> QWidget:
         page = VK.Page("Real Estate Studio", "La propiedad abierta: en qué paso está, sus datos y sus archivos.")
@@ -617,7 +627,8 @@ class RealEstateView(QWidget):
             row.addWidget(b)
             self.pp_acts.append(b)
         ctl.add(row)
-        self.pp_guides = QCheckBox("Guiada: dibuja las líneas que irán rectas")
+        self.pp_guides = QCheckBox("Guiada, con líneas")
+        self.pp_guides.setToolTip("Dibuja sobre la foto las líneas que deben quedar rectas")
         self.pp_guides.toggled.connect(self._toggle_guides)
         ctl.add(self.pp_guides)
         b_g = VK.button("Corregir con las guías", "ghost", "check")
@@ -1548,6 +1559,7 @@ class RealEstateView(QWidget):
         doc, p = self.doc, self._hdr_params()
         self._hdr_gen += 1
         self.h_report.setText("Calculando la vista previa…")
+        self.hdr_view.wait_text("Calculando la vista previa…")
         self._start(lambda _s: RP.hdr_preview(doc, ids, p, 1200), lambda r, g=self._hdr_gen: self._hdr_shown(r, g))
 
     def _hdr_shown(self, res, gen: int | None = None) -> None:
