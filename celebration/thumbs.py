@@ -296,7 +296,7 @@ class PhotoGrid(QWidget):
                 continue
             p.setBrush(ok if k == "in" else QColor(5, 7, 15, 215))
             p.drawRoundedRect(z, 6, 6)
-            p.setPen(QPen(QColor(theme.CHROME if k == "in" else theme.TEXT_STRONG), 2, Qt.SolidLine, Qt.RoundCap,
+            p.setPen(QPen(QColor(theme.INK if k == "in" else theme.TEXT_STRONG), 2, Qt.SolidLine, Qt.RoundCap,
                           Qt.RoundJoin))
             m = z.center()
             if k == "in":

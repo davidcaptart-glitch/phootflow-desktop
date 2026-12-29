@@ -607,6 +607,7 @@ class ShareSection(QObject):
         for x, b in self.sc.items():
             b.setText(f"{ND.SCOPES[x]} · {len(by[x])}")
             b.setEnabled(bool(by[x]))
+            b.setToolTip("" if by[x] else "Aún no ha elegido ninguna: cuando conteste, salen aquí" if x == "client" else "No hay ninguna foto suya así")
             b.setChecked(x == k)
         self.d_rows = by[k]
         self.d_plan = ND.plan(self.h.cfg, d, r, self.d_rows)

@@ -432,6 +432,8 @@ class NightlifeView(QWidget):
         self.t_sess.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.t_sess.setSelectionMode(QAbstractItemView.SingleSelection)
         self.t_sess.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t_sess.setTextElideMode(Qt.ElideLeft)            # de la carpeta importa el final
+        self.t_sess.horizontalHeader().setMinimumSectionSize(84)
         self.t_sess.horizontalHeader().setSectionResizeMode(len(SESSION_COLS) - 1, QHeaderView.Stretch)
         self.t_sess.setMinimumHeight(240)
         self.t_sess.doubleClicked.connect(lambda _: self.open_in_events())

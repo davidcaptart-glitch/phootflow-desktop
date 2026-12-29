@@ -349,6 +349,16 @@ class RecordTable(QWidget):
                      tip="Elige antes una fila que no sea la última")
         v.addWidget(self.t, 1)
 
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit_last()
+
+    def _fit_last(self) -> None:
+        """La última columna llena lo que sobra; si no sobra, mide lo suyo y la tabla se desplaza (antes se cortaba el texto)."""
+        hh = self.t.horizontalHeader()
+        need = sum(max(hh.sectionSizeHint(i), self.t.sizeHintForColumn(i)) for i in range(hh.count()))
+        hh.setStretchLastSection(need <= self.t.viewport().width())
+
     def current(self) -> str | None:
         r = self.t.currentRow()
         it = self.t.item(r, 0) if r >= 0 else None
@@ -369,6 +379,7 @@ class RecordTable(QWidget):
             if x["id"] == keep:
                 self.t.selectRow(r)
         self.t.blockSignals(False)
+        self._fit_last()
         self.b_add.setEnabled(doc is not None)
         self.t.needs_sync()
 
