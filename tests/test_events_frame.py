@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractButton, QLabel, QMenu, QWidget  # noqa: E
 
 import events_frame as EF  # noqa: E402
 import events_layout as EVL  # noqa: E402
+import events_pick as P  # noqa: E402
 import fold_panel as FP  # noqa: E402
 import tests.pick_session as PS  # noqa: E402
 from tests.shell_frame_case import FrameCase, pump  # noqa: E402
@@ -330,16 +331,86 @@ class Events(FrameCase):
         d.choose("deliver")
         d.press("adelanto")
         self.assertTrue(wait_page(m.pick_view, "grid"))
-        for page, words in (("grid", {"Salir", "Seguir"}), ("accept", {"‹ Elegir", "Editar y guardar en la carpeta"})):
+        for page, words in (("grid", {"Salir", "Elegir", "Entregar"}), ("accept", {"Elegir", "Entregar", "Editar y guardar"})):
             m.pick_view.go(page)
             d.sync()
             pump(12)
             self.assertTrue(words <= {x.word() for _b, x in d.step_of}, (page, [x.word() for _b, x in d.step_of]))
+            by = {x.word(): x for _b, x in d.step_of}
+            here, go = ("Elegir", "Entregar") if page == "grid" else ("Entregar", "Editar y guardar")
+            self.assertEqual(([w for w, x in by.items() if x.here], [w for w, x in by.items() if x.is_on()]), ([here], [go]))
             self.assertEqual([], [b.text() for b in m.pick_view.findChildren(QAbstractButton, options=Qt.FindDirectChildrenOnly) if b.isVisible()])   # ni uno del paso de antes
         m.pick_view.close_view()
         d.sync()
         pump(12)
         self.assertTrue(d.bar.isVisible())
+
+    def test_adelanto_inside(self):
+        """Las fotos al centro en las dos pantallas, un solo panel a la derecha y nada debajo de los grupos; al apagar, la de siempre."""
+        import shell_inside as IN
+        d, m = self.deck(), self.m
+        for size in ((1366, 768), (1500, 900)):
+            self.sh.resize(*size)
+            d.choose("deliver")
+            d.press("adelanto")
+            v = m.pick_view
+            self.assertTrue(wait_page(v, "grid"))
+            for page in ("grid", "accept"):
+                v.go(page)
+                d.sync()
+                QTest.qWait(120)
+                root = self.f.root
+                at = lambda w: w.rect().translated(w.mapTo(root, QPoint(0, 0)))  # noqa: E731,B023
+                side, = [s for s in v.stack.currentWidget().findChildren(IN.Side)]
+                self.assertEqual(len(v.pics), len(v.pick.sel))
+                self.assertGreater(v.wall.width(), 2 * side.width())
+                for g in (self.f.left, self.f.right, self.f.low_left, self.f.low_right, d.steps):
+                    for w in (side, v.wall):
+                        self.assertFalse(at(w).intersects(g.geometry()), (size, page, g.accessibleName()))
+                self.assertFalse(at(side).intersects(at(v.wall)))
+                self.assertTrue(all(p.pm is None or abs(p.width() / p.height() - p.ratio()) < .05 for p in v.pics.values()))    # enteras
+                if size[0] == 1500:                                    # todas a la vista
+                    self.assertEqual(v.wall.verticalScrollBar().maximum(), 0)
+            v.pics[v.pick.sel[2]].clicked.emit()                       # desde «Entregar», tocar una vuelve a elegirla
+            self.assertEqual((v.page, v.cur), ("grid", v.pick.sel[2]))
+            v.close_view()
+            pump()
+        d.press("adelanto")
+        self.assertTrue(wait_page(v, "grid"))
+        self.f.set_on(False)
+        pump(12)
+        self.assertFalse(v.findChildren(IN.Side) and v.stack.currentWidget().findChildren(IN.Side))
+        self.assertTrue(v.h1.isVisible() and v.seg_n.b["24"].isChecked() and not v.property("inTone"))
+        v.close_view()
+
+    def test_pick_inside(self):
+        """«Entrégame» con las mismas piezas: cada página se abre, con su panel, y lo que decían las teclas también está en botones."""
+        import shell_inside as IN
+        d, m = self.deck(), self.m
+        d.choose("deliver")
+        d.press("pick")
+        v = m.pick_view
+        v._set_n(8)
+        v.propose()
+        for page in ("grid", "swap", "faces", "accept", "ask"):
+            if page == "swap":
+                v.show_swap(v.pick.sel[1])
+            elif page == "faces":
+                v.show_faces(v.pick.sel[0])
+            else:
+                v.go(page)
+            d.sync()
+            pump(12)
+            self.assertEqual(len(v.stack.currentWidget().findChildren(IN.Side)), 1, page)
+            self.assertTrue(d.steps.isVisible() and not v.h1.isVisible(), page)
+        v.go("grid")
+        k = v.cur
+        v.this_b[1].click()
+        self.assertEqual(v.pick.hand.get(k), "in")
+        v.this_b[2].click()
+        self.assertNotIn(k, v.pick.sel)
+        v.close_view()
+        P.save_draft(v.wd, None)                                 # sin propuesta a medias para las demás
 
     def test_session_slider_stays_alone(self):
         d, m = self.deck(), self.m

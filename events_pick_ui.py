@@ -20,11 +20,13 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLa
 
 import engine as E
 import events_pick as P
+import shell_inside as IN
 import theme as T
 from settings_link import tr
 from textos import claro
 
 THUMB_W, THUMB_H = 232, 150
+WHY_H = 24                # la línea del motivo, bajo la foto (marco nuevo)
 KEYS_HINT = "X quita y entra otra · C elige cuál · F la fija · Intro la ve en grande · Ctrl+Z deshace"
 
 
@@ -33,7 +35,35 @@ def fmt(n: int) -> str:
 
 
 # ------------------------------------------------------------------ piezas
+# Con el marco nuevo encendido (`dress`, lo llama `events_frame`), las mismas piezas salen de `shell_inside`; apagado, como siempre.
+LOOK = {"key": "", "env": "", "mode": "mouse"}
+_KINDS = {"muted": "inSoft", "noticeTitle": "inStrong", "h1": "inTitle", "cardTitle": "inSection"}
+
+
+def framed() -> bool:
+    return bool(LOOK["key"])
+
+
+def pick_color(c: str) -> str:
+    """El color de lo elegido: el del módulo en el marco nuevo; si no, `c`, el de siempre."""
+    import shell_buttons as B
+    return B.color_of(LOOK["key"], LOOK["env"]) if framed() else c
+
+
+def dress(m, key: str, env: str = "", mode: str = "mouse") -> None:
+    """«Entrégame» y «Adelanto» con la cara del marco nuevo (`key` = «events»), o la de siempre sin clave. Lo que haya abierto se rehace igual."""
+    if (LOOK["key"], LOOK["env"], LOOK["mode"]) == (key, env, mode):
+        return
+    LOOK.update(key=key, env=env, mode=mode)
+    for v in m.__dict__.get("_pick_views", {}).values():
+        v.wear()
+        if v.pick is not None and v.page:
+            v.go(v.page)
+
+
 def label(text: str, kind: str = "", wrap: bool = True) -> QLabel:
+    if framed():
+        return IN.text(text, _KINDS.get(kind, kind), wrap)
     lb = QLabel(text)
     lb.setTextFormat(Qt.PlainText)
     if kind:
@@ -43,10 +73,14 @@ def label(text: str, kind: str = "", wrap: bool = True) -> QLabel:
 
 
 def title(text: str) -> QLabel:
+    if framed():
+        return IN.section(text)
     return label(text.upper(), "cardTitle")
 
 
 def button(text: str, fn, kind: str = "ghost", tip: str = "") -> QPushButton:
+    if framed():
+        return IN.button(text, fn, {"primary": "inMain", "flat": "inQuiet", "seg": "inQuiet"}.get(kind, ""), tip)
     b = QPushButton(text)
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
@@ -57,6 +91,8 @@ def button(text: str, fn, kind: str = "ghost", tip: str = "") -> QPushButton:
 
 
 def card(margin: int = 14, spacing: int = 9) -> tuple[QFrame, QVBoxLayout]:
+    if framed():
+        return IN.card(margin, spacing)
     f = QFrame()
     f.setObjectName("wsCard")
     v = QVBoxLayout(f)
@@ -66,6 +102,8 @@ def card(margin: int = 14, spacing: int = 9) -> tuple[QFrame, QVBoxLayout]:
 
 
 def notice(head: str, text: str, kind: str = "ok") -> QFrame:
+    if framed():
+        return IN.notice(kind, head, text)
     f = QFrame()
     f.setObjectName("wsNotice")
     f.setProperty("kind", kind)
@@ -85,6 +123,10 @@ def clear(lay) -> None:
             it.widget().deleteLater()
         elif it.layout() is not None:
             clear(it.layout())
+
+
+def segments(items, on: str = "", fill: bool = True):
+    return IN.Segments(items, on, fill) if framed() else Segments(items, on)
 
 
 class Segments(QFrame):
@@ -156,8 +198,8 @@ class Stepper(QFrame):
 
     def __init__(self, value: int, lo: int, hi: int):
         super().__init__()
-        self.setObjectName("segBar")
-        self.setFixedHeight(30)
+        self.setObjectName("inStep" if framed() else "segBar")
+        self.setFixedHeight(IN.HIT[LOOK["mode"]] if framed() else 30)
         h = QHBoxLayout(self)
         h.setContentsMargins(2, 1, 2, 1)
         h.setSpacing(0)
@@ -174,6 +216,10 @@ class Stepper(QFrame):
         self.box.blockSignals(True)
         self.box.setValue(v)
         self.box.blockSignals(False)
+
+
+def bar():
+    return IN.Level(0.0, 8) if framed() else Bar()
 
 
 class Bar(QWidget):
@@ -213,6 +259,9 @@ class Pic(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if framed():
+            IN.paint_photo(p, self.rect(), self.pm, False, "", T.TEXT_STRONG, self.border, cover=True)
+            return
         path = QPainterPath()
         r = self.rect().adjusted(1, 1, -1, -1)
         path.addRoundedRect(r, 8, 8)
@@ -253,6 +302,8 @@ class GridDelegate(QStyledItemDelegate):
         k = index.data(Qt.UserRole)
         r = option.rect.adjusted(4, 4, -4, -4)
         why, doubt = index.data(Qt.UserRole + 1) or "", bool(index.data(Qt.UserRole + 2))
+        if framed():
+            return self._paint_c(p, option, k, why, doubt)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -289,6 +340,22 @@ class GridDelegate(QStyledItemDelegate):
         p.restore()
 
 
+    def _paint_c(self, p, option, k: str, why: str, doubt: bool) -> None:
+        """La foto entera y, debajo, el motivo: no se escribe encima de ella."""
+        v = self.view
+        r = option.rect.adjusted(4, 4, -4, -4)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        fixed = v.pick is not None and v.pick.hand.get(k) == "in"
+        IN.paint_photo(p, r.adjusted(0, 0, 0, -WHY_H), v.thumb(k), bool(option.state & QStyle.State_Selected),
+                       "warn" if doubt else "fijar" if fixed else "", pick_color(T.ACCENT), hot=bool(option.state & QStyle.State_MouseOver))
+        p.setFont(T.ui_font(T.UI_TEXT, 13, 500))
+        p.setPen(QColor(T.TEXT_STRONG if doubt else T.TEXT_SOFT))
+        p.drawText(QRect(r.x(), r.bottom() - WHY_H + 1, r.width(), WHY_H), Qt.AlignCenter, p.fontMetrics().elidedText(why, Qt.ElideRight, r.width()))
+        p.restore()
+
+
 # ------------------------------------------------------------------ la vista (las demás páginas, en events_pick_pages)
 class MiniDelegate(QStyledItemDelegate):
     """Solo la foto, en pequeño (las de una entrega ya hecha)."""
@@ -298,11 +365,15 @@ class MiniDelegate(QStyledItemDelegate):
         self.v = view
 
     def sizeHint(self, option, index):
-        return QSize(132, 92)
+        return QSize(192, 130) if framed() else QSize(132, 92)
 
     def paint(self, p, option, index):
         r = option.rect.adjusted(3, 3, -3, -3)
         pm = self.v.thumb(index.data(Qt.UserRole))
+        if framed():
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            IN.paint_photo(p, r, pm, False, "", T.TEXT_STRONG)
+            return
         if pm is None:
             p.fillRect(r, QColor(T.SURFACE_2))
         else:
@@ -341,8 +412,71 @@ class PickBase(QWidget):
         self.foot = QHBoxLayout()
         self.foot.setSpacing(8)
         v.addLayout(self.foot)
+        self.told: QLabel | None = None     # donde se dice lo que acaba de pasar (al pie)
         self.pages: dict[str, QWidget] = {}
         self.page = ""
+        self.wear()
+
+    def wear(self) -> None:
+        """La cara de siempre o la del marco nuevo. En él no hay cabecera: el título es el del panel y el número va en la barra de abajo."""
+        on = framed()
+        IN.dress(self, LOOK["key"], LOOK["env"], LOOK["mode"])
+        self.h1.setVisible(not on)
+        self.sub.setVisible(not on)
+        self.setAutoFillBackground(on)
+        if on:
+            pal = self.palette()
+            pal.setColor(self.backgroundRole(), QColor(T.BG))
+            self.setPalette(pal)
+        else:
+            self.make_room(20, 14, 20, 14)
+        self.refresh_counter()
+
+    def make_room(self, left: int, top: int, right: int, low: int) -> None:
+        """Lo que se aparta de los grupos del marco."""
+        self.layout().setContentsMargins(left, top, right, low)
+        for s in self.findChildren(IN.Side):
+            s.setFixedWidth(self.side_w())
+
+    def side_w(self) -> int:
+        """El ancho del panel en el marco nuevo."""
+        return IN.SIDE_TOUCH if IN.mode_of(self) == "touch" else IN.SIDE_W if self.window().width() >= 1500 else IN.SIDE_LOW
+
+    def side(self, name: str, width: int = 0) -> tuple[QFrame, QVBoxLayout]:
+        """El panel de la página: a la derecha en el marco nuevo, con su título; en la de siempre, la tarjeta de la izquierda."""
+        if framed():
+            f = IN.Side(name, self.side_w())
+            f.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota no lo tapa
+            return f, f.body
+        f, v = card()
+        if width:
+            f.setFixedWidth(width)
+        return f, v
+
+    def pane(self) -> tuple[QWidget, QVBoxLayout]:
+        """Lo del centro: sobre el fondo en el marco nuevo; en la de siempre, una tarjeta."""
+        if not framed():
+            return card()
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
+        return w, v
+
+    def body(self, side: QWidget, centre, wide: int = 0) -> QWidget:
+        """La página: el panel y lo demás, cada uno en su lado. `wide` = la de siempre, dentro de una zona que se desplaza."""
+        if framed():
+            return IN.aside(centre, side)
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
+        h.addWidget(scroll(side, wide) if wide else side)
+        if isinstance(centre, QWidget):
+            h.addWidget(centre, 1)
+        else:
+            h.addLayout(centre, 1)
+        return w
 
     # ---- abrir y cerrar
     def start(self) -> bool:
@@ -400,13 +534,15 @@ class PickBase(QWidget):
         clear(self.foot)
         for b in left:
             self.foot.addWidget(b)
-        self.foot.addWidget(label(tr(text), "muted"), 1)
+        self.told = label("" if framed() else tr(text), "muted")       # en el marco nuevo solo lo que acaba de pasar
+        self.foot.addWidget(self.told, 1)
+        self.told.setVisible(not framed())
         for b in buttons:
             self.foot.addWidget(b)
 
     def refresh_counter(self) -> None:
         p = self.pick
-        self.counter.setVisible(self.page not in ("ask", ""))
+        self.counter.setVisible(self.page not in ("ask", "") and not framed())
         if p is None:
             return
         n, de = len(p.sel), p.request["n"]
@@ -443,16 +579,12 @@ class PickBase(QWidget):
         p, r = self.pick, self.pick.request
         self.heading(f"Entrégame {r['n']}", "Dices el número y te propongo cuáles. No se marca, mueve ni borra nada "
                                             "hasta que aceptes.")
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(320)
+        c = framed()
+        left, v = self.side("Entrégame", 320)
         v.addWidget(title("¿Cuántas quieres entregar?"))
         row = QHBoxLayout()
-        self.n_box = IntField(r["n"], 1, P.MAX_N, f"font-size: 32pt; font-weight: 700; color: {T.TEXT_STRONG}; "
-                                                  f"border-bottom: 3px solid {T.VIOLET_LIGHT};")
+        self.n_box = IntField(r["n"], 1, P.MAX_N, (f"{T.ui_css(T.UI_TITLE)} font-size: 44px; " if c else "font-size: 32pt; ") +
+                              f"font-weight: 700; color: {T.TEXT_STRONG}; border-bottom: 3px solid {pick_color(T.VIOLET_LIGHT)};")
         self.n_box.setFixedSize(150, 66)
         minus, plus = button("−", lambda: self._set_n(self.n_box.value() - 5)), button(
             "+", lambda: self._set_n(self.n_box.value() + 5))
@@ -494,13 +626,12 @@ class PickBase(QWidget):
             c.toggled.connect(lambda on, key=key: self._ask(**{key: on}))
             v.addWidget(c)
         v.addStretch(1)
-        h.addWidget(scroll(left, 336))
 
-        right, rv = card()
+        right, rv = self.pane()
         top = QHBoxLayout()
-        top.addWidget(label("Cómo se reparten", "noticeTitle"), 1)
-        self.seg_spread = Segments([("auto", "Según lo que hubo"), ("equal", "Por igual"), ("hand", "A mano")],
-                                   r["spread"])
+        top.addWidget(label("Cómo se reparten", "h1" if c else "noticeTitle"), 1)
+        self.seg_spread = segments([("auto", "Según lo que hubo"), ("equal", "Por igual"), ("hand", "A mano")],
+                                   r["spread"], fill=False)
         self.seg_spread.changed.connect(self._set_spread)
         top.addWidget(self.seg_spread)
         rv.addLayout(top)
@@ -519,7 +650,7 @@ class PickBase(QWidget):
             foot.addWidget(button("Menos momentos", lambda: self._gap(-1)))
             foot.addWidget(button("Más momentos", lambda: self._gap(1)))
         rv.addLayout(foot)
-        h.addWidget(right, 1)
+        w = self.body(left, right, 336)
         self._moment_rows()
         self._ask_sync()
         self.b_go = button(f"Proponer {r['n']}", self.propose, "primary")
@@ -597,11 +728,11 @@ class PickBase(QWidget):
             h = QHBoxLayout(f)
             h.setContentsMargins(0, 6, 0, 6)
             h.setSpacing(12)
-            h.addWidget(Pic(self.thumb(firsts.get(m["id"], (0, ""))[1]), QSize(76, 48)))
+            h.addWidget(Pic(self.thumb(firsts.get(m["id"], (0, ""))[1]), QSize(108, 72) if framed() else QSize(76, 48)))
             tx = QVBoxLayout()
             tx.setSpacing(0)
             nm = QLineEdit(m["name"])
-            nm.setObjectName("wsTitle")
+            nm.setObjectName("inName" if framed() else "wsTitle")
             nm.setFixedWidth(190)
             nm.setCursorPosition(0)
             nm.setToolTip("Nombre del momento: escríbelo para cambiarlo")
@@ -610,14 +741,14 @@ class PickBase(QWidget):
             n = total[m["id"]]
             tx.addWidget(label("  de " + fmt(n), "muted"))
             h.addLayout(tx)
-            bar = Bar()
-            h.addWidget(bar, 1)
+            lv = bar()
+            h.addWidget(lv, 1)
             st = Stepper(0, 0, P.MAX_N)
             st.edited.connect(lambda x, mid=m["id"]: self._quota(mid, x))
             h.addWidget(st)
             if len(p.moments) > 1 and not self.from_celebration:
                 h.addWidget(button("Juntar", lambda mid=m["id"]: self._join(mid), "flat", "Juntarlo con el siguiente"))
-            self.m_rows[m["id"]] = (st, bar)
+            self.m_rows[m["id"]] = (st, lv)
             self.rows_lay.addWidget(f)
         self.rows_lay.addStretch(1)
 
@@ -669,26 +800,22 @@ class PickBase(QWidget):
 
     # ================================================================ 2 · la propuesta
     def _page_grid(self) -> QWidget:
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(268)
+        left, v = self.side("Entrégame", 268)
         p = self.pick
         tabs = [("moment", "Momento")] + ([("team", "Equipo")] if p.team_names else []) + \
                ([("person", "Persona")] if p.names else [])
-        self.seg_by = Segments(tabs, self.filter[0] if self.filter[0] in dict(tabs) else "moment")
+        self.seg_by = segments(tabs, self.filter[0] if self.filter[0] in dict(tabs) else "moment")
         self.seg_by.changed.connect(lambda k: self._set_filter(k, ""))
         v.addWidget(self.seg_by)
-        self.side = QListWidget()
-        self.side.setFocusPolicy(Qt.NoFocus)
-        self.side.itemClicked.connect(lambda it: self._set_filter(*it.data(Qt.UserRole)))
-        v.addWidget(self.side, 1)
+        self.side_list = QListWidget()
+        self.side_list.setFocusPolicy(Qt.NoFocus)
+        self.side_list.itemClicked.connect(lambda it: self._set_filter(*it.data(Qt.UserRole)))
+        v.addWidget(self.side_list, 1)
         self.b_short = button("", lambda: self.go("people"), "flat")
         self.b_short.setStyleSheet(f"color: {T.WARN}; text-align: left;")
         v.addWidget(self.b_short)
-        h.addWidget(left)
+        if framed():
+            self._this_photo(v)
         self.lw = QListWidget()
         self.lw.setViewMode(QListView.IconMode)
         self.lw.setResizeMode(QListView.Adjust)
@@ -700,11 +827,11 @@ class PickBase(QWidget):
         self.lw.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.lw.setContextMenuPolicy(Qt.CustomContextMenu)
         self.lw.customContextMenuRequested.connect(self._grid_menu)
-        self.lw.currentItemChanged.connect(lambda it, _o: setattr(self, "cur", it.data(Qt.UserRole) if it else ""))
+        self.lw.currentItemChanged.connect(lambda it, _o: self._current(it.data(Qt.UserRole) if it else ""))
         self.lw.itemDoubleClicked.connect(lambda it: self.show_faces(it.data(Qt.UserRole)))
         self.lw.installEventFilter(self)
         self.lw.viewport().installEventFilter(self)
-        h.addWidget(self.lw, 1)
+        w = self.body(left, self.lw)
         self.fill_grid()
         extra = [button("Quién sale poco", lambda: self.go("people"))] if p.names else []
         self.b_accept = button("", lambda: self.go("accept"), "primary")
@@ -714,7 +841,39 @@ class PickBase(QWidget):
         return w
 
     def _accept_text(self) -> None:
-        self.b_accept.setText(f"Aceptar las {fmt(len(self.pick.sel))}")
+        n, de = len(self.pick.sel), self.pick.request["n"]
+        self.b_accept.setText(f"Aceptar las {fmt(n)}")
+        IN.step(self.b_accept, "Aceptar", f"{fmt(n)} de {fmt(de)}" if n != de else f"las {fmt(n)}")
+
+    def _this_photo(self, v) -> None:
+        """La foto elegida: por qué está y lo que se puede hacer con ella (lo mismo que las teclas)."""
+        v.addWidget(title("Esta foto"))
+        self.l_this, self.l_why = label("", "noticeTitle"), label("", "muted")
+        v.addWidget(self.l_this)
+        v.addWidget(self.l_why)
+        self.this_b = [button("Verla en grande", lambda: self.show_faces(self.cur), tip="Intro"),
+                       button("", lambda: self.toggle_pin(self.cur), tip="F"),
+                       button("Poner otra", lambda: self.swap_now(self.cur), tip="Sale esta y entra la siguiente mejor (X)"),
+                       button("Elegir otra…", lambda: self.show_swap(self.cur), tip="Tú dices cuál entra (C)")]
+        for a, b in (self.this_b[:2], self.this_b[2:]):
+            x = QHBoxLayout()
+            x.setSpacing(6)
+            x.addWidget(a, 1)
+            x.addWidget(b, 1)
+            v.addLayout(x)
+
+    def _current(self, k: str) -> None:
+        self.cur = k
+        if not framed() or self.page != "grid" or self.pick is None:
+            return
+        ok = k in self.pick.sel
+        good, bad = self.pick.why(k) if ok else ([], [])
+        doubts = self.pick.by_key[k]["doubts"] if ok else []
+        self.l_this.setText(self.name(k) if ok else "Ninguna elegida")
+        self.l_why.setText(". ".join([*doubts, *good[:3], *bad[:2]]) + ("." if ok else ""))
+        for b in self.this_b:
+            b.setEnabled(ok)
+        self.this_b[1].setText("Dejar de fijarla" if ok and self.pick.hand.get(k) == "in" else "Fijarla")
 
     def shown(self) -> list[str]:
         p, (by, x) = self.pick, self.filter
@@ -746,12 +905,12 @@ class PickBase(QWidget):
         n1, n2 = sum(bool(p.by_key[k]["doubts"]) for k in p.sel), len(p.alike())
         rows += [("Dudosas", n1, "!doubt")] if n1 else []
         rows += [("Muy parecidas", n2, "!alike")] if n2 else []
-        self.side.clear()
+        self.side_list.clear()
         for text, n, x in rows:
             it = QListWidgetItem()
             it.setData(Qt.UserRole, (by, x))
-            it.setSizeHint(QSize(10, 30))
-            self.side.addItem(it)
+            it.setSizeHint(QSize(10, 34 if framed() else 30))
+            self.side_list.addItem(it)
             f = QWidget()
             f.setAttribute(Qt.WA_TransparentForMouseEvents)
             h = QHBoxLayout(f)
@@ -761,9 +920,11 @@ class PickBase(QWidget):
                 a.setStyleSheet(f"color: {T.WARN};")
             h.addWidget(a, 1)
             h.addWidget(b)
-            self.side.setItemWidget(it, f)
+            self.side_list.setItemWidget(it, f)
             if x == self.filter[1]:
-                self.side.setCurrentItem(it)
+                self.side_list.setCurrentItem(it)
+        if framed():
+            self.side_list.setFixedHeight(min(len(rows), 12) * 34 + 4)
         r = p.result
         bad = {**r.unmet, **r.short}
         if bad:
@@ -792,7 +953,7 @@ class PickBase(QWidget):
         self.lw.blockSignals(False)
         i = keys.index(cur) if cur in keys else (0 if keys else -1)
         self.lw.setCurrentRow(i)
-        self.cur = keys[i] if keys else ""
+        self._current(keys[i] if keys else "")
         self.lw.verticalScrollBar().setValue(pos)
 
     def _tell(self, it, k: str) -> None:
@@ -856,9 +1017,9 @@ class PickBase(QWidget):
         return self.pick.by_key[k]["name"]
 
     def say(self, text: str) -> None:
-        lb = self.foot.itemAt(1 if self.page == "grid" else 0)
-        if lb is not None and isinstance(lb.widget(), QLabel):
-            lb.widget().setText(text)
+        if self.told is not None:
+            self.told.setText(text)
+            self.told.setVisible(bool(text))
 
     def _confirm(self, head: str, text: str, yes: str) -> bool:
         b = QMessageBox(QMessageBox.Question, head, text, QMessageBox.NoButton, self)
@@ -877,7 +1038,8 @@ class PickBase(QWidget):
             if e.type() == QEvent.Resize and o is not lw:           # las columnas llenan el ancho
                 w = e.size().width()
                 cols = max(1, w // THUMB_W)
-                lw.setGridSize(QSize((w - 2) // cols, int((w - 2) / cols * THUMB_H / THUMB_W)))
+                c = (w - 2) / cols
+                lw.setGridSize(QSize(int(c), int((c - 8) / 1.5) + 8 + WHY_H if framed() else int(c * THUMB_H / THUMB_W)))
             elif e.type() == QEvent.KeyPress and o is lw and (e.key() in self.KEYS or e.text().isalpha()):
                 self.keyPressEvent(e)                                # la lista se quedaba las letras para buscar
                 return True

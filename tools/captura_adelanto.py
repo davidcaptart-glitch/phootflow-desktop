@@ -1,4 +1,4 @@
-"""Capturas de «Adelanto» con la ventana real y una sesión dibujada: python tools/captura_adelanto.py <carpeta> [marco]
+"""Capturas de «Adelanto» con la ventana real y una sesión dibujada: python tools/captura_adelanto.py <carpeta> [marco] [1366x768]
 
 Con «marco», con el marco nuevo encendido. Edita de verdad las 24 dibujadas; el Drive es de mentira."""
 import os
@@ -18,7 +18,7 @@ def pump(s=0.3):
         time.sleep(0.005)
 
 
-def main(dest: str, frame: bool = False) -> None:
+def main(dest: str, frame: bool = False, size=(1440, 900)) -> None:
     from unittest import mock
 
     import app as A
@@ -41,7 +41,7 @@ def main(dest: str, frame: bool = False) -> None:
     sh = A.Shell()
     sh._ent = EN.Entitlements(None)
     sh.apply_rights()
-    sh.resize(1440, 900)
+    sh.resize(*size)
     sh.show()
     sh.switch("events", quiet=True)
     m = sh.events
@@ -87,4 +87,4 @@ def main(dest: str, frame: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], "marco" in sys.argv[2:])
+    main(sys.argv[1], "marco" in sys.argv[2:], next((tuple(int(v) for v in a.split("x")) for a in sys.argv[2:] if a[0].isdigit()), (1440, 900)))

@@ -16,7 +16,7 @@ def pump(s=0.3):
         time.sleep(0.005)
 
 
-def main(dest: str) -> None:
+def main(dest: str, frame: bool = False, size=(1440, 900)) -> None:
     from unittest import mock
 
     import app as A
@@ -36,13 +36,15 @@ def main(dest: str) -> None:
     sh = A.Shell()
     sh._ent = EN.Entitlements(None)
     sh.apply_rights()
-    sh.resize(1440, 900)
+    sh.resize(*size)
     sh.show()
     sh.switch("events", quiet=True)
     m = sh.events
     old = P.teams_of
     P.teams_of = lambda *a: (old(*a)[0], {t: n for t, (n, _c) in S.TEAMS.items()})
     E.EYES["ready"] = True
+    if frame:
+        sh.frame_c.set_on(True)
     with mock.patch.object(E, "faces_raw_shared", S.fake_detector), \
             mock.patch.object(eyes, "face_expressions", S.fake_expressions), \
             mock.patch.object(E, "faces_enabled", lambda: True):
@@ -51,7 +53,7 @@ def main(dest: str) -> None:
 
         def shot(name):
             pump(0.8)
-            sh.grab().save(os.path.join(dest, name + ".png"))
+            sh.grab().save(os.path.join(dest, ("marco_" if frame else "") + name + ".png"))
         shot("0_events")
         assert EPK.open_pick(m)
         v = m.pick_view
@@ -93,4 +95,4 @@ def main(dest: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], "marco" in sys.argv[2:], next((tuple(int(v) for v in a.split("x")) for a in sys.argv[2:] if a[0].isdigit()), (1440, 900)))

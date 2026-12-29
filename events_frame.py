@@ -6,7 +6,7 @@ from __future__ import annotations
 
 
 import shiboken6
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
@@ -143,6 +143,11 @@ class EventsDeck(FT.Deck):
             ("Ctrl+C", self.copy_edit), ("Ctrl+V", self.paste_edit))]
         self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
 
+    def picking(self) -> bool:
+        """«Entrégame» o «Adelanto» ocupan la pantalla."""
+        page = getattr(self.view, "pick_view", None)
+        return page is not None and not page.isHidden()
+
     def drop_steps(self) -> None:
         pages = getattr(self.view, "_pick_views", {}).values()
         for b, x in self.step_of:
@@ -166,27 +171,44 @@ class EventsDeck(FT.Deck):
             for b in now:
                 x = B.WordButton(b.text(), "", self.env, b.toolTip())
                 x.clicked.connect(lambda _=False, b=b: (b.click(), self.soon.start()))
-                x.set_on(b.objectName() == "primary")
                 self.steps_lay.addWidget(x)
+                x.show()                                   # cuenta ya al medir la barra: si no, el primer ajuste sale con la barra vacía
                 self.step_of.append((b, x))
                 b.hide()
-        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
+        full = any(b.property("mcValue") for b, _x in self.step_of)          # con valores, como la barra de tareas
+        cls = self.fc.mode if full else {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
         for b, x in self.step_of:
             if b.isVisible():
                 b.hide()
-            x.set_word(b.text())
+            x.set_on(b.objectName() in ("primary", "inMain"))
+            x.set_here(bool(b.property("mcHere")))
+            x.set_word(b.property("mcWord") or b.text())
+            x.set_value(b.property("mcValue") or "")
+            x.setToolTip(b.toolTip())
             x.setEnabled(b.isEnabled())
             x.set_key(self.env, self.fc.shade(self.env))
             x.set_mode(cls)
         g = self.steps
         if self.step_of:
             self.steps_lay.activate()
-            w, h, fc = self.steps_lay.sizeHint().width(), self.fc.d["group"], self.fc
+            w, fc = self.steps_lay.sizeHint().width(), self.fc
+            h = self.steps_lay.sizeHint().height() + 14 if full else fc.d["group"]
             lo = fc.low_left.geometry().right() + 13 if fc.has_left and not self.pen_side() else EDGE_GAP
             hi = fc.low_right.x() - 12 if fc.host is not None and not self.pen_side() else self.host.width() - EDGE_GAP
-            g.setGeometry(max(lo, min((self.host.width() - w) // 2, hi - w)), fc.low_right.y(), min(w, hi - lo), h)
+            g.setGeometry(max(lo, min((self.host.width() - w) // 2, hi - w)), fc.low_right.geometry().bottom() + 1 - h, min(w, hi - lo), h)
             g.raise_()
         g.setVisible(bool(self.step_of))
+        if page is not None and page.isVisible():
+            self._room(page)
+
+    def _room(self, page) -> None:
+        """Lo que «Entrégame» se aparta de los grupos del marco. En la dividida y en una ventana suelta no los hay."""
+        if self.host is self.view or self.tucked:
+            return page.make_room(EDGE_GAP, 12, EDGE_GAP, 12)
+        r, fc = QRect(self.view.mapTo(self.host, QPoint(0, 0)), QWidget.size(self.view)), self.fc
+        d = self.area()
+        low = (self.steps if self.step_of else fc.low_right).y() - 12
+        page.make_room(d["left"] + 8 - r.left(), d["top"] - r.top(), EDGE_GAP, max(8, r.bottom() + 1 - low))
 
     def has_photo(self) -> bool:
         ph = self.view.cur
@@ -439,8 +461,10 @@ class EventsDeck(FT.Deck):
         return self.view._ev_page.layout()
 
     def drop(self) -> None:
+        import events_pick_ui as EPK
         self.drop_steps()
         super().drop()
+        EPK.dress(self.view, "")
         self.view.ev_tone, self.view.ev_cell = "", None
         self.view.grid.doItemsLayout()
         EVL.refresh(self.view)
@@ -665,8 +689,9 @@ class EventsDeck(FT.Deck):
         if self.solo or not self.fc.on or not hasattr(self, "filters"):
             return
         page = not m._ev_page.isHidden()
-        if page != self.wide:                             # «Presets» y «Entrégame» ocupan la pantalla y llevan sus botones: se les deja su franja
-            self.wide = m.marco_flota = page
+        flota = page or self.picking()                    # «Entrégame» flota como la sesión; a «Presets», que lleva sus botones, se le deja su franja
+        if (page, flota) != (self.wide, m.marco_flota):
+            self.wide, m.marco_flota = page, flota
             QTimer.singleShot(0, self.fc, self.fc.refresh)
         for combo, fill, out in self._fills.values():
             if list(out) != [combo.itemText(i) for i in range(combo.count())]:
@@ -691,6 +716,8 @@ class EventsDeck(FT.Deck):
         super().sync()
 
     def paint(self, tone: str) -> None:
+        import events_pick_ui as EPK
+        EPK.dress(self.view, self.env, self.fc.shade(self.env), self.fc.mode)
         self.view.ev_tone = tone                          # la elegida en la Rejilla, en el color del módulo
         for s in self.view.ev_sliders.values():
             s.mc = tone

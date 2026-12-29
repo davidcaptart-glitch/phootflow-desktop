@@ -103,6 +103,18 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   (`sync_steps`) y pulsan los de siempre; en la dividida se quedan en su sitio. Los de Presets siguen junto a la vista previa: cambian con el preset elegido.
 - Deshacer es el de Events (`EventsDeck.undo`): no tiene rehacer. Con el marco encendido, la Lupa y la Rejilla tienen también las teclas de la revisión (A, R, B, I, C, E, Mayús+E, \, Ctrl+C, Ctrl+V) y la revisión, P y X.
 
+### Por dentro: «Adelanto» y «Entrégame 120» (`shell_inside.py`)
+
+- `shell_inside` es la pieza común de lo que hay **dentro** de una pantalla en la dirección C, para cualquier módulo. `dress(w, clave, entorno,
+  modo)` viste todo lo que cuelga de `w` (`""` lo devuelve como estaba) y el color de lo elegido es el del módulo. Piezas: `Side` (el panel
+  de la derecha, tan alto como lo que lleva) y `aside` (trabajo + panel), `title`, `section`, `text`, `pair`, `row`, `button` (normal,
+  `inMain`, `inQuiet`), `step` (un paso para la barra de abajo: palabra, valor y dónde estás), `check`, `Segments`, `Slider`, `Level`,
+  `card`, `notice` (signo y frase, nunca solo color), `Photo` y `Wall` (las fotos enteras, en filas, lo más grandes que quepan).
+- El trabajo manda: las fotos al centro también al entregar, un solo panel (320; 300 por debajo de 1500) y los pasos en la barra de abajo.
+- `events_pick_ui.framed()` dice si va vestido. Con el marco apagado, las páginas de siempre. Encenderlo o apagarlo rehace la página abierta.
+- Capturas: `python tools/captura_adelanto.py <carpeta> marco 1366x768` y `python tools/captura_entregame.py <carpeta> marco 1366x768`.
+  Pruebas en `tests/test_shell_inside.py` y `tests/test_events_frame.py`.
+
 ## Medido (1920×1080, cinco grupos, este PC)
 
 | Lienzo | Sin grupos | Opacos | Al 94 % con sombra | Con el efecto de sombra de Qt |

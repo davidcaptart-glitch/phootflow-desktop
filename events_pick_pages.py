@@ -18,13 +18,18 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHB
 import engine as E
 import events_pick as P
 import theme as T
-from events_pick_ui import (MiniDelegate, PickBase, Pic, Segments, button, card, clear, fmt, label, notice, scroll, title)
+from events_pick_ui import (MiniDelegate, PickBase, Pic, button, card, clear, fmt, framed, label, notice, pick_color, scroll, segments, title)
 from textos import claro
 
 MIN_FACE = 0.02          # más pequeñas (fracción del ancho de la foto) no se enseñan: son del público
 MAX_FACES = 24
 BLUR_REL = 0.4           # una cara con menos de esta fracción del detalle de la mejor de la tira = «Menos nítida»
 COLORS = {"ok": T.OK, "warn": T.WARN, "no": T.DANGER, "": T.LINE}
+
+
+def ink(kind: str) -> str:
+    """El color de ese aviso como letra: en el marco nuevo, el rojo que se lee."""
+    return T.DANGER_TEXT if kind == "no" and framed() else COLORS[kind]
 
 
 # ------------------------------------------------------------------ leer las caras
@@ -207,22 +212,20 @@ class PickView(PickBase):
                      "Las caras, en grande",
                      "Todas las caras a la vez, ordenadas por cuántas salen bien." if group else
                      "La cara de cada una, al mismo tamaño, para comparar de un vistazo.")
-        body = QWidget()
-        h = QHBoxLayout(body)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        (self._group if group else self._burst)(h)
-        self.faces_box.addWidget(body)
+        self.faces_box.addWidget((self._group if group else self._burst)())
         sel = self.pick.sel
         prev, nxt = button("‹ Anterior", lambda: self.step(-1)), button("Siguiente ›", lambda: self.step(1))
-        seg = Segments([("burst", "Una cara"), ("group", "Todas las caras")], self.view_mode)
+        seg = segments([("burst", "Una cara"), ("group", "Todas las caras")], self.view_mode)
         seg.changed.connect(self._face_mode)
         out = button("Cambiarla…", lambda: self.show_swap(k), tip="Quitarla y que entre otra")
         if self.chosen != k:
             ok = button("Poner esta en su lugar", self.take_chosen, "primary")
         else:
             ok = button("Está bien", lambda: self.go("grid"), "primary")
-        self.footer("Es una propuesta: manda lo que tú veas.", seg, out, ok, left=(prev, nxt))
+        if framed():                             # abajo solo van los pasos: la vista se elige en el panel
+            self.faces_side.body.insertWidget(0, seg)
+            seg = None
+        self.footer("Es una propuesta: manda lo que tú veas.", *([seg] if seg is not None else []), out, ok, left=(prev, nxt))
         prev.setEnabled(k in sel and sel.index(k) > 0)
         nxt.setEnabled(k in sel and sel.index(k) < len(sel) - 1)
 
@@ -250,10 +253,12 @@ class PickView(PickBase):
     def _best_detail(self) -> float:
         return max([f[0]["detail"] for x in self.strip if (f := self._faces.get(x))], default=0.0)
 
-    def _burst(self, h) -> None:
+    def _burst(self) -> QWidget:
         p, k = self.pick, self.chosen
-        left, v = card()
-        left.setFixedWidth(196)
+        left, v = self.side("Las caras", 196)
+        self.faces_side = left
+        if framed():
+            self._why(v, k)
         who = [x for x in p.names if x in p.people.get(k, ())]
         if who:
             v.addWidget(title("Quién sale"))
@@ -271,18 +276,18 @@ class PickView(PickBase):
             v.addWidget(label(", ".join(ts)))
         v.addStretch(1)
         v.addWidget(label("Las caras se amplían de la foto tal como es, sin retocar.", "muted"))
-        h.addWidget(left)
         mid = QVBoxLayout()
         mid.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(12)
-        big = BigPic(self.big(k), T.OK if k == self.cur else T.VIOLET_LIGHT)
+        big = BigPic(self.big(k), T.OK if k == self.cur else pick_color(T.VIOLET_LIGHT))
         top.addWidget(big, 1)
-        why, wv = card()
-        why.setFixedWidth(270)
-        self._why(wv, k)
-        wv.addStretch(1)
-        top.addWidget(why)
+        if not framed():
+            why, wv = card()
+            why.setFixedWidth(270)
+            self._why(wv, k)
+            wv.addStretch(1)
+            top.addWidget(why)
         mid.addLayout(top, 1)
         row = QHBoxLayout()
         row.setSpacing(10)
@@ -291,7 +296,7 @@ class PickView(PickBase):
             row.addWidget(self._face_card(x, best))
         row.addStretch(1)
         mid.addLayout(row)
-        h.addLayout(mid, 1)
+        return self.body(left, mid)
 
     def _why(self, v, k: str) -> None:
         good, bad = self.pick.why(k)
@@ -311,7 +316,7 @@ class PickView(PickBase):
         fs = self._faces.get(k)
         text, kind = ("Leyendo…", "") if fs is None else ("Sin caras", "") if not fs else tell(fs[0], best)
         pm = self.face_pm(k, fs[0], 132) if fs else self.thumb(k)
-        pic = Pic(pm, QSize(132, 132), T.OK if k == self.cur else (T.VIOLET_LIGHT if k == self.chosen else ""),
+        pic = Pic(pm, QSize(132, 132), T.OK if k == self.cur else (pick_color(T.VIOLET_LIGHT) if k == self.chosen else ""),
                   self.name(k))
         pic.clicked.connect(lambda: self._choose(k))
         v.addWidget(pic)
@@ -319,7 +324,7 @@ class PickView(PickBase):
         lb.setAlignment(Qt.AlignCenter)
         lb.setFixedWidth(132)
         if kind:
-            lb.setStyleSheet(f"color: {COLORS[kind]};")
+            lb.setStyleSheet(f"color: {ink(kind)};")
         v.addWidget(lb)
         return f
 
@@ -334,7 +339,10 @@ class PickView(PickBase):
         got = [tell(f, best * 0.5)[1] for f in fs]
         return got.count("ok"), sum(1 for g in got if g), len(fs)
 
-    def _group(self, h) -> None:
+    def _group(self) -> QWidget:
+        h = QHBoxLayout()
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
         rest = [x for x in self.strip if x != self.cur]
         rest.sort(key=lambda x: (-self.group_score(x)[0], -self.pick.scores[x]["score"]))
         if self.chosen in rest:
@@ -379,13 +387,20 @@ class PickView(PickBase):
                 lb = label(nm or text)
                 lb.setAlignment(Qt.AlignCenter)
                 if kind in ("no", "warn"):
-                    lb.setStyleSheet(f"color: {COLORS[kind]};")
+                    lb.setStyleSheet(f"color: {ink(kind)};")
                     lb.setText(f"{nm} · {text.lower()}" if nm else text)
                 c.addWidget(lb)
                 g.addLayout(c, i // 4, i % 4)
             g.setRowStretch(99, 1)
             v.addWidget(scroll(grid), 1)
             h.addWidget(f, 1)
+        if framed():
+            f, v = self.side("Las caras")
+            self.faces_side = f
+            self._why(v, self.chosen)
+            if not rest:
+                v.addWidget(label("No hay otra parecida con la que comparar.", "muted"))
+            return self.body(f, h)
         if not rest:
             f, v = card()
             self._why(v, self.cur)
@@ -393,17 +408,15 @@ class PickView(PickBase):
             v.addStretch(1)
             f.setFixedWidth(300)
             h.addWidget(f)
+        w = QWidget()
+        w.setLayout(h)
+        return w
 
     # ================================================================ 5 · por persona
     def _page_people(self) -> QWidget:
         p = self.pick
         self.heading("Que no falte nadie", f"Cuántas veces sale cada persona en las {fmt(len(p.sel))}.")
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(360)
+        left, v = self.side("Que no falte nadie", 360)
         v.addWidget(label("Las que salen menos, primero", "noticeTitle"))
         self.plist = QListWidget()
         self.plist.setFocusPolicy(Qt.NoFocus)
@@ -416,7 +429,7 @@ class PickView(PickBase):
             r.addWidget(label(d["name"], wrap=False), 1)
             low = d["have"] < d["want"]
             dots = label("■" * min(d["have"], 8), wrap=False)
-            dots.setStyleSheet(f"color: {T.WARN if low else T.VIOLET_LIGHT}; letter-spacing: 2px;")
+            dots.setStyleSheet(f"color: {T.WARN if low else pick_color(T.VIOLET_LIGHT)}; letter-spacing: 2px;")
             r.addWidget(dots)
             n = label(f"{d['have']} {'foto' if d['have'] == 1 else 'fotos'}", wrap=False)
             n.setStyleSheet(f"color: {T.WARN if low else T.MUTED};")
@@ -427,9 +440,10 @@ class PickView(PickBase):
             self.plist.addItem(it)
             self.plist.setItemWidget(it, f)
         v.addWidget(self.plist, 1)
-        h.addWidget(left)
+        if framed():
+            self.plist.setMinimumHeight(min(len(table), 12) * 40 + 4)
         self.pbox = QVBoxLayout()
-        h.addLayout(self.pbox, 1)
+        w = self.body(left, self.pbox)
         ids = [d["id"] for d in table]
         if self.person not in ids:
             self.person = ids[0] if ids else ""
@@ -445,7 +459,7 @@ class PickView(PickBase):
         p = self.pick
         clear(self.pbox)
         d = next(x for x in p.people_table() if x["id"] == pid)
-        f, v = card()
+        f, v = self.pane()
         top = QHBoxLayout()
         top.addWidget(Pic(self.person_pm(pid, 48), QSize(48, 48)))
         tx = QVBoxLayout()
@@ -474,7 +488,8 @@ class PickView(PickBase):
         g.setSpacing(12)
         for i, k in enumerate(rest[:9]):
             c, cv = card(10, 6)
-            c.setStyleSheet(f"QFrame#wsCard {{ background: {T.SURFACE_3}; }}")
+            if not framed():
+                c.setStyleSheet(f"QFrame#wsCard {{ background: {T.SURFACE_3}; }}")
             pic = Pic(self.thumb(k), QSize(236, 138), "" if k in good else T.WARN, "Verla en grande")
             pic.clicked.connect(lambda k=k: self._peek(k))
             cv.addWidget(pic)
@@ -528,13 +543,11 @@ class PickView(PickBase):
     def _page_swap(self) -> QWidget:
         p, k = self.pick, self.cur
         self.heading("Quitas una, entra otra", "El número no se mueve si tú no lo mueves.")
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
+        left, v = self.side("¿Cuál entra?", 270)
+        if not framed():
+            v.addWidget(title("¿Cuál entra?"))
+        h = QHBoxLayout()
         h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(270)
-        v.addWidget(title("¿Cuál entra?"))
         v.addWidget(label("La primera es la que toca: primero que nadie se quede corto y luego del mismo momento.", "muted"))
         lst = QWidget()
         lv = QVBoxLayout(lst)
@@ -547,13 +560,12 @@ class PickView(PickBase):
             r.addWidget(label(self.pick.why(x)[0][0], "muted"), 1)
             lv.addLayout(r)
         lv.addStretch(1)
-        v.addWidget(scroll(lst), 1)
+        v.addWidget(lst if framed() else scroll(lst), 1)
         v.addWidget(label("La que quitas no vuelve a proponerse.", "muted"))
-        h.addWidget(left)
         for x, head, c in ((k, "Sale", T.DANGER), (self.entering, "Entra", T.OK)):
             f, fv = card()
-            f.setStyleSheet(f"QFrame#wsCard {{ border: 1px solid {c}; }}")
-            fv.addWidget(label(head, "noticeTitle"))
+            f.setStyleSheet(f"QFrame#{f.objectName()} {{ border: 1px solid {c}; }}")
+            fv.addWidget(label(head, "h1" if framed() else "noticeTitle"))
             if x:
                 fv.addWidget(BigPic(self.big(x), ""), 1)
                 good, bad = p.why(x)
@@ -569,6 +581,7 @@ class PickView(PickBase):
                 fv.addWidget(label("No queda ninguna otra foto buena y distinta. Puedes quitar esta sin cambiarla, o "
                                    "recuperar alguna descartada en la revisión.", "muted"), 1)
             h.addWidget(f, 1)
+        w = self.body(left, h)
         ok = button("Cambiarla", self._do_swap, "primary")
         ok.setEnabled(bool(self.entering))
         self.footer("Ctrl+Z la devuelve.", button("Dejarla como está", lambda: self.go("grid")),
@@ -596,12 +609,7 @@ class PickView(PickBase):
     def _page_conflict(self) -> QWidget:
         p, r, res = self.pick, self.pick.request, self.pick.result
         self.heading("No cuadra, y te digo por qué", "Nunca cambio el número ni me salto una condición sin decirlo.")
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(330)
+        left, v = self.side("No cuadra", 330)
         v.addWidget(title("Lo que has pedido"))
         asks = [f"{fmt(r['n'])} fotos"]
         if p.names and r["person"]:
@@ -630,10 +638,10 @@ class PickView(PickBase):
             row.addStretch(1)
             v.addLayout(row)
         v.addStretch(1)
-        h.addWidget(scroll(left, 346))
         box = QVBoxLayout()
         box.setSpacing(10)
-        box.addWidget(label("Elige qué cede", "noticeTitle"))
+        w = self.body(left, box, 346)
+        box.addWidget(label("Elige qué cede", "h1" if framed() else "noticeTitle"))
         self.opts = p.options()
         self.opt_group = QButtonGroup(w)
         self.opt_cards = []
@@ -659,7 +667,6 @@ class PickView(PickBase):
         if self.opts:
             self.opt_group.button(0).setChecked(True)
         box.addStretch(1)
-        h.addLayout(box, 1)
         self.footer("Puedes volver a cambiarlo cuando quieras.", button("‹ Cambiar lo que pido", lambda: self.go("ask")),
                     button("Seguir", self._apply_option, "primary"))
         return w
@@ -667,7 +674,7 @@ class PickView(PickBase):
     def _opt_mark(self) -> None:
         for i, f in enumerate(self.opt_cards):
             on = self.opt_group.checkedId() == i
-            f.setStyleSheet(f"QFrame#wsCard {{ border: 1px solid {T.VIOLET_LIGHT if on else T.LINE}; }}")
+            f.setStyleSheet(f"QFrame#{f.objectName()} {{ border: {2 if on and framed() else 1}px solid {pick_color(T.VIOLET_LIGHT) if on else T.LINE}; }}")
 
     def _apply_option(self) -> None:
         i = self.opt_group.checkedId()
@@ -685,17 +692,12 @@ class PickView(PickBase):
         self.heading(f"No hay {fmt(res.target)} buenas", "Hay fotos dudosas que podrían completar. No meto ninguna sin que "
                                                         "la aceptes.")
         self.doubt = p.doubtful()
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(270)
+        left, v = self.side(f"No hay {fmt(res.target)} buenas", 270)
         for head, n, c, sub in (("Lo que hay", have, T.TEXT_STRONG, "fotos buenas y distintas en esta sesión"),
                                 ("Lo que pediste", res.target, T.WARN, f"faltan {fmt(lack)}")):
             v.addWidget(title(head))
             lb = label(fmt(n))
-            lb.setStyleSheet(f"font-size: 24pt; font-weight: 700; color: {c};")
+            lb.setStyleSheet((T.ui_css(T.UI_TITLE) if framed() else "") + f"font-size: 24pt; font-weight: 700; color: {c};")
             v.addWidget(lb)
             v.addWidget(label(sub, "muted"))
         v.addStretch(1)
@@ -707,8 +709,8 @@ class PickView(PickBase):
         if out:
             v.addWidget(label(f"Las {fmt(out)} descartadas no salen aquí. Si quieres alguna, recupérala en la revisión.",
                               "muted"))
-        h.addWidget(left)
         box = QVBoxLayout()
+        w = self.body(left, box)
         top = QHBoxLayout()
         shown = self.doubt[:60]
         top.addWidget(label(f"Las {fmt(len(self.doubt))} dudosas, de mejor a peor" if self.doubt else
@@ -721,22 +723,22 @@ class PickView(PickBase):
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(10)
         self.checks = {}
+        cols, size = (3, QSize(268, 158)) if framed() and self.window().width() < 1400 else (4, QSize(210, 124))
         for i, k in enumerate(shown):
             f, fv = card(9, 6)
-            pic = Pic(self.thumb(k), QSize(210, 124))
+            pic = Pic(self.thumb(k), size)
             fv.addWidget(pic)
             c = QCheckBox(", ".join(p.by_key[k]["doubts"]) or "Repetida de una ráfaga")
             c.toggled.connect(lambda _on: self._mark_sync())
             pic.clicked.connect(c.toggle)
             fv.addWidget(c)
             self.checks[k] = c
-            g.addWidget(f, i // 4, i % 4)
-        g.setColumnStretch(4, 1)
+            g.addWidget(f, i // cols, i % cols)
+        g.setColumnStretch(cols, 1)
         g.setRowStretch(99, 1)
         box.addWidget(scroll(grid), 1)
         if len(self.doubt) > len(shown):
             box.addWidget(label(f"y {fmt(len(self.doubt) - len(shown))} más", "muted"))
-        h.addLayout(box, 1)
         self.b_more = button("", lambda: self._complete(self.marked()), "primary")
         first = self.doubt[:lack]
         extra = [button(f"Completar con las {fmt(len(first))} primeras" if len(first) > 1 else "Completar con la primera",
@@ -766,12 +768,7 @@ class PickView(PickBase):
         p, r = self.pick, self.pick.request
         n = len(p.sel)
         self.heading(f"Las {fmt(n)}, listas", "Última mirada antes de guardar la entrega.")
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
-        left, v = card()
-        left.setFixedWidth(330)
+        left, v = self.side("La entrega", 330)
         v.addWidget(title("Resumen"))
         mine = sum(1 for k in p.sel if p.hand.get(k) == "in")
         rows = [("Fotos", f"{fmt(n)} justas" if n == r["n"] else f"{fmt(n)} de {fmt(r['n'])}", T.OK if n == r["n"] else T.WARN),
@@ -795,22 +792,26 @@ class PickView(PickBase):
             v.addLayout(x)
         v.addStretch(1)
         v.addWidget(notice("No se borra nada", f"Las otras {fmt(len(p.rows) - n)} siguen en la sesión, como estaban."))
-        h.addWidget(left)
         box = QVBoxLayout()
         box.setSpacing(12)
-        grid = QWidget()
-        g = QGridLayout(grid)
-        g.setContentsMargins(0, 0, 0, 0)
-        g.setSpacing(8)
-        for i, k in enumerate(p.sel):
-            if i >= 240:
-                g.addWidget(label(f"y {fmt(n - i)} más", "muted"), i // 6, i % 6)
-                break
-            g.addWidget(Pic(self.thumb(k), QSize(136, 86), "", self.name(k)), i // 6, i % 6)
-        g.setColumnStretch(6, 1)
-        g.setRowStretch(99, 1)
-        box.addWidget(scroll(grid), 1)
-        f, fv = card()
+        w = self.body(left, box)
+        if framed():
+            box.addWidget(self._all_of(p.sel), 1)
+            f, fv = None, v
+        else:
+            grid = QWidget()
+            g = QGridLayout(grid)
+            g.setContentsMargins(0, 0, 0, 0)
+            g.setSpacing(8)
+            for i, k in enumerate(p.sel):
+                if i >= 240:
+                    g.addWidget(label(f"y {fmt(n - i)} más", "muted"), i // 6, i % 6)
+                    break
+                g.addWidget(Pic(self.thumb(k), QSize(136, 86), "", self.name(k)), i // 6, i % 6)
+            g.setColumnStretch(6, 1)
+            g.setRowStretch(99, 1)
+            box.addWidget(scroll(grid), 1)
+            f, fv = card()
         fv.addWidget(title("Y ahora"))
         x = QHBoxLayout()
         x.addWidget(label("Guardar como", wrap=False))
@@ -818,7 +819,7 @@ class PickView(PickBase):
         self.e_name.setMaxLength(80)
         x.addWidget(self.e_name, 1)
         fv.addLayout(x)
-        self.c_export = QCheckBox("Exportar solo estas, a su propia carpeta")
+        self.c_export = QCheckBox("Exportarlas a su propia carpeta" if framed() else "Exportar solo estas, a su propia carpeta")
         self.c_export.setChecked(True)
         fv.addWidget(self.c_export)
         self.c_folders = QCheckBox("Además, una carpeta por persona")
@@ -829,8 +830,8 @@ class PickView(PickBase):
         self.c_export.toggled.connect(lambda on: self.b_ok.setText("Aceptar y exportar" if on else "Aceptar"))
         fv.addWidget(self.c_folders)
         fv.addWidget(label("Puedes hacer otra selección aparte, por ejemplo 20 para el club, sin perder esta.", "muted"))
-        box.addWidget(f)
-        h.addLayout(box, 1)
+        if f is not None:
+            box.addWidget(f)
         self.b_ok = button("Aceptar y exportar", self.accept, "primary")
         self.footer("Se deshace con Ctrl+Z, también después de aceptar.",
                     button("Seguir revisando", lambda: self.go("grid")), self.b_ok)
@@ -969,28 +970,44 @@ class PickView(PickBase):
         it = self.done_item
         n = len(it["keys"])
         self.heading(f"«{it['name']}» guardada", f"{fmt(n)} fotos. Las marcas de la sesión no han cambiado.")
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(12)
-        f, fv = card(14, 8)
+        c = framed()
         self.done_note = label(self.export_note or "No has pedido exportarlas ahora: las tienes en «Entregas guardadas».")
-        r = QHBoxLayout()
+        if c:
+            f, fv = self.side(f"«{it['name']}» guardada")
+            r = QVBoxLayout()
+            fv.addWidget(self.done_note)
+        else:
+            w = QWidget()
+            v = QVBoxLayout(w)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(12)
+            f, fv = card(14, 8)
+            r = QHBoxLayout()
+            r.addWidget(self.done_note, 1)
         r.setSpacing(8)
-        r.addWidget(self.done_note, 1)
         self.b_export = button("Exportar ahora", self.export_now, tip="Revela las que falten y las deja en su carpeta")
         self.b_folder = button("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(it["path"])))
         for b in (self.b_export, self.b_folder, button("Otra selección aparte", self.another)):
             r.addWidget(b)
         self._done_buttons()
         fv.addLayout(r)
-        self.done_bar = QProgressBar()
-        self.done_bar.setTextVisible(False)
-        self.done_bar.setFixedHeight(6)
-        self.done_bar.hide()
+        self.done_bar = self._progress()
         fv.addWidget(self.done_bar)
-        v.addWidget(f)
-        self.done_list = lw = QListWidget()
+        self.done_bar.hide()
+        if not c:
+            v.addWidget(f)
+        self.done_list = lw = self._all_of(it["keys"])
+        if c:
+            w = self.body(f, lw)
+        else:
+            v.addWidget(lw, 1)
+        self.footer("Ctrl+Z quita la entrega de la lista y vuelve a la selección. Lo exportado se queda en su carpeta.",
+                    button("Deshacer", self.undo), button("Volver a EVENTS", self.close_view, "primary"))
+        return w
+
+    def _all_of(self, keys) -> QListWidget:
+        """Las de la entrega, enteras, en una lista que se desplaza (pueden ser cientos)."""
+        lw = QListWidget()
         lw.setViewMode(QListView.IconMode)
         lw.setResizeMode(QListView.Adjust)
         lw.setMovement(QListView.Static)
@@ -1000,15 +1017,21 @@ class PickView(PickBase):
         lw.setFrameShape(QFrame.NoFrame)
         lw.setVerticalScrollMode(QListView.ScrollPerPixel)
         lw.setItemDelegate(MiniDelegate(self))
-        for k in it["keys"]:
+        for k in keys:
             x = QListWidgetItem()
             x.setData(Qt.UserRole, k)
-            x.setToolTip(self.name(k))
+            x.setToolTip(self.photos[k].name if k in self.photos else k)
             lw.addItem(x)
-        v.addWidget(lw, 1)
-        self.footer("Ctrl+Z quita la entrega de la lista y vuelve a la selección. Lo exportado se queda en su carpeta.",
-                    button("Deshacer", self.undo), button("Volver a EVENTS", self.close_view, "primary"))
-        return w
+        return lw
+
+    def _progress(self) -> QProgressBar:
+        b = QProgressBar()
+        b.setTextVisible(False)
+        b.setFixedHeight(6)
+        if framed():
+            b.setStyleSheet(f"QProgressBar {{ background: {T.EDGE_HOVER}; border: 0; border-radius: 3px; }} "
+                            f"QProgressBar::chunk {{ background: {pick_color(T.ACCENT)}; border-radius: 3px; }}")
+        return b
 
     def undo(self) -> None:
         if self.page == "done" and self.done_item is not None:

@@ -1,7 +1,8 @@
 """Ventana de «Adelanto» en EVENTS (lámina Tanda1, pantallas 9 y 10, D-408): elegir y entregar.
 
 Es la vista de «Entrégame» (`events_pick_pages.PickView`: miniaturas, caras en grande, cambiar, deshacer, teclas) con dos
-pasos propios. Las cuentas y las reglas son de `events_adelanto`; aquí no se marca, mueve ni borra ninguna foto, y estas no
+pasos propios. Con el marco nuevo (`framed`) las páginas son las `_c_…`: las fotos grandes al centro también al entregar, un solo panel a la
+derecha (`shell_inside`), cada aviso junto a lo que afecta y los pasos en la barra de abajo. Las cuentas y las reglas son de `events_adelanto`; aquí no se marca, mueve ni borra ninguna foto, y estas no
 cuentan como entregadas. Los permisos se leen en un hilo antes de proponer."""
 from __future__ import annotations
 
@@ -10,21 +11,24 @@ import time
 
 from PySide6.QtCore import QSize, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QProgressBar,
                                QVBoxLayout, QWidget)
 
 import engine as E
 import events_adelanto as A
 import events_pick as P
+import shell_inside as IN
 import theme as T
 from events_pick_pages import PickView
-from events_pick_ui import Pic, Segments, button, card, clear, fmt, label, notice, scroll, title
+from events_pick_ui import Pic, Segments, button, card, clear, fmt, framed, label, notice, scroll, title
 from settings_link import tr
 from textos import claro
 from ui import FlowLayout
 
 PIC = QSize(118, 78)
 KEYS = "Toca una para cambiarla · X pone otra · F la fija · Intro la ve en grande · Ctrl+Z deshace"
+DAYS = ((7, "En 7 días"), (30, "En 30 días"), (90, "En 90 días"), (None, "No caduca"))
+ROLES = ((False, "Ver y descargar"), (True, "Ver, descargar y comentar"))
 NO_DRIVE = "Conecta Google Drive en Ajustes › Almacenamiento y nube para crear el enlace."
 
 
@@ -130,10 +134,12 @@ class AdelantoView(PickView):
         w = QWidget()
         v = QVBoxLayout(w)
         v.addStretch(1)
-        b = QProgressBar()
+        b = self._progress()
         b.setRange(0, 0)
         b.setFixedSize(240, 6)
-        b.setTextVisible(False)
+        if framed():
+            v.addWidget(IN.text("Mirando quién se puede publicar…", "", False), 0, Qt.AlignCenter)
+            v.addSpacing(10)
         v.addWidget(b, 0, Qt.AlignCenter)
         v.addStretch(1)
         self.footer("", button("Cancelar", self.close_view))
@@ -164,6 +170,8 @@ class AdelantoView(PickView):
 
     # ================================================================ 1 · elegir
     def _page_grid(self) -> QWidget:
+        if framed():
+            return self._c_grid()
         self.heading("Adelanto: unas pocas fotos, hoy mismo", "Variadas, nítidas, con los ojos abiertos y sin repetidas. "
                                                              "Toca una para cambiarla. Nada se mueve en la sesión.")
         w = QWidget()
@@ -209,6 +217,8 @@ class AdelantoView(PickView):
         p = self.pick
         if self.cur not in p.sel:
             self.cur = p.sel[0] if p.sel else ""
+        if framed():
+            return self._c_fill()
         pos = self.rows_sc.verticalScrollBar().value()
         self.h_n.setText(f"{photos_text(len(p.sel))} propuestas, por momentos".upper())
         clear(self.rows_lay)
@@ -258,6 +268,11 @@ class AdelantoView(PickView):
                           *([f"Sin respuesta: {', '.join(who)}"] if who else [])])
 
     def _borders(self) -> None:
+        if framed():
+            for k, pic in self.pics.items():
+                pic.set_on(k == self.cur and self.page == "grid")
+                pic.set_mark(self._mark_of(k))
+            return
         for k, pic in self.pics.items():
             pic.border = T.ACCENT if k == self.cur else T.WARN if self.pick.by_key[k]["doubts"] or k in self.ck.sure else ""
             pic.update()
@@ -272,6 +287,8 @@ class AdelantoView(PickView):
         p, v = self.pick, self.side_lay
         clear(v)
         self.alts = {}
+        if framed():
+            return self._c_side(v)
         if self.cur:
             v.addWidget(title("Cambiar esta"))
             v.addWidget(Pic(self.thumb(self.cur), QSize(216, 144), T.ACCENT, self._tip(self.cur)))
@@ -332,6 +349,8 @@ class AdelantoView(PickView):
 
     # ================================================================ 2 · entregar
     def _page_accept(self) -> QWidget:
+        if framed():
+            return self._c_accept()
         p, o = self.pick, self.opts
         st = self.m.settings()
         self.heading("Entregar el adelanto", "Con el estilo de la sesión. Luego sigues con las demás donde estabas.")
@@ -386,11 +405,11 @@ class AdelantoView(PickView):
         lv.setSpacing(6)
         two = QHBoxLayout()
         self.cb_days, self.cb_role = QComboBox(), QComboBox()
-        for d, t in ((7, "En 7 días"), (30, "En 30 días"), (90, "En 90 días"), (None, "No caduca")):
+        for d, t in DAYS:
             self.cb_days.addItem(t, d)
         self.cb_days.setCurrentIndex(max(0, next((i for i in range(self.cb_days.count()) if self.cb_days.itemData(i) == o["days"]), 1)))
         self.cb_days.currentIndexChanged.connect(lambda i: self.set_opt(days=self.cb_days.itemData(i)))
-        for c, t in ((False, "Ver y descargar"), (True, "Ver, descargar y comentar")):
+        for c, t in ROLES:
             self.cb_role.addItem(t, c)
         self.cb_role.setCurrentIndex(int(o["comments"]))
         self.cb_role.currentIndexChanged.connect(lambda i: self.set_opt(comments=self.cb_role.itemData(i)))
@@ -497,19 +516,13 @@ class AdelantoView(PickView):
         self.go("grid")
         self.say(("Sin respuesta: " if sure else "Estuvieron en estos momentos y no han contestado: ") + ", ".join(names[:6])
                  + (f" y {len(names) - 6} más" if len(names) > 6 else "") + "."
-                 + (" Sus fotos van con el borde ámbar." if sure else " No consta en qué fotos salen: míralas."))
+                 + ((" Sus fotos llevan el aviso en la esquina." if framed() else " Sus fotos van con el borde ámbar.") if sure else " No consta en qué fotos salen: míralas."))
 
     def swap_asking(self) -> None:
         n = A.swap_asking(self.pick, self.ck)
         self.save_draft()
         self.go("accept")
         self.say(f"Cambiadas {photos_text(n)}." if n else "No quedan otras buenas que poner en su lugar.")
-
-    def say(self, text: str) -> None:
-        for i in range(self.foot.count()):
-            lb = self.foot.itemAt(i).widget()
-            if isinstance(lb, QLabel):
-                return lb.setText(text)
 
     def set_opt(self, **ch) -> None:
         self.opts.update(ch)
@@ -521,9 +534,15 @@ class AdelantoView(PickView):
         self.l_way.setText(self.way_text["link" if link else "folder"])
         self.l_drive.setVisible(link and self.drive() is None)
         self.b_ok.setText("Editar y crear el enlace" if link else "Editar y guardar en la carpeta")
+        if framed():
+            IN.step(self.b_ok, "Editar y crear" if link else "Editar y guardar", "el enlace" if link else "en la carpeta")
+            IN.step(self.b_here, "Entregar", "con un enlace" if link else "en una carpeta", True)
+            self.l_mine.setVisible(link)
+            self.head_w.setVisible(link)
         self.b_ok.setEnabled(bool(self.pick.sel) and not (o["mark"] and not o["mark_text"]) and not (link and not o["name"]))
         self.l_name.setText(o["name"])
-        self.l_msg.setText(" · ".join(x for x in (o["message"], f"Un adelanto, {photos_text(len(self.pick.sel))}") if x))
+        self.l_msg.setText(o["message"] if framed() else
+                           " · ".join(x for x in (o["message"], f"Un adelanto, {photos_text(len(self.pick.sel))}") if x))
 
     def drive(self):
         import module_share_ui as MSU
@@ -538,6 +557,9 @@ class AdelantoView(PickView):
             return self.say(NO_DRIVE)
         if m._working() or self._exporting:
             return self.say("Espera a que termine lo que está haciendo.")
+        import free_export_ui as FEU
+        if not FEU.ask(m, "events"):                  # versión gratuita (D-274): qué sale limitado, una vez
+            return None
         try:
             A.store(self.wd, options=o)
         except OSError as e:
@@ -617,10 +639,15 @@ class AdelantoView(PickView):
         self.b_open.setVisible(bool(self.url))
         self.b_again.setVisible(not self._exporting)
         self.b_again.setEnabled(not self._exporting)
-        self.h1.setText(tr("Editando el adelanto" if self._exporting else "Adelanto listo" if there else "Adelanto sin terminar"))
+        head = tr("Editando el adelanto" if self._exporting else "Adelanto listo" if there else "Adelanto sin terminar")
+        self.h1.setText(head)
+        if framed():
+            self.done_side.set_name(head)
 
     def _page_done(self) -> QWidget:
         job = self.done_item
+        if framed():
+            return self._c_done(job)
         self.heading("Editando el adelanto", "Las marcas de la sesión no han cambiado, y estas fotos no cuentan como entregadas.")
         w = QWidget()
         v = QVBoxLayout(w)
@@ -636,8 +663,7 @@ class AdelantoView(PickView):
         fv.addWidget(self.done_bar)
         r = QHBoxLayout()
         r.setSpacing(8)
-        self.b_copy = button("Copiar mensaje y enlace", lambda: (QGuiApplication.clipboard().setText(self.share_text()),
-                                                                 self.done_note.setText("Copiado: pégalo donde se lo mandes al cliente.")))
+        self.b_copy = button("Copiar mensaje y enlace", self._copy_link)
         self.b_open = button("Abrir el enlace", lambda: QDesktopServices.openUrl(QUrl(self.url)))
         self.b_folder = button("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(job["path"])))
         for b in (self.b_copy, self.b_open, self.b_folder):
@@ -656,6 +682,261 @@ class AdelantoView(PickView):
         self._done_buttons()
         return w
 
+    # ================================================================ las mismas páginas en el marco nuevo
+    def _mark_of(self, k: str) -> str:
+        return "warn" if self.pick.by_key[k]["doubts"] or k in self.ck.sure else "fijar" if self.pick.hand.get(k) == "in" else ""
+
+    def _wall(self, keys, press) -> IN.Wall:
+        """Las fotos, enteras y grandes, seguidas por momentos."""
+        self.wall = w = IN.Wall()
+        self._hang(keys, press)
+        return w
+
+    def _hang(self, keys, press) -> None:
+        p, was = self.pick, getattr(self, "pics", {}) if self.page == "grid" else {}
+        old = {w for w, _t in self.wall.items}
+        self.pics, items, last = {}, [], None
+        order = {m["id"]: i for i, m in enumerate(p.moments)} if p is not None else {}
+        for k in sorted(keys, key=lambda k: order.get(p.assigned.get(k), 0)) if p is not None else keys:
+            pic = was.get(k)
+            if pic is None or pic not in old:
+                pic = IN.Photo(self.thumb(k), self._tip(k) if p is not None and k in p.by_key else os.path.splitext(k)[0])
+                pic.setAccessibleName(os.path.splitext(k)[0])
+                pic.clicked.connect(lambda _=False, k=k: press(k))
+                pic.double.connect(lambda k=k: self.show_faces(k) if self.page == "grid" else None)
+            self.pics[k] = pic
+            mo = p.assigned.get(k) if p is not None else None
+            items.append((pic, p.moment_name(mo) if self.page == "grid" and mo is not None and mo != last else ""))
+            last = mo
+        self.wall.put(items)
+
+    def _bar(self, here: str) -> None:
+        """Los pasos, abajo: dónde estás (subrayado) y lo siguiente (lleno)."""
+        out = button("Salir", self.close_view, tip="Lo elegido se guarda tal como está")
+        a = IN.step(button("Elegir", lambda: self.go("grid"), tip="Qué fotos van"), "Elegir", photos_text(len(self.pick.sel)), here == "grid")
+        way = "con un enlace" if self.opts["way"] == "link" and not self.ck.errors else "en una carpeta"
+        self.b_here = b = IN.step(button("Entregar", lambda: self.go("accept"), "primary" if here == "grid" else "", "Cómo salen y a dónde van"),
+                                  "Entregar", way, here == "accept")
+        self.b_first = a
+        if here == "grid":
+            self.b_accept = b
+            self.footer("", a, b, left=(out,))
+        else:
+            self.b_ok = button("", self.accept, "primary", f"Solo se editan estas {fmt(len(self.pick.sel))}. Puedes seguir con otra cosa mientras tanto.")
+            self.footer("", a, b, self.b_ok, left=(out,))
+
+    def _c_grid(self) -> QWidget:
+        side, v = self.side("Adelanto")
+        self.seg_n = IN.Segments([(str(x), f"{x} fotos") for x in A.SIZES], str(self.pick.request["n"]))
+        if self.pick.request["n"] not in A.SIZES:
+            self.seg_n.none()
+        self.seg_n.changed.connect(lambda k: self.set_n(int(k)))
+        v.addWidget(self.seg_n)
+        box = QWidget()
+        self.side_lay = QVBoxLayout(box)
+        self.side_lay.setContentsMargins(0, 0, 0, 0)
+        self.side_lay.setSpacing(7)
+        v.addWidget(box)
+        self.pics = {}
+        self.wall = IN.Wall()
+        w = self.body(side, self.wall)
+        self._bar("grid")
+        self.fill_grid()
+        return w
+
+    def _c_fill(self) -> None:
+        self._hang(self.pick.sel, self.choose)
+        self._borders()
+        self.fill_side()
+        IN.step(self.b_first, "Elegir", photos_text(len(self.pick.sel)), True)
+        self._accept_text()
+
+    def _c_side(self, v) -> None:
+        p, k = self.pick, self.cur
+        if not p.sel:
+            v.addWidget(IN.notice("warn", "No hay fotos buenas que proponer", "Mira la sesión en la revisión."))
+        if p.sel and p.result.missing:
+            v.addWidget(IN.notice("warn", f"Solo hay {photos_text(len(p.sel))}", "No quedan más buenas y distintas. No se rellena con dudosas."))
+        if p.result.over:
+            v.addWidget(IN.notice("warn", f"{fmt(p.result.over)} de más", "Has fijado más de las que pides."))
+        if k:
+            good, bad = p.why(k)
+            v.addWidget(title("Esta foto"))
+            v.addWidget(IN.text(self.name(k), "inStrong"))
+            v.addWidget(IN.text(". ".join([*good[:2], *bad[:1]]) + "."))
+            if self.ck.asking.get(k) and k in self.ck.sure:
+                who = self.ck.asking[k]
+                v.addWidget(IN.notice("warn", "Sin respuesta: " + ", ".join(who[:3]) + (f" y {len(who) - 3} más" if len(who) > 3 else ""),
+                                      "No consta si se puede publicar."))
+            if p.by_key[k]["doubts"]:
+                v.addWidget(IN.notice("warn", ", ".join(p.by_key[k]["doubts"]), "Está porque la elegiste tú o lleva ★."))
+            x = QHBoxLayout()
+            x.setSpacing(6)
+            x.addWidget(button("Verla en grande", lambda: self.show_faces(k), tip="Intro"), 1)
+            x.addWidget(button("Dejar de fijarla" if p.hand.get(k) == "in" else "Fijarla", lambda: self.toggle_pin(k),
+                               tip="Que no salga aunque cambies el número (F)"), 1)
+            v.addLayout(x)
+            ks = A.others(p, k)
+            same = bool(ks) and p.assigned[ks[0]] == p.assigned[k]
+            v.addWidget(title("Cambiarla por otra"))
+            if not same:
+                v.addWidget(IN.text("De este momento no quedan más buenas: son de otros." if ks else "No quedan más fotos buenas que poner."))
+            w2 = (self.side_w() - 44) // 2                     # dos por fila, con sitio para la barra de desplazarse
+            for i in range(0, len(ks), 2):
+                x = QHBoxLayout()
+                x.setSpacing(6)
+                for a in ks[i:i + 2]:
+                    pic = self.alts[a] = IN.Photo(self.thumb(a), self._tip(a), size=QSize(w2, round(w2 / 1.5)))
+                    pic.setAccessibleName(self.name(a))
+                    pic.clicked.connect(lambda _=False, a=a: self.put(a))
+                    x.addWidget(pic)
+                x.addStretch(1)
+                v.addLayout(x)
+        out = A.why_text(self.ck.blocked)
+        if out or self.ck.lost:
+            v.addWidget(title("No entran"))
+        for text, n in out:
+            v.addWidget(IN.notice("error", photos_text(n), text))
+        if self.ck.lost:
+            v.addWidget(IN.notice("warn", photos_text(len(self.ck.lost)), "Su original no está en la carpeta."))
+
+    def _c_accept(self) -> QWidget:
+        p, o, st = self.pick, self.opts, self.m.settings()
+        self._bar("accept")
+        # ---- al centro, lo que sale: con enlace, con el nombre y el mensaje que verá el cliente
+        mid = QVBoxLayout()
+        mid.setSpacing(10)
+        self.head_w = QWidget()
+        hv = QVBoxLayout(self.head_w)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.setSpacing(2)
+        self.l_name, self.l_msg = IN.title(o["name"]), IN.text("")
+        self.head_w.setToolTip("Lo que recibe el cliente: este nombre, este mensaje y estas fotos")
+        hv.addWidget(self.l_name)
+        hv.addWidget(self.l_msg)
+        mid.addWidget(self.head_w)
+        self.pics = {}
+        mid.addWidget(self._wall(p.sel, lambda k: (setattr(self, "cur", k), self.go("grid"))), 1)
+        for k, pic in self.pics.items():
+            pic.set_mark(self._mark_of(k))
+        # ---- a la derecha, cómo salen y cómo se entrega
+        side, v = self.side("Entregar")
+        v.addWidget(title("Cómo salen"))
+        self.seg_size = IN.Segments([(A.MOBILE, "Móvil y redes"), (A.FULL, "Tamaño entero")], o["size"])
+        self.seg_size.changed.connect(lambda k: self.set_opt(size=k))
+        self.seg_size.b[A.MOBILE].setToolTip("2048 px de lado largo")
+        v.addWidget(self.seg_size)
+        style = f"Estilo «{st.style_name}»" if st.style_name and "utom" not in st.style_name else "El estilo de la sesión"
+        v.addWidget(IN.text(", ".join([style, "el recorte " + ("sugerido" if st.smart_crop else "de la cámara")])
+                            + (" y personas nítidas con la piel natural." if st.feature_sharp else ".")))
+        self.c_mark = IN.check("Marca pequeña en una esquina", o["mark"], lambda on: (self.e_mark.setVisible(on), self.set_opt(mark=on)),
+                               "Tu nombre en una esquina de cada foto")
+        v.addWidget(self.c_mark)
+        self.e_mark = QLineEdit(o["mark_text"])
+        self.e_mark.setPlaceholderText("Tu nombre")
+        self.e_mark.setAccessibleName("El nombre de la marca")
+        self.e_mark.setMaxLength(60)
+        self.e_mark.textChanged.connect(lambda t: self.set_opt(mark_text=t.strip()))
+        v.addWidget(self.e_mark)
+        self.e_mark.setVisible(o["mark"])
+        v.addWidget(title("Cómo se entrega"))
+        self.seg_way = IN.Segments([("folder", "En una carpeta"), ("link", "Con un enlace")], "folder" if self.ck.errors else o["way"])
+        self.seg_way.changed.connect(lambda k: self.set_opt(way=k))
+        self.seg_way.b["link"].setEnabled(not self.ck.errors)
+        v.addWidget(self.seg_way)
+        live = A.link_now(self.m.cfg_dir, self.out)
+        self.way_text = {
+            "folder": "En " + os.path.join("…", *(os.path.basename(os.path.normpath(x)) for x in (self.folder, self.out)), A.DIR),
+            "link": "Ya compartiste un adelanto: se pone al día en el mismo enlace." if live else
+                    "A tu Drive y a la carpeta. Lo mandas tú."}
+        self.l_way = IN.text("")
+        v.addWidget(self.l_way)
+        self.l_drive = IN.notice("warn", "Falta Google Drive", "Conéctalo para crear el enlace.",
+                                 button("Ir a Ajustes ›", lambda: __import__("settings_link").open_settings("storage")))
+        v.addWidget(self.l_drive)
+        self.l_drive.hide()
+        self._c_permits(v)
+        self.link_w = QWidget()
+        lv = QVBoxLayout(self.link_w)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(7)
+        self._link_fields(lv, o)
+        v.addWidget(self.link_w)
+        self.l_mine = self.link_w
+        v.addWidget(IN.text(f"Estas {fmt(len(p.sel))} no cuentan como entregadas: el resto de la sesión sigue igual."))
+        w = self.body(side, mid)
+        self._sync()
+        return w
+
+    def _link_fields(self, v, o) -> None:
+        self.e_name, self.e_msg = QLineEdit(o["name"]), QLineEdit(o["message"])
+        for text, e, key in (("Nombre", self.e_name, "name"), ("Mensaje", self.e_msg, "message")):
+            e.setMaxLength(200)
+            e.setCursorPosition(0)
+            e.textChanged.connect(lambda t, key=key: self.set_opt(**{key: t.strip()}))
+            v.addLayout(IN.row(text, e, 72))
+        self.cb_days, self.cb_role = QComboBox(), QComboBox()
+        for d, t in DAYS:
+            self.cb_days.addItem(t, d)
+        self.cb_days.setCurrentIndex(max(0, next((i for i in range(self.cb_days.count()) if self.cb_days.itemData(i) == o["days"]), 1)))
+        self.cb_days.currentIndexChanged.connect(lambda i: self.set_opt(days=self.cb_days.itemData(i)))
+        for c, t in ROLES:
+            self.cb_role.addItem(t, c)
+        self.cb_role.setCurrentIndex(int(o["comments"]))
+        self.cb_role.currentIndexChanged.connect(lambda i: self.set_opt(comments=self.cb_role.itemData(i)))
+        for text, cb in (("Caduca", self.cb_days), ("El cliente", self.cb_role)):
+            cb.setMinimumWidth(80)
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            v.addLayout(IN.row(text, cb, 72))
+        self.cb_role.setAccessibleName("El cliente puede")
+
+    def _c_permits(self, v) -> None:
+        """Lo que hay que saber antes de enviar, junto a la forma de entregar. Las fotos a las que afecta llevan su aviso en la esquina."""
+        p, ck = self.pick, self.ck
+        if ck.errors:
+            return v.addWidget(IN.notice("error", "No se han podido mirar los permisos", "Hasta arreglarlo no se puede crear el enlace: alguien puede "
+                                         "haber dicho que no.\n· " + "\n· ".join(ck.errors[:4])))
+        names = ck.names(p.sel)
+        if names:
+            k = len(names)
+            self.b_who = button("Ver cuáles", self.show_asking, tip="\n".join(names))
+            self.b_other = button("Cambiarlas", self.swap_asking, tip="Pone en su lugar fotos en las que no salen")
+            sure = any(x in ck.sure for x in p.sel)
+            v.addWidget(IN.notice("warn", f"{k} personas sin respuesta" if k > 1 else "Una persona sin respuesta",
+                                  "No consta si se pueden publicar." if k > 1 else "No consta si se puede publicar.",
+                                  *([self.b_who, self.b_other] if sure else [self.b_who])))
+        else:
+            v.addWidget(IN.notice("ok", f"Nadie bloqueado en estas {fmt(len(p.sel))}", "" if self._known() else
+                                  "Solo se sabe lo que has apuntado en tus espacios. Mira tú si sale alguien que no quiera."))
+        doubts = [x for x in p.sel if p.by_key[x]["doubts"]]
+        if doubts:
+            v.addWidget(IN.notice("warn", f"{photos_text(len(doubts))} para mirar", "Las elegiste tú o llevan ★."))
+
+    def _c_done(self, job) -> QWidget:
+        side, v = self.side("Editando el adelanto")
+        self.done_side = side
+        self.done_note = IN.text(self.export_note, "")
+        v.addWidget(self.done_note)
+        self.done_bar = self._progress()
+        v.addWidget(self.done_bar)
+        self.done_bar.hide()
+        self.b_copy = button("Copiar mensaje y enlace", self._copy_link)
+        self.b_open = button("Abrir el enlace", lambda: QDesktopServices.openUrl(QUrl(self.url)))
+        self.b_folder = button("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(job["path"])))
+        for b in (self.b_copy, self.b_open, self.b_folder):
+            v.addWidget(b)
+        v.addWidget(IN.text("Las marcas de la sesión no han cambiado y estas fotos no cuentan como entregadas."
+                            + (" El enlace queda en «Enlaces compartidos»." if job["drive"] is not None else "")))
+        w = self.body(side, self._wall(job["keys"], lambda k: None))
+        self.b_again = button("Cambiar algo", lambda: self.go("accept"))
+        self.footer("", self.b_again, button("Volver a EVENTS", self.close_view, "primary"))
+        self._done_buttons()
+        return w
+
+    def _copy_link(self) -> None:
+        QGuiApplication.clipboard().setText(self.share_text())
+        self.done_note.setText("Copiado: pégalo donde se lo mandes al cliente.")
+
     def back(self) -> None:
         if self.page in ("grid", "wait"):
             return self.close_view()
@@ -666,6 +947,10 @@ class AdelantoView(PickView):
     def keyPressEvent(self, e):
         if self.page == "grid" and self.pick.sel and e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
             ks = [k for k in self.pics]
+            if framed():
+                d = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}[e.key()]
+                self.choose(ks[self.wall.step(ks.index(self.cur) if self.cur in ks else 0, *d)])
+                return self.wall.see(self.pics[self.cur])
             i = ks.index(self.cur) if self.cur in ks else 0
             self.choose(ks[max(0, min(len(ks) - 1, i + (1 if e.key() in (Qt.Key_Right, Qt.Key_Down) else -1)))])
             return self.rows_sc.ensureWidgetVisible(self.pics[self.cur])

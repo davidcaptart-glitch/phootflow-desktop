@@ -359,6 +359,7 @@ class WordButton(QAbstractButton):
         self.samples, self.primary, self.boxed, self.pm = list(samples), primary, boxed, pixmap
         self._color, self._ink, self.decision = "", "", decision
         self._mode, self._on, self.max_word = "mouse", False, 0
+        self.here = False                                 # el paso en el que estás, sin ser lo elegido: la palabra en su color y una raya debajo
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover)
@@ -422,6 +423,11 @@ class WordButton(QAbstractButton):
     def is_on(self) -> bool:
         return self._on or self.isChecked()
 
+    def set_here(self, here: bool) -> None:
+        if here != self.here:
+            self.here = here
+            self.update()
+
     # --- medidas
     def _fonts(self):
         s = SIZES[self._mode]
@@ -475,6 +481,8 @@ class WordButton(QAbstractButton):
             p.setPen(QPen(QColor(T.TEXT_STRONG), 2))
             p.drawPath(path)
         x = r.left() + s["pad"]
+        if self.here and not on:
+            p.fillRect(QRectF(x, self.height() - 4, 26, 3), QColor(self._color))
         if self.pm is not None:
             z = self.pm.deviceIndependentSize()
             p.drawPixmap(QPointF(x, (self.height() - z.height()) / 2), self.pm)
@@ -486,7 +494,7 @@ class WordButton(QAbstractButton):
             p.drawPixmap(QPointF(x, (self.height() - 16) / 2), mark)
             x += 21
         room = r.right() - x - 6
-        p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
+        p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else self._ink if (self.decision or self.here) and ok else T.TEXT_STRONG if ok else T.MUTED))
         p.setFont(fw)
         mw, mv = QFontMetricsF(fw), QFontMetricsF(fv)
         word = mw.elidedText(self._word, Qt.ElideRight, room)
