@@ -59,6 +59,16 @@ class TestEditsLayout(unittest.TestCase):
         v.set_tool("type")
         self.assertEqual(v.ed_group, "text")
 
+    def test_hand_and_zoom_stay_chosen(self):
+        import edits_layout as EDL
+        v = self.v
+        for g in ("retouch", "paint", "text"):
+            EDL.select_group(v, g)
+            for t in ("hand", "zoom"):                      # antes acababan en el Corrector (tecla H)
+                v.set_tool(t)
+                self.assertEqual((v.tool, v.ed_group), (t, g))
+        EDL.select_group(v, "retouch")
+
     def test_vertical_slider_sets_radius(self):
         import edits_layout as EDL
         v = self.v

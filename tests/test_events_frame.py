@@ -196,6 +196,28 @@ class Events(FrameCase):
         self.assertLessEqual(d.strip.geometry().bottom(), self.f.low_right.y())
         self.assertFalse(d.soon.isActive())                           # y se queda quieta: no se recoloca sin parar
 
+    def test_the_faces_are_not_cut_without_the_frame(self):
+        """Fallo de antes, con el marco apagado: las caras aparecían estando ya en la Lupa y la tira no crecía."""
+        self.f.set_on(False)
+        self.sh.switch("events")
+        m = self.m
+        pb = m.people_bar
+        pb.hide()
+        QTest.qWait(150)
+        low = m.ev_strip.height()
+        pb.show()
+        QTest.qWait(200)
+        full = m.ev_strip.height()
+        self.assertGreaterEqual(full - low, pb.scroll.height())
+        self.assertGreaterEqual(pb.height(), pb.scroll.height())
+        pb.b_fold.setChecked(False)
+        QTest.qWait(200)
+        self.assertLess(m.ev_strip.height(), full - 40)
+        pb.b_fold.setChecked(True)
+        pb.hide()
+        QTest.qWait(200)
+        self.assertEqual(m.ev_strip.height(), low)
+
     def test_empty_screens_say_what_to_do(self):
         d, m = self.deck(), self.m
         d.sync()

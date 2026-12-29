@@ -376,6 +376,37 @@ class RadialMenu(QWidget):
 
 
 # ------------------------------------------------------------------ comparar 2
+def fit_strip(m) -> int:
+    """La tira mide lo que lleva dentro: las fotos y, si están, las caras de «Personas» (o su aviso)."""
+    pb = m.people_bar
+    rows = [w for w in (pb, getattr(pb, "off_note", None)) if w is not None and w.isVisibleTo(m.ev_strip)]
+    tall = 104 + sum(w.layout().totalSizeHint().height() + 6 for w in rows)
+    if m.ev_strip.height() != tall or m.ev_strip.maximumHeight() != tall:
+        m.ev_strip.setFixedHeight(tall)
+    return tall
+
+
+class FacesRow(QObject):
+    """Las caras aparecen, se pliegan y se van estando ya en la Lupa: la tira va con ellas."""
+
+    def __init__(self, m):
+        super().__init__(m)
+        self.m = m
+        self.soon = QTimer(self)
+        self.soon.setSingleShot(True)
+        self.soon.timeout.connect(self.fit)
+        m.people_bar.installEventFilter(self)
+
+    def fit(self) -> None:
+        if not self.m.ev_mode_btn["grid"].isChecked() and getattr(self.m, "mc", None) is None:      # el marco nuevo lo hace él
+            fit_strip(self.m)
+
+    def eventFilter(self, _obj, e):
+        if e.type() in (QEvent.ShowToParent, QEvent.HideToParent, QEvent.LayoutRequest):
+            self.soon.start(0)
+        return False
+
+
 def state_text(m, ph) -> str:
     """Cómo está la foto. En el marco nuevo, lo que nadie ha revisado se dice; no cambia qué se exporta."""
     if getattr(m, "mc", None) is not None and not ph.reviewed:
@@ -852,6 +883,7 @@ def install(m) -> None:
     set_mode(m, m.s.value("events_view", "loupe") or "loupe")
     refresh(m)
     QTimer.singleShot(0, m, lambda: place_overlays(m))
+    m.ev_faces_row = FacesRow(m)
     m.st_ready = True                    # el marco nuevo ya puede repartirla (`events_frame`)
 
 
@@ -1225,8 +1257,7 @@ def set_mode(m, mode: str) -> None:
         m.ev_strip.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
     else:
         m.grid.setFixedHeight(StripDelegate.SIZE.height() + 12)
-        extra = m.people_bar.sizeHint().height() if m.people_bar.isVisibleTo(m.ev_strip) else 0
-        m.ev_strip.setFixedHeight(104 + extra)
+        fit_strip(m)
         m.ev_strip.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
     m.grid.doItemsLayout()
     if m.grid.currentItem() is not None:

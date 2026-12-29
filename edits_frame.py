@@ -394,7 +394,8 @@ class EditsDeck(FT.Deck):
 
     def tool_changed(self) -> None:
         """Edits ha cambiado de herramienta o de grupo (una tecla, un clic en la foto…)."""
-        self.used[self.view.ed_group] = self.view.tool
+        if self.view.tool in next(t for k, _n, t in EDL.GROUPS if k == self.view.ed_group):
+            self.used[self.view.ed_group] = self.view.tool
         self.sec, self._look = "tool", True
         self.soon.start()
 

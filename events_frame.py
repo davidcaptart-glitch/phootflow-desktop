@@ -716,12 +716,7 @@ class EventsDeck(FT.Deck):
             m[3] = max(0, r.bottom() + 1 - d["floor"])
         elif show and any_:
             # las caras de «Personas» (o su aviso) aparecen, se pliegan y se quitan: la tira mide lo que lleva dentro
-            pb = v.people_bar
-            rows = [w for w in (pb, getattr(pb, "off_note", None)) if w is not None and w.isVisibleTo(v.ev_strip)]
-            tall = 104 + sum(w.layout().totalSizeHint().height() + 6 for w in rows)
-            if v.ev_strip.height() != tall or v.ev_strip.maximumHeight() != tall:
-                v.ev_strip.setFixedHeight(tall)
-            h = tall + 8
+            h = EVL.fit_strip(v) + 8
             x = d["left"] if self.pen_side() != "left" else self.bar.geometry().right() + 13
             right = r.right() + 1 - EDGE_GAP if self.pen_side() != "right" else self.bar.x() - 12
             self.strip.setGeometry(x, d["floor"] - h, max(200, right - x), h)

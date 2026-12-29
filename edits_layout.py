@@ -1158,7 +1158,7 @@ def _wire(v) -> None:
 
     def set_tool(key):
         orig_set_tool(key)
-        g = TOOL_GROUP.get(key)
+        g = TOOL_GROUP.get(key) if key not in ("hand", "zoom") else ""      # la mano y el zoom valen en cualquier grupo
         if g and key not in next(t for gg, _, t in GROUPS if gg == v.ed_group):
             select_group(v, g)   # llama otra vez a _sync_tool
         else:
