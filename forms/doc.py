@@ -112,8 +112,8 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold")
-MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold")             # lo que hace material y puede empezar un cuerpo
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold", "thread", "cap")
+MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold", "cap")             # lo que hace material y puede empezar un cuerpo
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear", "fold")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -122,7 +122,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada", "thread": "Rosca por fuera", "cap": "Tapa de rosca"}
 MAX_COPIES = 500
 
 
@@ -191,7 +191,7 @@ def bodies(part: dict) -> list[str]:
     for f in part["features"]:
         if f.get("off") or f.get("ref"):
             continue
-        if f["type"] in MAKERS and (not out and not mine or f.get("op", "new") == "new") or f["type"] == "split" and f.get("keep", "both") == "both":
+        if f["type"] in MAKERS and (not out and not mine or f.get("op", "new") == "new" or f["type"] == "cap") or f["type"] == "split" and f.get("keep", "both") == "both":
             out.append(f["id"])
     return mine + out
 
@@ -595,6 +595,17 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["edges"] = f.get("edges") or []
         if not s["edges"]:
             raise ValueError("No hay aristas elegidas")
+    elif t == "thread":
+        from . import bolt
+        s.update(bolt.resolve(f, vals))
+        solved[f["id"]] = {"thread": f}
+    elif t == "cap":
+        from . import bolt
+        if kinds.get(f.get("to")) != "thread":
+            raise _Lost("La rosca de esta tapa ya no está")
+        if f["to"] in failed:
+            raise ValueError("Su rosca tiene un fallo")
+        s.update(bolt.resolve_cap(f, vals, solved[f["to"]]["thread"]))
     elif t in ("bend", "fold"):
         from . import sheet as SH
         src = f.get("sketch")

@@ -60,6 +60,7 @@ from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_Topo
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_GTrsf, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
 from . import colors as CO
+from . import bolt as BO
 from . import holes as HO
 from . import occt_patch as PT
 from . import occt_reuse as RU
@@ -70,6 +71,8 @@ SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
 REVERSED = TopAbs_Orientation.TopAbs_REVERSED
 VTOL = 2e-6                      # mm: los extremos de dos curvas del croquis se juntan a menos de `sketch2d.tol.LINEAR`
 KEEP = 400                       # estados guardados
+SPINS = (0.13, 0.37, 0.61)         # vueltas que se corre la costura de una rosca que no ha salido a la primera
+AGAIN = 6.0                       # s como mucho repitiendo las que no salen
 MAX_TURNS = 62                    # vueltas de una rosca modelada, con las dos que se recortan: M6 × 38 vueltas ya son 4 s
 SURF = {ST.GeomAbs_Plane: "plane", ST.GeomAbs_Cylinder: "cylinder", ST.GeomAbs_Cone: "cone",
         ST.GeomAbs_Sphere: "sphere", ST.GeomAbs_Torus: "torus"}
@@ -696,7 +699,7 @@ class State:
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold") and s.get("op") == "new"):
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold") and s.get("op") == "new") or t == "cap":
         return s["id"]
     if t == "combine":
         return s["target"]
@@ -717,8 +720,8 @@ def _target(st: State, s: dict) -> str:
     if t in ("hole", "slot", "extrude", "revolve", "tube", "bend", "fold") and s.get("sketch") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [k] if (k := _plane_home(st, pl)) else []
-    elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
-        ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim", "gems") else s["edges"] if t != "shell" else s["open"])] or ids
+    elif t in ("push", "skim", "gems", "thread", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
+        ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim", "gems", "thread") else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
         ids = [st.home[k] for k in s["of"] if k in st.home]
         ids = [next((x for x in _chain(st.into, i) if x in st.bodies), i) for i in ids]
@@ -983,8 +986,16 @@ def _extent(shape, fr: Frame, p) -> float:
                for c in ((x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])))
 
 
-def _ridge(t: dict, length: float, left: bool):
-    """El hueco entero de una rosca de `length` mm, de z = 0 hacia arriba: el cilindro de dentro y el surco que le da vueltas."""
+def _seam(z: float, spin: float) -> gp_Ax2:
+    """Dónde cae la costura de un cilindro, en vueltas. Se cambia cuando OCCT se equivoca con la de siempre."""
+    a = 2 * math.pi * spin
+    return gp_Ax2(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1), gp_Dir(math.cos(a), math.sin(a), 0))
+
+
+def _ridge(t: dict, length: float, left: bool, whole: bool = True, spin: float = 0.0):
+    """El hueco entero de una rosca de `length` mm, de z = 0 hacia arriba: el cilindro de dentro y el surco que le da vueltas.
+    `whole` = primero se unen y luego se recortan. Al revés, si la costura del cilindro cae donde el surco cruza el corte (con 14 mm de paso 3, por ejemplo),
+    OCCT da un sólido válido pero sin surco."""
     p, r1, r2 = t["pitch"], t["minor"] / 2, t["major"] / 2
     turns = length / p + 2                                      # empieza y acaba fuera; lo que sobra se recorta
     if turns > MAX_TURNS:
@@ -1007,16 +1018,22 @@ def _ridge(t: dict, length: float, left: bool):
     mk.Build()
     if not mk.IsDone() or not mk.MakeSolid():
         raise ValueError("OCCT no ha podido hacer la hélice de la rosca")
-    cut = BRepAlgoAPI_Common(mk.Shape(), BRepPrimAPI_MakeCylinder(2 * r2, length).Shape()).Shape()
-    return BRepAlgoAPI_Fuse(BRepPrimAPI_MakeCylinder(r1, length).Shape(), cut).Shape()
+    box = BRepPrimAPI_MakeCylinder(2 * r2, length).Shape()
+    if whole:
+        core = BRepPrimAPI_MakeCylinder(_seam(-3 * p, spin), r1, length + 6 * p).Shape()
+        return BRepAlgoAPI_Common(BRepAlgoAPI_Fuse(core, mk.Shape()).Shape(), box).Shape()
+    return BRepAlgoAPI_Fuse(BRepPrimAPI_MakeCylinder(r1, length).Shape(), BRepAlgoAPI_Common(mk.Shape(), box).Shape()).Shape()
 
 
-def _thread_shape(t: dict, length: float, left: bool):
+def _thread_shape(t: dict, length: float, left: bool, spin: float = 0.0):
     """La de arriba, guardada: la misma rosca en diez sitios, o al cambiar otra cosa, se hace una vez."""
-    key = (*(round(t[k], 9) for k in ("pitch", "minor", "major", "mid", "angle")), round(length, 9), left)
+    key = (*(round(t[k], 9) for k in ("pitch", "minor", "major", "mid", "angle")), round(length, 9), left, spin)
     if key not in _THREADS:
-        s = _ridge(t, length, left)
-        if not valid(s) or abs(volume(s) / HO.removed(t, length) - 1) > 1e-3:
+        for whole in (True, False):
+            s = _ridge(t, length, left, whole, spin)
+            if valid(s) and abs(volume(s) / HO.removed(t, length) - 1) <= 1e-3:
+                break
+        else:
             raise ValueError("La rosca modelada no sale bien: déjala para el taller")
         _THREADS[key] = s
         while len(_THREADS) > 12:
@@ -1048,27 +1065,42 @@ def _span(st: State, m: dict) -> tuple[float, float]:
     return a, z
 
 
-def _groove(st: State, m: dict) -> tuple[Body, Body, float]:
-    """(el hueco de una rosca en su sitio, el tapón de su agujero, lo que quita de más que el agujero si no le falta pared)."""
-    a, z = _span(st, m)
+def _thread_place(m: dict, a: float, spin: float = 0.0) -> gp_Ax3:
     n = gp_Dir(*m["n"])
     x = gp_Dir(1, 0, 0) if abs(n.X()) < 0.9 else gp_Dir(0, 1, 0)
     ax = gp_Ax3(gp_Pnt(*(p + k * a for p, k in zip(m["at"], m["n"]))), n, x)
+    return ax.Rotated(ax.Axis(), 2 * math.pi * spin) if spin else ax
+
+
+def _thread_at(m: dict, a: float, z: float, spin: float = 0.0):
+    """La forma de una rosca en su sitio, de `a` a `z` mm de donde empieza."""
     t = gp_Trsf()
-    t.SetDisplacement(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), ax)      # un giro: no cambia la mano
-    b = Body(BRepBuilderAPI_Transform(_thread_shape(m["thread"], z - a, m["left"]), t, True).Shape())
+    t.SetDisplacement(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), _thread_place(m, a))      # un giro: no cambia la mano
+    return BRepBuilderAPI_Transform(_thread_shape(m["thread"], z - a, m["left"], spin), t, True).Shape()
+
+
+def _groove(st: State, m: dict, spin: float = 0.0) -> tuple[Body, Body, float]:
+    """(el hueco de una rosca en su sitio, el tapón de su agujero, lo que quita de más que el agujero si no le falta pared)."""
+    if m.get("out"):
+        from .occt_thread import groove
+        return groove(st, m, spin)
+    a, z = _span(st, m)
+    ax, b = _thread_place(m, a, spin), Body(_thread_at(m, a, z, spin))
     for f, _ in b.faces():
         b.tag(f, [m["wall"]])                                  # la pared del agujero sigue siendo la misma
-    return b, Body(BRepPrimAPI_MakeCylinder(ax.Ax2(), m["thread"]["minor"] / 2, z - a).Shape()), _bite(m["thread"], z - a)
+    return b, Body(BRepPrimAPI_MakeCylinder(ax.Ax2(), m["thread"]["minor"] / 2, z - a).Shape()), \
+        BO.taken(m["thread"], m["to"] - m["from"], m["lead"], False) if m.get("lead") else _bite(m["thread"], z - a)
 
 
-def _boolean(cls, body: Body, tools: list[Body]) -> Body:
+def _boolean(cls, body: Body, tools: list[Body], fuzzy: float = 0.0) -> Body:
     mk, args, cut = cls(), List_TopoDS_Shape(), List_TopoDS_Shape()
     args.Append(body.shape)
     for b in tools:
         cut.Append(b.shape)
     mk.SetArguments(args)
     mk.SetTools(cut)
+    if fuzzy:
+        mk.SetFuzzyValue(fuzzy)
     mk.SetRunParallel(True)
     mk.Build()
     if not mk.IsDone():
@@ -1076,11 +1108,11 @@ def _boolean(cls, body: Body, tools: list[Body]) -> Body:
     return carry(body, mk, mk.Shape(), tools)
 
 
-def _carve(body: Body, tools: list[tuple[Body, Body, float]]) -> Body | None:
+def _carve(body: Body, tools: list[tuple[Body, Body, float]], fuzzy: float = 0.0) -> Body | None:
     """Hace los surcos: tapa los agujeros y los vuelve a abrir ya con rosca. Cortar el surco contra la pared del agujero sería cuatro
     veces más lento y, medido, una de cada cinco veces OCCT devuelve una pieza válida pero mal. None si lo que sale no es lo pedido."""
     try:
-        new = _boolean(BRepAlgoAPI_Cut, unify(_boolean(BRepAlgoAPI_Fuse, body, [p for _, p, _ in tools])), [b for b, _, _ in tools])
+        new = _boolean(BRepAlgoAPI_Cut, unify(_boolean(BRepAlgoAPI_Fuse, body, [p for _, p, _ in tools])), [b for b, _, _ in tools], fuzzy)
     except ValueError:
         return None
     gone = volume(body.shape) - volume(new.shape)
@@ -1109,9 +1141,13 @@ def helix(st: State, marks: list[dict]) -> tuple[Body, list]:
     if todo:
         body = _carve(body, [g for _, g in todo])
         if body is None:                                       # de una en una, para saber cuál no sale
-            body = st.body
+            body, t0 = st.body, time.perf_counter()
             for m, g in todo:
                 got = _carve(body, [g])
+                for spin in (0.0, *SPINS) if got is None else ():      # con una pizca de tolerancia, o la costura en otro sitio, sale
+                    if got is None and time.perf_counter() - t0 > AGAIN:
+                        break
+                    got = got or _carve(body, [_groove(st, m, spin) if spin else g], 1e-5)
                 body = got or body
                 if got is None:
                     bad(m, "La hélice de la rosca no sale bien en esta pieza: déjala para el taller")
@@ -1726,7 +1762,17 @@ def op_fold(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_thread(st: State, s: dict) -> None:
+    from .occt_thread import op_thread as go
+    go(st, s)
+
+
+def op_cap(st: State, s: dict) -> None:
+    from .occt_thread import op_cap as go
+    go(st, s)
+
+
+APPLY = {"thread": op_thread, "cap": op_cap, "bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()

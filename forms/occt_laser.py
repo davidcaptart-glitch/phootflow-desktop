@@ -440,7 +440,7 @@ def _outline(data, d, progress) -> dict:
         p, v = _mid(e)
         edges.append({"e": _flat_edge(e, fr), "mid": [_dot(p, fr.x), _dot(p, fr.y)]})
     marks = [{"label": m["label"], "major": m["major"], "r": m["r"], "c": [_dot(m["at"], fr.x), _dot(m["at"], fr.y)], "along": abs(_dot(m["n"], fr.n)) > 1 - 1e-9}
-             for m in O.threads(st.look(data.get("body") or st.first))]
+             for m in O.threads(st.look(data.get("body") or st.first)) if not m.get("out")]
     return {"dirs": dirs, "best": best["id"], "n": list(fr.n), "x": list(fr.x), "y": list(fr.y), "lo": list(box[0]), "hi": list(box[1]), "exact": exact, "volume": O.volume(b.shape),
             "area": abs(O.area(face)[0]), "edges": edges, "voids": [[_flat_edge(e, fr) for e in lp] for lp in loops[1:]] if exact else [],
             "threads": marks, "turned": _axis(b.shape), **_features(b.shape, fr, box)}

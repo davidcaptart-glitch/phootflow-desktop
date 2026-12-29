@@ -114,6 +114,7 @@ P = {
         '<path d="M14 9h5l2 3-2 3h-5Z"/>'),
     'hole': ('<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><circle cx="12" cy="12" r="4.2"/>',
         '<circle cx="12" cy="12" r="4.2"/>'),
+    'thread': ('<path d="M8 3h8v18H8Z"/>', '<path d="M6 8.500l12-3M6 13l12-3M6 17.500l12-3"/>'),
     'slot': ('<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="6.5" y="9.3" width="11" height="5.4" rx="2.7"/>',
         '<rect x="6.5" y="9.3" width="11" height="5.4" rx="2.7"/>'),
     'helper': ('<path d="M3 15 9 7h12l-6 8Z" stroke-dasharray="2.4 1.8"/><path d="M12 2v18"/><path d="M10 20h4"/>',

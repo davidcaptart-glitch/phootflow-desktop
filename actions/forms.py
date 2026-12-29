@@ -42,6 +42,7 @@ TOOLS = {
     "shell": ("finish.shell", "Vaciado", (), "hueco pared caja carcasa"),
     "hole": ("finish.hole", "Agujero", (), "taladro broca tornillo rosca"),
     "skim": ("finish.skim", "Refrentar", (), "cara lisa plano fresar"),
+    "thread": ("finish.thread", "Rosca por fuera", (), "tornillo varilla tapa bote tarro frasco enroscar exterior macho tapon"),
     "slot": ("finish.slot", "Ranura", (), "canal colisa"),
     "linear": ("repeat.linear", "Patrón lineal", (), "copias fila rejilla repetir"),
     "circular": ("repeat.circular", "Patrón circular", (), "copias alrededor repetir"),

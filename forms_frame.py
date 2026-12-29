@@ -41,7 +41,7 @@ SHOP = ("laser", "mass")
 RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "symmetric", "fixed")
 ROWS = {
     "piece": {"place": ("move", "rotate"), "draw": ("rect", "line", "circle", "arc", "polygon", "helper", "vector"), "volume": ("push", "sweep", "loft", "revolve", "gear"),
-              "combine": ("fillet", "chamfer", "shell", "hole", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim",), "shop": SHOP},
+              "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim",), "shop": SHOP},
     "sheet": {"flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
              "w_after": ("hole", "skim", "rect", "circle", "push"), "w_list": ("wl_list", "mass", "laser")},
@@ -54,9 +54,9 @@ BARS = {"piece": FREE, "sheet": ("flange", "bends", "unfold", "review", "shop"),
         "weld": ("w_lines", "w_members", "w_corners", "w_beads", "w_after", "w_list"), "asm": ("place", "a_add", "a_join", "a_clash", "a_list", "a_mass"),
         "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules")}
 MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "gem_many", "gem_size", "gem_off")), ("Acabar", ("text3d", "skim", "material", "bucket")))
-WORD = {"push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
+WORD = {"push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "thread": "Rosca", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
         "wl_end": "Tapa, pie o placa", "add": "Añadir"}
-LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir", "bend": "Doblar por una línea", "fold": "Desde un perfil"}
+LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir", "bend": "Doblar por una línea", "fold": "Desde un perfil", "thread": "Rosca por fuera"}
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
 CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}

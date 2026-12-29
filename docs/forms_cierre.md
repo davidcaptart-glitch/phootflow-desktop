@@ -151,6 +151,21 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - `forms/occt_bend.py` (operaciones `bend` y `fold`), `forms/sheet.py` (`chain`, `fold_loop`), `forms_bend_card.py`. Pruebas: `tests/test_forms_bend.py` y
   `tests/test_forms_bend_view.py`.
 
+## Rosca por fuera y su tapa (29/12/2026)
+
+- «Rosca por fuera», en Combinar: se toca la pared de un cilindro (el cuerpo de un tornillo, el cuello de un bote) y se pone la rosca de su diámetro, que se puede
+  cambiar. Métrica, gas, pulgadas y trapezoidal: las mismas tablas, con su fuente, que las de los agujeros (`forms/threads.py`); ninguna medida nueva.
+- «Con su tapa» hace la otra pieza, ya enroscada y en su sitio: pared, techo y estrías. Si cambia la rosca, la tapa va detrás.
+- La holgura es una, por cada lado y entre las dos: la que se haya probado en la impresora con la plaquita o, si no, 0,2 mm, que se dice que es un punto de partida.
+- «Para el taller» deja el cilindro a su diámetro y la rosca apuntada, sin hélice.
+- Se comprueba que quede pared detrás de la rosca (0,8 mm), que salgan al menos dos vueltas y que haya una punta libre.
+- Con la hélice de verdad, bote y tapa no comparten nada enroscados, y girados media vuelta sí: está en las pruebas.
+- De paso: con algunos largos (14 mm de paso 3, por ejemplo) una rosca modelada no salía, tampoco en los agujeros. Arreglado (`occt_ops._ridge`, `helix`).
+- Falta: en un ensamblaje, «Choques» compara las piezas sin hélice, así que un tornillo y su tuerca hechos como piezas distintas salen como si chocaran. Sin probar
+  en una impresora.
+- `forms/bolt.py` (cuentas), `forms/occt_thread.py` (operaciones `thread` y `cap`), `forms_thread_card.py`. Pruebas: `tests/test_forms_bolt.py` y
+  `tests/test_forms_thread_view.py`.
+
 ## Cómo repetirlo
 
 ```

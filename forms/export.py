@@ -151,7 +151,8 @@ HELIX_SECONDS = 300.0                                          # lo que se deja 
 
 def helices(part: dict) -> int:
     """Cuántos agujeros de la receta llevan la rosca modelada (sin contar sus copias)."""
-    return sum(f["type"] == "hole" and not f.get("off") and (f.get("thread") or {}).get("make") == "model" for f in part["features"])
+    return sum(not f.get("off") and (f["type"] == "cap" or
+                                    f["type"] in ("hole", "thread") and (f.get("thread") or {}).get("make") == "model") for f in part["features"])
 
 
 def threads_say(marks: list[dict], kind: str = "") -> list[str]:
@@ -164,7 +165,9 @@ def threads_say(marks: list[dict], kind: str = "") -> list[str]:
     out = []
     tap, model = ([m for m in marks if m["make"] == k] for k in ("tap", "model"))
     if tap:
-        out.append(f"Roscas para el taller ({names(tap)}): NO van en la geometría, solo el agujero de su broca. Dile al taller qué rosca lleva cada uno."
+        some = {bool(m.get("out")) for m in tap}
+        what = "el cilindro a su medida" if some == {True} else "el agujero de su broca" if some == {False} else "el agujero de su broca o el cilindro a su medida"
+        out.append(f"Roscas para el taller ({names(tap)}): NO van en la geometría, solo {what}. Dile al taller qué rosca lleva cada uno."
                    + (" Si es para imprimir en 3D, cámbialas a «Modelada»." if kind in ("STL", "3MF") else ""))
     if model:
         out.append(f"Roscas modeladas ({names(model)}): la hélice va en la geometría.")
