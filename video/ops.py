@@ -371,6 +371,7 @@ class Editor:
         self.doc = M.normalize(M.to_json(doc))
         self.history = FH.History(M.to_json(self.doc))
         self.on_change = []
+        self._base = None
 
     def do(self, label: str, fn, *args, key: str | None = None, **kw):
         """`fn(doc, …)` sobre una copia: si falla, el proyecto queda como estaba. `key` funde los pasos de un arrastre."""
@@ -397,3 +398,29 @@ class Editor:
     def _tell(self) -> None:
         for fn in list(self.on_change):
             fn()
+
+    # ------------------------------------------------------------- mientras se arrastra
+    def preview(self, fn, *args, **kw):
+        """`fn` sobre lo que había al empezar a arrastrar: se ve al momento y aún no es un paso. Luego `settle` o `drop`."""
+        if self._base is None:
+            self._base = self.doc
+        new = M.clone(self._base)
+        out = fn(new, *args, **kw)
+        self.doc = new
+        self._tell()
+        return out
+
+    def settle(self, label: str) -> bool:
+        """Al soltar: lo que se ve pasa a ser un paso."""
+        if self._base is None:
+            return False
+        self._base = None
+        ok = self.history.commit(M.to_json(self.doc), label)
+        self._tell()
+        return ok
+
+    def drop(self) -> None:
+        """Se deja como estaba al empezar."""
+        if self._base is not None:
+            self.doc, self._base = self._base, None
+            self._tell()
