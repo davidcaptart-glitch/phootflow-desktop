@@ -28,8 +28,9 @@ que nada se pueda guardar para el taller mientras quede algo en rojo, y que sin 
 ## Lo que falta
 
 - Una versión sin nombre (las que se guardan solas) no lleva las láminas, para no llenar el disco. Al volver a ella se dice.
-- El proyecto se puede pasar a mano a «En producción» sin nada aprobado. La revisión lo avisa, pero no lo impide.
-- Las fotos del vehículo que se mueven salen con ⚠ en Proyecto; hay que quitarlas y añadirlas otra vez.
+
+Hecho el 29/12: pasar a mano a «En producción» o «Terminado» sin nada aprobado pregunta antes, y las fotos del vehículo que se
+mueven se vuelven a encontrar con «Decir dónde están…».
 
 ## Lo que necesita lámina (no está hecho)
 
