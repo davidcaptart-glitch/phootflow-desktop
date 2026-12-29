@@ -27,7 +27,14 @@ from textos import coma
 import theme as T
 
 
-CYAN = "#2EC4D6"
+CYAN = T.either("#2EC4D6", "ACCENT")                 # el cian de Flow de siempre: de noche, igual; con otro tema, el acento
+CYAN_HOVER = T.either("#5AD6E4", "ACCENT_HOVER")
+
+
+def _rgba(color: str, a: int) -> str:
+    """Un color del tema con transparencia, para el QSS."""
+    c = color.lstrip("#")
+    return f"rgba({int(c[0:2], 16)},{int(c[2:4], 16)},{int(c[4:6], 16)},{a})"
 AMBER = T.WARN
 RED = T.DANGER
 GREEN = T.OK
@@ -61,17 +68,17 @@ QLabel#flLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-sp
 QFrame#flSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#flGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: 0; border-radius: 7px;
     background: transparent; color: {T.ICON}; font-size: 13px; font-weight: 600; }}
-QPushButton#flGroup:hover {{ color: #FFFFFF; }}
-QPushButton#flGroup:checked {{ background: {CYAN}; color: #05070F; }}
+QPushButton#flGroup:hover {{ color: {T.TEXT_STRONG}; }}
+QPushButton#flGroup:checked {{ background: {CYAN}; color: {T.INK}; }}
 QPushButton#flChip {{ height: 30px; min-height: 30px; padding: 0 12px; border-radius: 7px;
     border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12.5px; }}
-QPushButton#flChip:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
+QPushButton#flChip:hover {{ color: {T.TEXT_STRONG}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#flChip:disabled {{ color: {T.FAINT}; }}
 QPushButton#flPin, QPushButton#flFold {{ height: 26px; min-height: 26px; border-radius: 6px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.ICON}; font-size: 11px; padding: 0 8px; }}
 QPushButton#flFold {{ width: 26px; min-width: 26px; max-width: 26px; padding: 0; font-size: 13px; }}
-QPushButton#flPin:checked {{ border-color: {CYAN}; color: #FFFFFF; }}
-QPushButton#flPin:hover, QPushButton#flFold:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
+QPushButton#flPin:checked {{ border-color: {CYAN}; color: {T.TEXT_STRONG}; }}
+QPushButton#flPin:hover, QPushButton#flFold:hover {{ color: {T.TEXT_STRONG}; border-color: {T.EDGE_HOVER}; }}
 QFrame#flLeft, QFrame#flRight {{ background: {T.SURFACE}; }}
 QFrame#flLeft {{ border-right: 1px solid {T.LINE}; }}
 QFrame#flRight {{ border-left: 1px solid {T.LINE}; }}
@@ -80,34 +87,34 @@ QLabel#flTitle {{ color: {T.TEXT_STRONG}; font-size: 15px; font-weight: 600; }}
 QLabel#flSub {{ color: {CYAN}; font-size: 11px; }}
 QPushButton#flTile {{ height: 44px; min-height: 44px; border-radius: 5px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 11px; padding: 0 6px; }}
-QPushButton#flTile:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
-QPushButton#flTile:checked {{ border-color: {CYAN}; color: #FFFFFF; }}
+QPushButton#flTile:hover {{ color: {T.TEXT_STRONG}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#flTile:checked {{ border-color: {CYAN}; color: {T.TEXT_STRONG}; }}
 QPushButton#flTab {{ height: 28px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 6px;
     background: transparent; color: {T.ICON}; font-size: 12px; font-weight: 600; }}
-QPushButton#flTab:checked {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
-QFrame#flPalette {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QPushButton#flTab:checked {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
+QFrame#flPalette {{ background: {_rgba(T.SURFACE, 235)}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#flTool {{ padding: 0; margin: 0; border: 0; border-radius: 10px; background: transparent; }}
 QPushButton#flTool:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#flTool:checked {{ background: {T.SURFACE_4}; border: 1px solid {CYAN}; }}
-QFrame#flPill {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 22px; }}
+QFrame#flPill {{ background: {_rgba(T.SURFACE, 240)}; border: 1px solid {T.EDGE}; border-radius: 22px; }}
 QFrame#flPill QLabel {{ color: {T.TEXT}; font-size: 12.5px; }}
 QLabel#flPillHead {{ color: {CYAN}; font-weight: 600; }}
 QPushButton#flPillBtn {{ height: 30px; min-height: 30px; padding: 0 14px; border: 0; border-radius: 15px;
-    background: {CYAN}; color: #05070F; font-weight: 600; font-size: 12px; }}
-QPushButton#flPillBtn:hover {{ background: #5AD6E4; }}
+    background: {CYAN}; color: {T.INK}; font-weight: 600; font-size: 12px; }}
+QPushButton#flPillBtn:hover {{ background: {CYAN_HOVER}; }}
 QPushButton#flAct {{ height: 44px; min-height: 44px; border-radius: 10px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12.5px; }}
-QPushButton#flAct:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
+QPushButton#flAct:hover {{ color: {T.TEXT_STRONG}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#flActOn {{ height: 44px; min-height: 44px; border-radius: 10px; border: 1px solid {CYAN};
-    background: {T.SURFACE_3}; color: #FFFFFF; font-size: 12.5px; }}
+    background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QFrame#flCheck {{ border-radius: 8px; background: transparent; }}
 QFrame#flCheck[hot="true"] {{ background: {T.SURFACE_3}; }}
 QFrame#flCheck QLabel {{ color: {T.TEXT_SOFT}; font-size: 12.5px; }}
-QFrame#flCheck[hot="true"] QLabel#flCheckName {{ color: #FFFFFF; }}
+QFrame#flCheck[hot="true"] QLabel#flCheckName {{ color: {T.TEXT_STRONG}; }}
 QLabel#flCheckVal {{ color: {T.MUTED}; font-size: 11px; }}
 QPushButton#flAI {{ height: 40px; min-height: 40px; border-radius: 9px; border: 1px solid {AMBER};
-    background: rgba(232,176,74,26); color: {T.TEXT_STRONG}; font-size: 12.5px; }}
-QPushButton#flAI:hover {{ background: rgba(232,176,74,50); }}
+    background: {_rgba(T.WARN, 26)}; color: {T.TEXT_STRONG}; font-size: 12.5px; }}
+QPushButton#flAI:hover {{ background: {_rgba(T.WARN, 50)}; }}
 QPushButton#flAI:disabled {{ border-color: {T.EDGE}; background: {T.SURFACE_2}; color: {T.FAINT}; }}
 QFrame#flRule {{ background: {T.LINE}; max-height: 1px; min-height: 1px; }}
 QLabel#flKey {{ color: {T.MUTED}; font-size: 12px; }}
@@ -115,11 +122,11 @@ QLabel#flVal {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
 QLabel#flWarn {{ color: {AMBER}; font-size: 11.5px; }}
 QPushButton#flMore {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 11.5px; text-align: left;
     padding: 2px 0; }}
-QPushButton#flMore:hover {{ color: #FFFFFF; }}
-QPushButton#flExport {{ height: 44px; min-height: 44px; border: 0; border-radius: 10px; color: #FFFFFF;
+QPushButton#flMore:hover {{ color: {T.TEXT_STRONG}; }}
+QPushButton#flExport {{ height: 44px; min-height: 44px; border: 0; border-radius: 10px; color: {T.TEXT_STRONG};
     font-weight: 600; font-size: 13px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
-QPushButton#flExport:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FF2A9C, stop:1 #8C47FF); }}
+QPushButton#flExport:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_HOVER}, stop:1 {T.VIOLET_LIGHT}); }}
 QFrame#flRail {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
 QFrame#flRailR {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}
 """
@@ -1248,6 +1255,9 @@ def fill_photo_menu(v, menu, shell=None) -> list:
 def rename(v) -> None:
     from PySide6.QtWidgets import QInputDialog
     if not v.doc:
+        return
+    import shell_rename as SRN
+    if SRN.here(v, v.doc.get("name", ""), lambda n: (v.name_edit.setText(n), v._rename())):
         return
     name, ok = QInputDialog.getText(v, "Nombre del documento", "Nombre:", text=v.doc.get("name", ""))
     if ok and name.strip():

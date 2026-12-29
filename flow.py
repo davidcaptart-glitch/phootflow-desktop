@@ -46,6 +46,15 @@ from textos import claro, coma
 import sistema
 
 MIME = "application/x-phootflow-asset"
+
+
+def _qc(color: str, a: int) -> QColor:
+    """Un color del tema con transparencia."""
+    c = QColor(color)
+    c.setAlpha(a)
+    return c
+
+
 TREE_QSS = (f"QTreeWidget {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 6px; "
             f"color: {T.TEXT}; outline: none; }}"
             f"QTreeWidget::item {{ padding: 3px 2px; }}"
@@ -278,7 +287,7 @@ class Canvas(QWidget):
                     if a < 0 or b >= len(fr):
                         continue
                     ea, eb = here.get(fr[a]), here.get(fr[b])
-                    p.setPen(QPen(QColor(123, 47, 247, 200), 1.2 * cos, Qt.DashLine))
+                    p.setPen(QPen(_qc(T.VIOLET, 200), 1.2 * cos, Qt.DashLine))
                     if ea and eb:
                         p.drawLine(self._ports(ea)[1].center(), self._ports(eb)[0].center())
                     else:       # el otro marco está en otra página
@@ -301,7 +310,7 @@ class Canvas(QWidget):
             p.setFont(f)
             r = QRectF(12, 10, p.fontMetrics().horizontalAdvance(msg) + 24, 28)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(123, 47, 247, 230))
+            p.setBrush(_qc(T.VIOLET, 230))
             p.drawRoundedRect(r, 6, 6)
             p.setPen(QColor(T.WHITE))
             p.drawText(r, Qt.AlignCenter, msg)
@@ -351,7 +360,7 @@ class Canvas(QWidget):
             p.scale(self.scale, self.scale)
             p.translate(o)
             if bleed and not self.preview:
-                p.fillRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed), QColor(255, 255, 255, 25))
+                p.fillRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed), _qc(T.WHITE, 25))
             p.save()
             p.setClipRect(QRectF(0, 0, w, h) if self.preview else QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed))
             skip = {e["id"] for e in FM.flat_elements(doc, j) if e.get("tech")} if self.preview else None
@@ -361,7 +370,7 @@ class Canvas(QWidget):
             if not self.preview:
                 self._paint_guides(p, j, w, h)
             if j != self.view.page and len(self.spread()) > 1:
-                p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, 40))
+                p.fillRect(QRectF(0, 0, w, h), _qc(T.INK, 40))
             p.restore()
         if not self.preview:
             self._paint_selection(p)
@@ -379,28 +388,28 @@ class Canvas(QWidget):
         cos = 1.0 / self.scale
         bleed = lay.get("bleed", 0.0)
         if bleed:
-            p.setPen(QPen(QColor(229, 72, 77, 160), cos, Qt.DashLine))
+            p.setPen(QPen(_qc(T.DANGER, 160), cos, Qt.DashLine))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed))
-        p.setPen(QPen(QColor(120, 130, 150), cos))
+        p.setPen(QPen(QColor(T.MUTED), cos))
         p.drawRect(QRectF(0, 0, w, h))
         t, r, b, l = FM.margins(doc, j)
         if any((t, r, b, l)):
-            p.setPen(QPen(QColor(245, 13, 138, 150), cos))
+            p.setPen(QPen(_qc(T.ACCENT, 150), cos))
             p.drawRect(QRectF(l, t, w - l - r, h - t - b))
             if int(lay.get("columns", 1)) > 1:
-                p.setPen(QPen(QColor(123, 47, 247, 120), cos))
+                p.setPen(QPen(_qc(T.VIOLET, 120), cos))
                 for x0, x1 in FM.column_guides(doc, j):
                     p.drawLine(QPointF(x0, t), QPointF(x0, h - b))
                     p.drawLine(QPointF(x1, t), QPointF(x1, h - b))
         sp = doc.get("production")
         if sp and sp.get("safe_mm"):
             s = PR.mm_to_px(doc, float(sp["safe_mm"]) / float(sp.get("scale", 1)))
-            p.setPen(QPen(QColor(76, 195, 138, 140), cos, Qt.DotLine))
+            p.setPen(QPen(_qc(T.OK, 140), cos, Qt.DotLine))
             p.drawRect(QRectF(s, s, w - 2 * s, h - 2 * s))
         gr = lay.get("grid", {})
         if gr.get("show") and gr.get("size", 0) * self.scale >= 6:
-            p.setPen(QPen(QColor(255, 255, 255, 28), cos))
+            p.setPen(QPen(_qc(T.WHITE, 28), cos))
             s = float(gr["size"])
             x = s
             while x < w:
@@ -2157,8 +2166,8 @@ class FlowView(QWidget):
         tf.setContentsMargins(0, 0, 0, 0)
         self.p_text = QPlainTextEdit()
         self.p_text.setMaximumHeight(80)
-        self.p_text.setStyleSheet("QPlainTextEdit { background: #151925; color: #d9dce6; border: 1px solid #1f2534; "
-                                  "border-radius: 4px; }")
+        self.p_text.setStyleSheet(f"QPlainTextEdit {{ background: {T.SURFACE_2}; color: {T.TEXT}; border: 1px solid {T.LINE}; "
+                                  "border-radius: 4px; }}")
         self.p_text.textChanged.connect(self._text_changed)
         self.p_font = QFontComboBox()
         self.p_font.currentFontChanged.connect(lambda f: self._set_prop("font", f.family(), "Fuente"))
@@ -2384,7 +2393,7 @@ class FlowView(QWidget):
                 k = story["frames"].index(el["id"]) + 1
                 self.p_story.setText(f"Marco {k} de {len(story['frames'])} del artículo · "
                                      f"{len(story.get('text', '').split())} palabras"
-                                     + (" · <span style='color:#e5484d'>texto desbordado</span>"
+                                     + (" · <span style='color:{T.DANGER}'>texto desbordado</span>"
                                         if story.get("overflow") else ""))
             elif self.p_text.toPlainText() != el.get("text", ""):
                 self.p_text.setPlainText(el.get("text", ""))
@@ -3753,7 +3762,7 @@ class Presenter(QWidget):
             box = QRectF(40, 0, self.width() - 80, self.height() * 0.4)
             need = p.boundingRect(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
             r = QRectF(40, self.height() - need.height() - 28, self.width() - 80, need.height())
-            p.fillRect(r.adjusted(-16, -10, 16, 10), QColor(5, 7, 15, 215))
+            p.fillRect(r.adjusted(-16, -10, 16, 10), _qc(T.CHROME, 215))
             p.setPen(QColor(T.TEXT_STRONG))
             p.drawText(r, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
         QTimer.singleShot(0, lambda: self._image(min(self.i + 1, len(self.doc["pages"]) - 1)))  # la siguiente
@@ -4430,8 +4439,8 @@ class StoryEditor(QDialog):
         v.addLayout(top)
         self.ed = QTextEdit()
         self.ed.setAcceptRichText(False)
-        self.ed.setStyleSheet("QTextEdit { background: #f5f6fa; color: #05070F; border: 1px solid #1f2534; "
-                              "border-radius: 4px; font-size: 11pt; padding: 8px; }")
+        self.ed.setStyleSheet(f"QTextEdit {{ background: #f5f6fa; color: #05070F; border: 1px solid {T.LINE}; "   # el papel del artículo: contenido
+                              "border-radius: 4px; font-size: 11pt; padding: 8px; }}")
         v.addWidget(self.ed, 1)
         self.notes = copy.deepcopy(story.get("notes") or {})
         FX.notes_panel(self, v)
@@ -4635,10 +4644,10 @@ class MergeDialog(QDialog):
         have = {MG._key(c) for c in self.columns}
         if used:
             txt = "Campos de la plantilla: " + ", ".join(
-                f"<b>{f}</b>" if not self.columns or f in have else f"<span style='color:#e5484d'>{f} (no está)</span>"
+                f"<b>{f}</b>" if not self.columns or f in have else f"<span style='color:{T.DANGER}'>{f} (no está)</span>"
                 for f in used)
         else:
-            txt = "<span style='color:#e8b04a'>La plantilla no tiene campos: escribe {{Columna}} en un texto.</span>"
+            txt = f"<span style='color:{T.WARN}'>La plantilla no tiene campos: escribe {{Columna}} en un texto.</span>"
         self.fields_lbl.setText(txt)
         n = len(self.rows)
         pages = -(-n // per) if per > 1 else n * (1 if self.pages() else len(self.doc["pages"]))
