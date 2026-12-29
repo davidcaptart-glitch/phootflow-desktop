@@ -11,6 +11,7 @@ import forms_pictures as FP3
 import render_icons as RI
 import shell_inside_old as OLD
 import theme as T
+from forms import importer as IM
 from forms import kinds as K
 from forms_canvas import ACCENT
 from forms_panels import button, label, tr
@@ -215,7 +216,7 @@ class Start(QFrame):
         self.cards.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.cards.opened.connect(v.open_row)
         lay.addWidget(self.cards, 1)
-        self.foot = label("También puedes soltar aquí un STEP, un IGES o un dibujo.", wrap=False)
+        self.foot = label("También puedes soltar aquí un STEP, un IGES, una pieza de SolidWorks o un dibujo.", wrap=False)
         lay.addWidget(self.foot)
         self.rows: list[dict] = []
         self.hide()
@@ -303,7 +304,7 @@ class OpenDialog(QDialog):
         self.none.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.none, 1)
         foot = QHBoxLayout()
-        disk = button("Un archivo del disco…", self.disk, "Uno de PhootFlow (.pfpart, .pfweld, .pfasm), un STEP, un IGES o un dibujo")
+        disk = button("Un archivo del disco…", self.disk, "Uno de PhootFlow, un STEP, un IGES, una pieza de SolidWorks (.sldprt), Parasolid (.x_t) o un dibujo")
         foot.addWidget(disk)
         foot.addStretch(1)
         no = button("Cancelar", self.reject)
@@ -361,7 +362,7 @@ class OpenDialog(QDialog):
             self.v.open_row(r)
 
     def disk(self) -> None:
-        p = self.v._open_path(tr("Qué archivo quieres abrir"), "FORMS, STEP, IGES y dibujos (" + " ".join("*" + e for e in K.ALL) + " *.step *.stp *.igs *.iges *.pfvector *.svg)")
+        p = self.v._open_path(tr("Qué archivo quieres abrir"), f"FORMS, {IM.programs().replace(' y ', ', ')} y dibujos (" + " ".join("*" + e for e in K.ALL) + f" {IM.masks()} *.pfvector *.svg)")
         if p:
             self.accept()
             self.v.open_path(p)

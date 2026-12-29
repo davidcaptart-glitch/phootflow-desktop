@@ -1,4 +1,4 @@
-"""Traer un STEP o un IGES a un documento (§6.13; sin Qt ni OCCT).
+"""Traer un STEP, un IGES o una pieza de otro programa a un documento (§6.13; sin Qt ni OCCT).
 
 `look` lo lee en el proceso del motor y dice qué trae: cada cuerpo con su nombre, medidas, si es válido, con qué
 tolerancia se cosió y cuántos lados quedan abiertos. `bring` copia el elegido a `cuerpos/`, junto al documento, y añade la
@@ -6,6 +6,9 @@ operación «Importado». Si no es un sólido válido y cerrado solo puede entra
 
 El original se enlaza, nunca se toca. `state` dice si cambió y `refresh` devuelve **otra** pieza con el cuerpo al día; cada
 cara igual que antes conserva su nombre, y lo que se apoyaba en una que cambió se para y se dice.
+
+Lo de SolidWorks y Parasolid lo lee `cad_read.bridge`, que contesta lo mismo que aquí un STEP (D-517): `look` es la única puerta, así
+que un ensamblaje y «Actualizar desde el original» también los abren. Qué se abre lo dice `cad_read.registry`.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from . import doc as D
 from .engine import EngineError
 
 FORMATS = {".step": "STEP", ".stp": "STEP", ".igs": "IGES", ".iges": "IGES", ".brep": "BREP", ".brp": "BREP"}
+CAD_EXT = (".step", ".stp", ".igs", ".iges")
 MAX_MB, SECONDS = 300, 900.0
 BODIES = "cuerpos"
 
@@ -31,11 +35,39 @@ def _sha(path: str) -> str:
     return h.hexdigest()
 
 
+def extensions() -> tuple[str, ...]:
+    """Lo que se abre hoy: STEP, IGES y las piezas de otros programas que se saben leer."""
+    from cad_read import bridge
+    return CAD_EXT + bridge.extensions()
+
+
+def takes(path: str) -> bool:
+    """También lo que aún no se sabe abrir de un programa conocido: `look` dice por qué."""
+    if os.path.splitext(path)[1].lower() in CAD_EXT:
+        return True
+    from cad_read import bridge
+    return bridge.takes(path)
+
+
+def programs() -> str:
+    """«STEP, IGES, SolidWorks y Parasolid», para el filtro de archivos."""
+    from cad_read import bridge
+    names = ["STEP", "IGES"] + [p.name for p in bridge.programs()]
+    return ", ".join(names[:-1]) + " y " + names[-1]
+
+
+def masks() -> str:
+    return " ".join("*" + e for e in extensions())
+
+
 def look(engine, path: str, progress=None, cancel=None) -> dict:
     """Lo que trae el archivo (`bodies`: los válidos primero, del más grande al más pequeño). `ValueError` si no vale."""
     kind = FORMATS.get(os.path.splitext(path)[1].lower())
     if kind is None:
-        raise ValueError("FORMS importa STEP (.step, .stp) e IGES (.igs, .iges)")
+        if takes(path):
+            from cad_read import bridge
+            return bridge.look(engine, path, progress, cancel)
+        raise ValueError(f"FORMS abre {programs()}")
     path = os.path.abspath(path)
     mb = os.path.getsize(path) / 1e6
     if mb > MAX_MB:

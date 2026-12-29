@@ -54,7 +54,7 @@ THUMB_PX = 256
 ZIP_MAX_FILES, ZIP_MAX_RATIO = 10_000, 200
 
 MESH_EXT = {".glb": "GLB", ".gltf": "glTF", ".obj": "OBJ", ".stl": "STL", ".ply": "PLY", ".3mf": "3MF"}
-SOLID_EXT = {".step": "STEP", ".stp": "STEP", ".iges": "IGES", ".igs": "IGES", **{e: "PhootFlow FORMS" for e in FK.ALL}}
+SOLID_EXT = {".step": "STEP", ".stp": "STEP", ".iges": "IGES", ".igs": "IGES", ".sldprt": "SolidWorks", ".x_t": "Parasolid", ".x_b": "Parasolid", **{e: "PhootFlow FORMS" for e in FK.ALL}}
 NOT_OPEN = {".fbx": "FBX: ábrelo en su programa y expórtalo a GLB u OBJ.",
             ".usdz": "USDZ: ábrelo en su programa y expórtalo a GLB.",
             ".usd": "USD: ábrelo en su programa y expórtalo a GLB.",
@@ -64,8 +64,7 @@ NOT_OPEN = {".fbx": "FBX: ábrelo en su programa y expórtalo a GLB u OBJ.",
             ".max": "3ds Max: expórtalo a GLB u OBJ.",
             ".fcstd": "FreeCAD: expórtalo a STEP desde FreeCAD.",
             ".brep": "BREP: todavía no se lee; usa un STEP.",
-            ".sldprt": "SolidWorks: expórtalo a STEP desde SolidWorks.",
-            ".sldasm": "SolidWorks: expórtalo a STEP desde SolidWorks.",
+            ".sldasm": "Un ensamblaje de SolidWorks: expórtalo a STEP desde SolidWorks.",
             ".f3d": "Fusion: expórtalo a STEP desde Fusion."}
 NEVER = {".py": "Es un programa: PhootFlow no lo ejecuta nunca.",
          ".scad": "Es un programa de OpenSCAD: no se ejecuta; expórtalo a STL o 3MF.",
@@ -779,6 +778,9 @@ def read(path: str, engine=None, want_scene: bool = False) -> tuple[dict, dict |
             sc = _read_mesh(path, ext, m)
         elif ext in (".step", ".stp", ".iges", ".igs"):
             _read_solid(path, ext, m, engine)
+        elif ext in OTHERS:
+            m["solid"] = {"declared": {}, "engine": False}
+            m["notes"].append(OTHERS_SAY)
         elif ext in FK.ALL:
             _read_forms(path, m)
         elif ext == FIGURE_EXT:
@@ -873,6 +875,8 @@ def _read_solid(path: str, ext: str, m: dict, engine) -> None:
     _measure(path, m, engine)
 
 
+OTHERS = (".sldprt", ".x_t", ".x_b")
+OTHERS_SAY = "Una pieza de otro programa: ábrela en FORMS para verla y medirla."
 NO_ENGINE = ("Medidas, comprobación y miniatura del sólido: hacen falta con el motor de sólidos (FORMS), que no está "
              "en este equipo.")
 WAITING = "Medidas y comprobación del sólido: se miden después de las mallas, uno a uno."

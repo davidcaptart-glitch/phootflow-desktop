@@ -35,7 +35,7 @@ from forms import session as SS
 from forms import store as ST
 from forms_assembly_canvas import JOIN, TYPED
 from forms_move_card import TOOLS as PLACE
-from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
+from forms_view import MESH, Desk, _Bg, num, tr
 from textos import claro
 
 TABS = {"add": "piezas", "gears": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", SCU.TOOL: "piezas", SCU.SEE: "piezas", "laser": "materiales"}      # herramienta → pestaña
@@ -663,7 +663,7 @@ class AssemblyView(SCU.LookMixin, STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF
 
     def find_part(self, pid: str) -> None:
         """«Buscar…»: dónde está ahora el archivo de esa pieza."""
-        p = self._open_path(tr("¿Dónde está ahora «{}»?").format(A.item(self.doc, "parts", pid)["name"]), "STEP e IGES (*.step *.stp *.igs *.iges)")
+        p = self._open_path(tr("¿Dónde está ahora «{}»?").format(A.item(self.doc, "parts", pid)["name"]), f"{IM.programs()} ({IM.masks()})")
         if p:
             self.refresh(pid, p)
 
@@ -839,11 +839,17 @@ class AssemblyView(SCU.LookMixin, STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF
         return True
 
     def rename(self) -> None:
+        import shell_rename as SRN
+        if SRN.here(self, self.doc["name"], self.set_name):
+            return
         n = self._name(tr("Nombre del ensamblaje:"), self.doc["name"])
         if n:
-            def go(a):
-                a.change("Cambiar el nombre", lambda d: d.update(name=n[:200]))
-            self.do("Cambiar el nombre", go)
+            self.set_name(n)
+
+    def set_name(self, n: str) -> None:
+        def go(a):
+            a.change("Cambiar el nombre", lambda d: d.update(name=n[:200]))
+        self.do("Cambiar el nombre", go)
 
     def versions(self) -> list[dict]:
         return A.STORE.versions(self.cfg, self.doc["id"])
@@ -862,7 +868,7 @@ class AssemblyView(SCU.LookMixin, STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF
 
     def open_path(self, path: str) -> bool:
         """Soltar un archivo, o abrirlo con el ensamblaje delante: un STEP o un IGES es una pieza más."""
-        if os.path.splitext(path)[1].lower() in CAD_EXT:
+        if IM.takes(path):
             self.add_file(path)
             return True
         return False

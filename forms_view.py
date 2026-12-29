@@ -66,7 +66,6 @@ from textos import claro
 
 tr = SL.tr
 MESH = {"deflection": 0.05, "angle": 10.0}
-CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
 START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "round.r": "5", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
@@ -183,6 +182,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         super().__init__(parent)
         import forms_panels as FPN
         self.cfg, self.shell = cfg, shell
+        from cad_read import registry
+        registry.load(cfg)                                   # qué programas se abren, con lo apagado en este equipo
         self.engine = engine or E.Engine()
         self.own = engine is None
         self.setObjectName("formsView")
@@ -1535,7 +1536,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
 
     # ------------------------------------------------------------------ traer
     def import_dialog(self) -> None:
-        p = self._open_path(tr("Importar STEP o IGES"), "STEP e IGES (*.step *.stp *.igs *.iges)")
+        p = self._open_path(tr("Importar una pieza"), f"{IM.programs()} ({IM.masks()})")
         if p:
             self.import_file(p)
 
@@ -1810,7 +1811,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             return False
         if self.asm is not None and self.asm.open_path(path):
             return True
-        if ext in CAD_EXT:
+        if IM.takes(path):
             return self.import_file(path)
         if ext in DRAW_EXT and self.leave_assembly():
             self.import_drawing(path)
@@ -1843,13 +1844,19 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         return os.path.basename(path)
 
     def rename(self) -> None:
+        import shell_rename as SRN
+        if SRN.here(self, self.s.doc["name"], self.set_name):
+            return
         n = self._name(tr("Nombre de la pieza:"), self.s.doc["name"])
         if n:
-            self.s.doc["name"] = self.part["name"] = n[:200]
-            self._last = None
-            self._touched("Cambiar el nombre")
-            self.docChanged.emit()
-            self.changed.emit()
+            self.set_name(n)
+
+    def set_name(self, n: str) -> None:
+        self.s.doc["name"] = self.part["name"] = n[:200]
+        self._last = None
+        self._touched("Cambiar el nombre")
+        self.docChanged.emit()
+        self.changed.emit()
 
     def versions(self) -> list[dict]:
         return ST.STORE.versions(self.cfg, self.s.doc["id"])
@@ -1872,7 +1879,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
     @staticmethod
     def _drops(u) -> str:
         p = u.toLocalFile()
-        return p if os.path.splitext(p)[1].lower() in (*CAD_EXT, *DRAW_EXT, *K.ALL) else ""
+        return p if p and (os.path.splitext(p)[1].lower() in (*DRAW_EXT, *K.ALL) or IM.takes(p)) else ""
 
     def dropEvent(self, e) -> None:
         p = next(filter(None, map(self._drops, e.mimeData().urls())), "")

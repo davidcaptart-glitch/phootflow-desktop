@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.recorrido_forms import Forms, FormsWalk  # noqa: E402
 from tools.recorrido_sculpt import H, ONLY, SIZE, W, Stage  # noqa: E402
 import numpy as np  # noqa: E402
+import PySide6.QtGui as QG  # noqa: E402
 import PySide6.QtWidgets as QW  # noqa: E402
 
 from tests.shell_frame_case import FrameCase, pump  # noqa: E402
@@ -181,6 +182,10 @@ def main() -> None:
     v._warn = v._info = lambda t, *_a: w.note("aviso", str(t))
     v._name = lambda t, _x: (w.note("pregunta", str(t)), "")[1]
     v._pick = lambda t, _x: (w.note("pregunta", str(t)), -1)[1]
+    v._open_paths = lambda t, _f: (w.note("pide archivo", str(t)), [])[1]          # el selector de Windows espera a una persona
+    v._save_path = lambda t, *_a: (w.note("pide dónde", str(t)), "")[1]
+    QW.QFileDialog.getExistingDirectory = staticmethod(lambda _p, t="", *_a: (w.note("pide carpeta", str(t)), "")[1])
+    QW.QColorDialog.getColor = staticmethod(lambda *a: (w.note("ventana", "Color"), QG.QColor())[1])
     v.open_file = lambda p: w.note("abre", os.path.basename(p))
     say = v.ui.say
     v.ui.say = lambda t, *a, **k: (w.note("dice", str(t)), say(t, *a, **k))[1]

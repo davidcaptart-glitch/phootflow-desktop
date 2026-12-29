@@ -1411,7 +1411,7 @@ class Ui(QObject):
         self.c_glow = Num("Halo", 0, 100, lambda x: v.edit_shot(glow=x), 5, 0, " %",
                           tip="Resplandor alrededor de lo que brilla más que el blanco: neones, reflejos. Se ve en vivo y en la imagen")
         self.c_glow_r = Num("Alcance", 1, 200, lambda x: v.edit_shot(glow_radius=x), 5, 0, " ‰", log=True, tip="Hasta dónde llega el halo, en milésimas del encuadre")
-        self.c_mirror = Num("Reflejo en el suelo", 0, 100, lambda x: v.edit_shot(mirror=x), 5, 0, " %", tip="Como sobre un cristal o una mesa lacada. Se ve en la imagen acabada")
+        self.c_mirror = Num("Reflejo", 0, 100, lambda x: v.edit_shot(mirror=x), 5, 0, " %", tip="En el suelo, como sobre un cristal o una mesa lacada. Se ve en la imagen acabada")
         self.c_mirror_b = Num("Difuminado", 0, 100, lambda x: v.edit_shot(mirror_blur=x), 5, 0, " %", tip="0: un espejo. Más: el reflejo se deshace cuanto más arriba está lo reflejado")
         self.c_alpha = check("Fondo transparente", lambda on: v.edit_shot(transparent=on), "En PNG, TIFF o WebP; el JPG no lo guarda")
         self.c_shade = self._shade_num()

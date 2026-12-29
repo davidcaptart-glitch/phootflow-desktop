@@ -54,7 +54,7 @@ def clean(data) -> dict:
         raise ValueError("Es una pieza de FORMS, no un ensamblaje.")
     for p in d["parts"]:
         ln = p.get("link")
-        if ln is not None and (ln.get("kind") not in ("form", "step", "iges") or not re.fullmatch(r"[0-9a-f]{64}", str(ln.get("sig")))
+        if ln is not None and (ln.get("kind") not in ("form", "step", "iges", "solidworks", "parasolid") or not re.fullmatch(r"[0-9a-f]{64}", str(ln.get("sig")))
                                or not isinstance(ln.get("id" if ln["kind"] == "form" else "path"), str)
                                or ln["kind"] == "form" and not re.fullmatch(r"[\w-]{1,64}", ln["id"])):
             raise ValueError(f"El archivo está dañado: no se sabe de dónde es la pieza {p['id']}.")

@@ -31,7 +31,7 @@ from forms_panels import ACCENT, Measure, Ui, button, label, put, tr, written
 from ui import FlowLayout
 
 TOOLS = (
-    ("Piezas", (("add", "Añadir pieza", "De tus piezas de FORMS, o de un STEP o un IGES", "", 1),
+    ("Piezas", (("add", "Añadir pieza", "De tus piezas de FORMS, o de un archivo: STEP, IGES, SolidWorks…", "", 1),
                 ("copy", "Otra copia", "Otra vez la pieza elegida", "", 1),
                 ("gears", "Engranajes", "Una pareja que engrana: cada rueda, una pieza", "", 1))),
     ("Unir", (("fixed", "Fija", "Dos piezas que van siempre juntas, tal como están", "", 1),
@@ -143,7 +143,7 @@ class Adder(QFrame):
         lay.setSpacing(10)
         lay.addWidget(label("Añadir pieza", "fmTitle", False))
         self.b_forms = button("Tus piezas de FORMS", self.open, name="faTab")
-        self.b_file = button("Un archivo STEP o IGES…", self.file, name="faTab")
+        self.b_file = button("Un archivo de otro programa…", self.file, name="faTab")
         self.b_hard = button("Tornillería…", self.hardware, name="faTab")
         for b in (self.b_forms, self.b_file, self.b_hard):
             b.setCheckable(True)
@@ -187,7 +187,7 @@ class Adder(QFrame):
         self.list.setMovement(QListWidget.Static)
         self.list.setIconSize(QSize(112, 74))
         self._fill([(r["name"], tr("ya está · otra copia") if r["here"] else "") for r in self.rows])
-        self.head.setText("" if self.rows else tr("Aún no tienes piezas con volumen. Dibuja una en FORMS, o trae un STEP o un IGES."))
+        self.head.setText("" if self.rows else tr("Aún no tienes piezas con volumen. Dibuja una en FORMS, o trae un archivo de otro programa."))
         for r in self.rows:
             if self.pics.of(r):
                 self._put(r["id"], self.pics.of(r))
@@ -196,7 +196,7 @@ class Adder(QFrame):
 
     def file(self) -> None:
         self._marks()
-        p = self.v._open_path(tr("Qué archivo quieres traer"), "STEP e IGES (*.step *.stp *.igs *.iges)")
+        p = self.v._open_path(tr("Qué archivo quieres traer"), f"{IM.programs()} ({IM.masks()})")
         if p:
             self.hide()
             self.v.add_file(p)
@@ -472,7 +472,7 @@ class AssemblyUi(Ui):
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
         lay.addLayout(line(None, button("De tus piezas de FORMS…", lambda: v.set_tool("add"), primary=True),
-                           button("Un archivo STEP o IGES…", lambda: self.adder.file()), None))
+                           button("Un archivo de otro programa…", lambda: self.adder.file()), None))
         d = label("O suelta aquí una pieza o un archivo", wrap=False)
         d.setAlignment(Qt.AlignCenter)
         lay.addWidget(d)

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtWidgets import QMessageBox
-
 import forms_colors_ui as CUI
 import forms_prefs as FPR
 import forms_sketch_card as SK
+import keys_window as KW
 from actions import bind as AB
 from actions import registry as R
 from render3d import nav as NV
@@ -92,10 +91,7 @@ def assembly_handlers(a) -> dict:
 
 
 def show_help(v) -> None:
-    rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["forms"]))
-    b = QMessageBox(QMessageBox.NoIcon, "Atajos de FORMS", "<p>Mientras dibujas o empujas, escribe la medida y pulsa Intro. " + NV.HELP + "</p><p>El "
-                    f"botón izquierdo elige y dibuja.</p><table>{rows}</table>", QMessageBox.Ok, v)
-    b.open()
+    KW.show(v, "Atajos de FORMS", "El botón izquierdo elige y dibuja. Mientras dibujas o empujas, escribe la medida y pulsa Intro. " + NV.HELP, AB.help_rows(["forms"]), "forms")
 
 
 def _entries(menu, ids) -> list:

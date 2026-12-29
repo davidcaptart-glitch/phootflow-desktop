@@ -544,7 +544,7 @@ class Ui(QObject):
         m.clear()
         for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nueva pieza soldada", "", v.new_weld), ("Nuevo ensamblaje", "", v.new_assembly),
                    ("Nuevo ensamblaje con esta pieza", "", v.new_assembly_with), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
-                   ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
+                   ("Importar de otro programa…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
                    None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar", "Ctrl+S", lambda: v.save_now(True)), ("Guardar en una carpeta…", "Ctrl+Mayús+S", v.save_as),
                    ("Guardar para otros programas…", "Ctrl+E", v.export_dialog)):

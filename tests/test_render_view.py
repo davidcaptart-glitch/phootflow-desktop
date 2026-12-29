@@ -374,7 +374,7 @@ class Acciones(Base):
         ids = {a.id for a in mine}
         self.assertTrue({f"render.{aid}" for aid, *_x in nav3d.COMMON} <= ids)
         self.assertFalse([c for c in R.conflicts() if any("render." in str(x) for x in c)], R.conflicts())
-        self.assertIn("<b>F12</b></td><td>Renderizar la imagen", render_actions.help_text())
+        self.assertIn("F12", dict(render_actions.AB.help_rows(["render"]))["Renderizar la imagen"])
 
     def test_se_deshace_como_receta_y_desde_el_historial(self):
         v = self.v

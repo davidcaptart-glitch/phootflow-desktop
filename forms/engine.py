@@ -95,7 +95,7 @@ def script() -> str:
 
 
 @contextlib.contextmanager
-def _clean_dlls():
+def clean_dlls():
     """El .exe (PyInstaller) pone su carpeta de DLL delante y los procesos que lanza la heredan: el motor cargaría las de
     PhootFlow en lugar de las suyas. Se quita solo mientras se lanza."""
     if not (frozen() and os.name == "nt" and getattr(sys, "_MEIPASS", None)):
@@ -112,7 +112,7 @@ def _clean_dlls():
 
 
 # ---------------------------------------------------------------------------------------------- «job» de Windows
-def _job_object(pid_handle: int, mb: int):
+def job_object(pid_handle: int, mb: int):
     """Mete el proceso en un job que lo mata al cerrarse y le pone techo de memoria. None si no se puede."""
     if os.name != "nt":
         return None
@@ -146,6 +146,9 @@ def _job_object(pid_handle: int, mb: int):
         k.CloseHandle(h)
         return None
     return k, h
+
+
+_clean_dlls, _job_object = clean_dlls, job_object            # como los llaman aún `cad_read` y `visor`
 
 
 # ---------------------------------------------------------------------------------------------- motor
@@ -198,7 +201,7 @@ class Engine:
             args = [python, "-I", "-u", "-X", "utf8", script(), "--packages", self.packages]
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "_PYI", "_MEI"))}
             try:
-                with _clean_dlls():
+                with clean_dlls():
                     p = subprocess.Popen(args + (["--test"] if self.test else []), stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work_dir, env=env,
                                          encoding="utf-8", errors="replace",
@@ -207,7 +210,7 @@ class Engine:
                 self.broken = str(e) or "no se puede lanzar"
                 raise EngineError("start", str(e)) from None
             self._p, self._out = p, queue.Queue()
-            self._job = _job_object(int(p._handle), self.mb) if os.name == "nt" else None
+            self._job = job_object(int(p._handle), self.mb) if os.name == "nt" else None
             threading.Thread(target=self._read, args=(p, self._out), daemon=True, name="forms-out").start()
             threading.Thread(target=self._read_log, args=(p,), daemon=True, name="forms-log").start()
             try:

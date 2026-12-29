@@ -67,7 +67,10 @@ def run(s: Shots, w: FormsWalk) -> None:
     last = None
     only = next((a[5:] for a in sys.argv if a.startswith("solo=")), "")
     for name, kind, make in situations(w):
-        if name == "marco" or only and only not in name:
+        if name == "marco":
+            continue
+        if only and only not in name:
+            s.n += 1                                                  # las demás conservan su número
             continue
         if kind != "asm" or last != "asm" or v.asm is None:
             if kind == "asm":
@@ -78,9 +81,15 @@ def run(s: Shots, w: FormsWalk) -> None:
                 v.new_doc()
         last = kind
         f, what = about(name)
-        s.screen(f, what, make, name in MAIN)
-        if name.endswith(" section"):                                 # el corte se queda puesto: lo siguiente se enseña entero
-            last = None
+
+        def go(make=make, cut=name.endswith(" section")):
+            make()
+            at = w.front()
+            if not cut and (at.look_doc.get("section") or {}).get("on"):          # el corte se queda puesto: lo demás se enseña entero
+                at.cut.switch(False)
+        s.screen(f, what, go, name in MAIN)
+    if only:
+        return
     from forms import doc as D
     from forms import store as ST
     from forms_materials_ui import OwnDialog

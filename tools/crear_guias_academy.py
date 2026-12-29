@@ -1914,8 +1914,8 @@ pieza, ni su peso, ni lo que exportas cambian.
          summary="Trae piezas de un STEP o de Forms, móntalas, mira si chocan y cuánto pesan, y llévalas a Render.",
          result="Un conjunto montado, con su lista de materiales y su peso, y una imagen realista.",
          body_md="""## 1. Trae la pieza que te han pasado
-En el botón con el nombre de la pieza está **Importar STEP o IGES…** (Ctrl+I); también puedes soltar el archivo. Forms te enseña qué
-trae y eliges el cuerpo que entra. Lo que llegue abierto, sin cerrar del todo, solo sirve de referencia, y te lo dice.
+En el botón con el nombre de la pieza está **Importar de otro programa…** (Ctrl+I); también puedes soltar el archivo.
+Abre STEP, IGES, Parasolid y piezas sueltas de SolidWorks; un ensamblaje de SolidWorks, no. Forms te enseña qué trae y eliges el cuerpo que entra. Lo que llegue abierto, sin cerrar del todo, solo sirve de referencia, y te lo dice.
 
 Una pieza con miles de agujeros puede tardar un minuto. Mientras tanto se ve el avance y puedes cancelar sin que cambie nada.
 
@@ -2275,7 +2275,7 @@ Lo que hace que un metal se lea es el salto de claro a oscuro. Si todo el objeto
 Deja marcado **Metálico**. A medias no existe ningún metal.
 
 ## 4. Que se refleje en el suelo
-En **Exposición** sube **Reflejo en el suelo**: la pieza se ve también debajo, como sobre un cristal. **Difuminado** lo deja
+En **Exposición** sube **Reflejo**: la pieza se ve también debajo, como sobre un cristal. **Difuminado** lo deja
 nítido o suave. Sobre fondo negro, con poco basta.
 
 ## Consejo

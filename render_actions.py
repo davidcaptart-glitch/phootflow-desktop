@@ -6,8 +6,9 @@ import json
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit
 
+import keys_window as KW
 import settings_link as SL
 from actions import bind as AB
 from actions import nav3d
@@ -115,15 +116,11 @@ def handlers(v) -> dict:
     return h
 
 
-def help_text() -> str:
-    rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["render"]))
-    return ("<p>" + NV.HELP + "</p><p>Con una flecha o un aro en la mano, escribe la medida y pulsa "
-            f"Intro.</p><table>{rows}</table>")
+INTRO = NV.HELP + " Con una flecha o un aro en la mano, escribe la medida y pulsa Intro."
 
 
 def show_help(v) -> None:
-    b = QMessageBox(QMessageBox.NoIcon, "Atajos de RENDER", help_text(), QMessageBox.Ok, v)
-    b.open()
+    KW.show(v, "Atajos de RENDER", INTRO, AB.help_rows(["render"]), "render")
 
 
 def _entries(v, menu, ids) -> list:

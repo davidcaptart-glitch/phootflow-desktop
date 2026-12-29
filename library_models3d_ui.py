@@ -23,7 +23,7 @@ import icons as IC
 from library import models3d as M
 from textos import claro
 
-OPENS_IN = {".glb": "RENDER", ".obj": "RENDER", ".step": "FORMS", ".stp": "FORMS", ".iges": "FORMS", ".igs": "FORMS",
+OPENS_IN = {".glb": "RENDER", ".obj": "RENDER", ".step": "FORMS", ".stp": "FORMS", ".iges": "FORMS", ".igs": "FORMS", ".sldprt": "FORMS", ".x_t": "FORMS", ".x_b": "FORMS",
             ".pfpart": "FORMS", ".pfweld": "FORMS", ".pfasm": "FORMS", ".pfform": "FORMS", ".pfsculpt": "SCULPT"}
 SAID = {"author": "autor", "license": "licencia", "copyright": "copyright", "note": "nota"}
 LICENSE_FILTERS = (("", "Cualquier licencia"), ("ok", "Se puede compartir"), ("private", "Solo uso privado"))
