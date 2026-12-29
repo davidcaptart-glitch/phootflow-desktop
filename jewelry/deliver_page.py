@@ -31,13 +31,13 @@ class DeliverPage(QWidget):
         self.v, self.kind, self.seen, self.pages, self.why = view, "shop", "", [], ""
         self.whose = ()                                        # de qué joya y qué hoja es lo que se ve
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(14, 8, 0, 0)
         lay.setSpacing(0)
         left = QFrame()
         left.setObjectName("jwKinds")
         left.setFixedWidth(210)
         left.setStyleSheet(
-            f"QFrame#jwKinds {{ background: {T.SURFACE}; border: none; border-right: 1px solid {T.LINE}; }}"
+            f"QFrame#jwKinds {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 12px; }}"
             f"QPushButton#jwKind {{ text-align: left; padding: 11px 12px; border-radius: 10px; border: 1px solid {T.LINE}; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; font-weight: 600; }}"
             f"QPushButton#jwKind:hover, QPushButton#jwKind:focus {{ border-color: {T.EDGE_HOVER}; }}"
             f"QPushButton#jwKind:checked {{ border: 2px solid {view.color}; }}")
@@ -55,8 +55,7 @@ class DeliverPage(QWidget):
             b.setAccessibleName(f"{t}. {sub}")
             b.clicked.connect(lambda _=False, k=k: self.open_kind(k))
             v.addWidget(b)
-        v.addStretch(1)
-        lay.addWidget(left)
+        lay.addWidget(left, 0, Qt.AlignTop)
         self.view_area = QScrollArea()
         self.view_area.setWidgetResizable(True)
         self.view_area.setFrameShape(QFrame.NoFrame)

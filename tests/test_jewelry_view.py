@@ -422,10 +422,40 @@ class Window(Base):
         v.edit(lambda r: r["band"].update(thick=1.3), "x")
         self.assertEqual([i.code for i in v.live_issues()], ["band"])
 
+    def test_the_viewer_reaches_the_edges_and_everything_comes_back(self):
+        """Con el marco nuevo el visor llega a los bordes y el panel flota; al apagarlo, cada cosa vuelve a su sitio."""
+        v = self.start()
+        v.resize(1500, 900)
+        v.frame.go("design")
+        v.set_air([20, 60, 0, 80])
+        self.assertIs(v.props_side.holder.parentWidget(), v.card)
+        self.assertEqual(len(v.design.groups), 2)
+        self.assertIs(v.design.tools.parentWidget(), v.design.groups[0])
+        self.assertLess(v.stage.free[0], v.stage.width())
+        for k in ("stones", "check", "cost", "photos", "deliver", "shop", "design"):
+            v.frame.go(k)
+        v.set_air(None)
+        self.assertIsNone(v.card)
+        self.assertEqual(v.design.groups, [])
+        self.assertIs(v.design.tools.parentWidget(), v.design.main)
+        self.assertGreaterEqual(v.frame.body.indexOf(v.props_side.holder), 0)
+
+    def test_the_shop_is_not_part_of_check_and_shows_first_what_is_missing(self):
+        v = self.start(shop=False)
+        v.frame.go("cost")
+        v.open_shop()
+        need = {(x["key"], x["metal"]) for x in W.needed(v.ring, v.shop)}
+        self.assertEqual({(f.x["key"], f.x["metal"]) for f in v.check.shop.facts[:len(need)]}, need)
+        self.assertTrue(v.check.shop.rest.isHidden())
+        v.check.shop.b_rest.click()
+        self.assertFalse(v.check.shop.rest.isHidden())
+        v.check.show_shop(False)
+        self.assertEqual(v.page(), "cost")
+
     def test_the_first_fact_creates_the_shop(self):
         v = self.start(shop=False)
         v.open_shop()
-        self.assertEqual(v.page(), "check")
+        self.assertEqual(v.page(), "shop")
         row = next(f for f in v.check.shop.facts if f.x["key"] == "seat")
         row.val.setText("40")
         row._value()

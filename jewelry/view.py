@@ -15,7 +15,7 @@ import shutil
 import time
 from collections import OrderedDict
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QToolButton, QVBoxLayout, QWidget
 
@@ -106,6 +106,9 @@ class JewelryView(QWidget):
         self.of = {"design": self.design, "stones": self.stones, "check": self.check, "cost": self.cost, "photos": self.photos, "deliver": self.deliver}
         self.sizes = self.of["sizes"] = SizesPage(self)
         fr.add_hidden("sizes", self.sizes)
+        self.shop_page = self.of["shop"] = self.check.shop
+        fr.add_hidden("shop", self.shop_page)
+        self._shop_back = "check"
         self.props = fr.props("", 306)
         self.props.page_card("design", self.design.side)
         self.props.page_card("check", self.check.side)
@@ -114,13 +117,22 @@ class JewelryView(QWidget):
         self.props.page_card("photos", self.photos.side)
         self.props.page_card("deliver", self.deliver.side)
         self.props.page_card("sizes", self.sizes.side)
-        for k in ("stones", "cost", "photos", "deliver", "sizes"):
+        self.props.page_card("shop", self.shop_page.side)
+        for k in ("stones", "cost", "photos", "deliver", "sizes", "shop"):
             fr.sides_for(k, False, True)
         for p in self.of.values():
             fr._tint(p.side)
         fr.sides_for("panel", False, False)
+        self.air: tuple | None = None                          # lo que ocupa el marco nuevo; None = apagado
+        self.card = None                                       # con él, el panel de la derecha flota en este grupo
+        self.fit_timer = QTimer(self, singleShot=True, interval=0, timeout=self._lay_card)
+        self.props_side = fr._sides.right
+        self.props.body.installEventFilter(self)               # lo que cambia dentro del panel cambia su alto
+        self.props_side.fold.changed.connect(lambda _on: self.fit_timer.start())
         self.foot = QLabel()
-        self.foot.setObjectName("muted")
+        self.foot.setObjectName("jwFoot")
+        self.foot.setStyleSheet(f"QLabel#jwFoot {{ background: {T.SURFACE}; color: {T.TEXT}; border-radius: 8px; }}")
+        self.foot.setWordWrap(True)
         self.foot.setContentsMargins(14, 4, 14, 4)
         self.foot.hide()
         self.foot_timer = QTimer(self, singleShot=True, interval=7000, timeout=self.foot.hide)
@@ -192,6 +204,7 @@ class JewelryView(QWidget):
     def toast(self, text: str) -> None:
         self.foot.setText(text)
         self.foot.show()
+        self._lay_foot()
         self.foot_timer.start()
 
     # ------------------------------------------------------------------ cabecera
@@ -706,8 +719,14 @@ class JewelryView(QWidget):
             self.open_shop()
 
     def open_shop(self) -> None:
-        self.frame.go("check")
-        self.check.show_shop(True)
+        self.show_shop(True)
+
+    def show_shop(self, on: bool) -> None:
+        """«Mi taller», y de vuelta a donde se estaba."""
+        if on and self.page() != "shop":
+            self._shop_back = self.page() if self.page() in ("design", "stones", "check", "cost", "deliver", "sizes") else "check"
+            self.shop_page.begin()
+        self.frame.go("shop" if on else self._shop_back)
 
     def shop_changed(self) -> None:
         """Se ha tocado un dato del taller: se guarda ya. El primero crea el taller."""
@@ -990,7 +1009,7 @@ class JewelryView(QWidget):
 
     def picture(self, which: str, w: int, h: int) -> QPixmap | None:
         k = self.devicePixelRatioF()
-        im = self.stage.picture(self.scene(which), round(w * k), round(h * k))
+        im = self.stage.picture(S.ground(self.scene(which)), round(w * k), round(h * k))
         if im.isNull():
             return None
         pm = QPixmap.fromImage(im)
@@ -1017,8 +1036,9 @@ class JewelryView(QWidget):
                 sc = L.scene(self.parts("finished", r)[0] if HD.made(r) or not PC.ours(r) else Q.mesh(r), r, tint={**{k: U.PIECE for k in Q.names(r)}, **self._tones(C.ring(r, self.limits()) if ring else self.issues())})
                 self.stage.set_option("exposure", S.EXPOSURE - 0.75)
             else:
-                sc = self.scene(self.version, ring)
-                stop = [i for i in C.ring(r) if i.level == C.STOP] if self.version == "finished" and r["groups"] else []
+                which = "finished" if self.page() == "stones" else self.version
+                sc = self.scene(which, ring)
+                stop = [i for i in C.ring(r) if i.level == C.STOP] if which == "finished" and r["groups"] else []
                 if stop:                                       # lo que no cabe, en rojo también mientras se diseña
                     sc = L.scene(self.parts("finished", ring)[0], r, tint=self._tones(stop))
                 self.stage.set_option("exposure", S.EXPOSURE)
@@ -1026,7 +1046,7 @@ class JewelryView(QWidget):
             self.toast(str(e))
             self.version = "finished"
             sc = self.scene("finished", ring)
-        self.stage.caption = "" if self.page() == "check" else "Cambiada a mano" if HD.made(r) and self.version == "finished" else PG.CAPTION[self.version]
+        self.stage.caption = "" if self.page() in ("check", "stones") else "Cambiada a mano" if HD.made(r) and self.version == "finished" else PG.CAPTION[self.version]
         self.stage.show_ring(sc, refit)
 
     @staticmethod
@@ -1053,6 +1073,102 @@ class JewelryView(QWidget):
 
     def sides(self) -> None:
         self.frame.sides_for("design", False, self.design.stage_showing())
+        self.fit_timer.start()
+
+    TITLES = {"design": "Diseño", "stones": "La piedra", "check": "Revisar", "cost": "Peso y coste", "photos": "Fotos", "deliver": "Entregar", "sizes": "Tallas", "shop": "Mi taller"}
+    EDGE = 16
+
+    def set_air(self, m) -> None:
+        """Lo que ocupa el marco nuevo por cada lado (`space_frame`): el visor llega a los bordes de la ventana y el panel flota. None = apagado."""
+        air = None if m is None else tuple(m)
+        if air == self.air:
+            return
+        self.air = air
+        side, lay = self.props_side, self.layout()
+        if air is None and self.card is not None:
+            self.frame.body.addWidget(side.holder)
+            self._bare(False)
+            self.card.shade.deleteLater()
+            self.card.deleteLater()
+            self.card = None
+            lay.addWidget(self.foot)
+        elif air is not None and self.card is None:
+            from shell_frame import Group
+            self.card = g = Group(self, "Ajustes de la joya")
+            g.cut = 18
+            g.setProperty("assistantAvoid", True)
+            h = QVBoxLayout(g)
+            h.setContentsMargins(5, 5, 5, 6)
+            h.addWidget(side.holder)
+            self._bare(True)
+            lay.removeWidget(self.foot)
+        self._lay_card()
+
+    def _bare(self, on: bool) -> None:
+        """El panel, sin fondo ni recuadros propios: los pone el grupo que flota."""
+        p = self.props
+        p.setStyleSheet("QFrame#wsProps { background: transparent; border: 0; } QFrame#wsCard { background: transparent; }" if on else
+                        f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}")
+        for c in p.pages.values():
+            c.lay.setContentsMargins(*((2, 0, 2, 4) if on else (12, 10, 12, 10)))
+
+    def eventFilter(self, o, e) -> bool:
+        if e.type() == QEvent.LayoutRequest and o is self.props.body and self.card is not None:
+            self.fit_timer.start()
+        return super().eventFilter(o, e)
+
+    def _lay_card(self) -> None:
+        """Coloca el panel que flota y dice a cada página cuánto sitio le queda."""
+        page = self.page()
+        stage = self.of.get(page) if page in ("design", "check") and self.of[page].stage_showing() else None
+        self.props.title.setText(self.TITLES.get(page, "") if self.card is not None else "")
+        if self.card is None:
+            self.frame.pages.setContentsMargins(0, 0, 0, 0)
+            self.design.set_air(None)
+            self.check.set_air(None)
+            return
+        (l, t, r, b), w, h, g = self.air, self.width(), self.height(), self.card
+        on = not self.props_side.holder.isHidden()
+        free = r + self.EDGE
+        if on:
+            wide = g.layout().sizeHint().width()
+            tall = min(max(120, h - t - b), self._card_need() if self.props_side.fold.is_open() else 260)
+            g.setGeometry(w - free - wide, t, wide, tall)
+            free += wide + 14
+        g.setVisible(on)
+        g.raise_()
+        self.frame.pages.setContentsMargins(*((0, 0, 0, 0) if stage else (l, t, free if on else r, b)))
+        if stage:
+            stage.set_air((l, t, free, b))
+        self._lay_foot()
+
+    def _card_need(self) -> int:
+        """El alto que piden los ajustes de esta página: el panel no tapa más visor del que hace falta."""
+        p = self.props
+        lay = p.lay
+        lay.activate()
+        body = lay.totalHeightForWidth(p.width() - 20) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        rest = sum(x.sizeHint().height() + 8 for x in (p.next_lab, p.b_next) if not x.isHidden())
+        return body + rest + p.head.sizeHint().height() + 8 + 16 + 11 + 34
+
+    def _lay_foot(self) -> None:
+        """La frase de abajo, sobre lo que flota y sin taparlo."""
+        if self.card is None or self.foot.isHidden():
+            return
+        l, t, r, b = self.air
+        right = self.card.x() - 14 if self.card.isVisible() else self.width() - r - self.EDGE
+        f, room = self.foot, max(200, right - l)
+        f.setWordWrap(False)
+        w = min(room, f.sizeHint().width())
+        f.setWordWrap(w == room)
+        h = f.heightForWidth(w) if w == room else f.sizeHint().height()
+        low = max((g.height() + 14 for g in self.of[self.page()].groups[1:]), default=8) if self.page() in ("design", "check") else 8
+        f.setGeometry(l + (room - w) // 2, self.height() - b - low - h, w, h)
+        f.raise_()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._lay_card()
 
     def _page_changed(self, key: str) -> None:
         if key != "panel" and self.doc is None:
@@ -1064,16 +1180,17 @@ class JewelryView(QWidget):
             self.stage.marks = []
             self.check.at = ""
             self.check.pages.setCurrentIndex(0)
-        if key in ("design", "check"):
-            {"design": self.design, "check": self.check}[key].take()
+        if key in ("design", "check", "stones"):
+            self.of[key].take()
             self.sides()
             self.draw(refit=True)
         self.refresh()
+        self._lay_card()
 
     def refresh(self) -> None:
         d, on = self.doc, self.doc is not None
         for k in self.of:
-            if k != "sizes":
+            if k not in ("sizes", "shop"):
                 self.frame.set_enabled(k, on)
         if not self.name.hasFocus():
             self.name.setText(d["name"] if on else "")
@@ -1108,7 +1225,7 @@ class JewelryView(QWidget):
 
     def next_step(self) -> None:
         """El botón fijo de abajo a la derecha: ir al paso siguiente, o lo que se hace en ese paso."""
-        page, own = self.page(), {"sizes": self.sizes, "check": self.check, "photos": self.photos, "deliver": self.deliver}
+        page, own = self.page(), {"shop": self.shop_page, "sizes": self.sizes, "check": self.check, "photos": self.photos, "deliver": self.deliver}
         if page in own:
             text, fn = own[page].next()
         else:
@@ -1119,6 +1236,7 @@ class JewelryView(QWidget):
         if page in ("photos", "deliver"):                      # ahí no es un paso: es lo que se hace
             self.props.next_lab.hide()
             self.props.b_next.setText(text)
+        self.fit_timer.start()
 
     # ------------------------------------------------------------------ a otros módulos
     def to_forms(self, tool: str = "") -> None:

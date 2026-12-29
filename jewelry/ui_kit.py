@@ -15,7 +15,7 @@ import workspaces.view_kit as VK
 
 ART = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "jewelry", "fichas")
 TINT = {"warn": T.WARN, "bad": T.DANGER, "ok": T.OK, "info": T.ICON, "missing": T.MUTED}
-PIECE = T.load_theme(T.NIGHT)["colors"].get("TEXT_SOFT", T.TEXT_SOFT)           # la pieza sin avisos en el 3D, que es oscuro de noche y de día: no sigue al tema
+PIECE = T.either(T.TEXT_SOFT, "EDGE_HOVER")           # la pieza sin avisos en el 3D: clara sobre el fondo de noche, media sobre el de día
 ICON = {"warn": "warn", "bad": "x", "ok": "check", "info": "info", "missing": "info"}
 
 
@@ -188,6 +188,26 @@ class Pick(QAbstractButton):
         p.drawPath(path)
 
 
+class Pic(QWidget):
+    """Un dibujo de los de `art`, entero y tan grande como deje su hueco."""
+
+    def __init__(self, name: str, low: int = 120):
+        super().__init__()
+        self.pix = art(name)
+        self.setMinimumSize(low, low)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def paintEvent(self, _e) -> None:
+        if self.pix.isNull():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        s = self.pix.deviceIndependentSize()
+        k = min(self.width() / s.width(), self.height() / s.height())
+        w, h = s.width() * k, s.height() * k
+        p.drawPixmap(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), self.pix, QRectF(self.pix.rect()))
+
+
 class Picks(QWidget):
     """Varias `Pick` de las que se elige una."""
     picked = Signal(str)
@@ -209,6 +229,11 @@ class Picks(QWidget):
             g.addWidget(b, i // cols, i % cols)
         for c in range(cols):
             g.setColumnStretch(c, 1)
+
+    def set_height(self, h: int) -> None:
+        for b in self.by.values():
+            if b.height() != h:
+                b.setFixedHeight(h)
 
     def set(self, key: str) -> None:
         self.group.setExclusive(False)
@@ -322,7 +347,8 @@ class Facts(QFrame):
     def __init__(self, names: list):
         super().__init__()
         self.setObjectName("jwFacts")
-        self.setStyleSheet(f"QFrame#jwFacts {{ background: {T.CHROME}; border: none; border-top: 1px solid {T.LINE}; }}")
+        self.setProperty("assistantAvoid", True)               # = assistant_ui.AVOID: la mascota no tapa las cifras
+        self.bare(False)
         h = QHBoxLayout(self)
         h.setContentsMargins(14, 7, 14, 9)
         h.setSpacing(14)
@@ -344,6 +370,15 @@ class Facts(QFrame):
             v.addWidget(b)
             h.addLayout(v, 1)
             self.by[key] = (a, b)
+
+    def card(self) -> None:
+        """Como tarjeta suelta, en una página sin visor detrás."""
+        self.setStyleSheet(f"QFrame#jwFacts {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 12px; }}")
+
+    def bare(self, on: bool) -> None:
+        """Sin fondo propio, dentro de un grupo que flota sobre el visor."""
+        self.setStyleSheet("QFrame#jwFacts { background: transparent; border: none; }" if on else
+                           f"QFrame#jwFacts {{ background: {T.CHROME}; border: none; border-top: 1px solid {T.LINE}; }}")
 
     def set(self, key: str, big: str, small: str = "", name: str = "", color: str = "") -> None:
         a, b = self.by[key]

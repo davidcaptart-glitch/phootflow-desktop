@@ -65,32 +65,31 @@ class StartPage(QWidget):
             v = QVBoxLayout(f)
             v.setContentsMargins(14, 12, 14, 14)
             v.setSpacing(8)
-            pic = QLabel()
-            pic.setAlignment(Qt.AlignCenter)
-            pic.setFixedHeight(150)
-            pic.setMinimumWidth(120)
-            pix = U.art(FACE[k])
-            if not pix.isNull():
-                pic.setPixmap(pix.scaled(230, 150, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            v.addWidget(pic)
+            v.addWidget(U.Pic(FACE[k]), 1)
             v.addWidget(U.strong(name, 17))
             v.addWidget(VK.note(f"Se ajusta con: {FITTED[k]}"))
             items = [(m, t, "modelo_" + m) for m, t in RINGS] if k == "ring" else [(b, t, f"base_{k}_{b}", BLANK if b == "blank" else "") for b, t in P.BASES[k].items()]
             p = self.picks[k] = U.Picks(view.color, items, 3 if len(items) > 4 else 2, height=76)
             p.picked.connect(lambda b, k=k: self.start(k, b))
             v.addWidget(p)
-            v.addStretch(1)
             b = self.go[k] = U.act(START[k], rings if k == "ring" else lambda k=k: self.start(k, next(iter(P.BASES[k]))))
             v.addWidget(b)
             g.addWidget(f, 0, i)
             g.setColumnStretch(i, 1)
-        g.setRowStretch(1, 1)
-        scroll = QScrollArea()
+        g.setRowStretch(0, 1)
+        scroll = self.scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidget(hold)
         lay.addWidget(scroll, 1)
         lay.addWidget(VK.note("Todo se puede cambiar después. «Lisa» es una base sin nada, para darle tú la forma en FORMS y en SCULPT.", "faint"))
+
+    def resizeEvent(self, e) -> None:
+        """Las tarjetas llenan la página: lo que sobra de alto se reparte entre el dibujo grande y las bases."""
+        super().resizeEvent(e)
+        h = min(190, max(76, (self.height() - 470) // 3))
+        for p in self.picks.values():
+            p.set_height(h)
 
     def start(self, kind: str, base: str) -> None:
         self.picks[kind].set("")

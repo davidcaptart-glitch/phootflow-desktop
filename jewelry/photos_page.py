@@ -33,6 +33,7 @@ class Shot(QAbstractButton):
     def __init__(self, color: str, text: str, height: int):
         super().__init__()
         self.color, self.pix, self.ok = color, None, False
+        self.done = None                                       # la medida a la que se ha hecho su imagen
         self.setText(text)
         self.setAccessibleName(text)
         self.setCheckable(True)
@@ -173,13 +174,14 @@ class PhotosPage(QStackedWidget):
         self.cache: dict = {}
         self.busy = ""
         self.live = QTimer(self, interval=0, timeout=self._draw_one)
+        self.fit = QTimer(self, singleShot=True, interval=120, timeout=self._fit)
         self.fine = QTimer(self, singleShot=True, interval=500, timeout=self._fine)
         # --- todas
         self.every, v = column(margins=(18, 14, 18, 12), spacing=10)
         h = QLabel("Todas a la vez")
         h.setObjectName("h1")
         v.addWidget(U.row(h, U.plain("Misma luz y mismo sitio: solo cambia la joya"), None, U.act("Ver una grande", lambda: self.show_big(self.v.ring))))
-        scroll = QScrollArea()
+        scroll = self.scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         self.hold = QWidget()
@@ -277,7 +279,7 @@ class PhotosPage(QStackedWidget):
         VK.clear_layout(self.grid)
         self.cells = []
         rows, cols = self.variants(), sum(m in self.metals for m, _t in METALS)
-        tall = 136 if len(rows) > cols else 220
+        wide, tall = self._cell(len(rows), cols)
         for i, r in enumerate(rows):
             b = Shot(self.v.color, P.title(r), tall)
             b.setChecked(P.signature(r) == P.signature(self.v.ring))
@@ -289,6 +291,26 @@ class PhotosPage(QStackedWidget):
         self.grid.setRowStretch(len(rows) // max(cols, 1) + 1, 1)
         self.live.start()
         self._grid_side(len(rows))
+
+    def _cell(self, n: int, cols: int) -> tuple[int, int]:
+        """El tamaño de cada foto: la rejilla llena la página y, si no caben, se desliza."""
+        port, lines = self.scroll.viewport(), max(1, -(-n // max(cols, 1)))
+        wide = max(60, (port.width() - 4 - 8 * (cols - 1)) // max(cols, 1))
+        return wide, max(136, min(round(wide * 1.35), (port.height() - 8 * lines) // lines))
+
+    def _fit(self) -> None:
+        """La ventana ha cambiado de tamaño: las fotos también, y se vuelven a hacer a su medida."""
+        if self.cells and self.currentWidget() is self.every:
+            _w, tall = self._cell(len(self.cells), sum(m in self.metals for m, _t in METALS))
+            if any(b.height() != tall for b, _r in self.cells):
+                for b, _r in self.cells:
+                    b.setFixedHeight(tall)
+                    b.done = None
+                self.live.start()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.fit.start()
 
     def _quick(self, ring: dict, kind: str, yaw: float, w: int, h: int) -> QPixmap | None:
         """La imagen del visor, guardada para no repetirla."""
@@ -311,8 +333,11 @@ class PhotosPage(QStackedWidget):
             return
         if self.currentWidget() is self.every:
             for b, r in self.cells:
-                if b.pix is None:
-                    b.set_pic(self._quick(r, self.kind, P.YAW, 440, 330) or QPixmap())
+                if b.done is None:
+                    k = max(1.0, 440 / max(b.width(), 1))      # nunca más pequeña que antes; y a pasos, para aprovechar las ya hechas
+                    w, h = (max(40, 40 * round(x * k / 40)) for x in (b.width(), b.height()))
+                    b.done = (w, h)
+                    b.set_pic(self._quick(r, self.kind, P.YAW, w, h) or QPixmap())
                     return
         else:
             for i, b in enumerate(self.turns):

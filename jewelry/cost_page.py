@@ -51,7 +51,7 @@ class Column(QFrame):
     """Un metal con todas sus cifras; se elige con un clic."""
     clicked = Signal()
 
-    def __init__(self, color: str, name: str, pic: str, on: bool, cells: list):
+    def __init__(self, color: str, name: str, pic: str, on: bool, cells: list, tall: int = 84, row: int = ROW):
         super().__init__()
         self.name = name
         self.setObjectName("jwCol")
@@ -65,8 +65,8 @@ class Column(QFrame):
         v.setSpacing(0)
         im = QLabel()
         im.setAlignment(Qt.AlignCenter)
-        im.setFixedHeight(84)
-        im.setPixmap(U.art(pic).scaled(80, 82, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        im.setFixedHeight(tall)
+        im.setPixmap(U.art(pic).scaled(tall - 4, tall - 2, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         v.addWidget(im)
         t = U.strong(name)
         t.setAlignment(Qt.AlignCenter)
@@ -74,7 +74,7 @@ class Column(QFrame):
         v.addWidget(t)
         self.cells = {}
         for key, cell in cells:
-            cell.setFixedHeight(ROW)
+            cell.setFixedHeight(row)
             v.addWidget(cell)
             self.cells[key] = cell
 
@@ -295,6 +295,19 @@ class CostPage(QStackedWidget):
         else:
             self.v.edit(lambda r: r.update(metal=m), "Cambiar el metal")
 
+    def _sizes(self) -> tuple[int, int]:
+        """El alto del dibujo y el de cada fila: la tabla crece con la ventana."""
+        n = len(self._rows())
+        row = min(60, max(ROW, (self.height() - 230) // n))
+        self._made = (min(200, max(84, self.height() - 130 - row * n)), row)
+        return self._made
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        was = getattr(self, "_made", None)
+        if was and self.v.ring is not None and self.currentWidget() is self.every and self.isVisible() and self._sizes() != was:
+            self._table()
+
     def refresh(self) -> None:
         self._table() if self.currentWidget() is self.every else self._money()
 
@@ -302,16 +315,17 @@ class CostPage(QStackedWidget):
         v, now = self.v, self.v.ring["metal"]
         VK.clear_layout(self.cols)
         names, n = column(margins=(0, 7, 0, 7), spacing=0)
-        n.addSpacing(110)
+        tall, row = self._sizes()
+        n.addSpacing(tall + 26)
         for k, t in self._rows():
             lab = U.strong(t) if k == "total" else U.plain(t)
-            lab.setFixedHeight(ROW)
+            lab.setFixedHeight(row)
             n.addWidget(lab)
         names.setFixedWidth(96)
         self.cols.addWidget(names)
         self.by = {}
         for m in self.metals():
-            c = self.by[m] = Column(v.color, SHORT[m], picture(m), m == now, self._cells(m))
+            c = self.by[m] = Column(v.color, SHORT[m], picture(m), m == now, self._cells(m), tall, row)
             c.setToolTip("Ver en qué se va el dinero" if m == now else f"Elegir {W.metal(m)}")
             c.clicked.connect(lambda m=m: self.choose(m))
             self.cols.addWidget(c, 1)

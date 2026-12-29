@@ -18,6 +18,7 @@ from . import checks as C
 from . import gems as G
 from . import hand as HD
 from . import pieces as PC
+from . import stage as S
 from . import stones as ST
 from . import ui_kit as U
 from .gems_side import about
@@ -144,7 +145,7 @@ class StonesPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        body, v = column(margins=(18, 14, 18, 12), spacing=8)
+        body, v = column(margins=(14, 8, 14, 10), spacing=8)
         h = QLabel("La piedra")
         h.setObjectName("h1")
         self.many = U.plain("")
@@ -153,18 +154,29 @@ class StonesPage(QWidget):
         self.which = QHBoxLayout()
         self.which.setSpacing(6)
         v.addLayout(self.which)
+        both, v2 = QHBoxLayout(), v                            # a la izquierda la joya, con su piedra puesta; a la derecha, lo que se elige
+        both.setSpacing(16)
+        v2.addLayout(both, 1)
+        self.hold = S.Bleed()
+        both.addWidget(self.hold, 4)
+        right, v = column(spacing=8)
+        both.addWidget(right, 6)
         v.addWidget(U.title("Forma"))
         self.shapes = U.Picks(c, [(k, t, "forma_" + k, "" if k in ("brilliant", "oval") else "aún sin engaste") for k, t in SHAPES], 5, height=136, spacing=10)
         self.shapes.picked.connect(self._shape)
         v.addWidget(self.shapes)
         v.addWidget(U.title("Cuál es"))
-        self.gems = U.Picks(c, [(g["id"], g["name"], "gema_" + g["id"]) for g in ST.gems()], 7, height=104, spacing=8)
+        self.gems = U.Picks(c, [(g["id"], g["name"], "gema_" + g["id"]) for g in ST.gems()], 5, height=104, spacing=8)
         self.gems.picked.connect(lambda k: self.edit(lambda g: g["stone"].update(gem=k), "Cambiar la piedra"))
         v.addWidget(self.gems)
         v.addStretch(1)
         lay.addWidget(body, 1)
         self.facts = U.Facts([("gem", "Piedra"), ("size", "Medida"), ("ct", "Quilates")])
-        lay.addWidget(self.facts)
+        self.facts.card()
+        low = QHBoxLayout()
+        low.setContentsMargins(14, 0, 14, 4)
+        low.addWidget(self.facts)
+        lay.addLayout(low)
         self.side, s = column(spacing=6)
         s.addWidget(U.title("De lado"))
         self.pic = SideView(c)
@@ -178,6 +190,16 @@ class StonesPage(QWidget):
         s.addWidget(self.down)
         self.say = Side()
         s.addWidget(self.say)
+
+    def take(self) -> None:
+        self.hold.put(self.v.stage)
+
+    def resizeEvent(self, e) -> None:
+        """Las piedras, tan grandes como quepan."""
+        super().resizeEvent(e)
+        h = (self.height() - 250) // 4
+        self.gems.set_height(min(200, max(76, h)))
+        self.shapes.set_height(min(210, max(101, h + 10)))
 
     def edit(self, fn, label: str, key: str | None = None) -> None:
         gid = self.v.gid

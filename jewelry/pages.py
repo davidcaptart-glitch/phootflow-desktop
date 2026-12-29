@@ -31,6 +31,7 @@ from . import quick_pieces as QP
 from . import rings as R
 from . import shop as SH
 from . import sizes as SZ
+from . import stage as S
 from . import stones as ST
 from . import ui_kit as U
 from . import versions as V
@@ -250,19 +251,68 @@ class StagePage(QWidget):
         self.bar.setContentsMargins(12, 8, 12, 8)
         self.bar.setSpacing(8)
         self.box.addWidget(self.tools)
-        self.hold, self.stage_box = column()
-        self.hold.setStyleSheet("")
+        self.hold = S.Bleed()
         self.box.addWidget(self.hold, 1)
+        self.foot: QWidget | None = None                       # lo de debajo del visor
+        self.groups: list = []                                 # con el marco nuevo, las herramientas y lo de debajo flotan sobre el visor
         self.pages.addWidget(self.main)
 
     def take(self) -> None:
-        st = self.v.stage
-        if self.stage_box.indexOf(st) < 0:
-            self.stage_box.addWidget(st)
-            st.show()
+        self.hold.put(self.v.stage)
 
     def stage_showing(self) -> bool:
         return self.pages.currentWidget() is self.main
+
+    def set_air(self, air: tuple | None) -> None:
+        """`air` = lo que el marco y el panel ocupan (izquierda, arriba, derecha, abajo): el visor llega a los bordes y lo demás flota dentro de lo libre.
+        None = todo en su sitio, una cosa debajo de otra."""
+        self.air = air
+        if air is None:
+            if self.groups:
+                self.box.insertWidget(0, self.tools)
+                self.box.addWidget(self.foot)
+                self._bare(False)
+                for g in self.groups:
+                    g.shade.deleteLater()
+                    g.deleteLater()
+                self.groups = []
+            self.hold.set_air(0, 0, 0, 0)
+            return
+        if not self.groups:
+            from shell_frame import Group
+            for w, name in ((self.tools, "Herramientas del visor"), (self.foot, "Los datos de la joya")):
+                g = Group(self.main, name)
+                g.square = True
+                g.setProperty("assistantAvoid", True)
+                h = QHBoxLayout(g)
+                h.setContentsMargins(0, 0, 0, 0)
+                h.addWidget(w)
+                self.groups.append(g)
+            self._bare(True)
+        self._lay()
+
+    def _bare(self, on: bool) -> None:
+        if isinstance(self.foot, U.Facts):
+            self.foot.bare(on)
+
+    def _lay(self) -> None:
+        if not self.groups:
+            return
+        l, t, r, b = self.air
+        room, (top, low) = self.main.width() - l - r, self.groups
+        heights = []
+        for g, least in ((top, 0), (low, 940 if isinstance(self.foot, U.Facts) else 0)):
+            g.layout().invalidate()
+            w, h = min(room, max(least, g.layout().sizeHint().width())), g.layout().sizeHint().height()
+            g.setGeometry(l + (room - w) // 2, t if g is top else self.main.height() - b - h, w, h)
+            heights.append(h)
+            g.show()
+            g.raise_()
+        self.hold.set_air(l, t + heights[0] + 6, r, b + heights[1] + 6)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._lay()
 
 
 class DesignPage(StagePage):
@@ -287,6 +337,7 @@ class DesignPage(StagePage):
         for b in (self.b_spin, self.b_fit, self.b_forms):
             self.bar.addWidget(b)
         self.facts = U.Facts([("size", "Talla"), ("weight", "Peso"), ("stone", "Piedra"), ("issues", "Avisos")])
+        self.foot = self.facts
         self.box.addWidget(self.facts)
         self._make_three()
         self._make_side()
@@ -755,10 +806,10 @@ class CheckPage(StagePage):
         self.key = QLabel(" &nbsp; ".join(f"<span style='color:{c}'>{s}</span> {t}" for c, s, t in ((T.DANGER, "■", "Así no sale"), (T.CROSS_WARN, "■", "Pregunta al taller"), (T.TEXT, "□", "Bien o sin comprobar"))))
         self.key.setObjectName("muted")
         self.key.setContentsMargins(14, 8, 14, 10)
+        self.foot = self.key
         self.box.addWidget(self.key)
         self.side = Side()
-        self.shop = ShopPage(view)
-        self.pages.addWidget(self.shop)
+        self.shop = ShopPage(view)                             # página propia del espacio («Mi taller» no es un apartado de Revisar)
         self.dial = None
         view.stage.marked.connect(self._marked)
 
@@ -767,8 +818,7 @@ class CheckPage(StagePage):
             self.go_to(self._marks[i])
 
     def show_shop(self, on: bool) -> None:
-        self.pages.setCurrentWidget(self.shop if on else self.main)
-        self.v.refresh()
+        self.v.show_shop(on)
 
     def go_to(self, code: str) -> None:
         self.at = code
@@ -783,10 +833,6 @@ class CheckPage(StagePage):
         if v.ring is None:
             return
         self.take()
-        if not self.stage_showing():
-            self.shop.refresh()
-            self.side.fill(*self.shop.aside())
-            return
         self.found = v.issues()
         live = v.live_issues()
         if self.at and self.at not in {i.code for i in self.found}:
@@ -894,7 +940,7 @@ class CheckPage(StagePage):
     def next(self) -> tuple:
         """El siguiente paso, fijo abajo a la derecha."""
         v = self.v
-        if self.at or not self.stage_showing():
+        if self.at:
             return "", None
         can = sum(F.fix(v.ring, i, v.limits()) is not None for i in v.live_issues())
         if not can:
@@ -1018,7 +1064,8 @@ class Fact:
 class ShopPage(QWidget):
     def __init__(self, view):
         super().__init__()
-        self.v, self.facts, self._sig = view, [], None
+        self.v, self.facts, self._sig, self.b_rest = view, [], None, None
+        self.side, self.open = Side(), False
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 12, 18, 8)
         v.setSpacing(8)
@@ -1036,16 +1083,64 @@ class ShopPage(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         self.hold = QWidget()
-        self.grid = QGridLayout(self.hold)
-        self.grid.setContentsMargins(0, 0, 10, 10)
-        self.grid.setHorizontalSpacing(12)
-        self.grid.setVerticalSpacing(5)
-        for c, k in enumerate((9, 5, 8, 7)):
-            self.grid.setColumnStretch(c, k)
+        self.box = QVBoxLayout(self.hold)
+        self.box.setContentsMargins(0, 0, 10, 10)
+        self.box.setSpacing(12)
         scroll.setWidget(self.hold)
         v.addWidget(scroll, 1)
 
+    def begin(self) -> None:
+        """Al entrar: arriba, lo que falta para esta joya. Mientras se escribe, las filas no cambian de sitio."""
+        self._sig, self.open = None, False
+
+    def next(self) -> tuple:
+        return "", None
+
+    def _card(self, title: str, note: str, xs: list) -> QFrame:
+        """Un grupo de datos con su título. `xs` = [(grupo de `words.rows`, dato)]"""
+        f = QFrame()
+        f.setObjectName("jwKind")
+        f.setStyleSheet(f"QFrame#jwKind {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 12px; }}")
+        v = QVBoxLayout(f)
+        v.setContentsMargins(16, 12, 16, 14)
+        v.setSpacing(6)
+        head = U.row(U.strong(title, 15), U.plain(note), None)
+        v.addWidget(head)
+        body = QWidget()
+        g = QGridLayout(body)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(5)
+        for c, (t, k) in enumerate((("Dato", 9), ("Valor", 5), ("Quién lo dio", 8), ("Estado", 7))):
+            g.setColumnStretch(c, k)
+            g.addWidget(U.title(t), 0, c)
+        r, last = 1, xs[0][0] if title == xs[0][0] else ""
+        for group, x in xs:
+            if group != last:
+                lab = U.title(group)
+                lab.setContentsMargins(0, 8, 0, 0)
+                g.addWidget(lab, r, 0, 1, 4)
+                r, last = r + 1, group
+            self.facts.append(Fact(self, x, g, r))
+            r += 1
+        v.addWidget(body)
+        self.box.addWidget(f)
+        return f
+
+    def _unfold(self) -> None:
+        self.open = not self.open
+        self._show_rest()
+
+    def _show_rest(self) -> None:
+        if self.b_rest is not None:
+            self.rest.setVisible(self.open)
+            self.b_rest.setText(("Ocultar" if self.open else "Ver") + f" los otros {self.n_rest} datos" if self.n_rest > 1 else ("Ocultar" if self.open else "Ver") + " el otro dato")
+
     def refresh(self) -> None:
+        self._refill()
+        self.side.fill(*self.aside())
+
+    def _refill(self) -> None:
         shop = self.v.shop
         if not self.name.hasFocus():
             self.name.setText(shop["name"] if self.v.has_shop() else "")
@@ -1056,20 +1151,24 @@ class ShopPage(QWidget):
                 f.refresh()
             return
         self._sig = sig
-        VK.clear_layout(self.grid)
-        self.facts = []
-        for c, t in enumerate(("Dato", "Valor", "Quién lo dio", "Estado")):
-            self.grid.addWidget(U.title(t), 0, c)
-        r = 1
-        for g, xs in groups:
-            lab = U.title(g)
-            lab.setContentsMargins(0, 8, 0, 0)
-            self.grid.addWidget(lab, r, 0, 1, 4)
-            r += 1
-            for x in xs:
-                self.facts.append(Fact(self, x, self.grid, r))
-                r += 1
-        self.grid.setRowStretch(r, 1)
+        VK.clear_layout(self.box)
+        self.facts, self.b_rest = [], None
+        every = [(g, x) for g, xs in groups for x in xs]
+        need = {(x["key"], x["metal"]) for x in W.needed(self.v.ring, shop)}
+        lack = [t for t in every if (t[1]["key"], t[1]["metal"]) in need]
+        have = [t for t in every if SH.fact(shop, t[1]["key"], t[1]["metal"])]
+        rest = [t for t in every if t not in lack and t not in have]
+        if lack:
+            self._card("Falta para esta joya", "Pregúntaselo a tu taller y escríbelo aquí", lack)
+        if have:
+            self._card("Lo que ya sabes de tu taller", "", have)
+        if rest:
+            self.n_rest = len(rest)
+            self.b_rest = U.act("", self._unfold)
+            self.box.addWidget(U.row(self.b_rest, U.plain("Precios y límites que esta joya no necesita"), None))
+            self.rest = self._card("Para otras joyas y para el coste", "", rest)
+            self._show_rest()
+        self.box.addStretch(1)
 
     def aside(self) -> list[QWidget]:
         v, shop, ring = self.v, self.v.shop, self.v.ring

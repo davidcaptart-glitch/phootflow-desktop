@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import theme as T
 from render3d import gizmo as GZ
@@ -25,6 +26,49 @@ MARK = 13
 EXPOSURE = -0.85                   # la vista en vivo no tiene las sombras suaves de la foto: sin bajarla, el oro sale pálido
 
 
+def ground(sc: dict) -> dict:
+    """El fondo del visor es el de la ventana: oscuro de noche y un gris claro de día, liso y sin orilla que se note (D-534). Las fotos llevan el suyo."""
+    sc["env"]["bg"] = T.BG
+    return sc
+
+
+class Bleed(QWidget):
+    """El hueco del visor. Con algo flotando encima (`set_air`), el visor llega a los bordes y la joya queda en el centro de lo que se ve."""
+
+    def __init__(self, low: int = 240):
+        super().__init__()
+        self.stage, self.air = None, (0, 0, 0, 0)
+        self.setMinimumSize(200, low)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def put(self, stage: "Stage") -> None:
+        if stage.parentWidget() is not self:
+            stage.setParent(self)
+        self.stage = stage
+        self._lay()
+        stage.show()
+        stage.lower()
+
+    def set_air(self, left: int, top: int, right: int, bottom: int) -> None:
+        if (left, top, right, bottom) != self.air:
+            self.air = (left, top, right, bottom)
+            self._lay()
+
+    def _lay(self) -> None:
+        st = self.stage
+        if st is None or st.parentWidget() is not self or self.width() < 2:
+            return
+        (l, t, r, b), w, h = self.air, self.width(), self.height()
+        half = lambda a, z, n: max((a + n - z) / 2, n - (a + n - z) / 2)  # noqa: E731 — del centro libre al borde más lejano
+        cx, cy, hw, hh = (l + w - r) / 2, (t + h - b) / 2, half(l, r, w), half(t, b, h)
+        st.free = (max(80, w - l - r), max(80, h - t - b))
+        st.setGeometry(round(cx - hw), round(cy - hh), round(2 * hw), round(2 * hh))
+        st.fit()
+
+    def resizeEvent(self, _e) -> None:
+        self._lay()
+
+
 class Stage(SceneViewer):
     marked = Signal(int)
 
@@ -34,13 +78,14 @@ class Stage(SceneViewer):
         self.r.opts.update(grid=False, edges=False, select="", exposure=EXPOSURE)
         self.marks: list[tuple] = []
         self.caption = ""
+        self.free: tuple | None = None                         # (ancho, alto) de lo que se ve, si hay algo encima (`Bleed`)
         self._first = True
         self._spin = QTimer(self, interval=33, timeout=self._turn)
         self.setAccessibleName("El anillo en 3D: arrastra para girarlo y usa la rueda para acercarte")
 
     # ------------------------------------------------------------------ escena
     def show_ring(self, sc: dict, refit: bool = False) -> None:
-        self.set_scene(sc, refit=False)
+        self.set_scene(ground(sc), refit=False)
         if refit or self._first:
             self._first = False
             self.home()
@@ -62,6 +107,10 @@ class Stage(SceneViewer):
 
     def _fit_views(self, only=None) -> None:
         super()._fit_views(only)
+        if self.free and self.width() > 1:
+            w, h = self.free
+            self.cam.fit(self.bbox(), w / h)
+            self.cam.dist *= self.height() / h
         self.cam.dist *= 0.92
 
     def go_to(self, point) -> None:
@@ -161,7 +210,8 @@ class Stage(SceneViewer):
             f.setBold(False)
             f.setPixelSize(12)
             p.setFont(f)
-            r = QRectF(12, self.height() - 36, p.fontMetrics().horizontalAdvance(self.caption) + 18, 24)
+            w, h = self.free or (self.width(), self.height())
+            r = QRectF((self.width() - w) / 2 + 12, (self.height() + h) / 2 - 36, p.fontMetrics().horizontalAdvance(self.caption) + 18, 24)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T.CHROME))
             p.drawRoundedRect(r, 6, 6)
