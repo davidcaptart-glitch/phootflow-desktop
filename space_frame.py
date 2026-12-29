@@ -16,7 +16,7 @@ tr = SL.tr
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
 
-SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d"}       # sin segunda barra
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d", "live"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:

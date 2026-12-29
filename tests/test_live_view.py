@@ -147,6 +147,42 @@ class Start(Base):
         self.assertTrue(w.s.photos[kept].fav and w.s.photos[kept].reviewed)
         self.assertEqual(w.now.fresh, set())                                # lo de antes no es «NUEVA»
 
+    def test_the_name_on_top_is_the_event_and_is_changed_right_there(self):
+        import shell_rename as SRN
+        self.assertIsNone(self.v.doc)                                       # sin evento, arriba va el nombre del espacio
+        self.assertFalse(self.v.title.isEnabled())
+        self.begin()
+        SRN.field(self.v.title, "Laura y Pablo")
+        self.assertEqual((self.v.doc["name"], self.v.name.text(), EV.recent(self.cfg)[0]["name"]), ("Laura y Pablo",) * 3)
+        SRN.field(self.v.title, "  ")                                       # vacío: se queda el de antes
+        self.assertEqual((self.v.title.text(), self.v.doc["name"]), ("Laura y Pablo",) * 2)
+
+    def test_inside_the_frame_the_photo_reaches_the_edges_and_the_buttons_stay_clear(self):
+        now = self.begin()
+        self.v.set_air((100, 60, 10, 90))
+        m = self.v.frame.pages.contentsMargins()
+        self.assertEqual((m.left(), m.top(), m.right(), m.bottom()), (0, 0, 0, 0))
+        QApplication.processEvents()
+        at = now.b_pause.mapTo(now, now.b_pause.rect().topLeft())
+        self.assertGreaterEqual(at.y(), 60)
+        self.assertLessEqual(now.list.mapTo(now, now.list.rect().bottomLeft()).y(), now.height() - 90)
+        self.assertGreaterEqual(now.photo.mapTo(now, now.photo.rect().topLeft()).x(), 100)
+        self.v.frame.go("wall")
+        self.assertEqual(self.v.frame.pages.contentsMargins().left(), 100)
+        self.v.set_air(None)
+        self.assertEqual(self.v.frame.pages.contentsMargins().left(), 0)
+
+    def test_the_events_menu_starts_one_or_goes_on_with_another(self):
+        self.begin()
+        self.v.stop_event()
+        self.v._fill_events()
+        acts = [a for a in self.v.events_menu.actions() if not a.isSeparator()]
+        self.assertEqual(len(acts), 2)
+        acts[1].trigger()
+        self.assertIsNotNone(self.v.s)
+        self.v._fill_events()                                               # el que ya está abierto no se ofrece
+        self.assertEqual(len([a for a in self.v.events_menu.actions() if not a.isSeparator()]), 1)
+
     def test_the_same_event_in_two_windows_is_told_and_nothing_breaks(self):
         self.begin()
         w = self.view()

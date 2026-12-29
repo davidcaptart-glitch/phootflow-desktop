@@ -71,12 +71,9 @@ class ReviewPage(NowPage):
         v.setSpacing(0)
         self.band = AlertBand()
         self.band.action.connect(self._alert_action)
-        v.addWidget(self.band)
         top = QFrame()
         top.setObjectName("topbar")
-        top.setFixedHeight(60)
         h = QHBoxLayout(top)
-        h.setContentsMargins(18, 0, 14, 0)
         h.setSpacing(12)
         name = QLabel(tr("Revisar"))
         name.setObjectName("h1")
@@ -101,9 +98,9 @@ class ReviewPage(NowPage):
         self.b_filter.clicked.connect(lambda: self.set_filter(ALL if self.filter else FRESH))
         self.b_close.clicked.connect(self.close_event)
         v.addWidget(top)
+        v.addWidget(self.band)
 
         mid = QVBoxLayout()
-        mid.setContentsMargins(16, 14, 16, 10)
         mid.setSpacing(12)
         self.photo = SwipePhoto()
         self.photo.swiped.connect(lambda way: self.decide(keep=way > 0))
@@ -140,7 +137,7 @@ class ReviewPage(NowPage):
             row.addWidget(b, 4)
         row.addStretch(1)
         mid.addLayout(row)
-        tip = QLabel(tr("Teclado: P conservar, X descartar, F favorita, R retocar; ← → solo pasan de foto  ·  "
+        tip = self.tip = QLabel(tr("Teclado: P conservar, X descartar, F favorita, R retocar; ← → solo pasan de foto  ·  "
                         "Con el dedo: desliza → conservar, ← descartar"))
         tip.setObjectName("meta")
         tip.setAlignment(Qt.AlignCenter)
@@ -151,9 +148,7 @@ class ReviewPage(NowPage):
         strip = QFrame()
         strip.setObjectName("filmstrip")
         strip.setProperty(AVOID, True)
-        strip.setFixedHeight(100)
         sh = QHBoxLayout(strip)
-        sh.setContentsMargins(14, 0, 14, 0)
         self.model = ArrivalModel()
         self.list = QListView()
         self.list.setModel(self.model)
@@ -170,6 +165,7 @@ class ReviewPage(NowPage):
         self.list.clicked.connect(lambda i: self.show_key(i.data(KEY)["key"]))
         sh.addWidget(self.list, 1)
         v.addWidget(strip)
+        self._edges(top, 60, (18, 14), mid, (16, 14, 16, 10), strip, 92, (14, 14))
         self.b_last = QPushButton(self)                         # de «En directo»: aquí no se sigue a la última
         self.b_last.hide()
 

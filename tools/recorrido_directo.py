@@ -238,7 +238,8 @@ class Walk(R.Walk):
         self.key = "ws:live"
         self.d = Directo(sh, tmp, 900)
         self.v = self.d.v
-        self.v.doc = {"id": None}                              # lo que mira el recorrido común: aquí no hay documento
+        was = type(self.v).doc                                 # el recorrido común mira el `id` del documento: aquí solo hay nombre
+        type(self.v).doc = property(lambda v: {**(was.fget(v) or {}), "id": None})
         self.done_all, self.found, self.pid, self.base = {}, [], None, None
         self.space = "directo"                                  # cada momento deja el evento como toca: que el recorrido común no lo reabra
         try:

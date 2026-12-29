@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool, Signal
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRect, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QListView, QProgressBar, QPushButton, QScrollArea,
                                QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
@@ -72,22 +72,58 @@ class _Render(QRunnable):
             pass
 
 
-class Line(QFrame):
-    """Una línea del resumen: qué pasaría, por qué, y un botón para verlo."""
+class Pics(QWidget):
+    """Las fotos de las que habla una línea: las que quepan, y cuántas más hay."""
+    H, W = 132, 176
 
-    def __init__(self, icon: str, color: str, title: str, text: str, button: str = "", fn=None):
+    def __init__(self, pics: list, total: int):
+        super().__init__()
+        self.pics, self.total = pics, total
+        self.setFixedHeight(self.H)
+        self.setAccessibleName(count(total, "foto", "fotos"))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        n = min(len(self.pics), max(1, (self.width() + 8) // (self.W + 8)))
+        for i, pm in enumerate(self.pics[:n]):
+            box = QRectF(i * (self.W + 8), 0, self.W, self.H)
+            path = QPainterPath()
+            path.addRoundedRect(box, 8, 8)
+            p.setClipPath(path)
+            s = QSize(pm.size()).scaled(box.size().toSize(), Qt.KeepAspectRatioByExpanding)
+            p.drawPixmap(QRect(round(box.center().x() - s.width() / 2), round((box.height() - s.height()) * .2), s.width(), s.height()), pm)
+            if i == n - 1 and self.total > n:
+                veil = QColor(T.INK)
+                veil.setAlphaF(.6)
+                p.fillRect(box, veil)
+                p.setPen(QColor(T.WHITE))
+                p.setFont(font(self, 20, True))
+                p.drawText(box, Qt.AlignCenter, f"+{self.total - n + 1}")
+        p.end()
+
+
+class Line(QFrame):
+    """Una línea del resumen: qué pasaría, por qué, sus fotos y un botón para verlo."""
+
+    def __init__(self, icon: str, color: str, title: str, text: str, button: str = "", fn=None, pics: list = (), total: int = 0):
         super().__init__()
         self.setObjectName("wsCard")
-        h = QHBoxLayout(self)
-        h.setContentsMargins(14, 10, 12, 10)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(18, 16, 16, 16)
+        box.setSpacing(14)
+        h = QHBoxLayout()
         h.setSpacing(12)
+        box.addLayout(h)
+        if pics:
+            box.addWidget(Pics(list(pics), total))
         pic = QLabel()
         pic.setPixmap(I.pixmap(icon, 22, color))
         h.addWidget(pic, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(3)
         self.title = QLabel(title)
-        self.title.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600;")
+        self.title.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600; font-size: 12pt;")
         self.title.setWordWrap(True)
         self.text = VK.note(text, "muted")
         col.addWidget(self.title)
@@ -232,6 +268,7 @@ class ClosePage(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setAlignment(Qt.AlignCenter)
+        self._wait = v
         v.setSpacing(14)
         self.wait_text = QLabel("")
         self.wait_text.setObjectName("h1")
@@ -252,7 +289,7 @@ class ClosePage(QWidget):
     def _summary_page(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(26, 20, 26, 12)
+        self._sum = v
         v.setSpacing(14)
         stay = VK.button(tr("Seguir en directo"), "ghost", "back")
         stay.clicked.connect(self.stay)
@@ -282,8 +319,12 @@ class ClosePage(QWidget):
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
         inner = QWidget()
-        row = QHBoxLayout(inner)
-        row.setContentsMargins(0, 0, 0, 0)
+        mid = QVBoxLayout(inner)                                # con poco que decir, centrado en alto
+        mid.setContentsMargins(0, 0, 0, 0)
+        mid.addStretch(1)
+        row = QHBoxLayout()
+        mid.addLayout(row)
+        mid.addStretch(1)
         row.setSpacing(16)
         self.lines = QVBoxLayout()
         self.lines.setSpacing(8)
@@ -329,7 +370,6 @@ class ClosePage(QWidget):
     def _one_page(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(0, 20, 0, 0)
         v.setSpacing(14)
         back = VK.button(tr("Volver al resumen"), "ghost", "back")
         back.clicked.connect(self.show_summary)
@@ -337,15 +377,12 @@ class ClosePage(QWidget):
         self.b_apply.clicked.connect(self.accept)
         head = self._head(tr("Cerrar el evento · foto a foto"),
                           tr("Lo que cambia en cada una. Lo decidido a mano aparece con candado."), [back, self.b_apply])
-        head.setContentsMargins(26, 0, 26, 0)
         v.addLayout(head)
         row = QHBoxLayout()
         row.setSpacing(0)
         left = QFrame()
         left.setObjectName("filmstrip")
-        left.setFixedWidth(330)
         c = QVBoxLayout(left)
-        c.setContentsMargins(12, 12, 6, 8)
         chips = QHBoxLayout()
         chips.setSpacing(6)
         self.chips: dict[str, QPushButton] = {}
@@ -379,7 +416,6 @@ class ClosePage(QWidget):
         c.addWidget(self.list, 1)
         row.addWidget(left)
         right = QVBoxLayout()
-        right.setContentsMargins(18, 16, 18, 16)
         right.setSpacing(12)
         two = QHBoxLayout()
         two.setSpacing(12)
@@ -410,7 +446,21 @@ class ClosePage(QWidget):
         right.addLayout(pick)
         row.addLayout(right, 1)
         v.addLayout(row, 1)
+        self._one = v, head, left, right
+        self.set_air(None)
         return w
+
+    def set_air(self, m) -> None:
+        """Lo que tapa el marco por cada lado: la lista llega a los bordes y lo que se usa se aparta."""
+        l, t, r, b = m or (0, 0, 0, 0)
+        self._wait.setContentsMargins(l, t, r, b)
+        self._sum.setContentsMargins(26 + l, 20 + t, 26 + r, 12 + b)
+        v, head, left, right = self._one
+        v.setContentsMargins(0, 16 + t, 0, 0)
+        head.setContentsMargins(26 + l, 0, 26 + r, 0)
+        left.setFixedWidth(330 + l)
+        left.layout().setContentsMargins(12 + l, 12, 6, 8 + b)
+        right.setContentsMargins(18, 0, 18 + r, 12 + b)
 
     # ------------------------------------------------------------------ el resumen
     def bind(self, session) -> None:
@@ -508,8 +558,13 @@ class ClosePage(QWidget):
         p, c = self.plan, self.plan.counts()
         VK.clear_layout(self.lines)
 
-        def line(*a):
-            self.lines.addWidget(Line(*a))
+        rows = self.s.listing()
+
+        def line(*a, of: list = ()):
+            pics = [x for x in (self.thumb(r) for r in of[:12]) if x is not None]
+            self.lines.addWidget(Line(*a, pics=pics, total=len(of)))
+        new = [r for r in rows if not r["reviewed"] and r["state"] not in (L.LATE, L.LEFT, L.ASIDE, L.FAILED)]
+        out = {os.path.basename(ph.path) for ph in p.photos if ph.keep and not ph.error}
         look = tr("Aspecto: «Igualada con toda la sesión» (o foto a foto, «Como se vio en directo»).")
         if c["changes"]:
             look += " " + (tr("1 se verá algo distinta de como la viste.") if c["changes"] == 1 else
@@ -520,15 +575,15 @@ class ClosePage(QWidget):
         line("image", LIVE, tr("Revelar {n} a tamaño completo").format(n=count(c["deliver"], "foto", "fotos")),
              tr("Las del directo eran provisionales y pequeñas: nunca van en la entrega.") + " " + look + " " +
              tr("Tarda un rato: puedes pararlo, cerrar PhootFlow y seguir otro día."), tr("Ver foto a foto"),
-             lambda: self.open_each(CHANGE if c["changes"] else EVERY))
+             lambda: self.open_each(CHANGE if c["changes"] else EVERY), of=[r for r in rows if r["key"] in out])
         if c["unseen"]:
             line("eye", T.TEXT, tr("{a} y {b} que no has mirado se entregan").format(
                 a=count(c["deliver"] - c["unseen"], "conservada", "conservadas"), b=c["unseen"]),
-                tr("Se entregan igual, salvo que las descartes."), tr("Verlas ahora"), lambda: self.review.emit(TODO))
+                tr("Se entregan igual, salvo que las descartes."), tr("Verlas ahora"), lambda: self.review.emit(TODO), of=new)
         if c["proposed"]:
             line("warn", T.CROSS_WARN, count(c["proposed"], "propuesta de descartar sin decidir", "propuestas de descartar sin decidir"),
                  tr("Se quedan como propuestas y se entregan. Puedes verlas ahora o después en Events."), tr("Verlas ahora"),
-                 lambda: self.review.emit(PROPOSED))
+                 lambda: self.review.emit(PROPOSED), of=[r for r in new if r["proposal"]])
         bad = p.damaged + p.unreadable
         if bad:
             names = ", ".join(bad[:4]) + (tr(" y {n} más").format(n=len(bad) - 4) if len(bad) > 4 else "")
@@ -549,7 +604,6 @@ class ClosePage(QWidget):
                  tr("Han cambiado desde el cierre anterior. La nueva sustituye a la de antes en «Editadas»."))
         if self.s.faces.on:
             line("lock", T.TEXT, tr("Se borrarán los datos de caras de este evento"), tr("Lo que haya en «Personas» de Events no cambia."))
-        rows = self.s.listing()
         self.safe.setText(tr("{d}, {k}, {f} y {r} a mano o en Studio. El candado protege tu decisión y tus ajustes: todas se "
                              "entregan a tamaño completo, las retocadas con tu retoque.").format(
             d=count(c["discarded"], "descartada", "descartadas"), k=count(c["deliver"] - c["unseen"], "conservada", "conservadas"),

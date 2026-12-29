@@ -261,11 +261,8 @@ class NowPage(QWidget):
         v.setSpacing(0)
         self.band = AlertBand()
         self.band.action.connect(self._alert_action)
-        v.addWidget(self.band)
-
         top = QFrame()
         top.setObjectName("topbar")
-        top.setFixedHeight(64)
         h = QHBoxLayout(top)
         h.setContentsMargins(4, 0, 14, 0)
         h.setSpacing(0)
@@ -286,9 +283,9 @@ class NowPage(QWidget):
         h.addSpacing(8)
         h.addWidget(self.b_pause)
         v.addWidget(top)
+        v.addWidget(self.band)
 
         mid = QHBoxLayout()
-        mid.setContentsMargins(18, 16, 18, 10)
         mid.setSpacing(16)
         self.photo = PhotoView()
         mid.addWidget(self.photo, 1)
@@ -351,9 +348,7 @@ class NowPage(QWidget):
         strip = QFrame()
         strip.setObjectName("filmstrip")
         strip.setProperty(AVOID, True)                          # la mascota no tapa las que llegan
-        strip.setFixedHeight(112)
         sh = QHBoxLayout(strip)
-        sh.setContentsMargins(18, 0, 10, 0)
         sh.setSpacing(8)
         cap = QLabel(tr("Llegando"))
         cap.setObjectName("meta")
@@ -375,6 +370,25 @@ class NowPage(QWidget):
         self.list.clicked.connect(lambda i: self.show_key(i.data(KEY)["key"]))
         sh.addWidget(self.list, 1)
         v.addWidget(strip)
+        self._edges(top, 64, (4, 14), mid, (18, 16, 18, 10), strip, 96, (18, 10))
+
+    # ------------------------------------------------------------------ hasta los bordes
+    def _edges(self, *parts) -> None:
+        self._parts = parts
+        self.set_air(None)
+
+    def set_air(self, m) -> None:
+        """Lo que tapa el marco por cada lado (izquierda, arriba, derecha, abajo): los fondos llegan a los bordes y lo que se usa se aparta."""
+        l, t, r, b = m or (0, 0, 0, 0)
+        top, high, sides, mid, room, strip, tall, ends = self._parts
+        top.setFixedHeight(high + t)
+        top.layout().setContentsMargins(sides[0] + l, t, sides[1] + r, 0)
+        self.band.layout().setContentsMargins(16 + l, 4, 12 + r, 4)
+        mid.setContentsMargins(room[0] + l, room[1], room[2] + r, room[3])
+        strip.setFixedHeight(tall + b)
+        strip.layout().setContentsMargins(ends[0] + l, 0, ends[1] + r, b)
+        self._fit()
+        QTimer.singleShot(150, self, self._show_photo)
 
     # ------------------------------------------------------------------ sesión
     def bind(self, session) -> None:
@@ -579,13 +593,18 @@ class NowPage(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if hasattr(self, "tall"):                               # «Revisar» tiene los suyos en fila
-            low = self.height() < LOW
+        self._fit()
+        QTimer.singleShot(150, self, self._show_photo)
+
+    def _fit(self) -> None:
+        low = self.height() - self._parts[0].height() - self._parts[5].height() < LOW - 176      # sin la barra de arriba ni la tira
+        if hasattr(self, "tall"):
             for b, h in self.tall:
                 b.setFixedHeight(44 if low else h)
             self.col.setSpacing(6 if low else 10)
             self.state_grid.setContentsMargins(12, 10, 52 if low else 12, 10)      # sin sitio debajo, la mascota se queda a su derecha
-        QTimer.singleShot(150, self, self._show_photo)
+        else:                                                   # «Revisar»: las teclas ya van en cada botón; el alto, para la foto
+            self.tip.setVisible(not low)
 
     def showEvent(self, e):
         super().showEvent(e)

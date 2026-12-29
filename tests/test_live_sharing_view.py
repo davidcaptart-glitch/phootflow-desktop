@@ -302,6 +302,7 @@ class Wrong(Base):
         self.assertIn("Google frena las descargas", texts(self.p))
         self.press("Copiar un texto para avisarles")
         self.assertEqual(QApplication.clipboard().text(), SV.TELL_THEM)
+        self.assertIsNotNone(self.p._alert_button("Copiado"))                # y se ve que se ha copiado
 
     def test_pause(self):
         self.keep()
@@ -444,6 +445,9 @@ class Wifi(Base):
         self.p._info = mock.Mock()
         self.press("Cómo se hace")
         self.assertIn("propio router", self.p._info.call_args[0][1])
+        self.press("Probar otra vez")                           # nada ha cambiado: lo dice, y se puede volver a pulsar
+        self.until(lambda: self.p._alert_button("Sigue igual") is not None)
+        self.until(lambda: self.p._alert_button("Probar otra vez") is not None)
         self.net["wall"], self.net["public"] = "no", True
         self.press("Probar otra vez")
         self.until(lambda: "Windows lo está bloqueando" in texts(self.p))

@@ -17,7 +17,7 @@ import time
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QListView, QScrollArea, QVBoxLayout, QWidget)
+                               QListView, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 import event_presets as EP
 import event_presets_ui as PU
@@ -546,6 +546,7 @@ class SharePage(Bits, VK.Page):
         self._sig.clear()
         self.model.set_rows([])
         self.slow = self.noreach = False
+        self._trying = ""
         self.timer.start() if session else self.timer.stop()
         if session is not None:
             self.way = WIFI if wifi is not None and wifi.is_open() and not cloud.is_open() else CLOUD
@@ -701,11 +702,11 @@ class SharePage(Bits, VK.Page):
                 if net.get("wall") == "no" or (self.noreach and net.get("wall") == "ask"):
                     rows.append(("no", tr("Windows lo está bloqueando"), tr("Hay que dar permiso a PhootFlow en las redes {k}. Lo pide Windows, y lo aceptas tú.").format(
                         k=tr("públicas: así tiene puesta Windows esta red") if net.get("public") else tr("privadas")),
-                        ((tr("Abrir el permiso de Windows"), self._wall_settings), (tr("Ya está"), self._ask_net))))
+                        ((tr("Abrir el permiso de Windows"), self._wall_settings), (tr("Ya está"), lambda: self._try_net(tr("Ya está"))))))
                 elif self.noreach:
                     rows.append(("warn", tr("La wifi del local no deja llegar a este PC"), tr("Algunas separan los móviles entre sí. Usa tu propio router o pide la red del local sin esa "
                                                                                              "separación. Comprueba antes que el móvil está en la misma wifi que este PC."),
-                                 ((tr("Probar otra vez"), self._ask_net), (tr("Cómo se hace"), lambda: self._info(tr("La wifi del local"), tr(ROUTER))))))
+                                 ((tr("Probar otra vez"), lambda: self._try_net(tr("Probar otra vez"))), (tr("Cómo se hace"), lambda: self._info(tr("La wifi del local"), tr(ROUTER))))))
                 elif not st["ever"] and self.view == "open":
                     rows.append(("plain", tr("Pruébalo ahora con tu móvil"), tr("Aún no ha entrado ninguno. Lee los dos códigos antes de que lleguen los invitados."),
                                  ((tr("No me abre"), self._no_reach),)))
@@ -1110,6 +1111,27 @@ class SharePage(Bits, VK.Page):
     def _ask_net(self) -> None:
         self._run(("net", self.f), self.look_net)
 
+    def _alert_button(self, text: str) -> QPushButton | None:
+        notes = [self.alerts.itemAt(i).widget() for i in range(self.alerts.count())]
+        return next((b for n in notes if n is not None for b in n.findChildren(QPushButton) if b.text() == text), None)
+
+    def _try_net(self, text: str) -> None:
+        """Volver a mirar la red desde un aviso: se dice que se está mirando y, si no ha cambiado nada, también."""
+        b = self._alert_button(text)
+        if b is not None:
+            b.setText(tr("Comprobando…"))
+            b.setEnabled(False)
+            self._trying = text
+        self._ask_net()
+
+    def _tried(self) -> None:
+        text, self._trying = self._trying, ""
+        b = self._alert_button(tr("Comprobando…")) if text else None
+        if b is not None:                                       # el aviso es el mismo: sigue sin abrir
+            b.setText(tr("Sigue igual"))
+            b.setEnabled(True)
+            QTimer.singleShot(2500, b, lambda: b.setText(text))
+
     def _wifi_settings(self) -> None:
         self._open_url("ms-settings:network-wifi")
 
@@ -1131,7 +1153,7 @@ class SharePage(Bits, VK.Page):
         self.verticalScrollBar().setValue(0)
 
     def _tell_them(self) -> None:
-        self._copy(tr(TELL_THEM), self.sender())
+        self._copy(tr(TELL_THEM), self._alert_button(tr("Copiar un texto para avisarles")))
 
     def _copy(self, text: str, b) -> None:
         QApplication.clipboard().setText(text)
@@ -1217,6 +1239,8 @@ class SharePage(Bits, VK.Page):
         elif kind == "space" and c is self.c:
             self.space, self.space_why = got, code
         self.refresh()
+        if kind == "net":
+            self._tried()
 
     # ------------------------------------------------------------------ miniaturas
     def thumb(self, r: dict) -> QPixmap | None:
