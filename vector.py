@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QCheckBox, QCombo
 
 import icons as I
 from save_timer import SaveTimer
+import shell_buttons as SB
 import theme as T
 import ui as UI
 import vector_canvas as VC
@@ -58,7 +59,7 @@ I._P.update({
                     '<path d="M10 8h4v8h-4z" fill="COLOR"/>',
     "pf_exclude": '<path d="M3 3h11v5h-4v8H3z" fill="COLOR"/><path d="M14 16v-8h7v13H10v-5z" fill="COLOR"/>'
                   '<rect x="10" y="8" width="4" height="8"/>',
-    "compound": '<circle cx="12" cy="12" r="9" fill="COLOR"/><circle cx="12" cy="12" r="4" fill="#05070F"/>',
+    "compound": '<path fill-rule="evenodd" fill="COLOR" d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0z"/>',
     "release": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
     "align_txt_l": '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
     "align_txt_c": '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
@@ -500,7 +501,7 @@ class VectorView(QWidget):
         h.addWidget(self.zoom_box)
         b_exp = QPushButton("  Exportar")
         b_exp.setObjectName("primary")
-        b_exp.setIcon(I.icon("export", 16, "#ffffff"))
+        b_exp.setIcon(I.icon("export", 16, T.WHITE))
         b_exp.setToolTip("PNG o SVG (Ctrl+E); por lotes, en el modo Exportar")
         b_exp.clicked.connect(self.export_dialog)
         h.addWidget(b_exp)
@@ -1939,7 +1940,7 @@ class VectorView(QWidget):
             self._refresh_panels()
             self.swatch_panel.set_doc(self.doc)
             self.nav_panel.doc_changed()
-            if self.persona == "export":
+            if self.persona == "export" or self.export_panel.isVisible():
                 self.export_panel.set_doc(self.doc)
             if self.name_edit.text() != self.doc.get("name", "") and not self.name_edit.hasFocus():
                 self.name_edit.setText(self.doc.get("name", ""))
@@ -2327,14 +2328,14 @@ class VectorView(QWidget):
             it = QTreeWidgetItem([n.get("name") or VM.TYPE_NAMES.get(n["type"], ""), "", ""])
             it.setData(0, Qt.UserRole, n["id"])
             it.setFlags(it.flags() | Qt.ItemIsEditable)
-            on = getattr(self, "vx_tone", "") or None                     # en el marco nuevo, una capa desplegada no va en magenta
+            on = SB.tone_of(getattr(self, "vx_tone", "") or T.ACCENT_HOVER)                     # en el marco nuevo, una capa desplegada no va en magenta
             it.setIcon(0, I.icon("layers" if n.get("layer") else {"group": "group", "rect": "rect",
                                                                     "ellipse": "ellipse", "polygon": "polygon",
                                                                     "line": "line", "path": "pen",
                                                                     "image": "image", "text": "text"}.get(n["type"], "info"), 14, on=on))
             it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14, on=on))
             it.setIcon(2, I.icon("lock" if n.get("locked") else "unlock", 14,
-                                 VC.ACTIVE if n.get("locked") else T.FAINT, on=on))
+                                 SB.tone_of(VC.ACTIVE) if n.get("locked") else T.FAINT, on=on))
             it.setToolTip(1, "Mostrar / ocultar")
             it.setToolTip(2, "Bloquear / desbloquear")
             if n.get("layer"):
@@ -2374,7 +2375,7 @@ class VectorView(QWidget):
             nid = it.data(0, Qt.UserRole)
             if nid in sel:
                 pick.append(QItemSelectionRange(self.tree.indexFromItem(it, 0), self.tree.indexFromItem(it, last)))
-            col = QColor(VC.ACTIVE if nid == self.canvas.active_layer else T.TEXT)
+            col = QColor(SB.tone_of(VC.ACTIVE) if nid == self.canvas.active_layer else T.TEXT)
             if it.foreground(0).color() != col or it.foreground(0).style() == Qt.NoBrush:
                 it.setForeground(0, col)
         self.tree.selectionModel().select(pick, QItemSelectionModel.ClearAndSelect)

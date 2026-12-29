@@ -4,7 +4,7 @@ from unittest import mock
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMenu, QTreeWidget
+from PySide6.QtWidgets import QAbstractButton, QMenu, QTreeWidget
 
 import vector_canvas as VC
 import vector_dibujo as VD
@@ -131,6 +131,32 @@ class Vector(FrameCase):
         d.aid["grid"].click()
         self.assertTrue(v.canvas.view_opt("grid"))
         d.aid["grid"].click()
+
+    def test_batch_export_follows_the_drawing(self):
+        """Otro dibujo llega con sus mesas marcadas; lo que se desmarca, sigue así; sin nada marcado, el botón lo dice."""
+        d, v = self.deck(), self.v
+        d.open("export")
+        p = v.export_panel
+        for size in ((300, 200), (640, 480)):
+            v.set_document(VM.new_document(*size, "Otro"), v._unique_path("Otro"))
+            QTest.qWait(60)
+            self.assertEqual((p.count(), p.b_go.isEnabled()), (1, True), size)
+        p.boards.item(0).setCheckState(Qt.Unchecked)
+        self.assertEqual((p.b_go.isEnabled(), p.b_go.text()), (False, "Marca una mesa y un formato"))
+        v.canvas.do("Mesa", lambda tx: tx.append(v.doc["artboards"], VM.artboard(800, 0, 100, 100, "Mesa 2")))
+        QTest.qWait(60)
+        self.assertEqual([p.boards.item(k).checkState() for k in range(2)], [Qt.Unchecked, Qt.Checked])
+
+    def test_marked_icons_read_and_empty_symbols_speak(self):
+        d, v = self.deck(), self.v
+        d.open("symbols")
+        self.assertTrue(v.symbols_panel.empty.isVisible() and not v.symbols_panel.list.isVisible())
+        from PySide6.QtGui import QIcon
+        import shell_buttons as SB
+        b = next(x for x in d.panel.findChildren(QAbstractButton) if x.isCheckable() and not x.icon().isNull())
+        im = b.icon().pixmap(b.iconSize(), QIcon.Normal, QIcon.On).toImage()
+        seen = [im.pixelColor(x, y).lightness() for x in range(im.width()) for y in range(im.height()) if im.pixelColor(x, y).alpha() > 100]
+        self.assertTrue(seen and max(seen) < 40, (seen, SB.INK))
 
     def test_technical_makes_its_layer_in_one_step(self):
         d, v = self.deck(), self.v

@@ -251,7 +251,7 @@ class BarSlider(_BaseRow):
         if not self.val.isVisible():
             f.setWeight(f.Weight.DemiBold)
             p.setFont(f)
-            p.setPen(QColor("#FFFFFF"))
+            p.setPen(QColor(T.TEXT_STRONG))
             p.drawText(r.adjusted(14, 0, -14, 0), Qt.AlignVCenter | Qt.AlignRight, self.text_value())
 
     def enterEvent(self, e):

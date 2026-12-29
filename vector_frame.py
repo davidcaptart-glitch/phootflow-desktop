@@ -6,7 +6,8 @@ Contornos o cualquiera de los paneles de siempre. Todo se presta y al apagar vue
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
-from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy,
+from PySide6.QtGui import QColor, QIcon, QPainter
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy,
                                QToolButton, QVBoxLayout, QWidget)
 
 import shell_buttons as B
@@ -66,6 +67,13 @@ PAGES = {"layers": ("Capas", ()), "color": ("Color", ("color", "stroke", "width"
 HOME = {d: k for k, (_n, ds) in PAGES.items() for d in ds}
 AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("grid", "Cuadrícula"))
 MORE_AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("guides", "Guías"), ("grid", "Cuadrícula"))
+
+
+def _tick() -> str:
+    """La marca de las casillas, la que deja `make_app` al arrancar."""
+    import os
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "phootflow_check.svg").replace("\\", "/")
 
 
 def _go(aid: str) -> None:
@@ -222,6 +230,24 @@ class VectorDeck(FT.Deck):
             cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(3)
             self._undo.append(lambda cb=cb, pol=pol, n=n: (cb.setSizeAdjustPolicy(pol), cb.setMinimumContentsLength(n)))
+        g = v.f_dash.parentWidget().parentWidget().findChildren(QGridLayout)      # Trazo: las dos columnas, iguales
+        for x in g:
+            if x.indexOf(v.f_dash.parentWidget()) >= 0:
+                x.setColumnStretch(0, 1)
+                x.setColumnStretch(1, 1)
+                self._undo.append(lambda x=x: (x.setColumnStretch(0, 0), x.setColumnStretch(1, 0)))
+        for b in self.panel.findChildren(QAbstractButton):                # lo marcado va sobre el color del módulo: su dibujo, en tinta
+            if b.isCheckable() and not b.icon().isNull():
+                old, new = b.icon(), QIcon(b.icon())
+                pm = old.pixmap(b.iconSize() * 2, QIcon.Normal, QIcon.Off)
+                p = QPainter(pm)
+                p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+                p.fillRect(QRect(QPoint(0, 0), pm.size()), QColor(B.INK))
+                p.end()
+                for mode in (QIcon.Normal, QIcon.Active):
+                    new.addPixmap(pm, mode, QIcon.On)
+                b.setIcon(new)
+                self._undo.append(lambda b=b, old=old: b.setIcon(old))
 
     def _layers(self) -> None:
         """Capas: la lista, lo elegido (la tarjeta de siempre), las opciones de la herramienta y las ayudas."""
@@ -757,8 +783,13 @@ QWidget#mcPanel QToolButton:checked, QWidget#mcPanel QPushButton:checked, QWidge
     color: {B.INK}; }}
 QWidget#mcPanel QToolButton::menu-indicator {{ image: none; }}
 QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
+QWidget#mcPanel QPushButton#primary:disabled {{ background: {T.SURFACE_3}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QWidget#mcPanel QTreeWidget {{ background: transparent; border: 0; outline: 0; }}
+QWidget#mcPanel QWidget#vecPage, QWidget#mcPanel QListWidget {{ background: transparent; }}
+QWidget#mcPanel QListWidget::indicator {{ width: 14px; height: 14px; border: 1px solid {T.EDGE_HOVER}; border-radius: 4px; background: {T.SURFACE_2}; }}
+QWidget#mcPanel QListWidget::indicator:checked {{ background: {tone}; border-color: {tone}; image: url({_tick()}); }}
 QWidget#mcPanel QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
 """)
         v.canvas.update()
 

@@ -4,7 +4,7 @@
     python tools/capturas.py <receta> dia 1920x1080           solo esa vuelta
     ... carpeta=<ruta>                                        en otro sitio (por defecto, «PhootFlow Capturas\\<entorno>\\<modulo>», junto al programa)
 
-Una receta es `tools/capturas_recetas/<receta>.py` con ENVIRONMENT, MODULE y `run(c)`. `c` es `Camera`:
+Una receta es `tools/capturas_recetas/<receta>.py` con ENVIRONMENT, MODULE y `run(c)` (y `GL = True` si enseña una vista 3D). `c` es `Camera`:
     c.sh, c.tmp                        la ventana y una carpeta de usar y tirar (se ve en pantalla: no lleva nombres del equipo)
     c.save(nombre, para_qué, main)     la ventana entera tal como está; main = también a 1366
     c.over(nombre, para_qué, fn, main, inside=, wait=)   lo que abre `fn` (ventana, aviso o menú), sobre la ventana, y se cancela
@@ -41,7 +41,7 @@ def all_rounds() -> int:
     return bad
 
 
-def prepare() -> str:
+def prepare(gl: bool = False) -> str:
     """Los datos, a una carpeta de usar y tirar con una ruta que no dice nada del equipo; y una pantalla de mentira de la medida pedida."""
     os.environ["PHOOTFLOW_TEMA"] = THEME
     os.environ.pop("PHOOTFLOW_MARCO_C", None)
@@ -54,7 +54,10 @@ def prepare() -> str:
     with open(os.path.join(base, "pantalla.json"), "w") as f:
         json.dump({"screens": [{"name": "una", "x": 0, "y": 0, "width": W, "height": H, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}, f)
     os.chdir(base)                                       # el nombre no admite los dos puntos de «C:»
-    os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=pantalla.json"
+    if gl:                                               # vistas 3D: la ventana de verdad, sin enseñarla
+        os.environ.update(QT_QPA_PLATFORM="windows" if sys.platform == "win32" else "cocoa", QT_ENABLE_HIGHDPI_SCALING="0", QT_SCALE_FACTOR="1")
+    else:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=pantalla.json"
     __import__("tests._qt_env")                          # las letras de Windows
     from PySide6 import QtWidgets
 
@@ -106,11 +109,17 @@ class Camera:
         sh._ent = EN.Entitlements(None)
         sh.apply_rights()
         sh.resize(W, H)
+        self._unseen(sh)
         sh.show()
         sh.frame_c.set_on(True)
         sh.frame_c.set_environment(environment)
         pump(.6)
         return sh
+
+    def _unseen(self, w) -> None:
+        if getattr(self.recipe, "GL", False):
+            from PySide6.QtCore import Qt
+            w.setAttribute(Qt.WA_DontShowOnScreen, True)
 
     # ------------------------------------------------ guardar
     def skip(self) -> None:
@@ -200,6 +209,7 @@ class Camera:
         from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox
 
         def dialog(d, *_a):
+            self._unseen(d)
             d.show()
             self._shoot(d)
             d.reject()
@@ -253,7 +263,9 @@ def main() -> int:
         return 2
     if not THEME or not SIZE:
         return all_rounds()
-    tmp = prepare()
+    with open(os.path.join(ROOT, "tools", "capturas_recetas", names[0] + ".py"), encoding="utf-8") as f:
+        gl = re.search(r"^GL = True", f.read(), re.M) is not None
+    tmp = prepare(gl)
     recipe = importlib.import_module("tools.capturas_recetas." + names[0])
     dest = next((a.split("=", 1)[1] for a in ARGS if a.startswith("carpeta=")), os.path.join(ROOT + " Capturas", recipe.ENVIRONMENT, recipe.MODULE))
     os.makedirs(dest, exist_ok=True)

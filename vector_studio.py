@@ -158,9 +158,9 @@ class DockHost(QMainWindow):
             d.setWidget(widget)
         d.setTitleBarWidget(QWidget())  # en grupo: el nombre ya va en la pestaña
         d.topLevelChanged.connect(lambda floating, d=d: (d.setTitleBarWidget(None if floating else QWidget()),
-                                                         QTimer.singleShot(0, self.fix_tabs)))
-        d.dockLocationChanged.connect(lambda *_: QTimer.singleShot(0, self.fix_tabs))
-        d.visibilityChanged.connect(lambda *_: QTimer.singleShot(0, self.fix_tabs))
+                                                         QTimer.singleShot(0, self, self.fix_tabs)))
+        d.dockLocationChanged.connect(lambda *_: QTimer.singleShot(0, self, self.fix_tabs))
+        d.visibilityChanged.connect(lambda *_: QTimer.singleShot(0, self, self.fix_tabs))
         d.setMinimumWidth(250)
         self.docks[key] = d
         return d
@@ -958,16 +958,16 @@ class ExportPanel(QWidget):
         self.boards.itemChanged.connect(self._sync)
 
     def set_doc(self, doc: dict):
-        checked = {self.boards.item(k).text() for k in range(self.boards.count())
-                   if self.boards.item(k).checkState() == Qt.Checked}
-        first = self.boards.count() == 0
+        off = {self.boards.item(k).text() for k in range(self.boards.count()) if self.boards.item(k).checkState() != Qt.Checked}
+        if doc.get("id") != getattr(self, "_doc_id", None):        # otro dibujo: todas sus mesas marcadas
+            self._doc_id, off = doc.get("id"), set()
         self.boards.blockSignals(True)
         self.boards.clear()
         for k, a in enumerate(doc["artboards"]):
             it = QListWidgetItem(f"{a['name']}   {round(a['w'])} × {round(a['h'])}")
             it.setData(Qt.UserRole, k)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if first or it.text() in checked else Qt.Unchecked)
+            it.setCheckState(Qt.Unchecked if it.text() in off else Qt.Checked)
             self.boards.addItem(it)
         self.boards.blockSignals(False)
         self._sync()
@@ -987,7 +987,7 @@ class ExportPanel(QWidget):
     def _sync(self, *_):
         n = self.count()
         self.b_go.setEnabled(n > 0)
-        self.b_go.setText(f"Exportar {n} archivo{'s' if n != 1 else ''}" if n else "Exportar")
+        self.b_go.setText(f"Exportar {n} archivo{'s' if n != 1 else ''}" if n else "Marca una mesa y un formato")
 
     def _go(self):
         if not self.folder.text():
@@ -1129,7 +1129,7 @@ class ContextBar(QFrame):
 
 # ------------------------------------------------------------------ modos (personas)
 # ------------------------------------------------------------------ pinceles
-def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = "#dcdcdc", size: float | None = None) -> QPixmap:
+def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = T.TEXT, size: float | None = None) -> QPixmap:
     """Una «S» pintada con el pincel (miniatura de la lista)."""
     import vector_brush as VB
     pm = QPixmap(w, h)

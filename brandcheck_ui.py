@@ -257,4 +257,4 @@ def for_flow(view) -> BrandCheckDialog | None:
 def for_vector(view) -> BrandCheckDialog | None:
     if view.doc is None:
         return None
-    return open_dialog(view, VectorHost(view), view.cfg_dir)
+    return open_dialog(view, VectorHost(view), view.cfg_dir, "el panel «Marca»")

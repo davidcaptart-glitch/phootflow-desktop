@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
 import vector_model as VM
 import vector_symbols as VSYM
+import theme as T
+from settings_link import tr
 
 
 def _ensure(c) -> None:
@@ -101,6 +103,11 @@ class SymbolsPanel(QWidget):
         self.list = QListWidget()
         self.list.setIconSize(QSize(40, 40))
         self.list.itemDoubleClicked.connect(lambda it: place(self.view, it.data(Qt.UserRole)))
+        self.empty = QLabel(tr("Un símbolo es un dibujo que se repite: al cambiar una copia, cambian todas.\n\nElige algo en el dibujo y pulsa «Crear»."))
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setStyleSheet(f"color: {T.MUTED};")
+        lay.addWidget(self.empty, 1)
         lay.addWidget(self.list, 1)
         row = QHBoxLayout()
         for text, fn in (("Crear", lambda: create(self.view)), ("Colocar", self._place),
@@ -120,6 +127,8 @@ class SymbolsPanel(QWidget):
         doc = self.view.canvas.doc
         keep = self.current()
         self.list.clear()
+        self.empty.show()
+        self.list.hide()
         if doc is None:
             return
         for s in VSYM.symbol_list(doc):
@@ -130,6 +139,8 @@ class SymbolsPanel(QWidget):
             self.list.addItem(it)
             if s["id"] == keep:
                 self.list.setCurrentItem(it)
+        self.empty.setVisible(not self.list.count())
+        self.list.setVisible(bool(self.list.count()))
 
     def _place(self) -> None:
         sid = self.current()

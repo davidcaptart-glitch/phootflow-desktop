@@ -106,6 +106,7 @@ class ContoursPanel(QWidget):
             it = self.body.takeAt(0)
             w = it.widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
 
     def refresh(self) -> None:
