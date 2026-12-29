@@ -18,13 +18,9 @@ class Entrada(unittest.TestCase):
         for w in ({"arm": 0}, {"arm": "x"}, {"arm": float("nan")}, {"oreja": 50}, {"height": 1200}):
             with self.assertRaises(F.BodyError):
                 T.fit({"sex": "male"}, w)
-        with self.assertRaises(F.BodyError):
-            T.fit({"sex": "male", "height_mm": 1750, "toon": {"head": 1.0}}, {"arm": 300}) if S.ready() else self.fail_as_expected()
+        with self.assertRaises(F.BodyError):                                                 # un personaje de cómic no se mide con cinta
+            T.fit({"sex": "male", "toon": {"head": 1.5}}, {"arm": 300})
         self.assertEqual(T.text({"arm": (500.0, 389.2)}), "Brazo: pides 50,0 cm y este cuerpo llega a 38,9.")
-
-    @staticmethod
-    def fail_as_expected():
-        raise F.BodyError("")
 
 
 @unittest.skipUnless(S.ready(), "sin los archivos del cuerpo")
