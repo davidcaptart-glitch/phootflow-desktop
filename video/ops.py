@@ -312,6 +312,18 @@ def set_volume(doc: dict, cid: str, v: float) -> None:
     c["volume"] = min(M.MAX_VOLUME, max(0.0, float(v)))
 
 
+def set_voice(doc: dict, cid: str, on: bool) -> None:
+    """«Aquí se habla»: la música baja mientras dura el trozo."""
+    c = M.find(doc, cid)[2]
+    m = doc["media"].get(c.get("media"))
+    if m is None or m["kind"] == "photo":
+        raise VideoError("Eso no tiene sonido.")
+    if on:
+        c["voice"] = True
+    else:
+        c.pop("voice", None)
+
+
 def set_fades(doc: dict, cid: str, fade_in=None, fade_out=None) -> None:
     """Entrada y salida suaves. En un vídeo o una foto, de la imagen (desde negro) y del sonido a la vez."""
     c = M.find(doc, cid)[2]

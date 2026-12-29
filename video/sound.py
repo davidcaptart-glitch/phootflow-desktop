@@ -75,6 +75,46 @@ def needed(doc: dict) -> list[dict]:
     return [doc["media"][i] for i in ids]
 
 
+PEAKS = 100                 # picos por segundo de la onda
+DUCK, RAMP = 0.25, F(2, 5)  # a cuánto baja la música cuando se habla (−12 dB) y en cuánto tiempo
+
+
+def peaks(path: str) -> np.ndarray:
+    """La onda de un sonido ya sacado: el pico de cada centésima, 0–1."""
+    n = os.path.getsize(path) // 4
+    if not n:
+        return np.zeros(0, np.float32)
+    a, step = np.memmap(path, np.int16, "r", shape=(n, 2)), RATE // PEAKS
+    out = np.empty(-(-n // step), np.float32)
+    for i in range(0, len(out), 6000):                       # un minuto cada vez
+        b = np.abs(np.asarray(a[i * step:(i + 6000) * step], np.int32)).max(1)
+        m = -(-len(b) // step)
+        out[i:i + m] = np.maximum.reduceat(b, np.arange(m) * step)
+    return out / 32768
+
+
+def talks(doc: dict) -> list[tuple[int, int]]:
+    """Dónde se habla, en muestras: los trozos marcados «Aquí se habla» y las voces añadidas."""
+    out = []
+    for t in doc["tracks"]:
+        if t["kind"] == "title" or t["mute"] or not t["volume"]:
+            continue
+        for c in t["clips"]:
+            if (c.get("voice") or c.get("role") == "voice") and c["volume"] > 0 and doc["media"][c["media"]]["kind"] != "photo":
+                out.append((at(c["start"]), at(M.end(c))))
+    return out
+
+
+def duck(k: np.ndarray, spans: list[tuple[int, int]]) -> np.ndarray | float:
+    """Lo que baja la música en las muestras `k`: ya está abajo cuando se empieza a hablar."""
+    r, down = at(RAMP), None
+    for a, b in spans:
+        if a - r < k[-1] and b + r > k[0]:
+            v = np.clip(np.minimum((k - (a - r)) / r, ((b + r) - k) / r), 0, 1)
+            down = v if down is None else np.maximum(down, v)
+    return 1.0 if down is None else (1 - (1 - DUCK) * down).astype(np.float32)
+
+
 class Mixer:
     """`pcm(ficha)` → int16 (n, 2) del archivo entero, o None si no tiene sonido o aún no está."""
 
@@ -101,6 +141,7 @@ class Mixer:
     def render(self, doc: dict, a: int, n: int) -> np.ndarray:
         """`n` muestras desde la `a`: int16 (n, 2). Pedirlo a trozos o de una vez da lo mismo."""
         out = np.zeros((n, 2), np.float32)
+        spans = talks(doc)
         for t in doc["tracks"]:
             if t["kind"] == "title" or t["mute"] or not t["volume"]:
                 continue
@@ -120,6 +161,8 @@ class Mixer:
                     continue
                 k = np.arange(x0, x0 + len(part))
                 g = np.full(len(part), c["volume"] * t["volume"], np.float32)
+                if spans and c.get("role") == "music":
+                    g *= duck(k, spans)
                 fi, fo = at(c["fade_in"]), at(c["fade_out"])
                 if fi:
                     g *= np.clip((k - s0) / fi, 0, 1)

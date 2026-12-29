@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
@@ -12,6 +13,7 @@ import shell_buttons as B
 import theme as T
 import video.model as M
 import video.ops as O
+import video.sound as S
 
 RULER, GAP = 24, 4
 ROW = {"video": 58, "title": 28, "audio": 30}
@@ -91,7 +93,14 @@ class Timeline(QWidget):
         return QRectF(self.x(c["start"]), y, max(3.0, float(c["dur"]) * self.scale - 2), h)
 
     def hit(self, p) -> tuple[dict | None, str]:
-        """(trozo, «start» | «end» | «body»)."""
+        """(trozo, «start» | «end» | «in» | «out» | «body»)."""
+        for t, y, h in self.rows():
+            for c in t["clips"]:
+                r = self.box(c, y, h)
+                if c["id"] == self.sel and r.width() > 60:
+                    for q, part in zip(self.dots(c, r), ("in", "out")):
+                        if abs(p.x() - q.x()) <= 8 and abs(p.y() - q.y()) <= 8:
+                            return c, part
         for t, y, h in self.rows():
             if not y <= p.y() < y + h:
                 continue
@@ -107,6 +116,42 @@ class Timeline(QWidget):
             if best:
                 return best
         return None, ""
+
+    def dots(self, c: dict, r: QRectF) -> tuple[QPointF, QPointF]:
+        """Los puntos que se arrastran para la entrada y la salida suaves."""
+        a, b = float(c["fade_in"]) * self.scale, float(c["fade_out"]) * self.scale
+        lo, hi = r.left() + 16, r.right() - 16
+        return QPointF(min(hi, max(lo, r.left() + a)), r.top() + 7), QPointF(max(lo, min(hi, r.right() - b)), r.top() + 7)
+
+    def _wave(self, p: QPainter, c: dict, r: QRectF) -> None:
+        m = self.view.doc["media"].get(c.get("media"))
+        w = self.view.sounds.peaks.get(m["path"]) if m and m["kind"] != "photo" else None
+        if w is None or not len(w) or r.width() < 8:
+            return
+        x0, x1 = int(max(r.left(), 0)), int(min(r.right(), self.width()))
+        if x1 <= x0:
+            return
+        s = (np.arange(x0, x1 + 1) - r.left()) / self.scale + float(c["in"])          # segundo del archivo en cada px
+        i = np.clip((s * S.PEAKS).astype(int), 0, len(w) - 1)
+        got = np.maximum.reduceat(w, i[:-1]) * min(1.0, c["volume"])
+        music = m["kind"] == "audio"
+        h, base = (r.height() - 6, r.bottom() - 3) if music else (15, r.bottom() - 2)
+        path = QPainterPath(QPointF(x0, base))
+        for x, v in zip(range(x0, x1), np.sqrt(got)):                                   # raíz: lo flojo también se ve
+            path.lineTo(x, base - float(v) * h)
+        path.lineTo(x1, base)
+        col = QColor(T.TEXT_STRONG)
+        col.setAlpha(70)
+        p.fillPath(path, col)
+
+    def _fades(self, p: QPainter, c: dict, r: QRectF) -> None:
+        a, b = float(c["fade_in"]) * self.scale, float(c["fade_out"]) * self.scale
+        for w, x, side in ((a, r.left(), 1), (b, r.right(), -1)):
+            if w > 1:
+                q = QPainterPath(QPointF(x, r.bottom()))
+                q.lineTo(x, r.top())
+                q.lineTo(x + side * w, r.top())
+                p.fillPath(q, QColor(0, 0, 0, 120))
 
     # ------------------------------------------------------------- pintar
     def paintEvent(self, _e):
@@ -147,6 +192,8 @@ class Timeline(QWidget):
                     q.lineTo(r.left() + d, y)
                     q.lineTo(r.left(), y)
                     p.fillPath(q, QColor(0, 0, 0, 130))
+                self._wave(p, c, r)
+                self._fades(p, c, r)
                 room = r.right() - left - 8
                 if room > 20:
                     name = c["text"].replace("\n", " ") if t["kind"] == "title" else doc["media"][c["media"]].get("name", "")
@@ -163,6 +210,12 @@ class Timeline(QWidget):
                 on = c["id"] == self.sel
                 p.setPen(QPen(QColor(self.tone if on else T.EDGE_HOVER), 2.5 if on else 1))
                 p.drawPath(path)
+                if on and r.width() > 60:                 # los puntos de entrada y salida suaves
+                    p.setPen(QPen(QColor(T.CHROME), 1.5))
+                    p.setBrush(QColor(T.WHITE))
+                    for q in self.dots(c, r):
+                        p.drawEllipse(q, 4.5, 4.5)
+                    p.setBrush(Qt.NoBrush)
                 if on and r.width() > 24:                 # por dónde se tira
                     p.setPen(QPen(QColor(self.tone), 3, Qt.SolidLine, Qt.RoundCap))
                     for x in (r.left() + 5, r.right() - 5):
@@ -197,7 +250,8 @@ class Timeline(QWidget):
             return
         self.choose(c["id"])
         tr = M.find(self.view.doc, c["id"])[0]
-        self.drag = {"what": part, "id": c["id"], "x": e.position().x(), "start": c["start"], "dur": c["dur"], "main": bool(tr.get("magnetic")), "moved": False}
+        self.drag = {"what": part, "id": c["id"], "x": e.position().x(), "start": c["start"], "dur": c["dur"], "main": bool(tr.get("magnetic")), "moved": False,
+                     "in": c["fade_in"], "out": c["fade_out"]}
 
     def choose(self, cid: str) -> None:
         if cid != self.sel:
@@ -209,7 +263,7 @@ class Timeline(QWidget):
         d, p, ed = self.drag, e.position(), self.view.ed
         if d is None:
             part = self.hit(p)[1]
-            self.setCursor(Qt.SizeHorCursor if part in ("start", "end") else Qt.PointingHandCursor if part else Qt.ArrowCursor)
+            self.setCursor(Qt.SizeHorCursor if part and part != "body" else Qt.PointingHandCursor if part else Qt.ArrowCursor)
             return
         if d["what"] == "seek":
             self.seeked.emit(self.time(p.x()))
@@ -218,7 +272,10 @@ class Timeline(QWidget):
             return
         d["moved"] = True
         by = M.near((p.x() - d["x"]) / self.scale)
-        if d["what"] in ("start", "end"):
+        if d["what"] in ("in", "out"):
+            v = max(F(0), d[d["what"]] + (by if d["what"] == "in" else -by))
+            ed.preview(O.set_fades, d["id"], **{"fade_" + d["what"]: min(v, d["dur"])})
+        elif d["what"] in ("start", "end"):
             at = d["start"] + (d["dur"] if d["what"] == "end" else 0) + by
             if not (d["main"] and d["what"] == "start") and not e.modifiers() & Qt.ControlModifier:
                 by += self._near(at, d["id"]) - at
@@ -242,7 +299,7 @@ class Timeline(QWidget):
             if d["what"] == "body" and d["main"]:
                 self.view.act("Mover", O.move, d["id"], d["to"])
             else:
-                self.view.ed.settle("Mover" if d["what"] == "body" else "Cortar por el borde")
+                self.view.ed.settle({"body": "Mover", "in": "Entrada suave", "out": "Salida suave"}.get(d["what"], "Cortar por el borde"))
         elif d and d["what"] == "body":
             self.seeked.emit(self.time(d["x"]))
         self.update()

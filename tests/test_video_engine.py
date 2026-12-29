@@ -405,5 +405,42 @@ class PureTest(unittest.TestCase):
         self.assertEqual(r.stdout.strip()[-5:], "False", r.stderr)
 
 
+
+class Talking(unittest.TestCase):
+    """La onda y la música que baja cuando se habla."""
+
+    def test_music_goes_down_while_someone_talks(self):
+        doc = M.new_project()
+        v = O.add_media(doc, {"kind": "video", "path": "v.mp4", "duration": F(9), "fps": 25})
+        s = O.add_media(doc, {"kind": "audio", "path": "s.wav", "duration": F(9)})
+        O.add_clip(doc, v)
+        c = O.add_sound(doc, s, F(0))
+        O.set_fades(doc, c["id"], fade_out=F(0))
+        mix = S.Mixer(lambda m: np.full((9 * S.RATE, 2), 8000 if m["kind"] == "audio" else 0, np.int16))
+        O.split(doc, M.main_track(doc)["clips"][0]["id"], F(3))
+        mid = O.split(doc, M.main_track(doc)["clips"][1]["id"], F(6))[0]
+        O.set_voice(doc, mid["id"], True)
+        n = 9 * S.RATE
+        a = mix.render(doc, 0, n)
+        at = lambda t: int(a[S.at(M.near(t)), 0])        # noqa: E731
+        self.assertEqual([at(1), at(3.01), at(4.5), at(5.99), at(8)], [8000, 2000, 2000, 2000, 8000])
+        self.assertTrue(2000 < at(2.8) < 8000)                      # baja en rampa, sin golpe
+        parts = np.concatenate([mix.render(doc, i, min(4801, n - i)) for i in range(0, n, 4801)])
+        self.assertTrue((parts == a).all())
+        O.set_voice(doc, mid["id"], False)
+        self.assertTrue((mix.render(doc, 0, n) == 8000).all())
+        O.set_voice(doc, mid["id"], True)
+        self.assertTrue(M.find(M.normalize(json.loads(json.dumps(M.to_json(doc)))), mid["id"])[2]["voice"])
+
+    def test_wave(self):
+        p = os.path.join(tempfile.mkdtemp(), "a.pcm")
+        a = np.zeros((S.RATE * 130 + 77, 2), np.int16)
+        a[S.RATE * 100:S.RATE * 101, 1] = -16384
+        a.tofile(p)
+        w = S.peaks(p)
+        self.assertEqual(len(w), 130 * S.PEAKS + 1)
+        self.assertEqual((w[9999], w[10000], w[10099], w[10100]), (0, .5, .5, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

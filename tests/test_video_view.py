@@ -110,6 +110,36 @@ class Screen(unittest.TestCase):
         self.assertGreater(tl.scale, before)
         self.assertAlmostEqual(tl.x(6), p.x(), delta=1)
 
+    def test_fades_pulled_with_the_mouse(self):
+        v, c = self.v, self.clips()[0]["id"]
+        v.tl.choose(c)
+        a, b = v.tl.dots(self.clips()[0], self.box(0))
+        self.drag(a.toPoint(), (a + QPointF(v.tl.scale, 0)).toPoint())
+        self.assertAlmostEqual(float(self.clips()[0]["fade_in"]), 1, delta=.05)
+        self.drag(b.toPoint(), (b - QPointF(v.tl.scale / 2, 0)).toPoint())
+        self.assertAlmostEqual(float(self.clips()[0]["fade_out"]), .5, delta=.05)
+        self.assertEqual(self.clips()[0]["dur"], 4)
+        v.undo()
+        v.undo()
+        self.assertEqual(self.clips()[0]["fade_in"], 0)
+
+    def box(self, i):
+        tr, y, h = next(r for r in self.v.tl.rows() if r[0] is M.main_track(self.v.doc))
+        return self.v.tl.box(tr["clips"][i], y, h)
+
+    def test_wave_and_talking(self):
+        v = self.v
+        v.add_files([self.song])
+        self.pump(lambda: self.song in v.sounds.peaks, 5)
+        w = v.sounds.peaks[os.path.abspath(self.song)]
+        self.assertAlmostEqual(len(w), 300, delta=2)
+        v.grab()
+        v.tl.choose(self.clips()[0]["id"])
+        v.press("sound")
+        self.assertTrue(v.voice.isVisible())
+        v.voice.click()
+        self.assertTrue(self.clips()[0]["voice"])
+
     # --- las tareas
     def test_split_join_and_remove(self):
         v = self.v

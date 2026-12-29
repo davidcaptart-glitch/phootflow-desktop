@@ -74,6 +74,7 @@ class Sounds(QThread):
         self.cfg, self.cond, self.todo, self.over = cfg, threading.Condition(), [], False
         self.done: set = set()
         self.failed: dict = {}
+        self.peaks: dict = {}                        # ruta → onda, para la línea de tiempo
 
     def want(self, doc: dict) -> None:
         with self.cond:
@@ -102,7 +103,7 @@ class Sounds(QThread):
                     return
                 p = self.todo[0]
             try:
-                SQ.decode(p, self.cfg, cancelled=lambda: self.over)
+                self.peaks[p] = S.peaks(SQ.decode(p, self.cfg, cancelled=lambda: self.over))
                 self.done.add(p)
             except SQ.Cancelled:
                 return

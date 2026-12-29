@@ -414,6 +414,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         p.addStretch(1)
         p = page("sound")
         row(p, "vol", "Volumen", 0, 200, 100, "Volumen", lambda d, c, x: O.set_volume(d, c, x / 100), unit=pct)
+        self.voice = QCheckBox("Aquí se habla: baja la música")
+        self.voice.clicked.connect(lambda on: self.act("Aquí se habla" if on else "Aquí no se habla", O.set_voice, self.tl.sel, on))
+        p.addWidget(self.voice)
         self.l_sound = QLabel()
         self.l_sound.setObjectName("vSoft")
         self.l_sound.setWordWrap(True)
@@ -545,6 +548,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _heard(self) -> None:
         self.player.refresh_sound()
+        self.tl.update()
         self._sync()
 
     def _thumbs(self) -> None:
@@ -653,6 +657,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 self.l_step.setText("")
         if "volume" in c:
             R["vol"].set(round(c["volume"] * 100))
+            self.voice.setVisible(c.get("role") != "music")
+            self.voice.setChecked(bool(c.get("voice")))
             p = m["path"] if m else ""
             self.l_sound.setText(self.sounds.failed.get(p) or ("Preparando el sonido…" if p in self.sounds.todo else self._mute(p)))
 
