@@ -44,12 +44,13 @@ def _n(n: int) -> str:
 
 class SculptDeck(Stage):
     env, names = "sculpt", PAGES
-    parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "shapes", "place", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
-    overflow = ("fall", "edge", "sym", "force", "mask", "mesh")
+    parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "shapes", "line", "place", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
+    overflow = ("fall", "edge", "sym", "force", "mask", "mesh", "line")
     whole = tr("Toda la figura")
     specs = (("brushes", "Pinceles", "Con qué se da forma", ("Recortar plano",), None), ("color", "Color", "Pintar sobre la figura", ("Cuentagotas",), None),
              ("create", "Crear", "De dónde sale la figura: un dibujo, una imagen, un perfil o un modelo", (), None),
              ("shapes", "Formas", "Una esfera, un cubo, un cilindro… para empezar sin dibujo", (), None),
+             ("line", "Líneas", "Dibuja una línea sobre la figura: un tubo, un mechón, una cuerda, una trenza", ("Mechón",), None),
              ("place", "Colocar", "Mover, girar, escalar y duplicar la parte elegida", ("Al otro lado",), None),
              ("depth", "Profundidad", "Grosor, relieve y adelanto de cada parte", ("88,8 mm",), None),
              ("mesh", "Malla", "Cuántos triángulos tiene: más detalle o más ligera", ("888.888",), None),
@@ -120,6 +121,7 @@ class SculptDeck(Stage):
         r.addWidget(self.alone_btn, 1)
         r.addWidget(self.unsculpt, 1)
         o.addLayout(r)
+        o.addWidget(self.take(ui.line))
         o.addWidget(PN.button("Profundidad de esta parte", lambda: self.press("depth") if self.at != "depth" else None, "Grosor, relieve, adelanto y dónde se apoya"))
         lay.addWidget(self.of)
         lay.addStretch(1)
@@ -187,7 +189,7 @@ class SculptDeck(Stage):
         v = self.view
         from actions import bind as AB
         from actions import sculpt as AS
-        aid = {k: a for k, (a, *_r) in {**AS.BRUSHES, **AS.COLOURS}.items()}
+        aid = {k: a for k, (a, *_r) in {**AS.BRUSHES, **AS.COLOURS, **AS.LINES}.items()}
         tips = {k: t for _g, ts in PN.GROUPS for k, _n, t, _ok in ts}
 
         def key(a):
@@ -209,6 +211,7 @@ class SculptDeck(Stage):
             "create": ("Crear", [(k, t, key(a), {"puff": "Un dibujo de VECTOR o un SVG: cada capa, una parte", "ai": "De una imagen, en tu equipo", "lathe": tips["lathe"], "ribbon": tips["ribbon"],
                                                  "model": "STL, OBJ, GLB, 3MF o PLY", "scan": "Con fotos del móvil, a tamaño real y con color"}[k]) for k, t, a in CREATE], make),
             "shapes": ("Formas", [(k, tr(t), "", tr("Añadirla a la figura, lista para esculpir")) for k, t in SHAPES.items()], v.add_basic),
+            "line": ("Líneas", [(k, PN.NAMES[k], key(aid[k]), tips[k]) for k in PN.LINES], brush),
             "place": ("Colocar", [(k, PN.NAMES[k], key(PLACED.get(k, "")), tips[k]) for k in PLACE], v.press),
             "mask": ("Máscara", [(k, t, key(aid["mask"]) if k == "mask" else "", tip) for k, t, tip in MASK], mask)})
 
@@ -258,8 +261,8 @@ class SculptDeck(Stage):
         self.soon.start()
 
     def _tool(self, k: str) -> None:
-        if k == "texture" and self.ready and self.fc.on and not self.solo:       # sus dibujos y medidas, a la vista
-            self.open("size")
+        if k in ("texture", *PN.LINES) and self.ready and self.fc.on and not self.solo:       # sus dibujos y medidas, a la vista
+            self.open("size" if k == "texture" else "parts")
         self.soon.start()
 
     def _home(self, part: str) -> None:
@@ -314,7 +317,8 @@ class SculptDeck(Stage):
     # ------------------------------------------------------------ valores
     def away(self) -> list[str]:
         base = super().away()
-        return base + [k for k in SHARED if k not in base] if self.part == "build" else base
+        need = ("size", "sym") if self.view.kind in PN.LINES else ()         # con una línea también cuentan el tamaño y el otro lado
+        return [k for k in base if k not in need] + [k for k in SHARED if k not in base and k not in need] if self.part == "build" else base
 
     def value(self, key: str) -> str:
         v, vw = self.view, self.view.viewer
@@ -323,6 +327,8 @@ class SculptDeck(Stage):
             return tr(WORDS.get(v.kind, PN.NAMES[v.kind])) if v.kind in ROWS["brushes"] else ""
         if key == "color":
             return tr(WORDS.get(v.kind, PN.NAMES[v.kind])) if v.kind in ROWS["color"] else ""
+        if key == "line":
+            return tr(PN.NAMES[v.kind]) if v.kind in PN.LINES else ""
         if key == "place":
             return tr(PN.NAMES[vw.tool]) if vw.tool in PN.PLACE else ""
         if key == "mask":
@@ -381,6 +387,10 @@ class SculptDeck(Stage):
                 v.set_tool("move")
             elif v.viewer.tool != "select":
                 v.set_tool("select")
+            if self.task == "line" and v.model.doc["parts"] and v.kind not in PN.LINES:
+                v.set_brush("lock")
+            elif self.task != "line" and v.kind in PN.LINES:
+                v.set_brush("")
             if self.task == "brushes" and v.model.doc["parts"] and v.kind not in ROWS["brushes"]:
                 v.set_brush(v._sculpting)
         elif PAGE.get(key, key) in PAGES:
@@ -437,6 +447,8 @@ class SculptDeck(Stage):
         ps, p = v.model.doc["parts"], v.part
         if v.viewer.tool in PN.PLACE and self.part == "build":              # con su tecla, o al añadir una forma
             self.task = "place"
+        elif v.kind in PN.LINES and self.part == "build":
+            self.task = "line"
         elif self.task == "place" and v.viewer.tool == "select":
             self.task = "create"
         have = bool(ps)
@@ -459,7 +471,9 @@ class SculptDeck(Stage):
             self.unsculpt.setEnabled(v.is_sculpted(p["id"]) and not p["locked"])
         paint = self.part == "paint"
         self.b_rows["edge"].setVisible(paint)
-        self.b_rows["fall"].setVisible(not paint)
+        line = v.kind in PN.LINES
+        self.b_rows["force"].setVisible(not line)
+        self.b_rows["fall"].setVisible(not paint and not line)
         ui.edge.show()
         ui.edge_lbl.show()
         ui.fall.show()

@@ -39,7 +39,7 @@ def state(ui) -> dict:
 
 class Reparto(unittest.TestCase):
     def test_every_brush_has_its_place(self):
-        have = set(UF.ROWS["brushes"]) | set(UF.ROWS["color"]) | {"mask", "symmetry", "subdivide", "reduce", "remesh", "puff", "lathe", "ribbon"} | set(UF.PLACE)
+        have = set(UF.ROWS["brushes"]) | set(UF.ROWS["color"]) | {"mask", "symmetry", "subdivide", "reduce", "remesh", "puff", "lathe", "ribbon"} | set(UF.PLACE) | set(PN.LINES)
         self.assertEqual(have, {k for _g, ts in PN.GROUPS for k, *_r in ts})
 
 

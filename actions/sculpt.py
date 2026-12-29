@@ -38,6 +38,13 @@ COLOURS = {
 }
 SHAPES = (("sphere", "esfera", "bola"), ("cube", "cubo", "caja dado"), ("cylinder", "cilindro", "tubo"), ("capsule", "cápsula", "pastilla brazo pierna"), ("cone", "cono", "pico"),
           ("ring", "aro", "toro rosquilla anillo"), ("slab", "losa", "base suelo placa"))
+LINES = {
+    "tube": ("line.tube", "Tubo por una línea", (), "cable manguera cordon ribete cilindro curva"),
+    "lock": ("line.lock", "Mechón de pelo por una línea", (), "pelo macizo cabello flequillo barba punta pestaña"),
+    "rope": ("line.rope", "Cuerda por una línea", (), "soga cabo retorcida cordon"),
+    "braid": ("line.braid", "Trenza por una línea", (), "pelo trenzado tres cabos"),
+    "beads": ("line.beads", "Cuentas por una línea", (), "collar perlas bolas remaches repetir"),
+}
 STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"), ("shape", "silueta"))
 
 ACTIONS = [
@@ -63,6 +70,7 @@ ACTIONS = [
     _doc("part.mirror", "Copiar la parte al otro lado", keywords="espejo reflejar simetria duplicar"),
     _a("part.depth", "Profundidad de cada parte", kind="panel", keywords="grosor relieve adelanto"),
     _doc("part.propose", "Volver a la profundidad propuesta de la parte", keywords="grosor relieve adelanto"),
+    _a("line.apart", "La próxima línea, en otra parte", effect="view", keywords="mechon tubo cuerda separar color"),
     _doc("part.unsculpt", "Quitar lo esculpido de la parte", keywords="restablecer"),
     _doc("mask.clear", "Quitar la máscara", keywords="tapar"),
     _doc("mask.invert", "Invertir la máscara", keywords="tapar"),
@@ -76,7 +84,7 @@ ACTIONS = [
     _a("brush.bigger", "Pincel más grande", ("]",), effect="view", repeat=True, keywords="tamaño"),
     _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
     _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values())] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values(), *LINES.values())] \
   + [_doc("shape." + k, f"Añadir una forma: {n}", keywords="basica primitiva empezar " + words) for k, n, words in SHAPES] \
   + [_a("view.style_" + k, f"Vista: {n}", effect="view", keywords="aspecto estilo") for k, n in STYLES]
 

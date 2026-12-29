@@ -36,9 +36,10 @@ from sculpt import shapes as SH
 from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
+from sculpt import tube as TB
 import sculpt_jewel as JW
 from sculpt_ai_ui import IMAGE_EXT, Create
-from sculpt_canvas import COLOR_TOOLS, fixed
+from sculpt_canvas import COLOR_TOOLS, LINES, fixed
 from textos import claro, coma
 
 tr = SL.tr
@@ -46,7 +47,8 @@ DRAW_EXT = (".pfvector", ".svg")
 MOST = 2_000_000              # triángulos que como mucho puede tener la figura
 BIG = 150_000                 # triángulos desde los que se guarda con más calma: cada malla pesa
 REMAKE = {"subdivide": "Subdividir", "reduce": "Reducir", "remesh": "Remallar"}
-KEYS = {"thickness": "Grosor", "inflate": "Relieve", "depth": "Adelanto", "back": "Por detrás"}
+WIND = {"width": "Grosor de la línea", "root": "Arranque", "tip": "Punta", "flat": "Aplanado", "turns": "Vueltas", "lift": "Separación"}       # `tube.LIMITS`
+KEYS = {**WIND, "thickness": "Grosor", "inflate": "Relieve", "depth": "Adelanto", "back": "Por detrás"}
 
 
 def ready(model: D.Model) -> None:
@@ -92,6 +94,8 @@ class SculptView(QWidget):
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
         self.shortcuts: list = []
+        self.wound: dict = {}                               # los reguladores con los que se quedó cada tipo de línea
+        self._apart = False                                 # la próxima línea empieza otra parte
         self._sculpting = "inflate"                          # el último pincel de esculpir
         self._tones = QTimer(self, interval=600, singleShot=True, timeout=self._paint_seen)
         self._relief: tuple | None = None                   # (malla, ancho, versión, lo que sobresale): mover la fuerza no lo vuelve a medir
@@ -104,6 +108,7 @@ class SculptView(QWidget):
         self.viewer.strokeDone.connect(self._stroked)
         self.viewer.said.connect(self.ui.say)
         self.viewer.touchedPart.connect(self._on_part)
+        self.viewer.lineDrawn.connect(self.add_line)
         self.viewer.selectionChanged.connect(self._picked)
         self.viewer.transformed.connect(self._placed)
         self.viewer.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la figura en 3D: ") + e))
@@ -399,6 +404,38 @@ class SculptView(QWidget):
             else:
                 self.set_tool("move")
         return self.run("Añadir una forma: " + base.lower(), go, end, "Preparando:", refit=first)
+
+    def add_line(self, q: dict) -> bool:
+        """Una línea dibujada sobre la figura: un tubo, un mechón… Las del mismo tipo se van juntando en la parte elegida."""
+        model, kind, p, axis = self.model, q["kind"], self.part, self.viewer.symmetry
+        here = model.curves(p["id"]) if p is not None and not p["locked"] else []
+        to = p["id"] if here and here[0]["type"] == kind and not self._apart else ""
+        kw = {k: v for k, v in (here[0] if to else self.wound.get(kind, {})).items() if k in ("root", "tip", "flat", "lift")}
+        names, base, n = {x["name"] for x in model.doc["parts"]}, tr(TB.KINDS[kind][0]), 1
+        while (name := base + (f" {n}" if n > 1 else "")) in names:
+            n += 1
+
+        def go():
+            if self.tris() > MOST:
+                raise ValueError(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))
+            c = TB.curve(kind, q["line"], q["up"], q["w"], q["width"], **kw)
+            cs, x = [c], np.asarray(c["line"])[:, 0]
+            if axis is not None and np.abs(x - axis).max() > 0.6 * q["width"]:           # por el centro no hay otro lado
+                a = np.diag([-1.0, 1.0, 1.0, 1.0])
+                a[0, 3] = 2 * axis
+                cs.append(TB.moved(c, a))
+            return model.add_curves(cs, name, to=to)
+
+        def end(pid):
+            self.sel, self._apart = pid, False
+            self.show_model()
+        return self.run(f"{base}: " + tr("otra línea" if to else "nueva parte"), go, end, "Haciendo la pieza:")
+
+    def line_apart(self) -> None:
+        """La próxima línea, en otra parte: para darle otro color u otro grosor."""
+        self._apart = not self._apart
+        self.ui.say("La próxima línea empieza otra parte" if self._apart else "La próxima línea sigue en la parte elegida")
+        self.ui.sync()
 
     def set_tool(self, tool: str) -> None:
         """El asa común: mover, girar o escalar la parte elegida; «select» la suelta."""
@@ -705,7 +742,17 @@ class SculptView(QWidget):
             self.show_model()
             if self._want:
                 self._spin()
-        self.work(lambda: (model.change(pid, **kw), ready(model)), end, "Rehaciendo…", quiet=True)
+        wind = {k: kw.pop(k) for k in list(kw) if k in WIND}
+        if wind:
+            self.wound[model.curves(pid)[0]["type"]] = {**self.wound.get(model.curves(pid)[0]["type"], {}), **wind}
+
+        def go():
+            if wind:
+                model.recurve(pid, **wind)
+            if kw:
+                model.change(pid, **kw)
+            ready(model)
+        self.work(go, end, "Rehaciendo…", quiet=True)
 
     def _settled(self) -> None:
         """Se ha soltado el regulador: lo hecho queda como un paso."""
@@ -806,7 +853,7 @@ class SculptView(QWidget):
 
     def is_sculpted(self, pid: str) -> bool:
         own = D.get(self.model.doc, pid)["own"]
-        return bool(own and (own["kind"] == "mesh" or own["kind"] == "lathe" and own.get("worked"))) or D.Model.sculpted(self.model._mesh.get(pid))
+        return bool(own and (own["kind"] == "mesh" or (own["kind"] == "lathe" or own.get("curves")) and own.get("worked"))) or D.Model.sculpted(self.model._mesh.get(pid))
 
     def unsculpt(self, pid: str) -> None:
         model = self.model
@@ -910,7 +957,7 @@ class SculptView(QWidget):
                 self.ui.say("Aún no hay figura que pintar")
                 self.ui.set_tab(self.ui.tab)
             return
-        if k == "brush" and self.ui.tab == "color" or self.kind in COLOR_TOOLS:
+        if k == "brush" and (self.ui.tab == "color" or self.kind in LINES) or self.kind in COLOR_TOOLS:
             self.set_brush(self._sculpting)
         self.ui.set_tab(k)
         self.ui.sync()
@@ -924,6 +971,8 @@ class SculptView(QWidget):
                 self.ui.sync()
             if kind in COLOR_TOOLS:
                 self.ui.set_tab("color")
+            elif kind in LINES:
+                self.ui.set_tab("vector")
             elif not (kind == "mask" and self.ui.tab == "color"):
                 self.ui.set_tab("brush")
                 if kind != "mask":

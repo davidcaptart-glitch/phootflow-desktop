@@ -201,6 +201,15 @@ def _frame(p: np.ndarray) -> list:
     return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]
 
 
+def carried(own: dict, a: np.ndarray) -> dict:
+    """De dónde sale una malla propia, después de llevarla con la matriz `a`: sus líneas van con ella."""
+    if not own.get("curves"):
+        return own
+    from .tube import moved
+    cs = [moved(c, a) for c in own["curves"]]
+    return {**own, "worked": True} if None in cs else {**own, "curves": cs}
+
+
 def changes(doc: dict, d: dict) -> dict:
     """Qué ha cambiado en el dibujo desde que se trajo: {"color", "shape", "gone": [id de parte], "new": [capa]}. No toca nada."""
     by = {L["id"]: L for L in d["layers"]}
@@ -450,6 +459,9 @@ class Model:
         if old is None:
             raise ValueError(f"Falta la malla de «{get(self.doc, pid)['name']}»")
         by = np.array([0.0, 0.0, float(k.split()[1]) - float(old["stamp"].split()[1])])
+        a = np.eye(4)
+        a[:3, 3] = by
+        get(self.doc, pid)["own"] = carried(get(self.doc, pid)["own"], a)
         m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc", "skin") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
              "stamp": k, "rev": old["rev"] + 1}
         self._mesh[pid] = m
@@ -528,7 +540,57 @@ class Model:
             p["box"] = [(v - at[i % 2]) * k + at[i % 2] for i, v in enumerate(p["box"])]
         if p["own"]["kind"] == "lathe":                   # el perfil ya no manda en su tamaño
             p["own"] = {**p["own"], "worked": True}
-        self.set_mesh(pid, n, p["own"])
+        a = np.diag([k, k, k, 1.0])
+        a[:3, 3] = at * (1 - k)
+        self.set_mesh(pid, n, carried(p["own"], a))
+
+    # ------------------------------------------------------------------ por una línea (`tube`)
+    def curves(self, pid: str) -> list[dict]:
+        """Las líneas de una parte hecha con ellas, si aún mandan en su forma; vacío si no es de esas o ya se ha esculpido."""
+        p = get(self.doc, pid)
+        own = p["own"] or {}
+        return own["curves"] if own.get("curves") and not own.get("worked") and not self.sculpted(self._mesh.get(pid)) else []
+
+    def _wind(self, p: dict) -> None:
+        """La malla de todas sus líneas, puesta otra vez. Lo pintado sigue en su sitio."""
+        from .tube import MOST, build
+        cs, old = p["own"]["curves"], self._mesh.get(p["id"])
+        h = p["detail"] or self.doc["detail"]
+        ms = [build(c, h, max(2000, MOST // len(cs))) for c in cs]
+        at = np.cumsum([0] + [len(m["pos"]) for m in ms])
+        pos = np.concatenate([m["pos"] for m in ms])
+        tri = np.concatenate([m["tri"] + a for m, a in zip(ms, at)])
+        p["rings"] = _frame(np.vstack([pos, pos.min(axis=0) + 0.01]))
+        self.set_mesh(p["id"], {"pos": pos, "rest": pos.copy(), "tri": tri, "side": np.zeros(len(tri), np.uint8), "mask": np.zeros(len(pos))},
+                      {k: v for k, v in p["own"].items() if k != "worked"})
+        self._repaint(p["id"], old)
+
+    def add_curves(self, curves: list[dict], name: str, color: str = "#C8C8C8", to: str = "") -> str:
+        """Una parte nueva con esas líneas o, con `to`, unas líneas más en la que ya hay. Devuelve su id."""
+        if to:
+            p = get(self.doc, to)
+            p["own"] = {**p["own"], "curves": [*p["own"]["curves"], *curves]}
+        else:
+            p = clean_part({"id": new_id(), "name": name, "color": color, "rings": [[[0, 0], [1, 0], [1, 1]]], "own": {"kind": "model", "curves": curves}})
+            self.doc["parts"].append(p)
+        self._wind(p)
+        return p["id"]
+
+    def recurve(self, pid: str, **kw) -> None:
+        """Otro grosor, otra punta, otras vueltas… en todas las líneas de la parte. El grosor cambia a todas en la misma proporción."""
+        from .tube import clean as tidy
+        p, cs = get(self.doc, pid), self.curves(pid)
+        if not cs:
+            raise ValueError("Esa parte ya no sale de su línea: quítale antes lo esculpido")
+        k = kw.pop("width", cs[0]["width"]) / cs[0]["width"]
+        out = []
+        for c in cs:
+            q = {**c, **kw, "width": c["width"] * k}
+            if "turns" in kw and c["turns"] * cs[0]["turns"] < 0:             # la del otro lado gira al revés
+                q["turns"] = -kw["turns"]
+            out.append(tidy(q))
+        p["own"] = {**p["own"], "curves": out}
+        self._wind(p)
 
     def turn(self, pid: str, axis: str) -> None:
         """El mismo perfil, girado por otro eje."""
@@ -555,6 +617,9 @@ class Model:
         if p["own"] and p["own"]["kind"] == "lathe":
             self._turn(p)
             self._repaint(pid, old)
+            return
+        if p["own"] and p["own"].get("curves"):
+            self._wind(p)
             return
         if p["own"] and p["own"]["kind"] != "mesh":
             self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "skin", "stamp") if old.get(k) is not None},

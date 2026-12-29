@@ -30,9 +30,9 @@ def handlers(v) -> dict:
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "part.duplicate": v.copy_part, "part.mirror": lambda: v.copy_part(True),
         "brush.texture_photo": lambda: (v.kind == "texture" or v.press("texture"), ui.tex.bring()),
-        "view.isolate": lambda: v.sel and v.alone(v.sel),
+        "view.isolate": lambda: v.sel and v.alone(v.sel), "line.apart": v.line_apart,
     }
-    for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS}.items():
+    for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS, **AS.LINES}.items():
         h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
     for k, *_r in AS.SHAPES:
         h["shape." + k] = lambda k=k: v.add_basic(k)
@@ -48,7 +48,7 @@ def handlers(v) -> dict:
         return go
     for k in ("brush.texture_photo", "part.depth", "file.refresh", "file.duplicate", "file.save_version"):
         h[k] = need(h[k], False)
-    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "part.duplicate", "part.mirror"):
+    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "line.apart", "part.duplicate", "part.mirror"):
         h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
     nav = nav_handlers("sculpt", vw, v.set_tool, ui._views, ui.fit, ui.say)

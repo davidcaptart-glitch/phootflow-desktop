@@ -24,12 +24,14 @@ from sculpt import live as LV
 from sculpt import place as PL
 from sculpt import skin as SK
 from sculpt import texture as TX
+from sculpt import tube as TB
 
 ACCENT = BI.ACCENT["sculpt"]
 AXIS = QColor("#E5484D")
 VERTEX = 48                                   # bytes por esquina en `render3d.gl.upload`
 MIN_PX, MAX_PX = 6, 400
 COLOR_TOOLS = ("paint", "pick", "fill", "erase")
+LINES = tuple(TB.KINDS)                       # tubo, mechón, cuerda, trenza y cuentas: se dibuja una línea y sale una pieza
 
 
 def _tidy_exit() -> None:
@@ -57,13 +59,14 @@ class SculptViewer(SceneViewer):
     sizeWanted = Signal(int)                  # Ctrl+Alt+rueda
     colorPicked = Signal(str)                 # el cuentagotas
     paintWanted = Signal()                    # se quiere pintar una parte que aún no está preparada
+    lineDrawn = Signal(object)                # una línea sobre la figura: {kind, line, up, w, width}
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.model = None
         self.live = LV.Live()
         self.kind = ""                        # el pincel; «» = solo mirar y elegir
-        self.dials = {False: [48, 0.35], True: [24, 0.75], "texture": [90, 1.0]}          # tamaño y fuerza: los de esculpir, los de pintar y los de la textura
+        self.dials = {False: [48, 0.35], True: [24, 0.75], "texture": [90, 1.0], "line": [30, 1.0]}          # tamaño y fuerza: los de esculpir, pintar, la textura y las líneas
         self.falls = {False: "soft", True: "flat"}                 # cómo se apaga: la textura llega entera casi hasta el borde
         self.relief = {"id": "scales", "stamp": False, "own": {}}   # «Textura»: cuál, cómo, y lo que se ha tocado de cada una
         self.cfg = ""
@@ -72,6 +75,7 @@ class SculptViewer(SceneViewer):
         self.free = True                      # False = la malla se está rehaciendo
         self.sculptors: dict[str, B.Sculptor] = {}
         self._stroke = None                   # {st, s, pid, cam, pane, plane}
+        self._line: dict | None = None        # la línea que se está dibujando
         self._hit: dict | None = None
         self._at = (0.0, 0.0)
         self._mods = Qt.NoModifier
@@ -93,7 +97,16 @@ class SculptViewer(SceneViewer):
 
     @property
     def _dial(self) -> list:
-        return self.dials["texture" if self.kind == "texture" else self.coloring]
+        return self.dials["texture" if self.kind == "texture" else "line" if self.lining else self.coloring]
+
+    @property
+    def ink(self) -> QColor:
+        """El color de lo que se pinta encima de la figura."""
+        return QColor(ACCENT)
+
+    @property
+    def lining(self) -> bool:
+        return self.kind in LINES
 
     @property
     def falloff(self) -> str:
@@ -227,6 +240,14 @@ class SculptViewer(SceneViewer):
         if self.kind == "pick" or self.coloring and mods & Qt.AltModifier:
             self.colorPicked.emit(SK.colour_at(self.model, h["part"], h))
             return True
+        if self.lining:                                # va encima, sin tocar lo de debajo: da igual el candado
+            r = self.mm(h)
+            self.set_active(h["pane"])
+            self._line = {"kind": self.kind, "pane": h["pane"], "width": 2 * r, "line": [], "up": [], "w": [], "over": []}
+            self._point(h["point"], h["normal"], pressure)
+            self._hit = h
+            self.update()
+            return True
         if h["locked"]:
             self.said.emit("Esa parte está bloqueada: quítale el candado para " + ("pintarla" if self.coloring else "esculpirla"))
             return True
@@ -252,7 +273,33 @@ class SculptViewer(SceneViewer):
         self.update()
         return True
 
+    def _point(self, at, up, pressure: float | None) -> None:
+        q, at = self._line, np.asarray(at, float)
+        if q["line"] and np.linalg.norm(at - q["line"][-1]) < 0.04 * q["width"]:
+            return
+        q["line"].append(at)
+        q["up"].append(np.asarray(up, float))
+        q["w"].append(1.0 if pressure is None else max(0.12, pressure))
+
+    def _draw_line(self, x: float, y: float, pressure: float | None) -> None:
+        """Sigue la línea: por la figura o, al salirse, por el aire a la misma distancia (un mechón que cuelga)."""
+        q = self._line
+        h = self.hit(x, y)
+        if h is None or h["pane"] != q["pane"]:
+            i, o, r = self._ray(q["pane"], x, y)
+            n = self.layout3d.cams[i].axes()[2]
+            if r @ n < -1e-6:
+                self._point(o + r * (((q["line"][-1] - o) @ n) / (r @ n)), q["up"][-1], pressure)
+            self._hit = None
+        else:
+            self._point(h["point"], h["normal"], pressure)
+            self._hit = h
+        self.update()
+
     def drag(self, x: float, y: float, pressure: float | None = None) -> None:
+        if self._line is not None:
+            self._draw_line(x, y, pressure)
+            return
         d = self._stroke
         if d is None:
             return
@@ -282,6 +329,11 @@ class SculptViewer(SceneViewer):
         self.update()
 
     def finish(self) -> None:
+        if self._line is not None:
+            q, self._line = self._line, None
+            self.update()
+            self.lineDrawn.emit(q)
+            return
         d, self._stroke = self._stroke, None
         if d is None:
             return
@@ -297,6 +349,10 @@ class SculptViewer(SceneViewer):
 
     def cancel(self) -> bool:
         """Deja a medias el trazo y lo devuelve como estaba."""
+        if self._line is not None:
+            self._line = None
+            self.update()
+            return True
         d, self._stroke = self._stroke, None
         if d is None:
             return False
@@ -433,7 +489,7 @@ class SculptViewer(SceneViewer):
 
     # ------------------------------------------------------------------ ratón y lápiz
     def mousePressEvent(self, e) -> None:
-        if self._pen or self._stroke:
+        if self._pen or self._stroke or self._line:
             return
         x, y = e.position().x(), e.position().y()
         if e.button() == Qt.LeftButton and self.kind and not self._press and not self._over_cube(x, y) \
@@ -452,14 +508,14 @@ class SculptViewer(SceneViewer):
             return False
         a, b, w, h = self._rect(i)
         cam = self.layout3d.cams[i]
-        return bool(self.cube and not cam.ortho and OV.cube_hit(cam, w, h, x - a, y - b))
+        return bool(self.cube and not cam.ortho and OV.cube_hit(cam, w, h, x - a + self.cube_off[0], y - b - self.cube_off[1]))
 
     def mouseMoveEvent(self, e) -> None:
         x, y = e.position().x(), e.position().y()
         self._at, self._mods = (x, y), e.modifiers()
         if self._pen:
             return
-        if self._stroke:
+        if self._stroke or self._line:
             self.drag(x, y)
             return
         super().mouseMoveEvent(e)
@@ -474,7 +530,7 @@ class SculptViewer(SceneViewer):
             self.update()
 
     def mouseReleaseEvent(self, e) -> None:
-        if self._stroke and not self._pen:
+        if (self._stroke or self._line) and not self._pen:
             if e.button() == Qt.LeftButton:
                 self.finish()
             return
@@ -559,6 +615,8 @@ class SculptViewer(SceneViewer):
                 if ok.all():
                     p.setPen(QPen(AXIS, 1.2, Qt.DashLine))
                     p.drawLine(QPointF(a + q[0][0], b + q[0][1]), QPointF(a + q[1][0], b + q[1][1]))
+        if self._line:
+            self._paint_line(p)
         h = self._hit
         if not self.kind or h is None:
             return
@@ -577,8 +635,10 @@ class SculptViewer(SceneViewer):
             p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() + 7, c.y()))
             p.drawLine(QPointF(c.x(), c.y() - 7), QPointF(c.x(), c.y() + 7))
             return
-        p.setPen(QPen(QColor(T.FAINT if off else T.WHITE if self.coloring else ACCENT), 2.2))
+        p.setPen(QPen(QColor(T.FAINT) if off else QColor(T.WHITE) if self.coloring else self.ink, 2.2))
         p.drawEllipse(c, r, r)
+        if self.lining:
+            return
         p.setPen(QPen(QColor(255, 255, 255, 150), 1.1))
         inner = r * (1 - self.edge / 2) if self.coloring else r * {"soft": 0.54, "linear": 0.5, "sharp": 0.3, "flat": 0.92}[self.falloff]          # donde hace la mitad
         p.drawEllipse(c, inner, inner)
@@ -591,11 +651,29 @@ class SculptViewer(SceneViewer):
             q, ok = GZ.project(cam, w, hh, m)
             if ok[0] and self.coloring:
                 p.setBrush(Qt.NoBrush)
-                p.setPen(QPen(QColor(ACCENT), 2, Qt.DashLine))
+                p.setPen(QPen(self.ink, 2, Qt.DashLine))
                 p.drawEllipse(QPointF(a + q[0][0], b + q[0][1]), r, r)
             elif ok[0]:
-                p.setBrush(QColor(ACCENT))
+                p.setBrush(self.ink)
                 p.drawEllipse(QPointF(a + q[0][0], b + q[0][1]), 3, 3)
+
+    def _paint_line(self, p) -> None:
+        """Por dónde va la pieza y lo gorda que será, mientras se dibuja; y su reflejo."""
+        q = self._line
+        a, b, w, h = self._rect(q["pane"])
+        cam, pts = self.layout3d.cams[q["pane"]], np.array(q["line"])
+        both = [pts]
+        if self.symmetry is not None:
+            both.append(np.column_stack([2 * self.symmetry - pts[:, 0], pts[:, 1:]]))
+        for k, line in enumerate(both):
+            s, ok = GZ.project(cam, w, h, line)
+            c = self.ink
+            c.setAlpha(120 if k == 0 else 60)
+            for i in range(1, len(s)):
+                if ok[i] and ok[i - 1]:
+                    px = q["width"] * q["w"][i] / GZ.mm_per_px(cam, h, line[i])
+                    p.setPen(QPen(c, max(1.5, px), Qt.SolidLine, Qt.FlatCap))
+                    p.drawLine(QPointF(a + s[i - 1][0], b + s[i - 1][1]), QPointF(a + s[i][0], b + s[i][1]))
 
     def bbox(self):
         got = SC.bbox(self.sc) if self.sc else None

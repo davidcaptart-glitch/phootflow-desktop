@@ -67,7 +67,7 @@ def _bake(model, p: dict, m: dict, a: np.ndarray, flip: bool = False) -> None:
         p["rings"] = D._frame(np.vstack([n["pos"], n["pos"].min(axis=0) + 0.01]))
     if own["kind"] == "lathe":                            # el perfil ya no manda en ella
         own = {**own, "worked": True}
-    model.set_mesh(p["id"], n, own)
+    model.set_mesh(p["id"], n, D.carried(own, a))
 
 
 def move(model, pid: str, a, follow: bool = True) -> bool:
@@ -88,7 +88,7 @@ def move(model, pid: str, a, follow: bool = True) -> bool:
         elif only:
             m = _shift(p, m, by)
             p["depth"] = float(p["depth"] + by[2])
-            model.set_mesh(i, m, {**p["own"], **({"worked": True} if p["own"]["kind"] == "lathe" else {})})
+            model.set_mesh(i, m, D.carried({**p["own"], **({"worked": True} if p["own"]["kind"] == "lathe" else {})}, a))
         else:
             baked |= not p["own"]
             _bake(model, p, m, a)
