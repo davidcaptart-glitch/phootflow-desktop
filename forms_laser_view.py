@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 
 import qt_gc
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import laser as L
 from forms import laser_out as LO
@@ -140,6 +141,7 @@ class ShopDialog(QDialog):
         self._fill(sid, material if material in have or not material else next((m for m in have if material.startswith(m)), material))
         self.shop.activated.connect(self._shop)
         self.mat.activated.connect(lambda _i: self._fill(self.at[0], self.mat.currentData()))
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def _fill(self, sid: str, mat: str) -> None:
         self.shop.clear()
@@ -210,6 +212,7 @@ class DxfDialog(QDialog):
         super().__init__(view)
         self.setWindowTitle(tr("Guardar DXF para el láser"))
         self.setStyleSheet(view.styleSheet() + QSS)
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
         self.setMinimumWidth(680)
         self.rows = rows
         lay = QVBoxLayout(self)

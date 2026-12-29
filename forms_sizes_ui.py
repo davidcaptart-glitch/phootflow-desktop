@@ -121,14 +121,14 @@ class SizesDialog(QDialog):
             lay.itemAt(i).widget().setObjectName(name)
         self.say.setObjectName("inSoft")
         IN.dress(self, "forms", fc.shade("forms"), fc.mode or "mouse")
-        tone = IN.tone_of(self)
         text, high = T.ui_css(T.UI_TEXT), 48 if fc.mode == "touch" else 40
         self.table.verticalHeader().setDefaultSectionSize(high)
         self.setStyleSheet(self.styleSheet() + f"""
 QTableWidget#fmSizes, QTableWidget#fmSizes QHeaderView::section, QTableWidget#fmSizes QLineEdit {{ {text} font-size: 15px; }}
 QTableWidget#fmSizes QHeaderView::section {{ color: {T.TEXT_SOFT}; font-size: 14px; }}
 QTableWidget#fmSizes QLineEdit {{ border-radius: 0; min-height: 0; padding: 0 8px; }}
-QTableWidget#fmSizes::item:selected {{ background: {T.SURFACE_3}; color: {tone}; }}
+QTableWidget#fmSizes::item:selected {{ background: {T.SURFACE_3}; color: {RI.STRONG}; }}
+QDialog {{ background: {T.SURFACE}; }}
 """)
 
     # --- la tabla

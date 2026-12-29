@@ -39,6 +39,7 @@ import icons
 import render_icons as RI
 import settings_link as SL
 import qt_gc
+import shell_inside_old as OLD
 import theme as T
 from actions import bind as AB
 from actions import forms as AF
@@ -330,6 +331,7 @@ class BodyDialog(QDialog):
         self.list.itemDoubleClicked.connect(lambda *_: self.accept())
         self.ref.toggled.connect(lambda on: self.op.setEnabled(not on))
         self.list.setCurrentRow(0)
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def _row(self, i: int) -> None:
         good = i >= 0 and self.r["bodies"][i]["valid"]

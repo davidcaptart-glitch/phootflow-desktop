@@ -13,6 +13,7 @@ import numpy as np
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import assembly as A
 from forms import doc as D
@@ -44,6 +45,7 @@ class CopiesDialog(QDialog):
         self.n = n
         self.setWindowTitle(tr("Editar aquí"))
         self.setStyleSheet(f"QDialog {{ background: {T.SURFACE}; }}" + QSS)
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(10)

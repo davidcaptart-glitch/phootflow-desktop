@@ -3,12 +3,13 @@ con piezas y ensamblajes en la misma lista. Las fichas (`Cards`) son las mismas 
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontInfo, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import forms_pictures as FP3
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import kinds as K
 from forms_canvas import ACCENT
@@ -72,7 +73,7 @@ class _Card(QStyledItemDelegate):
         p.setFont(f)
         p.setPen(QColor(RI.STRONG))
         p.drawText(QRectF(x, y, w, 18), Qt.AlignVCenter, p.fontMetrics().elidedText(r["name"], Qt.ElideRight, round(w)))
-        f.setPointSizeF(max(6.5, f.pointSizeF() - 1.2))
+        f.setPixelSize(max(12, QFontInfo(o.font).pixelSize() - 2))
         p.setFont(f)
         t = tr(KINDS[r["kind"]])
         bw = p.fontMetrics().horizontalAdvance(t) + 12
@@ -312,6 +313,7 @@ class OpenDialog(QDialog):
         lay.addLayout(foot)
         self.fill()
         self._cover()
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def _cover(self) -> None:
         """Ocupa la mesa de FORMS y la oscurece."""

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLay
                                QWidget)
 
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import materials as FM
 from forms_canvas import ACCENT
@@ -257,6 +258,7 @@ class MaterialsDialog(QDialog):
         self.m = got
         self.show_group("shop" if not got and self.lib.marks()["shop"] else got["kind"] if got and got["kind"] in KINDS else "")
         self.find.setFocus()
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def put_to(self, whole: bool) -> None:
         self.whole = whole
@@ -340,10 +342,10 @@ class MaterialsDialog(QDialog):
                 if d["url"].startswith("https://"):
                     src = f"<a href='{html.escape(d['url'], True)}' style='color: {T.MUTED};'>{src}</a>"
                 v = QLabel(f"<b style='color: {RI.STRONG};'>{much}</b><br>"
-                           f"<span style='color: {T.MUTED}; font-size: 11px;'>{src or tr('Sin fuente')}</span>")
+                           f"<span style='color: {T.MUTED}; font-size: 12px;'>{src or tr('Sin fuente')}</span>")
                 v.linkActivated.connect(lambda u: QDesktopServices.openUrl(QUrl(u)))
             else:
-                v = QLabel(f"<span style='color: {T.WARN};'>{tr('No lo sabemos')}</span><br><span style='color: {T.MUTED}; font-size: 11px;'>{tr('Vacío hasta tener una fuente')}</span>")
+                v = QLabel(f"<span style='color: {T.WARN};'>{tr('No lo sabemos')}</span><br><span style='color: {T.MUTED}; font-size: 12px;'>{tr('Vacío hasta tener una fuente')}</span>")
             v.setWordWrap(True)
             v.setObjectName("fmBody")
             self.fg.addWidget(v, r, 1)
@@ -440,6 +442,7 @@ class OwnDialog(QDialog):
         self.lib, self.m, self.edit, self.made = lib, m, edit, ""
         self.setWindowTitle(tr("Un material tuyo"))
         self.setStyleSheet(STYLE)
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
         self.setMinimumWidth(420)
         out = QVBoxLayout(self)
         out.setContentsMargins(20, 16, 20, 16)

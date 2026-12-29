@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QBuffer, QStandardPaths, Qt
-from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import QBuffer, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 import qt_gc
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import kinds as K
 from forms import out as O
@@ -26,6 +27,19 @@ BAD = '<>:"/\\|?*'
 def file_name(name: str) -> str:
     """El nombre del documento, si Windows lo admite."""
     return "".join("-" if c in BAD or ord(c) < 32 else c for c in name).strip(" .")[:120] or "Pieza"
+
+
+class _Row(QPushButton):
+    """Un formato: mide lo que midan sus textos."""
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self) -> QSize:
+        return self.layout().sizeHint() if self.layout() is not None else super().sizeHint()
+
+    minimumSizeHint = sizeHint
 
 
 class FormatDialog(QDialog):
@@ -51,7 +65,7 @@ QLabel#ffLost {{ color: {T.MUTED}; }}""")
         if sheet:
             rows.append(("DXF", ".dxf", "El desplegado de la chapa, para cortarla: el corte y los pliegues en capas y en milímetros.", "No lleva la pieza doblada: para eso, STEP."))
         for kind, ext, good, lost in rows:
-            b = QPushButton()
+            b = _Row()
             b.setObjectName("ffRow")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
@@ -60,7 +74,7 @@ QLabel#ffLost {{ color: {T.MUTED}; }}""")
             b.setAccessibleDescription(tr(good) + " " + tr(lost))
             h = QHBoxLayout(b)
             h.setContentsMargins(12, 8, 12, 8)
-            n = label(kind, "ffName", False)
+            n = label(f"<b>{kind}</b>", "ffName", False)
             n.setFixedWidth(52)
             h.addWidget(n)
             v = QVBoxLayout()
@@ -87,16 +101,24 @@ QLabel#ffLost {{ color: {T.MUTED}; }}""")
         foot.addWidget(self.ok)
         lay.addSpacing(4)
         lay.addLayout(foot)
-        self.setFixedWidth(680)
+        self._heights()
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
+
+    def _heights(self) -> None:
+        """Cada texto, con su alto real: ni huecos ni líneas cortadas."""
+        wide = OLD.wide(self, 680, 760)
+        self.setFixedWidth(wide)
         self.ensurePolished()
-        for x in self.findChildren(QLabel):                    # cada texto, con su alto real: ni huecos ni líneas cortadas
+        for x in self.findChildren(QLabel):
             x.ensurePolished()
             if x.wordWrap():
-                w = 680 - 36 - (24 + 52 + 8 if isinstance(x.parent(), QPushButton) else 0)
-                x.setFixedHeight(x.heightForWidth(w))
+                x.setFixedHeight(x.heightForWidth(wide - 36 - (24 + 52 + 8 if isinstance(x.parent(), QPushButton) else 0)))
         for b in self.rows.values():
-            b.setFixedHeight(b.layout().sizeHint().height())
-        self.setFixedHeight(lay.sizeHint().height())
+            b.updateGeometry()
+        self.setFixedHeight(self.layout().sizeHint().height())
+
+    def retone(self, _tone: str) -> None:
+        QTimer.singleShot(0, self, self._heights)          # la letra ya es la otra
 
     def ext(self) -> str:
         return next(e for e, b in self.rows.items() if b.isChecked())

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayou
 import brand_icons as BI
 import settings_link as SL
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import doc as D
 from forms import sheet as S
@@ -1082,6 +1083,7 @@ class MinsDialog(QDialog):
         self.put(used["mins"])
         self.shop.activated.connect(self._shop)
         self.mat.activated.connect(self._mat)
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def _fill(self, sid: str, mat: str) -> None:
         self.shop.clear()

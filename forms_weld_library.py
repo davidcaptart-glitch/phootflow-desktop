@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 import forms_prefs as FPR
 import forms_weld_art as WA
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import profiles as PF
 from forms import weld_pick as WP
@@ -139,6 +140,7 @@ class LibraryDialog(QDialog):
         self._shops()
         self.fill()
         self.find.setFocus()
+        OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     # --- la lista
     def sid(self) -> str:
