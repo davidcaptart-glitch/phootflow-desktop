@@ -250,3 +250,10 @@ mete todo en un solo texto con `page.fill`/`add_text`; nunca usa `page.write`.
 Cantidad: los 40 de cada día, con la mitad de esos tipos (`focus`). Antes de subir, comprobar que la huella del examen
 no cambia (`test_ai_exam`) y que nada se parece a sus encargos (`exam.too_close`). La práctica de noche (§6) se queda
 para la noche que viene.
+
+**Hecho el 29-12 (4587046):**
+- `subir-2026-12-29.zip` lleva 48 encargos y 449 turnos: 6 con un dato en la respuesta, 8 vagos, 4 de varias páginas
+  y 11 con algo que no puede hacer. Todos los de Graphics usan `page.write`.
+- `graphics.page.add` entra en el paso de rellenar del modelo pequeño: no lo tenía.
+- Si `finish` dice que falta un dato, el profesor lo añade.
+- Pasos para lanzarlo y qué nota decide: `kaggle_29-12.md` de las notas de coordinación. Parte de la v6.
