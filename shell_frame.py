@@ -47,6 +47,7 @@ import brand_icons as BI
 import icons as I
 import shell_bars as SB
 import shell_buttons as B
+import shell_frame_back as FBK
 import shell_frame_views as FV
 import shell_rail as SR
 import theme as T
@@ -719,7 +720,8 @@ class Frame(QObject):
         self.sep = _line(True)
         self.b_name = B.FrameButton(arrow=True, weight=600)
         self.b_name.clicked.connect(lambda: self.toggle("name"))
-        for w in (self.b_p, self.sep, self.b_name):
+        self.b_back = FBK.button(self)                    # «Volver a Motion», con un viaje pendiente
+        for w in (self.b_p, self.sep, self.b_name, self.b_back):
             h.addWidget(w)
         self.right = Group(self.root, tr("Vista, modo y exportar"))
         h = QHBoxLayout(self.right)
@@ -1191,6 +1193,7 @@ class Frame(QObject):
         self._follow_space()
         self._follow_env()
         self._borrow()
+        FBK.sync(self)
         name, pm, mod = self._title()
         tone = self.shade(self.env) if self.env in SB.NAMES else ""
         if (name, mod, tone) != self.b_name.property("mcName"):
@@ -1304,7 +1307,8 @@ class Frame(QObject):
             w.setVisible(not self.tucked)
         name = (self.b_name.property("mcName") or ("", ""))[0]
         noted = self.notice.layout().count() > 0
-        room = max(60, min(420, W - rw - 2 * EDGE_GAP - 190 - (260 if noted else 0)))
+        back = FBK.fit(self, not wide)
+        room = max(60, min(420, W - rw - 2 * EDGE_GAP - 190 - back - (260 if noted else 0)))
         self.b_name.setMinimumWidth(0)
         self.b_name.setMaximumWidth(16777215)
         self.b_name.set_text(name)
