@@ -89,7 +89,7 @@ def handlers(v) -> dict:
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.floor": chosen(v.to_floor, ("node",), "Elige antes el objeto que quieres apoyar en el suelo"),
         "edit.duplicate": chosen(v.duplicate_item, ("light", "shot"), "Se duplican las luces y las cámaras: elige antes una en el árbol"),
         "edit.delete": chosen(v.delete_item, ("light", "shot", "node"), "Elige antes en el árbol qué quieres quitar"),
-        "scene.camera": v.add_camera, "scene.gobo": v.gobo_dialog, "scene.hdri": v.photo_dialog, "scene.backdrop": v.add_backdrop, "scene.gradient": v.toggle_gradient,
+        "scene.camera": v.add_camera, "scene.gobo": v.gobo_dialog, "scene.hdri": v.photo_dialog, "scene.plate": v.plate_dialog, "scene.backdrop": v.add_backdrop, "scene.gradient": v.toggle_gradient,
         "material.library": lambda: ui.show_tab("materials"), "material.apply": lambda: v.set_tool("paint"),
         "material.dropper": lambda: v.set_tool("dropper"),
         "view.live": lambda: ui.set_live(not v.viewer.live), "view.camera": lambda: v.look_through(not v.through),

@@ -113,6 +113,7 @@ def export(run) -> str:
     t["shot"]["region"] = None                                                 # la zona es para la imagen
     for s in t.get("shots", ()):
         s["region"] = None
+        s.pop("plate", None)                                                   # tu foto no se mueve con la cámara: en un recorrido no casaría
     n, center, photos = frames(t), _center(sc), t["format"] != "mp4"
     if not photos:
         for s in (t["shot"], *t.get("shots", ())):

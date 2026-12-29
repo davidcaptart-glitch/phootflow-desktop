@@ -19,6 +19,7 @@ import brand_icons as BI
 import theme as T
 from render3d import gizmo as GZ
 from render3d import lights as LT
+from render3d import plate as PL
 from render3d import scene as SC
 from render3d import shots as SH
 from render3d import still as ST
@@ -106,6 +107,23 @@ class StudioViewer(SceneViewer):
         base = {**base, "region": None}                      # la zona es del encuadre: sin él no hay
         focal = SH.SENSOR * min(1.0, size[1] / size[0]) / 2 / math.tan(math.radians(cam.fov) / 2)
         return SH.clean({**base, "view": cam.state(), "focal": focal, "size": size, "fstop": 0}), QRectF(x, y, w, h)
+
+    def _panes(self, w: int, h: int) -> list:
+        """Por la cámara, tu foto detrás también mientras se mueve algo, con la rejilla del suelo para casar la perspectiva."""
+        out, s = super()._panes(w, h), self.shot
+        if not (PL.photo(s) or PL.shadow(s)) or not self.sc:
+            return out
+        main = self.layout3d.cams[self.layout3d.main]
+        for k, (cam, rect, own) in enumerate(out):
+            if cam is main and not cam.ortho:
+                j = w / max(self.width(), 1)
+                x, y, a, b = SH.frame_rect(rect[2] / j, rect[3] / j, s["size"], clear=self.clear)
+                more = {"plate": (s["plate"], x * j, rect[3] - (y + b) * j, a * j, b * j), "grid": True} if PL.photo(s) else {}
+                if PL.shadow(s) and SC.bbox(self.sc) is not None:
+                    c, r, floor = LT.subject(self.sc)
+                    more["catch"] = floor, PL.shadow(s), c, r
+                out[k] = (cam, rect, {**(own or {}), **more})
+        return out
 
     def _make_live(self) -> None:
         got = self._seen() if self.r.ok and self.isVisible() and self.sc and not self._press else None

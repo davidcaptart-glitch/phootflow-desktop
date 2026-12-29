@@ -1327,8 +1327,52 @@ class Ui(QObject):
                           tip="Resplandor alrededor de lo que brilla más que el blanco: neones, reflejos. Se ve en vivo y en la imagen")
         self.c_glow_r = Num("Alcance", 1, 200, lambda x: v.edit_shot(glow_radius=x), 5, 0, " ‰", log=True, tip="Hasta dónde llega el halo, en milésimas del encuadre")
         self.c_alpha = check("Fondo transparente", lambda on: v.edit_shot(transparent=on), "En PNG, TIFF o WebP; el JPG no lo guarda")
-        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_glow, self.c_glow_r, self.c_alpha):
+        self.c_shade = self._shade_num()
+        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_glow, self.c_glow_r, self.c_alpha, self.c_shade):
             g.addWidget(w)
+        self.p_box, g = self._group(lay, "TU FOTO DETRÁS")
+        self.p_hint = label("Pon el producto en una foto tuya: su sombra cae sobre ella.")
+        g.addWidget(self.p_hint)
+        self.p_on = QWidget()
+        q = QVBoxLayout(self.p_on)
+        q.setContentsMargins(0, 0, 0, 0)
+        q.setSpacing(7)
+        self.p_name = label("", "rdName")
+        self.p_how = label("Gira y acerca la cámara hasta que la rejilla del suelo siga la mesa de tu foto.")
+        self.p_zoom = Num("Tamaño", 100, 1000, lambda x: v.edit_plate(zoom=x / 100), 5, 0, " %", log=True, tip="Acerca la foto; la pieza no cambia")
+        self.p_x = Num("A lo ancho", -100, 100, lambda x: v.edit_plate(x=x / 100), 5, 0, " %", tip="Qué parte de la foto se ve")
+        self.p_y = Num("A lo alto", -100, 100, lambda x: v.edit_plate(y=x / 100), 5, 0, " %", tip="Qué parte de la foto se ve")
+        self.p_shade = self._shade_num()
+        for w in (self.p_name, self.p_how, self.p_zoom, self.p_x, self.p_y, self.p_shade):
+            q.addWidget(w)
+        g.addWidget(self.p_on)
+        self.p_pick = button("Elegir la foto…", v.plate_dialog, "JPG, PNG, TIFF o RAW. Se copia en la escena, sin sus datos; la tuya no se toca")
+        self.p_off = button("Quitar la foto", v.drop_plate)
+        g.addWidget(flow(self.p_pick, self.p_off))
+
+    def _shade_num(self) -> Num:
+        return Num("Su sombra", 0, 100, lambda x: self.v.edit_shot(ground_shadow=x / 100), 5, 0, " %",
+                   tip="La sombra del producto sin su suelo: sobre tu foto, o en el PNG transparente para ponerla donde quieras")
+
+    def plate_values(self) -> None:
+        """Tu foto detrás: en Cámara y, en el marco nuevo, en Entorno."""
+        s = self.v.shot()
+        p = s.get("plate") if s else None
+        self.p_on.setVisible(p is not None)
+        self.p_off.setVisible(p is not None)
+        self.p_hint.setVisible(p is None)
+        self.p_pick.setText(tr("Cambiar la foto…") if p else tr("Elegir la foto…"))
+        k = s.get("ground_shadow", 0) * 100 if s else 0
+        self.p_shade.set(k)
+        self.c_shade.set(k)
+        self.c_shade.setVisible(bool(s) and s["transparent"])
+        if p:
+            t = self.v.doc["textures"].get(p["tex"])
+            hid = s["transparent"]
+            self.p_name.setText(tr("Con el fondo transparente, la foto no sale.") if hid else f"«{t['name']}»" if t else tr("Falta la foto: vuelve a elegirla"))
+            self.p_zoom.set(p["zoom"] * 100)
+            self.p_x.set(p["x"] * 100)
+            self.p_y.set(p["y"] * 100)
 
     def _thirds(self, on: bool) -> None:
         self.viewer.thirds = on
@@ -1489,6 +1533,7 @@ class Ui(QObject):
 
     def light_values(self) -> None:
         v, li = self.v, self.v.light()
+        self.plate_values()
         self.l_box.setVisible(li is not None)
         if li is not None:
             c = LT.subject(v.sc)[0]
@@ -1598,6 +1643,7 @@ class Ui(QObject):
         self.c_glow_r.setVisible(bool(s.get("glow")))
         self.c_glow_r.set(s.get("glow_radius", SH.GLOW_RADIUS))
         put(self.c_alpha, s["transparent"])
+        self.plate_values()
 
     # --- resultado
     def _s_result(self) -> None:

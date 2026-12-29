@@ -23,6 +23,8 @@ from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectF
 from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
+from render3d import lights as LT
+from render3d import plate as PL
 from render3d import scene as SC
 from render3d import shots as SH
 
@@ -40,6 +42,9 @@ uniform sampler2D uTex;
 uniform float uK;                        // entre cuántas muestras
 uniform int uWhat;                       // 0 sumar, 1 imagen, 2 luz (en escala logarítmica, para medir), 3 lo que pasa del blanco
 uniform vec4 uBg;
+uniform sampler2D uShade, uPlate;        // la sombra suelta y tu foto (`render3d.plate`)
+uniform float uShadeK;                   // cuánto oscurece; negativo = no hay
+uniform vec4 uPlateM;                    // qué trozo de la foto; w = 0 no hay
 vec3 tone(vec3 c) {
     c *= 1.15;
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
@@ -59,6 +64,14 @@ void main() {
     float a = clamp(c.a, 0.0, 1.0), A = a + uBg.a * (1.0 - a);
     vec3 back = uGA.w > 0.5 ? gradient(vAt * 2.0 - 1.0) : uBg.rgb;
     vec3 q = shown(c.rgb) * a + back * uBg.a * (1.0 - a);
+    if (uShadeK >= 0.0 || uPlateM.w > 0.0) {
+        float s = uShadeK > 0.0 ? uShadeK * (1.0 - pow(clamp(1.0 - texelFetch(uShade, ivec2(gl_FragCoord.xy), 0).a * uK, 0.0, 1.0), 1.0 / 2.2)) : 0.0;
+        if (uPlateM.w > 0.0) {
+            vec2 at = uPlateM.xy + (uGF.xy + (vAt * 2.0 - 1.0) * uGF.zw) * uPlateM.zw;
+            q = shown(c.rgb) * a + texture(uPlate, vec2(at.x, 1.0 - at.y)).rgb * (1.0 - s) * (1.0 - a);
+            A = 1.0;
+        } else A = a + s * (1.0 - a);
+    }
     // un poco de grano por debajo de un nivel: los fondos degradados salen sin escalones
     float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     frag = vec4(clamp(q + n / 255.0, 0.0, A), A);
@@ -147,14 +160,16 @@ class Still:
         self.r.opts["exposure"] = shot["exposure"] + (self.meter() if shot["auto"] else 0.0)
         self.exposure = self.r.opts["exposure"]
         self.one, self.sum = _Fbo(self.f, self.w, self.h, RGBA16F, True), _Fbo(self.f, self.w, self.h, RGBA32F)
+        self.shade = [_Fbo(self.f, self.w, self.h, RGBA16F), _Fbo(self.f, self.w, self.h, RGBA32F)] if self.ground else None
         self._clear()
 
     def _start(self, sc: dict, shot: dict) -> None:
         self.shot, self.k, self.cam = shot, 0, SH.camera(shot)
         self.radius, self.focus = SH.lens(shot)
-        sc = {**sc, "env": {**sc["env"], "show": sc["env"].get("show", True) and not shot["transparent"]}}
+        cut = shot["transparent"] or PL.photo(shot) is not None
+        sc = {**sc, "env": {**sc["env"], "show": sc["env"].get("show", True) and not cut}}
         self.hidden = set(self.only)
-        if shot["transparent"]:
+        if cut:
             self.hidden |= {n["id"] for n in sc["nodes"] if n.get("role") == "backdrop"}
         self.floor = any(n.get("role") == "backdrop" and n["id"] not in self.hidden for n in sc["nodes"])
         self.r.opts = {**self.r.opts, **BASE, "tone": "linear", "shadows": True}
@@ -162,13 +177,15 @@ class Still:
         self.r.hidden = self.hidden
         self.r.set_scene(sc)
         self.sc = sc
+        self.ground = LT.subject(sc) if PL.shadow(shot) else None              # (centro, radio, altura del suelo)
         self.r.look_around()                                   # cada piedra tallada ve el metal que la sujeta, y ese metal a ella
         self.pattern = pattern(self.n, len(self.r._lights(self.r._env(self.r.opts))))
 
     def _clear(self) -> None:
-        self.sum.fbo.bind()
-        self.f.glClearColor(0, 0, 0, 0)
-        self.f.glClear(RG.GL_COLOR_BUFFER_BIT)
+        for t in (self.sum, *(self.shade or ())[1:]):
+            t.fbo.bind()
+            self.f.glClearColor(0, 0, 0, 0)
+            self.f.glClear(RG.GL_COLOR_BUFFER_BIT)
 
     def again(self, sc: dict, shot: dict) -> None:
         """Otro fotograma del mismo tamaño: la exposición ya medida se queda, para que un vídeo no parpadee."""
@@ -177,7 +194,7 @@ class Still:
         self._clear()
 
     # --- pasadas
-    def _pass(self, tex: int, fbo, w: int, h: int, what: int, k: float, bg=(0, 0, 0, 0), add: bool = False, tone: str = "linear", grad=None) -> None:
+    def _pass(self, tex: int, fbo, w: int, h: int, what: int, k: float, bg=(0, 0, 0, 0), add: bool = False, tone: str = "linear", grad=None, last: bool = False) -> None:
         from PySide6.QtGui import QVector4D
         f, p = self.f, self.prog
         fbo.bind()
@@ -198,12 +215,26 @@ class Still:
         p.setUniformValue1i("uTone", SL.TONES[tone])
         p.setUniformValue("uBg", QVector4D(*map(float, bg)))
         SL.set_grad(p, grad, self.full[0] / self.full[1], self.crop[:4] if self.crop else (0, 0, 1, 1))
+        self._behind(p, last)
         self.vao.bind()
         f.glDrawArrays(RG.GL_TRIANGLES, 0, 3)
         self.vao.release()
         p.release()
         f.glBindTexture(RG.GL_TEXTURE_2D, 0)
         f.glDisable(RG.GL_BLEND)
+
+    def _behind(self, p, on: bool) -> None:
+        """La sombra suelta y tu foto, para la imagen acabada."""
+        from PySide6.QtGui import QVector4D
+        f, d = self.f, PL.photo(self.shot) if on else None
+        shade, t = on and self.ground is not None and self.shade, self.r.plate(d["tex"]) if d else None
+        for unit, name, tex in ((1, "uShade", self.shade[1].fbo.texture() if shade else 0), (2, "uPlate", t.textureId() if t else 0)):
+            p.setUniformValue1i(name, unit)
+            f.glActiveTexture(RG.GL_TEXTURE0 + unit)
+            f.glBindTexture(RG.GL_TEXTURE_2D, tex)
+        f.glActiveTexture(RG.GL_TEXTURE0)
+        p.setUniformValue1f("uShadeK", float(PL.shadow(self.shot)) if shade else -1.0)
+        p.setUniformValue("uPlateM", QVector4D(*(PL.placement(d, (t.width(), t.height()), self.full[0] / self.full[1]) if t else (0, 0, 0, 0))))
 
     def _sample(self, k: int, fbo, w: int, h: int, lens: bool = True) -> None:
         """Una muestra; sin `lens` es la de medir la luz: el encuadre entero."""
@@ -246,6 +277,12 @@ class Still:
             return False
         self._sample(self.k, self.one.fbo, self.w, self.h)
         self._pass(self.one.fbo.texture(), self.sum.fbo, self.w, self.h, 0, 1.0, add=True)
+        if self.ground and self.shade:
+            c, r, y = self.ground
+            self.shade[0].fbo.bind()
+            self.f.glViewport(0, 0, self.w, self.h)
+            self.r.catch(y, c, r)
+            self._pass(self.shade[0].fbo.texture(), self.shade[1].fbo, self.w, self.h, 0, 1.0, add=True)
         self.f.glFinish()                                      # para poder parar aquí mismo
         self.k += 1
         return self.k < self.n
@@ -259,7 +296,7 @@ class Still:
         c = QColor(self.sc["env"].get("bg") or self.r._env(self.r.opts)["bg"])
         bg = (0, 0, 0, 0) if self.shot["transparent"] else (c.redF(), c.greenF(), c.blueF(), 1)
         self._pass(self.sum.fbo.texture(), out.fbo, self.w, self.h, 1, 1.0 / self.k, bg, tone=self.shot["tone"],
-                   grad=None if self.shot["transparent"] else self.sc["env"].get("grad"))
+                   grad=None if self.shot["transparent"] else self.sc["env"].get("grad"), last=True)
         img = out.fbo.toImage().convertToFormat(QImage.Format_RGBA8888 if self.shot["transparent"] else QImage.Format_RGB888)
         return self._halo(img, out) if self.shot.get("glow") else img
 
@@ -278,7 +315,7 @@ class Still:
         return QImage(b.data, self.w, self.h, n * self.w, img.format()).copy()
 
     def release(self) -> None:
-        self.one = self.sum = None
+        self.one = self.sum = self.shade = None
         self.vao.destroy()
         self.r.look_around(False)
         self.r.sample = None

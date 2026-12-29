@@ -43,6 +43,7 @@ ACTIONS = [
     _doc("scene.point", "Añadir una bombilla", keywords="luz punto"),
     _doc("scene.gobo", "Sombra con tu imagen…", keywords="logo logotipo ventana proyectar gobo foco"),
     _doc("scene.hdri", "Entorno: foto de 360°…", ("Shift+E",), keywords="hdr hdri reflejos cielo"),
+    _doc("scene.plate", "Tu foto detrás del producto…", keywords="fondo foto mesa sitio componer montaje sombra"),
     _doc("scene.backdrop", "Fondo infinito", ("Shift+B",), keywords="suelo pared ciclorama"),
     _doc("scene.gradient", "Fondo degradado", keywords="color detrás estudio transición"),
     # Materiales

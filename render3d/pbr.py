@@ -28,6 +28,7 @@ from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
 from render3d import gobo as GO
+from render3d import plate as PL
 from render3d import scene as SC
 from render3d import strokes as ST
 from render3d import uv as UV
@@ -94,7 +95,8 @@ in vec3 vLoc;
 in vec3 vLNrm;
 out vec4 frag;
 const int NL = 8;
-uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas
+uniform float uCatch;            // cuánto oscurece la sombra suelta; 0 = se está midiendo (`still`)
+uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta
 uniform vec4 uView;              // xyz = ojo (w = 1) o dirección hacia quien mira (w = 0, ortográfica)
 uniform vec4 uBase;              // lineal
 uniform float uMetal, uRough, uCoat, uCoatRough, uIor, uTrans, uCut, uNScale;
@@ -345,13 +347,14 @@ void main() {
         }
     } else {
         base = vec4(vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
+        if (uMode == 3) N = Ng = vec3(0.0, 1.0, 0.0);
     }
     float coat = uMode == 0 ? uCoat : 0.0, trans = uMode == 0 ? uTrans * (1.0 - metal) : 0.0;
     float f0 = pow((uIor - 1.0) / (uIor + 1.0), 2.0);
     vec3 F0 = mix(vec3(f0), base.rgb, metal);
     vec3 diff = base.rgb * (1.0 - metal) * (1.0 - trans);
     float nv = max(dot(N, V), 1e-3), a0 = max(rough * rough, 0.002), ac = max(uCoatRough * uCoatRough, 0.002);
-    vec3 dsum = vec3(0.0), ssum = vec3(0.0), csum = vec3(0.0);
+    vec3 clear = vec3(0.0), dsum = vec3(0.0), ssum = vec3(0.0), csum = vec3(0.0);
     for (int i = 0; i < uCount; i++) {
         if (uLOn[i].x < 0.5) continue;
         int type = int(uLPos[i].w + 0.5);
@@ -373,8 +376,10 @@ void main() {
         if (uLSlot[i] >= 0) {
             vec4 lp = uLVP[uLSlot[i]] * vec4(vPos, 1.0);
             att *= goboF(i, lp);
+            if (uMode == 3) clear += uLCol[i] * (att * nl / 3.14159265);
             if (uLGobo[i] >= 0) att *= shadowF(lp, uLSlot[i], max(dot(Ng, L), 0.0));
-        }
+        } else if (uMode == 3) clear += uLCol[i] * (att * nl / 3.14159265);
+        if (uMode == 3) { dsum += uLCol[i] * (att * nl / 3.14159265); continue; }
         vec3 E = uLCol[i] * att * nl, H = normalize(L + V);
         float nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0), a = min(a0 + spread, 1.0);
         float norm = (a0 / a) * (a0 / a);                                    // más ancho, igual de energía
@@ -389,6 +394,12 @@ void main() {
         float nl = dot(N, uSky.xyz);
         sky = 0.0;
         if (nl > 0.0) sky = 4.0 * nl * (uSky.y < 0.0 && uGround >= 0.0 ? uGround : shadowF(uLVP[int(uSky.w)] * vec4(vPos, 1.0), int(uSky.w), max(dot(Ng, uSky.xyz), 0.0)));
+    }
+    if (uMode == 3) {                                                        // un suelo que no se ve: solo la parte de la luz que le quitan
+        const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+        float amb = dot(envD(N), W), dark = 1.0 - (dot(dsum, W) + amb * sky) / max(dot(clear, W) + amb, 1e-6);
+        frag = vec4(vec3(0.0), uCatch > 0.0 ? (1.0 - pow(clamp(1.0 - dark, 0.0, 1.0), 1.0 / 2.2)) * uCatch : dark);
+        return;
     }
     vec3 R = reflect(-V, N);
     vec3 seen = around(vPos, R, rough) * mix(1.0, sky, rough);
@@ -463,6 +474,16 @@ GRAD_FRAG = """
 in vec2 vAt;
 out vec4 frag;
 """ + SL.GRAD + """void main() { frag = vec4(gradient(vAt * 2.0 - 1.0) + grain(gl_FragCoord.xy) / 255.0, 1.0); }
+"""
+
+
+PLATE_FRAG = """
+#version 330 core
+in vec2 vAt;
+out vec4 frag;
+uniform sampler2D uTex;
+uniform vec4 uMap;
+void main() { vec2 q = uMap.xy + (vAt * 2.0 - 1.0) * uMap.zw; frag = vec4(texture(uTex, vec2(q.x, 1.0 - q.y)).rgb, 1.0); }
 """
 
 
@@ -565,6 +586,7 @@ class SceneRenderer:
         self._sel_dirty = False
         self.sample = None
         self.gprog = None                             # el fondo degradado
+        self.phprog, self.quad, self.plates = None, None, {}              # tu foto detrás y la sombra suelta (`render3d.plate`)
         self._cells: dict = {}
         self.gobo_tex, self._gobo_rows, self._gobo_src = None, [], []         # las imágenes que tapan luces (`render3d.gobo`)
         self.sprog, self.strokes, self.tprog = None, None, None         # `render3d.strokes`: el programa se hace la primera vez
@@ -620,8 +642,13 @@ class SceneRenderer:
             t = self.textures.pop(k)[1]
             if t is not None:
                 t.destroy()
+        for k in [k for k, (src, _t) in self.plates.items() if tex.get(k) is not src]:
+            t = self.plates.pop(k)[1]
+            if t is not None:
+                t.destroy()
+        behind = (sc or {}).get("plates", ())
         for k, t in tex.items():
-            if k not in self.textures and t["mime"] != "image/vnd.radiance":
+            if k not in self.textures and k not in behind and t["mime"] != "image/vnd.radiance":
                 img = decode(t["data"])
                 gt = None
                 if img is not None:
@@ -699,7 +726,10 @@ class SceneRenderer:
             self.grid = None
         if self.strokes:
             self.strokes.release()
-        self.strokes = self.sprog = self.tprog = self.gprog = None
+        self.strokes = self.sprog = self.tprog = self.gprog = self.phprog = None
+        if self.quad:
+            RG.destroy(self.quad)
+            self.quad = None
         self.shadow_fbo = None
 
     def select(self, nodes=(), faces=()) -> None:
@@ -876,7 +906,8 @@ class SceneRenderer:
             self._upload_faces()
         f.glEnable(GL_SCISSOR_TEST)
         for cam, (x, y, pw, ph), own in panes:
-            f.glViewport(x, h - y - ph, pw, ph)
+            self._port = (x, h - y - ph, pw, ph)
+            f.glViewport(*self._port)
             f.glScissor(x, h - y - ph, pw, ph)
             self._draw_pane(cam, pw, ph, {**o, **(own or {})}, todo, lights, slots)
         f.glDisable(GL_SCISSOR_TEST)
@@ -917,8 +948,10 @@ class SceneRenderer:
         f.glBlendFuncSeparate(RG.GL_SRC_ALPHA, RG.GL_ONE_MINUS_SRC_ALPHA, 1, RG.GL_ONE_MINUS_SRC_ALPHA)   # el lienzo, opaco
         proj, view = cam.matrices(w / max(h, 1))
         vp = proj @ view
-        photo = self._photo(o)
-        if env.get("grad") and not o["bg"] and o["tone"] != "linear" and not (photo and env.get("show", True)) and o["mode"] in ("shaded", "clay"):
+        photo, plate = self._photo(o), o.get("plate") if o["mode"] in ("shaded", "clay") else None
+        if plate:                                     # tu foto tapa el entorno y el fondo infinito; ilumina el entorno de siempre
+            todo = self._draw_plate(plate, todo)
+        elif env.get("grad") and not o["bg"] and o["tone"] != "linear" and not (photo and env.get("show", True)) and o["mode"] in ("shaded", "clay"):
             self._draw_grad(env["grad"], w / max(h, 1))
         elif photo and env.get("show", True) and not (o["bg"] or env.get("bg") or cam.ortho) and o["mode"] in ("shaded", "clay"):
             self._draw_photo(photo, cam, w / max(h, 1), o)
@@ -927,6 +960,10 @@ class SceneRenderer:
         mode = o["mode"] if o["mode"] in MODES else "shaded"
         if mode != "wire" and todo:
             self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
+            if o.get("catch"):
+                f.glDepthMask(False)
+                self._draw_catch(*o["catch"])
+                f.glDepthMask(True)
         if o["edges"] and mode != "shape" or mode in ("wire", "hidden"):
             self._draw_edges(cam, view, vp, mode, o, bg, todo)
         if o["strokes"] and todo:
@@ -962,6 +999,67 @@ class SceneRenderer:
         SL.set_grad(p, g, aspect)
         self._full()
         p.release()
+
+    def plate(self, tid: str):
+        """La foto `tid` en la tarjeta, más grande que una textura de las piezas; None si no se puede leer."""
+        t = self.sc["textures"].get(tid) if self.sc else None
+        if t is None:
+            return None
+        if tid not in self.plates:
+            img = decode(t["data"], PL.SIDE)
+            self.plates[tid] = (t, RG.texture(img, premultiplied=False) if img is not None else None)
+        return self.plates[tid][1]
+
+    def _draw_plate(self, plate: tuple, todo: list) -> list:
+        """La foto en su encuadre: `plate` = (los datos de la toma, x, y, ancho, alto en px de la vista desde abajo). Devuelve lo que sigue viéndose."""
+        data, x, y, w, h = plate
+        back = {n["id"] for n in self.sc["nodes"] if n.get("role") == "backdrop"}
+        t = self.plate(data["tex"])
+        if self.phprog is None:
+            self.phprog = RG.program(EM.FULL_VERT, PLATE_FRAG)[0] or False
+        if t is not None and self.phprog:
+            f, p, was = self.f, self.phprog, self._port
+            f.glViewport(*map(round, (was[0] + x, was[1] + y, w, h)))
+            p.bind()
+            f.glActiveTexture(RG.GL_TEXTURE0)
+            t.bind()
+            p.setUniformValue1i("uTex", 0)
+            p.setUniformValue("uMap", QVector4D(*PL.placement(data, (t.width(), t.height()), w / h)))
+            self._full()
+            p.release()
+            f.glViewport(*was)
+        return [k for k in todo if k[0] not in back]
+
+    def _draw_catch(self, y: float, strength: float, c, r: float) -> None:
+        """La sombra que cae en un suelo que no se ve, justo después de `_draw_solid`: con sus mismas luces y cámara."""
+        f, p = self.f, self.prog
+        p.bind()
+        if self.quad is None:
+            q = np.array([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], float)
+            self.quad = RG.upload(p, q, np.tile([0.0, 1, 0], (4, 1)), np.zeros((4, 2)), np.array([[0, 2, 1], [0, 3, 2]]))
+            p.bind()
+        m = np.diag([r * 60, 1.0, r * 60, 1.0])
+        m[:3, 3] = c[0], y, c[2]
+        self._matrices(m)
+        p.setUniformValue1i("uMode", 3)
+        p.setUniformValue1f("uCatch", float(strength))
+        f.glActiveTexture(RG.GL_TEXTURE0 + SHADOW_UNIT)
+        f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if self.shadow_fbo is not None else 0)
+        self.quad["vao"].bind()
+        f.glDrawArrays(RG.GL_TRIANGLES, 0, self.quad["n"])
+        self.quad["vao"].release()
+        f.glActiveTexture(RG.GL_TEXTURE0)
+        p.release()
+
+    def catch(self, y: float, c, r: float) -> None:
+        """Lo mismo, a solas, para `render3d.still`: en el lienzo ya puesto y sin que las piezas tapen nada. Detrás de un `draw`."""
+        f = self.f
+        for cap in (RG.GL_DEPTH_TEST, RG.GL_BLEND, GL_SCISSOR_TEST, GL_CULL_FACE):
+            f.glDisable(cap)
+        f.glClearColor(0, 0, 0, 0)
+        f.glClear(RG.GL_COLOR_BUFFER_BIT)
+        if self.sample is not None:                   # sin nada delante no hay sombra
+            self._draw_catch(y, 0.0, c, r)
 
     def _full(self) -> None:
         """Un dibujo que llena la vista, detrás de todo."""

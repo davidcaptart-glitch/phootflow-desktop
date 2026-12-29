@@ -354,6 +354,7 @@ class RenderDeck(Stage):
         lay = self._page("env")
         lay.addWidget(RP.flow(RP.button("Foto de 360°…", v.photo_dialog, "La luz y los reflejos de un sitio de verdad"),
                               RP.button("Fondo infinito", v.add_backdrop, "Suelo y pared en una curva, detrás de la pieza")))
+        lay.addWidget(self.take(ui.p_box))
         lay.addWidget(RP.label("ESCENA PREPARADA", "rdLbl"))
         from render_view import READY
         ready = []
@@ -379,7 +380,7 @@ class RenderDeck(Stage):
         lay.addLayout(h)
         lay.addWidget(RP.label("La proporción, encima de la barra. Con otra, la cámara no se mueve."))
         lay.addStretch(1)
-        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha))):
+        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha, ui.c_shade))):
             lay = self._page(key)
             for w in ws:
                 lay.addWidget(self.take(w))
@@ -563,6 +564,8 @@ class RenderDeck(Stage):
             return str(len(doc["lights"]) or "")
         if key == "materials":
             return str(len({p["mat"] for n in doc["nodes"] if n["mesh"] and n.get("role") != "backdrop" for p in doc["meshes"][n["mesh"]]["prims"] if p["mat"]}) or "")
+        if key == "env" and s and s.get("plate") and not s["transparent"]:
+            return tr("Tu foto")
         if key == "env" and doc["env"].get("grad"):
             return tr("Degradado")
         if key == "env":

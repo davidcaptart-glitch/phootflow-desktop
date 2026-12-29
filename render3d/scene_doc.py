@@ -268,8 +268,11 @@ def resolve(doc: dict, blobs: Blobs) -> tuple[dict, list[str]]:
         if None in prims:
             warn.append(f"Falta la geometría de «{me['name']}» o está dañada.")
         meshes[k] = {"name": me["name"], "prims": [p for p in prims if p is not None]}
-    return {"units": "mm", "materials": doc["materials"], "textures": texs, "meshes": meshes, "nodes": doc["nodes"],
-            "lights": doc["lights"], "cameras": doc["cameras"], "env": doc["env"]}, warn
+    sc = {"units": "mm", "materials": doc["materials"], "textures": texs, "meshes": meshes, "nodes": doc["nodes"],
+          "lights": doc["lights"], "cameras": doc["cameras"], "env": doc["env"]}
+    if plates := {s["plate"]["tex"] for s in doc["shots"] if s.get("plate")}:
+        sc["plates"] = plates                                                  # fotos de detrás (`render3d.plate`): no son texturas de nada
+    return sc, warn
 
 
 def used_materials(doc: dict) -> set:
@@ -284,6 +287,7 @@ def prune(doc: dict, before: set) -> None:
     still = used_materials(doc)
     doc["materials"] = {k: m for k, m in doc["materials"].items() if k in still or k not in before}
     maps = {t for m in doc["materials"].values() for t in m["maps"].values()} | {doc["env"].get("texture")} | {li.get("gobo_tex") for li in doc["lights"]}
+    maps |= {(s.get("plate") or {}).get("tex") for s in doc["shots"]}
     doc["textures"] = {k: t for k, t in doc["textures"].items() if k in maps}
     models = {n.get("model") for n in doc["nodes"]}
     doc["models"] = {k: m for k, m in doc["models"].items() if k in models}

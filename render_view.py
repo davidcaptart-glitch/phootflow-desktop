@@ -27,6 +27,7 @@ from render3d import link as LNK
 from render3d import materials as MT
 from render3d import model_import as MI
 from render3d import motion as MO
+from render3d import plate as PL
 from render3d import queue as Q
 from render3d import scene as SC
 from render3d import scene_doc as SD
@@ -1122,6 +1123,40 @@ class RenderView(QWidget):
         if self.through:
             self.viewer.set_shot(s)
         self.commit(tr("Cámara"), key="shot" + s["id"] + "".join(kw))
+
+    def plate_dialog(self) -> None:
+        import engine
+        for p in self._open_paths(tr("Tu foto, detrás del producto"), "Fotos (" + " ".join(f"*{e}" for e in sorted(engine.IMG_EXT | engine.RAW_EXT)) + ")")[:1]:
+            self.set_plate(p)
+
+    def set_plate(self, path: str) -> bool:
+        """Tu foto detrás del producto en esta toma, con su sombra encima. Se mira por la cámara: es donde está."""
+        s = self.shot()
+        try:
+            if s is None:
+                s = SH.new(self.sc, tr("Cámara 1"))
+                PL.set_photo(self.doc, self.blobs, s, path)
+                SH.add(self.doc, s)
+            else:
+                PL.set_photo(self.doc, self.blobs, s, path)
+        except (OSError, ValueError) as e:
+            self._warn(claro(e))
+            return False
+        s["transparent"] = False
+        self.commit(tr("Tu foto detrás"))
+        self.look_through(True)
+        self.ui.sync()
+        return True
+
+    def edit_plate(self, **kw) -> None:
+        s = self.shot()
+        if s and s.get("plate"):
+            self.edit_shot(plate={**s["plate"], **kw})
+
+    def drop_plate(self) -> None:
+        s = self.shot()
+        if s and s.get("plate"):
+            self.edit_shot(plate=None, ground_shadow=s.get("ground_shadow", 0) if s["transparent"] else 0)
 
     # ------------------------------------------------------------------ salida
     @property
