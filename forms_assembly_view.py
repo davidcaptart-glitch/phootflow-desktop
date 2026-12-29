@@ -14,6 +14,7 @@ import numpy as np
 from PySide6.QtCore import QTimer
 
 import forms_files as FF
+import forms_grip_card as GK
 import forms_mass_ui as MSU
 import forms_pictures as FP3
 import forms_send as SEND
@@ -39,7 +40,7 @@ def size_text(size) -> str:
     return " × ".join(num(v, 1) for v in size) + " mm"
 
 
-class AssemblyView(FF.Files, Desk):
+class AssemblyView(GK.JoinMixin, FF.Files, Desk):
     def __init__(self, host, doc: dict, fresh: bool):
         super().__init__(host)
         import threading
@@ -245,6 +246,7 @@ class AssemblyView(FF.Files, Desk):
             x = pairs[self.hit]
             v.crash = {"bbox": x["bbox"], "text": f"{names[x['a']]} {tr('y')} {names[x['b']]} · {A._volume(x['volume'])} {tr('en común')}"}
         v.value_text = self._value_text() if joining else ("", "")
+        self.show_grips()
         v._tell()
         v.update()
 

@@ -325,6 +325,17 @@ def of_line(part: dict, line: str, member: str, common: dict | None = None) -> l
                  write=write)]
 
 
+def of_joint(joint: dict, at, way, value: float) -> list[Grip]:
+    """La separación de una unión cara con cara. `at` = en la cara que se movería y `way` = hacia dónde crece la separación, en el ensamblaje."""
+    def write(doc, v):
+        j = next(x for x in doc["joints"] if x["id"] == joint["id"])
+        if isinstance(v, float) and isinstance(j.get("distance"), (str, dict)):      # va con un parámetro: cambia el parámetro
+            G._add_to(doc, j, "distance", round(v - value, 6))
+        else:
+            j["distance"] = round(v, 6) if isinstance(v, float) else v
+    return [Grip(joint["id"], "distance", "line", np.array(at, float), value, "Cambiar la separación", dir=np.array(way, float), least=-math.inf, write=write)]
+
+
 def put(part: dict, g: Grip, v, raw=None) -> str:
     """La medida nueva, en la receta. `raw` = lo escrito, si era una cuenta. Devuelve la operación."""
     if g.write:
@@ -347,4 +358,4 @@ def same(a, b) -> bool:
     return a.sk == b.sk if isinstance(a, SE.Got) and isinstance(b, SE.Got) else not isinstance(a, SE.Got) and not isinstance(b, SE.Got) and abs(a - b) < 1e-9
 
 
-__all__ = ["Grip", "of", "put", "same", "turn"]
+__all__ = ["Grip", "of", "of_joint", "of_line", "put", "same", "turn"]

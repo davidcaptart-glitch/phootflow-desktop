@@ -120,8 +120,16 @@ class AssemblyCanvas(FormsViewer):
         return had
 
     def _tell(self) -> None:
+        if self.grips and self.grips.held:
+            self.measuring.emit(*self.grips.measure())
+            return
         what, much = self.value_text if self.work in TYPED else ("", "")
         self.measuring.emit(what, self._typed + "▏" if self._typed else much)
+
+    def trial_body(self, r=None, lines=None) -> None:
+        """Lo que se probaba tirando de un asa ya no se enseña."""
+        self.ghost = {}
+        self.update()
 
     # --- qué hay bajo el cursor
     def under(self, x, y) -> dict | None:
@@ -168,6 +176,8 @@ class AssemblyCanvas(FormsViewer):
         return np.array(pts, float).reshape(-1, 3) @ it["m"][:3, :3].T + it["m"][:3, 3]
 
     def _look(self, x, y, mods) -> None:
+        if self.grips and self.grips.look(x, y):
+            return
         new = (self.aim(x, y) or {}) if self.work in JOIN else {}
         if {k: v for k, v in new.items() if k != "at"} != {k: v for k, v in self._hover.items() if k != "at"}:
             self._hover = new
@@ -191,11 +201,13 @@ class AssemblyCanvas(FormsViewer):
 
     # --- teclado
     def event(self, e) -> bool:
-        if e.type() == e.Type.ShortcutOverride and self.work not in (*TYPED, *PLACE):
+        if e.type() == e.Type.ShortcutOverride and self.work not in (*TYPED, *PLACE) and not (self.grips and self.grips.held):
             return super(FormsViewer, self).event(e)          # sin nada que medir, los números son las vistas
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:
+        if self.grips and self.grips.key(e):
+            return
         t, k = e.text(), e.key()
         enter = k in (Qt.Key_Return, Qt.Key_Enter)
         if self.work in JOIN and k == Qt.Key_Escape:
@@ -275,6 +287,8 @@ class AssemblyCanvas(FormsViewer):
         self._over_ends(p, cam, w, h, line, outline)
         self._over_free(p, cam, w, h, line)
         self._over_crash(p, cam, w, h, line)
+        if self.grips:
+            self.grips.top(p, cam, w, h)
 
     def _rim(self, line, cid, face, color, width) -> None:
         it = self.items[cid]

@@ -5,6 +5,7 @@ Se ve con «Elegir» en la mano y una operación elegida en el árbol, o una car
 """
 from __future__ import annotations
 
+import math
 import threading
 
 import numpy as np
@@ -144,7 +145,7 @@ class Grips:
                 v = float(PA.number(raw, self.v._vals()))
                 if H["g"].unit == "copias" and v != round(v):
                     raise ValueError("Las copias son un número entero")
-                if not v > 0:
+                if not v > 0 and H["g"].least > -math.inf:     # una separación sí puede ser cero o ir hacia dentro
                     raise ValueError("La medida tiene que ser mayor que cero")
             except (ValueError, PA.ParamError) as err:
                 self.c.said.emit(claro(err))
@@ -154,7 +155,7 @@ class Grips:
             self.v.grip_try()
         elif k == Qt.Key_Backspace and self.typed:
             self.typed = self.typed[:-1]
-        elif t and t in "0123456789,.":
+        elif t and t in "0123456789,." or t == "-" and not self.typed and H["g"].least == -math.inf:
             self.typed += t
         else:
             return False
@@ -220,6 +221,100 @@ class Grips:
             for ln in self.c.shown.lines:
                 line(ln, T.CHROME, 3.4)
                 line(ln, T.WHITE, 1.2, Qt.DashLine)
+
+
+class JoinGrips(Grips):
+    """La misma asa en un ensamblaje: la forma de después la enseña el propio lienzo, a trazos."""
+
+    def before(self, line) -> None:
+        pass
+
+
+class JoinMixin:
+    """Lo que hace la ventana de un ensamblaje con el asa de la unión elegida: la separación entre dos caras."""
+    _grip_busy = False
+
+    def _vals(self) -> dict:
+        try:
+            return PA.resolve(self.doc["params"])
+        except PA.ParamError:
+            return {}
+
+    def show_grips(self) -> None:
+        old = self.v.grips
+        if old and old.held and not old.held["done"]:
+            return
+        items = []
+        if self.joint and self.tab == "unir" and self.tool == "select":
+            try:
+                items = self._join_grip(next(j for j in self.doc["joints"] if j["id"] == self.joint))
+            except (StopIteration, ValueError, KeyError):
+                pass
+        self.v.grips = JoinGrips(self.v, self, self.joint, items) if items else None
+
+    def _join_grip(self, j: dict) -> list:
+        still = [bool(next(c for c in self.doc["copies"] if c["id"] == j[k]["copy"]).get("fixed")) for k in "ab"]
+        if j["type"] != "faces" or all(still) or j["id"] in self.got["report"].failed:
+            return []
+        place = {}
+        for k in "ab":
+            n, it = self._face_of(j[k]), self.v.items.get(j[k]["copy"])
+            if n is None:
+                return []
+            f, m = it["shown"].faces[n], np.array(it["m"], float).reshape(-1, 4)
+            place[k] = m[:3, :3] @ np.array(f["frame"]["o"], float) + m[:3, 3], m[:3, :3] @ np.array(f["frame"]["n"], float)
+        side = "a" if still[1] else "b"                        # tira de la que no está quieta
+        way = place["a"][1] * (-1 if side == "a" else 1)
+        return GR.of_joint(j, place[side][0], way, float(PA.number(j["distance"], self._vals())))
+
+    def grip_try(self) -> None:
+        """Prueba lo último que se ha pedido en otro ensamblaje igual. Si las otras uniones no lo dejan, se queda en lo último que cabía."""
+        L = self.v.grips
+        H = L.held if L else None
+        if H is None or self._grip_busy:
+            return
+        v, g, raw = H["ask"], H["g"], H["raw"]
+        if L.blocked(v) or GR.same(v, H["good"]):
+            return self._grip_end(L) if H["done"] else None
+        if self.busy:
+            QTimer.singleShot(60, self, self.grip_try)
+            return
+        self._grip_busy, had = True, set(self.got["report"].failed)
+
+        def go():
+            t = self.a.trial()
+            t.change(g.name, lambda d: g.write(d, v if raw is None else raw), H["stop"])
+            return t.doc, t.report
+
+        def end(got, err):
+            self._grip_busy = False
+            if self.v.grips is not L or L.held is not H:       # se ha dejado, o es otra
+                if self.v.grips and self.v.grips.held:
+                    self.grip_try()
+                return
+            bad = str(err) if err is not None else next((t for k, t in got[1].failed.items() if k not in had), "")
+            if bad:
+                H["bad"], H["why"] = v, claro(bad)
+            else:
+                H["good"], at = v, {c["id"]: c["m"] for c in self.doc["copies"]}
+                self.v.ghost = {"poses": {c["id"]: c["m"] for c in got[0]["copies"] if not np.allclose(c["m"], at[c["id"]], atol=1e-6)}, "text": ""}
+            self.v._tell()
+            self.v.update()
+            self.grip_try()
+        self.bg.run(go, end)
+
+    def _grip_end(self, L) -> None:
+        stuck = L.stuck()
+        H, L.held = L.held, None
+        g, v, raw = H["g"], H["good"], H["raw"] if not stuck else None
+        if stuck:
+            self.ui.say(stuck)
+        self.v.trial_body(None)
+        self.v._tell()
+        if abs(v - g.value) < 1e-9:
+            self.show_grips()
+            return
+        self.do("Cambiar la unión", lambda a: a.change("Cambiar la unión", lambda d: g.write(d, v if raw is None else raw)))
 
 
 class GripMixin:
