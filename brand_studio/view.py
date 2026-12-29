@@ -275,6 +275,11 @@ class BrandStudioView(QWidget):
         self._open_selected()
 
     # ------------------------------------------------------------------ barra superior
+    @property
+    def doc(self) -> dict | None:
+        """La marca abierta, con el nombre que esperan el marco y «Últimos trabajos» en todos los espacios."""
+        return getattr(self, "b", None)
+
     def _topbar(self) -> None:
         """La cabecera común del espacio: marca abierta, gestión, nombre y estado a la izquierda; Graphics a la
         derecha."""
@@ -2778,7 +2783,7 @@ class BrandStudioView(QWidget):
         except Exception:  # noqa: BLE001
             ok = False
         self.pt_drive.setText("Google Drive conectado ✓" if ok else
-                              "Google Drive sin conectar: se conecta en Events (⚙ › Nube) o en Flow (Compartir).")
+                              "Google Drive sin conectar: se conecta en Ajustes › Almacenamiento y nube.")
         self._pkg_info()
 
     def _cur_pkg(self) -> dict | None:
@@ -2841,8 +2846,7 @@ class BrandStudioView(QWidget):
     def _drive_ready(self) -> bool:
         d = self._gdrive()
         if not d.connected():
-            QMessageBox.information(self, "BRAND STUDIO", "Conecta Google Drive primero: en Events (⚙ › Nube › "
-                                    "Conectar Google Drive) o en Flow, pestaña «Compartir».")
+            QMessageBox.information(self, "BRAND STUDIO", "Conecta Google Drive primero, en Ajustes › Almacenamiento y nube.")
             return False
         if self._drive_job is not None:
             QMessageBox.information(self, "BRAND STUDIO", "Todavía está con lo anterior en Google Drive. Espera a que acabe.")
