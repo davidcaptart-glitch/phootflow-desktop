@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.recorrido_sculpt import H, SIZE, THEME, W, Menu, Stage  # noqa: E402
 import theme as T  # noqa: E402
 import PySide6.QtWidgets as QW  # noqa: E402
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap  # noqa: E402
 
 SMALL = W < 1900
@@ -187,7 +187,10 @@ def run(s: Shots) -> None:
     s.window("exportar", "Elegir el formato según para qué es", v.export_dialog, True)
     s.window("color_de_una_parte", "Elegir el color de una parte", lambda: v._color("#C04A32"))
     s.window("preguntar", "Confirmar antes de quitar algo", lambda: v._ask("¿Borrar la parte «Aro»?\n\nPodrás deshacerlo."))
-    s.window("cambiar_nombre", "Dar nombre a la figura", lambda: v._name("Nombre de la figura:", "Seta del bosque"))
+    s.screen("cambiar_nombre", "Cambiar el nombre de una parte en su sitio, sin ninguna ventana", lambda: (d.choose("sculpt"), d.open("parts"), v.rename_part(v.sel)), ms=500)
+    import sculpt_panels as PN
+    for e in ui.findChildren(PN.PartName) if hasattr(ui, "findChildren") else s.st.sh.findChildren(PN.PartName):
+        e.finish(False)
     s.window("escribir_un_numero", "Escribir cuántos triángulos quieres", lambda: v._number("Triángulos:", 20000, 100, 2000000))
     s.window("unidades_de_un_modelo", "Decir en qué medida viene un modelo", lambda: ui.ask_model({"size": (120.0, 80.0, 60.0), "suggest": "mm", "up": "Z"}))
     s.window("cerrar_un_modelo_abierto", "Elegir cómo cerrar una superficie abierta",
@@ -242,15 +245,15 @@ def made() -> dict:
 
 def ai(s: Shots) -> None:
     v, st, c = s.v, s.st, s.v.create
-    im = QImage(600, 800, QImage.Format_RGB32)
-    im.fill(QColor("#9FB8C8"))
+    im = QImage(600, 800, QImage.Format_ARGB32)                    # la misma seta que sale: sin fondo, con su sombrero entero y su pie
+    im.fill(Qt.transparent)
     p = QPainter(im)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
     p.setBrush(QColor("#EADCC4"))
     p.drawRoundedRect(235, 380, 130, 330, 60, 60)
     p.setBrush(QColor("#C04A32"))
-    p.drawChord(90, 130, 420, 520, 0, 180 * 16)
+    p.drawEllipse(QRectF(70, 130, 460, 285))
     p.end()
     f = os.path.join(st.cfg, "seta.png")
     im.save(f)

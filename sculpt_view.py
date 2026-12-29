@@ -1034,10 +1034,14 @@ class SculptView(QWidget):
             self.run("Ordenar las partes", lambda: model.move(pid, n - 1 - place))
 
     def rename_part(self, pid: str) -> None:
-        n = self._name(tr("Nombre de la parte:"), D.get(self.model.doc, pid)["name"])
-        if n:
-            model = self.model
-            self.run("Cambiar el nombre de la parte", lambda: model.change(pid, name=n))
+        """En su sitio, encima de su fila de Partes; si la lista no está a la vista, se abre."""
+        model, was = self.model, D.get(self.model.doc, pid)["name"]
+
+        def put(n: str) -> None:
+            if self.model is model and any(p["id"] == pid for p in model.doc["parts"]):
+                self.run("Cambiar el nombre de la parte", lambda: model.change(pid, name=n))
+        if not self.ui.name_part(pid, was, put) and (n := self._name(tr("Nombre de la parte:"), was)):
+            put(n)
 
     def remove(self, pid: str) -> None:
         model = self.model

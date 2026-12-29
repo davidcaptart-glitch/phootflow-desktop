@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -21,6 +21,7 @@ import icons as IC
 import render_icons as RI
 import settings_link as SL
 import shell_inside_old as OLD
+from shell_rename import NameEdit
 import sculpt_look as LK
 import theme as T
 from forms_canvas import ACCENT as _FORMS
@@ -230,6 +231,24 @@ class PartTree(QTreeWidget):
             n -= n > was
             if n != was:
                 self.ordered.emit(it.data(0, Qt.UserRole), n)
+
+
+class PartName(NameEdit):
+    """El nombre de una parte, escrito encima de su fila: Intro lo guarda y Esc deja el de antes."""
+
+    def __init__(self, tree: PartTree, it, text: str, apply):
+        self.tree, self.row = tree, it.data(0, Qt.UserRole)
+        super().__init__(tree.viewport(), text, apply, height=28, font=13)
+        self.setAccessibleName(tr("Nombre de la parte"))
+        tree.verticalScrollBar().valueChanged.connect(self.put)
+
+    def put(self, *_a) -> None:
+        t = self.tree
+        for i in range(t.topLevelItemCount()):
+            it = t.topLevelItem(i)
+            if it.data(0, Qt.UserRole) == self.row:
+                r = t.visualItemRect(it)
+                self.setGeometry(26, r.y() + (min(r.height(), 40) - 28) // 2, max(90, t.columnWidth(0) - 28), 28)
 
 
 def dot(color: str) -> QIcon:
@@ -1111,6 +1130,21 @@ class Ui(QObject):
         it = self.tree.itemAt(at)
         if it:
             self.part_menu(it.data(0, Qt.UserRole)).exec(self.tree.viewport().mapToGlobal(at))
+
+    def name_part(self, pid: str, was: str, put) -> bool:
+        """Escribir el nombre encima de su fila. False si la lista no está a la vista ni se puede abrir."""
+        import shell_frame_tasks as FT
+        import shell_rename as SRN
+        t, fc = self.tree, SRN._frame(self.v)
+        if not t.isVisible() and fc is not None and (d := FT.here(fc)) is not None and "parts" in d.bt:
+            d.open("parts")
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        it = next((t.topLevelItem(i) for i in range(t.topLevelItemCount()) if t.topLevelItem(i).data(0, Qt.UserRole) == pid), None)
+        if it is None or not t.isVisible():
+            return False
+        t.scrollToItem(it)
+        PartName(t, it, was, put)
+        return True
 
     def part_menu(self, pid: str) -> QMenu:
         v, m = self.v, QMenu(self.tree)

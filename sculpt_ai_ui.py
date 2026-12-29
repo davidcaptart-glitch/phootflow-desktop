@@ -12,7 +12,7 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QToolButton, QVBoxLayout, QWidget
 
@@ -269,6 +269,7 @@ class Look(_Cover):
     """Tu imagen, la figura por delante y por detrás, y lo que se puede elegir antes de quedársela."""
 
     def __init__(self, view, pic: dict, got: dict, file: str, buttons: tuple):
+        self.v0, self.cols = view, []
         super().__init__(view, "scLook")
         self.got, self._made, self._busy, self._new = got, {}, False, False
         row = QHBoxLayout(self)
@@ -348,8 +349,21 @@ class Look(_Cover):
             v.addWidget(b)
         row.addWidget(side)
         self.side = v
+        self.cols = [(w.layout(), w.layout().contentsMargins()) for w in (c, self.front, self.back, side)]
         for a, b in ((self.front, self.back), (self.back, self.front)):
             a.cameraChanged.connect(lambda _i, a=a, b=b: self._turn(a, b))
+
+    def _aside(self) -> None:
+        """Nada pegado a los grupos del marco: ni a los de arriba ni a los de abajo."""
+        import shell_frame_tasks as FT
+        import shell_rename as SRN
+        fc, up, low = SRN._frame(self.v0), 0, 0
+        if fc is not None and (d := next((x for x in FT.decks(fc.shell) if x.view is self.v0), None)) is not None:
+            at = self.mapTo(d.host, QPoint(0, 0)).y()
+            up = max(0, d.area()["top"] - at + 8)
+            low = fc.low + 14
+        for w, m in self.cols:                                            # con el marco apagado, las suyas de siempre
+            w.setContentsMargins(m.left(), max(m.top(), up), m.right(), max(m.bottom(), low))
 
     def choice(self) -> tuple[bool, bool]:
         return self.on["front"].isChecked(), self.on["smooth"].isChecked()
@@ -382,7 +396,7 @@ class Look(_Cover):
         super().fit()
         import sculpt_windows as WN
         new = WN.fits(self.parent())
-        self.side.setContentsMargins(15, 14, 15, 70 if new else 14)      # con el marco, abajo a la derecha están «Atajos» y «Colaboración»
+        self._aside()
         if self._new != new:                                             # una vez: la pieza común la retoca después
             self._new = new
             self.tip.setStyleSheet(WN.say_css() if new else "")

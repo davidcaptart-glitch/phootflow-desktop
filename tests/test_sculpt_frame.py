@@ -5,6 +5,8 @@ import unittest
 from unittest import mock
 
 import tests._qt_env  # noqa: F401
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 import sculpt_frame as UF
@@ -94,6 +96,9 @@ class Sculpt(FrameCase):
         self.v.set_brush("flatten")
         self.idle(20)
         b = d.bt["brushes"]
+        end = time.time() + 10
+        while b.icon_name != "aplanar" and time.time() < end:             # con el PC ocupado, la barra tarda más en ponerse al día
+            self.idle(20)
         self.assertEqual((b.icon_name, b._small(b.value()), b.accessibleName()), ("aplanar", "", "Pinceles, Aplanar"))
         for mode in ("mouse", "pen", "touch"):
             self.sh.menus.input.set_mode(mode, emit=True)
@@ -108,6 +113,38 @@ class Sculpt(FrameCase):
         self.sh.menus.input.set_mode("auto", emit=True)
         d.choose("sculpt")
         self.v.set_brush("inflate")
+
+    def test_el_nombre_de_una_parte_se_escribe_en_su_fila(self):
+        """Sin ninguna ventana: Intro lo guarda y Esc deja el de antes."""
+        import sculpt_panels as PN
+        v, pid = self.v, self.v.model.doc["parts"][0]["id"]
+        v._name = lambda *_a: self.fail("ha abierto una ventana")
+        self.addCleanup(v.__dict__.pop, "_name", None)
+        was = v.model.doc["parts"][0]["name"]
+        for text, key, want in (("Otra", Qt.Key_Escape, was), ("Gorro", Qt.Key_Return, "Gorro")):
+            v.rename_part(pid)
+            e = next(x for x in self.sh.findChildren(PN.PartName) if not x.over)
+            self.assertTrue(e.isVisible() and e.parentWidget().rect().contains(e.geometry()))
+            self.assertEqual(e.text(), was)
+            e.setText(text)
+            QTest.keyClick(e, key)
+            self.idle(60)
+            self.assertEqual(v.model.doc["parts"][0]["name"], want)
+
+    def test_las_cuatro_vistas_llegan_a_los_bordes(self):
+        v, d = self.v, self.d
+        d.open("parts")
+        d.quad(True)
+        self.idle(120)
+        vw = v.viewer
+        self.assertEqual((vw.width(), vw.height()), (v.width(), v.height()))
+        self.assertLess(vw.layout3d.rx, .5)                                  # el cruce, en medio de lo que deja libre el panel
+        vw.layout3d.rx = .7                                                  # movido a mano: se queda
+        d.close()
+        self.idle(60)
+        self.assertEqual(vw.layout3d.rx, .7)
+        vw.layout3d.rx = vw.layout3d.ry = .5
+        d.quad(False)
 
     def test_the_selector_follows_the_brush(self):
         v, d = self.v, self.d
@@ -398,7 +435,8 @@ class Sculpt(FrameCase):
         n = []
         w = AU.Look(self.v, {"rgba": np.zeros((8, 8, 4), np.uint8)}, made(), "a.png", (("Quedármela", n.clear, True), ("Descartar", n.clear, False)))
         w.fit()
-        self.assertEqual(w.side.contentsMargins().bottom(), 70)
+        self.assertGreaterEqual(w.side.contentsMargins().bottom(), 70)
+        self.assertGreater(w.side.contentsMargins().top(), 16)
         self.assertNotIn(PN.ACCENT.lower(), w.tip.styleSheet().lower())
         self.f.set_on(False)
         w.fit()

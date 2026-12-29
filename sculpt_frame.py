@@ -4,7 +4,8 @@ Reparte lo que ya hay en `sculpt_panels.Ui` y `SculptView`, sin cambiarlos. Las 
 Construir, Color = Pintar. El hueco libre, las filas y las vistas son las de RENDER (`render_frame.Stage`)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+import numpy as np
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 import forms_frame as OF
@@ -45,6 +46,7 @@ def _n(n: int) -> str:
 
 
 class SculptDeck(Stage):
+    _cross = (0.5, 0.5)
     env, names = "sculpt", PAGES
     parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "shapes", "line", "place", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
     icons = {"brushes": "arcilla", "color": "color", "create": "crear", "shapes": "solidos", "line": "tubo", "place": "mover_3d", "depth": "profundidad",
@@ -304,8 +306,43 @@ class SculptDeck(Stage):
     def busy(self) -> bool:
         return False
 
+    def apart(self) -> bool:
+        return False                                                      # también las cuatro vistas llegan a los bordes: cada una centra la figura en lo que se ve
+
+    def _aim(self, vw) -> None:
+        lay, (w, h) = vw.layout3d, (vw.width(), vw.height())
+        rects = lay.rects(w, h)
+        if len(rects) < 2 or w < 50 or h < 50:
+            return super()._aim(vw)
+        r = self.hole_in(vw)
+        for i, (x, y, a, b) in rects.items():
+            see = r & QRect(x, y, a, b)
+            if see.width() < 40 or see.height() < 40:
+                continue
+            cam = lay.cams[i]
+            cam.fit(vw.bbox(), see.width() / see.height())
+            cam.dist *= b / see.height()
+            ax, mm = cam.axes(), 2 * cam.half / b
+            cam.target = np.asarray(cam.target, float) - ax[0] * ((see.x() - x - (x + a - see.x() - see.width())) / 2 * mm) \
+                + ax[1] * ((see.y() - y - (y + b - see.y() - see.height())) / 2 * mm)
+        self._seen = (self._where(vw), vw)
+
+    def _split(self) -> None:
+        """El cruce de las cuatro vistas, en medio de lo que dejan libre los grupos, mientras la persona no lo mueva."""
+        vw = self.view.viewer
+        lay, r, (w, h) = vw.layout3d, self.hole_in(vw), (vw.width(), vw.height())
+        if lay.mode != "quad" or w < 50 or h < 50 or r.isEmpty() or (lay.rx, lay.ry) not in ((0.5, 0.5), self._cross):
+            return
+        now = (min(.8, max(.2, (r.x() + r.width() / 2) / w)), min(.8, max(.2, (r.y() + r.height() / 2) / h)))
+        if now != (lay.rx, lay.ry):
+            lay.rx, lay.ry = self._cross = now
+            self._again = True
+            QTimer.singleShot(0, self, self.refit)
+
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         super().lay_extra(d, show, m)
+        if show:
+            self._split()
         if self.at and show:                                              # si no cabe entero se desplaza; sin su alto, Qt aplasta los botones
             area = self.pages[PAGE.get(self.at, self.at)]
             lay, vw = area.widget().layout(), self.panel.width() - 31
