@@ -64,6 +64,14 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   Si lo pidió Barrido, Transición, Revolución o Doblar, se vuelve a esa herramienta.
 - Sin croquis abierto no hay herramientas de dibujo en Pieza, Chapa ni Soldada (las líneas 3D del esqueleto son otra cosa y siguen).
 
+### El croquis como entidad propia (D-514)
+
+- Copiar: clic derecho en el árbol, sus propiedades, o Ctrl+C y Ctrl+V. Se toca la cara o el plano, se arrastra, se gira con el asa (o se escriben centro y giro) y «Colocar».
+  Suelta por defecto; «Enlazada» = el mismo dibujo en los dos sitios. En el árbol dice «enlazado» y se suelta con «Soltar el enlace». A otra pieza se pega en números, sin enlace.
+- Cambiar de sitio: el mismo croquis a otra cara o plano, con lo que sale de él. Si esa cara se hace más tarde, pasa a ir detrás. No puede apoyarse en una cara que sale de él.
+- Un croquis ya usado vale para otra operación: se elige en el árbol y se empuja (P).
+- En el archivo: `place` {c, x, y, a} y `twin` en la operación `sketch` (`forms/sketch_place.py`). Los documentos de antes no llevan ninguno y dan lo mismo.
+
 ## El croquis abierto y tirar de él (D-507, D-508)
 
 - **Abrirlo**: doble clic en la pieza, en su cara o en su croquis del árbol; al dibujar uno nuevo se queda abierto. Azul = con medida; amarillo a rayas =

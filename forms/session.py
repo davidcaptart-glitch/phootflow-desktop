@@ -10,6 +10,7 @@ import copy
 
 from . import doc as D
 from . import helpers as HE
+from . import sketch_place as SP
 
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
@@ -94,6 +95,7 @@ class Session:
         from .engine import EngineError
         new = copy.deepcopy(self.doc)
         fn(D.first(new))
+        SP.sync(D.first(new), D.first(self.doc))
         if new == self.doc:
             return self.result
         HE.remember(D.first(new), (self.result or {}).get("helpers"))

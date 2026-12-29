@@ -40,6 +40,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
   («body»). `count` cuenta también la de partida. Un eje es «X», «Y», «Z» (por el origen) o una arista o cara con la
   dirección que tenía al elegirla: {"edge" | "face": referencia, "d": [x, y, z]}. Un redondeo no se repite.
 
+- `sketch`: además de su plano, puede llevar `place` (movido y girado en él) y `twin` (enlazado con otros iguales): `forms.sketch_place`.
+
 - `import`: un cuerpo de un STEP o un IGES (`forms.importer`): `file` = su copia en `cuerpos/`, junto al documento y con
   su huella por nombre; `ref` = solo se mira; `faces` = el número con que se conoce cada cara, que sigue siendo el suyo
   al actualizar desde el original.
@@ -832,6 +834,11 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                     raise ValueError(f"No conozco el plano «{pl}»")
                 solved[f["id"]] = sketch_step(f, vals)
                 s.update(solved[f["id"]], plane=pl, offset=PA.number(f.get("offset") or 0, vals))
+                if f.get("place") is not None:
+                    from . import sketch_place
+                    at = sketch_place.resolve(f["place"], vals)
+                    if at:
+                        s["place"] = at
             elif s["type"] in ("extrude", "hole", "revolve", "slot"):
                 src = f.get("sketch")
                 if kinds.get(src) != "sketch":

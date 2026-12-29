@@ -835,6 +835,11 @@ def op_sketch(st: State, s: dict) -> None:
             fr = Frame(tuple(o + n * s["offset"] for o, n in zip(fr.o, fr.n)), fr.x, fr.n)
     else:
         fr = world_frame(pl, s["offset"])
+    if s.get("place"):                                         # movido y girado en su plano (`forms.sketch_place`)
+        x, y, a, cx, cy = s["place"]
+        c, z = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q = (cx - c * cx + z * cy + x, cy - z * cx - c * cy + y)
+        fr = Frame(tuple(fr.o[k] + fr.x[k] * q[0] + fr.y[k] * q[1] for k in range(3)), tuple(c * fr.x[k] + z * fr.y[k] for k in range(3)), fr.n)
     st.sketches[s["id"]] = (fr, s)
 
 

@@ -455,12 +455,13 @@ class FormsViewer(SceneViewer):
         far = float((face[1] - o) @ u) if face else math.inf
         best = None
         for fid, s in self.sketches.items():
-            p = G.on_plane(s["frame"], o, u) if s["free"] else None
+            again = fid in self.marked and self.work != "select"      # ya usado, pero elegido en el árbol: sirve para otra operación
+            p = G.on_plane(s["frame"], o, u) if s["free"] or again else None
             if p is None:
                 continue
             q = self._lift(s["frame"], [p])[0]
             t = float((q - o) @ u)
-            if t > far + 1e-3 * max(1.0, abs(far)) or (best and t >= best["t"]):
+            if not again and t > far + 1e-3 * max(1.0, abs(far)) or (best and t >= best["t"]):
                 continue
             for r in s["regions"]:
                 if DR.inside(r["rings"], p):
@@ -1231,7 +1232,7 @@ class FormsViewer(SceneViewer):
             mark = fid in self.marked
             if not (s["free"] or mark):
                 continue
-            for r in s["regions"] if s["free"] else ():
+            for r in s["regions"] if s["free"] or self.work != "select" else ():
                 fill(r["rings"], s["frame"], soft)
             for ln, cons in s["lines"]:
                 line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.TECH if s.get("taken") or s.get("aux") else T.MUTED, 2.4 if mark else 1.6,

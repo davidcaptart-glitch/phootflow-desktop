@@ -678,8 +678,11 @@ def fill(ui) -> None:
     v, L = ui.v, ui.v.v.open
     if L is None:
         return
+    import forms_sketch_place as SPL
     p, sk, rep = ui.p_lay, L.sk, L.rep
     ui.p_lay.addWidget(label(v.op_name(L.fid).upper(), "fmLbl"))
+    if SPL.linked(v, L.fid):
+        p.addWidget(label(SPL.linked(v, L.fid), "fmHint"))
     for d in sk["dims"]:
         if d.get("driving"):
             deg = d["type"] == "angle" and isinstance(d["value"], (int, float))

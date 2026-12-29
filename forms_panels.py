@@ -27,6 +27,7 @@ import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
 import forms_sketch_card as SK
+import forms_sketch_place as SPL
 import forms_sketch_start as SKN
 import forms_sweep_card as SW
 import forms_relief_card as RC
@@ -1296,6 +1297,9 @@ class Ui(QObject):
                 it.setToolTip(EYE, tr("Activar" if off else "Desactivar"))
             it.setIcon(2, CUI.dot(CUI.op_color(v.part, f["id"])))
             it.setData(0, Qt.UserRole, f["id"])
+            if f.get("twin"):
+                it.setToolTip(0, SPL.linked(v, f["id"]))
+                it.setToolTip(1, SPL.linked(v, f["id"]))
             it.setIcon(0, RI.icon(self.icon_of(f), ACCENT if not f.get("off") else T.FAINT, 18))
             it.setForeground(1, QColor(T.MUTED))
             it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
@@ -1367,6 +1371,8 @@ class Ui(QObject):
 
     def note(self, f: dict) -> str:
         """Lo que se dice a la derecha en el árbol."""
+        if f["type"] == "sketch" and f.get("twin"):
+            return tr("enlazado") + " · " + self.note({k: v for k, v in f.items() if k != "twin"})
         t = f["type"]
         if t == "sketch":
             on = f.get("plane")
@@ -1447,6 +1453,7 @@ class Ui(QObject):
 
     def op_menu(self, fid: str) -> QMenu:
         v, m = self.v, QMenu(self.tree)
+        SPL.menu(self, m, fid)
         m.addAction(tr("Activar" if D.get(v.part, fid).get("off") else "Desactivar"), lambda: v.toggle_off(fid))
         m.addAction(tr("Cambiar el nombre…"), lambda: v.rename_op(fid))
         m.addAction(tr("Agrupar…"), lambda: (fid in v.picked or v.select(fid), CUI.make_group(v)))
@@ -1722,13 +1729,17 @@ class Ui(QObject):
                 name = "Ancho" if abs(b[1] - a[1]) < 1e-9 else "Alto" if abs(b[0] - a[0]) < 1e-9 else "Largo"
             self._field(f"dim:{d['id']}", name, d.get("value"), "°" if d["type"] == "angle" else "mm")
         fixed = [c["of"][0] for c in sk["constraints"] if c["type"] == "fixed" and ents.get(c["of"][0], {}).get("type") == "point"]
-        if len(fixed) == 1:
+        if f.get("place"):                                       # colocado en su plano: manda dónde está, no dónde se dibujó
+            for k, name, unit in (("x", "Centro X", "mm"), ("y", "Centro Y", "mm"), ("a", "Giro", "°")):
+                self._field(f"place:{k}", name, f["place"].get(k, 0.0), unit)
+        elif len(fixed) == 1:
             round_ = any(e["type"] == "circle" and e["c"] == fixed[0] for e in sk["entities"]) or len(sk["entities"]) == 1
             at = next(c for c in sk["constraints"] if c["type"] == "fixed" and c["of"] == fixed).get("at") or {}
             for k, ax in enumerate("XY"):
                 now, a = ents[fixed[0]]["p"][k], at.get(str(k))
                 self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", a[0] if a and FSV.follows(a, now) else now)
         self.p_lay.addWidget(label("Se apoya en una cara y la sigue si cambia." if isinstance(f.get("plane"), dict) else "Dibujado en un plano fijo."))
+        SPL.props(self, f)
 
     def _f_move(self, f: dict) -> None:
         self._which(f)

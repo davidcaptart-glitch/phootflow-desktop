@@ -65,26 +65,36 @@ def upright(frame: dict) -> np.ndarray:
 def fill(ui) -> None:
     """Dónde va el croquis: los tres planos, los auxiliares de la pieza y a qué distancia."""
     from forms_hole_card import _field
-    from forms_panels import button, label
-    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    from forms_panels import label
     v, k = ui.v, ui.v.skn or {}
+    if k.get("put"):                                         # colocando una copia, o cambiando uno de sitio
+        import forms_sketch_place as SPL
+        return SPL.fill(ui)
     p, ui.card = ui.p_lay, {}
     p.addWidget(label("CROQUIS NUEVO", "fmLbl"))
     p.addWidget(label("Toca una cara plana de la pieza, o elige un plano.", "fmBody"))
+    planes(ui, v.enter_sketch)
+    _field(ui, "Separado", k.get("off", 0), lambda x: v.sketch_off(x), tip="Milímetros desde la cara o el plano que elijas, hacia fuera. Con − va hacia dentro")
+    p.addWidget(label("La vista se pone de frente para dibujar. Al salir, vuelve a como está ahora.", "fmHint"))
+
+
+def planes(ui, take) -> None:
+    """Los tres planos y los auxiliares de la pieza, en botones: `take(dónde)`."""
+    from forms_panels import button
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    v, p = ui.v, ui.p_lay
     box = QWidget()
     h = QHBoxLayout(box)
     h.setContentsMargins(0, 0, 0, 0)
     ui.plane_btn = {}
     for t, (w, name, tip) in PLANES.items():
-        ui.plane_btn[t] = button(name, lambda w=w: v.enter_sketch(w), tip)
+        ui.plane_btn[t] = button(name, lambda w=w: take(w), tip)
         h.addWidget(ui.plane_btn[t])
     p.addWidget(box)
     for g in AX.seen(v.part, {**(v.s.result or {}), "body": (v.s.shown or {}).get("body")}, v.op_name):
         if g["kind"] == "plane" and not g["lost"]:
-            ui.plane_btn[g["id"]] = button(g["name"], lambda g=g: v.enter_sketch(AX.where(g)), "Un plano auxiliar de esta pieza")
+            ui.plane_btn[g["id"]] = button(g["name"], lambda g=g: take(AX.where(g)), "Un plano auxiliar de esta pieza")
             p.addWidget(ui.plane_btn[g["id"]])
-    _field(ui, "Separado", k.get("off", 0), lambda x: v.sketch_off(x), tip="Milímetros desde la cara o el plano que elijas, hacia fuera. Con − va hacia dentro")
-    p.addWidget(label("La vista se pone de frente para dibujar. Al salir, vuelve a como está ahora.", "fmHint"))
 
 
 # ---------------------------------------------------------------------------------------------- la ventana

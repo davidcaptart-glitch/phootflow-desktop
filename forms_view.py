@@ -34,6 +34,7 @@ import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
 import forms_sketch_card as SK
+import forms_sketch_place as SPL
 import forms_sketch_start as SKN
 import forms_grip_card as GK
 import forms_sweep_card as SW
@@ -175,7 +176,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -608,6 +609,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         self.show_loft()
         self.show_split()
         self.show_gear()
+        self.show_put()
         self.show_fit()
         self.show_bend()
         self.show_thread()
@@ -1010,7 +1012,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         if self.skt and isinstance(at, dict) and at.get("sketch"):      # su plano ya lo tiene el croquis abierto
             at = "XY"
         if kind == "sketch":
-            self.enter_sketch(at)
+            self.put_on(at) if self.putting else self.enter_sketch(at)
         elif kind == "fold":
             self.ui.sheet.pick(d if isinstance(d, int) else 0)
         elif kind == "push":
@@ -1081,6 +1083,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         elif kind == "enter":
             if self.skt:
                 return self.finish_sketch() and None
+            if self.putting:
+                return self.make_put() and None
             key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t", "skim": "skim.d"}.get(self.tool)
             if d and key:
                 self.set_opt(key, d)
@@ -1297,6 +1301,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             f = D.get(p, fid)
             if key.startswith("dim:"):
                 next(d for d in f["sketch"]["dims"] if d["id"] == key[4:])["value"] = value
+            elif key.startswith("place:"):
+                f["place"][key[6:]] = value
             elif key.startswith(("by:", "about:")):
                 name_, k = key.split(":")
                 f[name_][int(k)] = value
