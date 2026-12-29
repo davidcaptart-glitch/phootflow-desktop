@@ -5,7 +5,7 @@ cámara del render, que no se mueve; «3D» vuelve a ella (D-502). Las vistas y 
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QMenu, QScrollArea, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
 import forms_frame as OF
 import render_panels as RP
@@ -33,13 +33,232 @@ def _go(aid: str) -> None:
     AB.run("render." + aid, external=False)
 
 
-class RenderDeck(FT.Deck):
-    env = "render"
+class Stage(FT.Deck):
+    """Lo común de los módulos con visor 3D de un solo juego de piezas (RENDER y SCULPT): el hueco libre, las filas de encima de la barra y las vistas."""
+    names: dict = {}                                                      # la palabra de cada página del panel
+    ready = False
+    stage = job = None                                                    # el visor (con lo que ocupe su sitio) y lo que se está haciendo
+    pad_in, _pad, _seen, free = (0, 0, 0, 0), None, None, QRect()
+
+    mute = OF.FormsDeck.mute                                              # escondido mientras dure el marco; lo que el módulo le pida se cumple al volver
+    _views = OF.FormsDeck._views
+    _name_fits = OF.FormsDeck._name_fits
+    _aim = OF.FormsDeck._aim
+    _where = staticmethod(OF.FormsDeck._where)
+
+    def apart(self) -> bool:
+        """Si la zona de trabajo se queda entre los grupos en vez de llegar a los bordes."""
+        return self.view.viewer.layout3d.mode == "quad"
+
+    def moved(self) -> None:
+        """Ha cambiado el hueco."""
+
+    def busy(self) -> bool:
+        return False
+
+    def _page(self, key: str):
+        sc = self.pages[key] = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 7, 0)
+        lay.setSpacing(8)
+        sc.setWidget(w)
+        return lay
+
+    def _box(self, *ws) -> QWidget:
+        """Piezas de siempre juntas, para llevarlas de una página a otra."""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(7)
+        for x in ws:
+            lay.addWidget(self.take(x))
+        return w
+
+    def put_text(self, w, text: str) -> None:
+        old = w.text()
+        w.setText(text)
+        self._undo.append(lambda: w.setText(old))
+
+    def _make_rows(self, rows: dict) -> None:
+        """Las filas de encima de la barra: {tarea: (nombre, [(clave, palabra, tecla, ayuda)], qué hacer)}."""
+        self.rows = {}
+        for task, (name, items, fn) in rows.items():
+            g = Group(self.view, tr(name))
+            g.cut, g.square = 14, True
+            bs = {}
+            for k, t, key, tip in items:
+                b = bs[k] = Tool(tr(t), key, self.env, tr(tip))
+                b.setParent(g)
+                b.clicked.connect(lambda _=False, k=k, fn=fn: fn(k))
+            self.rows[task] = (g, bs)
+            self.extra.append(g)
+
+    def _grid(self, task: str, cols: int, keys: bool):
+        """La fila en tantas columnas, con sus teclas o sin ellas; devuelve lo que mide."""
+        g, bs = self.rows[task]
+        lay = g.layout()
+        if lay is None:
+            lay = QGridLayout(g)
+            lay.setContentsMargins(5, 5, 5, 5)
+            lay.setSpacing(0)
+        for n, x in enumerate(bs.values()):
+            x.hint = x.key_hint if keys else ""
+            x.updateGeometry()
+            lay.addWidget(x, n // cols, n % cols)
+        lay.invalidate()
+        lay.activate()
+        return lay.sizeHint()
+
+    def _lay_rows(self, show: bool) -> int:
+        """Pone la fila de la tarea y lo que se está haciendo; devuelve lo que ocupan encima de la barra."""
+        side = self.pen_side()
+        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
+        used, b = 0, self.bar.geometry()
+        top = self.sel.y() if self.sel is not None and self._up else b.y()
+        for task, (g, bs) in self.rows.items():
+            on = show and task == self.task and task not in self.away()
+            g.setVisible(on)
+            if not on:
+                continue
+            for k, x in bs.items():
+                x.set_mode(cls)
+                x.set_key(self.env, self.fc.shade(self.env))
+                x.set_on(self._row_on(task, k))
+            if side:
+                z = self._grid(task, 1, True)
+                g.setGeometry(b.right() + 7 if side == "left" else b.x() - 6 - z.width(), b.y(), z.width(), z.height())
+                continue
+            r, p = self.area()["r"], self.panel
+            left, right = r.left() + 6, r.right() - 6
+            low = self.at and p.y() + p.height() > top - 2 * b.height()   # el panel llega hasta aquí abajo
+            if low and p.x() - 8 - left >= 520:
+                right = p.x() - 8
+            z = self._grid(task, len(bs), True)
+            if z.width() > right - left:                                  # justo: las teclas se quedan en la ayuda de cada una
+                z = self._grid(task, len(bs), False)
+            if z.width() > right - left:                                  # y si aun así no cabe, en dos líneas
+                z = self._grid(task, (len(bs) + 1) // 2, False)
+            mid = b.x() + self.bt[task].geometry().center().x() if task not in self.hidden else b.center().x()
+            g.setGeometry(max(left, min(mid - z.width() // 2, right - z.width())), top - z.height() - 6, z.width(), z.height())
+            if low and g.geometry().intersects(p.geometry()):             # en un hueco estrecho, el panel acaba encima de la fila
+                p.resize(p.width(), max(120, g.y() - 8 - p.y()))
+            used = z.height() + 6
+        busy = show and self.busy()
+        if self.job is not None:
+            self.job.setVisible(busy)
+        if busy:
+            z = self.job.layout().sizeHint()
+            w = max(z.width(), min(460, b.width()))
+            y = (self.area()["bottom"] if side else top - used) - z.height() - 6
+            x = b.x() + (0 if side else (b.width() - w) // 2)
+            if not side and self.at and self.panel.y() + self.panel.height() > y:
+                x = min(x, self.panel.x() - w - 8)
+            self.job.setGeometry(max(0, x), y, w, z.height())
+            used += 0 if side else z.height() + 6
+        return used
+
+    def area(self) -> dict:
+        """Con sitio justo, la mascota encogida cabe entre las tareas y Atajos."""
+        d = super().area()
+        if self.host is not self.view and not self.pen_side() and self.host.width() < 1500:
+            d["b"] -= 38
+        return d
+
+    def side_w(self) -> int:
+        g = self.rows.get(self.task, (None,))[0]
+        return self.bar.width() + (6 + g.width() if g is not None else 0)
+
+    def hole_in(self, w: QWidget) -> QRect:
+        if not self.free.isValid() or not self.showing():
+            return w.rect()
+        at = w.mapTo(self.host, QPoint(0, 0)) if self.host is not w else QPoint(0, 0)
+        return self.free.translated(-at) & w.rect()
+
+    def place(self) -> None:
+        if self.ready:
+            super().place()
+
+    def lay_extra(self, d: dict, show: bool, m: list) -> None:
+        r = d["r"]
+        used = self._lay_rows(show)
+        a = max(r.left() + m[0], d["left"] if self.pen_side() != "left" else 0)
+        b = r.right() + 1 - (m[2] if show else 0)
+        top = d["top"]
+        if self.sel is not None and self.host is self.view and self.sel.y() < r.top() + 60:
+            top = max(top, self.sel.geometry().bottom() + 7)
+        low = min(d["floor"], r.bottom() + 1)
+        self.free = QRect(a, top, max(1, b - a), max(1, low - used - top)) if show else r
+        pad = (max(0, a - r.left()), max(0, top - r.top()), max(0, r.right() + 1 - b), max(0, r.bottom() + 1 - low)) if show else (0, 0, 0, 0)
+        m[:] = [0, 0, 0, 0]
+        quad = self.apart()
+        if quad and show:
+            pad = (*pad[:3], pad[3] + used)
+        out, pad = (pad, (0, 0, 0, 0)) if quad else ((0, 0, 0, 0), pad)     # las cuatro vistas, solo en el hueco: si no, medio dibujo queda debajo
+        box = self.stage.parentWidget().layout()
+        if box.contentsMargins() != FT._margins(out):
+            box.setContentsMargins(*out)
+        self.pad_in = pad
+        vw = self.view.viewer
+        off = (pad[2], max(0, pad[1] - 6))
+        if vw.cube_off != off:
+            vw.cube_off = off
+            vw.update()
+        clear = (max(pad[0], pad[2]) + 8, max(pad[1], pad[3] + used) + 8) if any(pad) else (0, 0)
+        if vw.clear != clear:                                             # el encuadre entero a la vista: la cámara no se mueve
+            vw.clear = clear
+            vw.update()
+        if pad != self._pad:
+            self._pad = pad
+            QTimer.singleShot(0, self, self.refit)
+            self.moved()
+        self._floating()
+        self.v_box.setVisible(self.view.isVisible() and self.alone() and not self.fc.tucked)
+        QTimer.singleShot(0, self, self._name_fits)
+
+    def refit(self) -> None:
+        """Cambia el hueco: si la escena estaba encajada se vuelve a encajar; si no, o si se mira por la cámara, no se toca."""
+        vw = self.view.viewer
+        if self.ready and vw.shot is None and vw.sc and self._seen == (self._where(vw), vw):
+            vw.fit()
+
+    def look(self, k: str) -> None:
+        if k == "quad":
+            self.quad(self.view.viewer.layout3d.mode != "quad")
+        else:
+            if self.view.viewer.layout3d.mode == "quad":
+                self.quad(False)
+            self.view.viewer.set_view(k)
+        self.sync()
+
+    def pinned(self) -> bool:                                             # sale fijado de fábrica (el dibujo)
+        x = self.fc.shell.s.value(self._key("pin"), True)
+        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+
+    def title(self, key: str) -> str:
+        return tr(self.names[key])
+
+    def width_of(self, key: str) -> int:
+        return 360 if self.fc.mode == "touch" else 330
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and self.view.tool() == "select":
+            self.touch()
+        elif t == QEvent.Resize:
+            self.soon.start()
+        return False
+
+
+class RenderDeck(Stage):
+    env, names = "render", PAGES
     parts = (("scene", "Escena", ("select", "place", "pieces", "lights", "materials", "env")),
              ("image", "Imagen", ("camera", "size", "focus", "expo", "output", "quality", "results")))
     overflow = ("quality", "focus", "env", "expo", "select", "materials", "results", "size", "output")
     whole = tr("Todo dentro del encuadre")
-    ready = False
     specs = (("select", "Elegir", "Tocar una pieza para elegirla (V)", (), None), ("place", "Colocar", "Mover, girar, escalar y medir", ("Escalar",), None), None,
              ("pieces", "Piezas", "Lo que hay en la escena, y dónde está", ("88",), None), ("lights", "Luces", "Las luces: preparadas o una a una", ("88",), None),
              ("materials", "Materiales", "La biblioteca, y el material de cada pieza", ("88",), None),
@@ -55,8 +274,7 @@ class RenderDeck(FT.Deck):
         v = self.view
         ui = self.ui = v.ui
         self.task, self._menu, self._menu_of, self.back, self.many = "", None, "", False, ("", None)
-        self.pad_in, self._seen, self._pad = (0, 0, 0, 0), None, None
-        self.free = QRect()
+        self.stage = ui.center
         self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in self.specs])
         was = ui.tab
         self._undo.append(lambda: (ui.show_tab(was), ui.place(), v.viewer.update()))                     # lo último: como estaba
@@ -80,12 +298,6 @@ class RenderDeck(FT.Deck):
         if at in PAGES and at != "results":
             self.open(at)
 
-    mute = OF.FormsDeck.mute                                              # escondido mientras dure el marco; lo que RENDER le pida se cumple al volver
-    _views = OF.FormsDeck._views
-    _name_fits = OF.FormsDeck._name_fits
-    _aim = OF.FormsDeck._aim
-    _where = staticmethod(OF.FormsDeck._where)
-
     def _fold(self, n: int, on: bool) -> None:
         if self.ready:
             if on and not self.at:
@@ -94,28 +306,6 @@ class RenderDeck(FT.Deck):
                 self.close()
 
     # ------------------------------------------------------------ las páginas del panel
-    def _page(self, key: str):
-        sc = self.pages[key] = QScrollArea()
-        sc.setWidgetResizable(True)
-        sc.setFrameShape(QFrame.NoFrame)
-        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(0, 0, 7, 0)
-        lay.setSpacing(8)
-        sc.setWidget(w)
-        return lay
-
-    def _box(self, *ws) -> QWidget:
-        """Piezas de siempre juntas, para llevarlas de una página a otra."""
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(7)
-        for x in ws:
-            lay.addWidget(self.take(x))
-        return w
-
     def _slot(self, page: str, lay, *names) -> None:
         at = QVBoxLayout()
         at.setSpacing(8)
@@ -241,26 +431,21 @@ class RenderDeck(FT.Deck):
             for q in w.findChildren(QLabel, "rdLbl"):
                 self.put_text(q, q.text().capitalize())
 
-    def put_text(self, w, text: str) -> None:
-        old = w.text()
-        w.setText(text)
-        self._undo.append(lambda: w.setText(old))
-
     # ------------------------------------------------------------ las filas y lo que se está haciendo
     def _rows(self) -> None:
-        v, self.rows = self.view, {}
-        for task, items, fn in (("place", PLACE, v.set_tool), ("size", [(k, k, "") for k in SH.RATIOS], lambda k: v.edit_shot(size=SH.ratio_size(k, max(v.shot()["size"])))),
-                                ("quality", [(k, t, "") for k, t in QUALITY], lambda k: v.set_output(quality=k))):
-            g = Group(v, tr(PAGES.get(task) or {"place": "Colocar", "quality": "Calidad"}[task]))
-            g.cut, g.square = 14, True
-            bs = {}
-            for k, t, key in items:
-                b = bs[k] = Tool(tr(t), key, self.env, tr(t))
-                b.setParent(g)
-                b.clicked.connect(lambda _=False, k=k, fn=fn: fn(k))
-            self.rows[task] = (g, bs)
-            self.extra.append(g)
-        self.row_key, self.row_lay = None, {}
+        v = self.view
+        self._make_rows({"place": ("Colocar", [(k, t, key, t) for k, t, key in PLACE], v.set_tool),
+                         "size": ("Tamaño", [(k, k, "", k) for k in SH.RATIOS], lambda k: v.edit_shot(size=SH.ratio_size(k, max(v.shot()["size"])))),
+                         "quality": ("Calidad", [(k, t, "", t) for k, t in QUALITY], lambda k: v.set_output(quality=k))})
+
+    def apart(self) -> bool:
+        return self.view.viewer.layout3d.mode == "quad" and self.ui.tab != "result"
+
+    def moved(self) -> None:
+        self.ui.picture.update()
+
+    def quad(self, on: bool) -> None:
+        self.ui.set_views("quad" if on else "single")
 
     def _job(self) -> None:
         """«42 % · quedan ~10 s · Pausar · Cancelar», encima de la barra mientras se hace."""
@@ -278,56 +463,6 @@ class RenderDeck(FT.Deck):
         self._undo.append(lambda: ui.prog.setMinimumWidth(low))
         self.put_text(w.layout().itemAt(0).widget(), tr("Renderizando"))
         self.extra.append(g)
-
-    def _lay_rows(self, show: bool) -> int:
-        """Pone la fila de la tarea y lo que se está haciendo; devuelve lo que ocupan encima de la barra."""
-        side = self.pen_side()
-        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
-        if self.row_key != (cls, bool(side)):
-            self.row_key = (cls, bool(side))
-            for task, (g, bs) in self.rows.items():
-                old = self.row_lay.get(task)
-                if old is not None:
-                    while old.count():
-                        old.takeAt(0)
-                    QWidget().setLayout(old)
-                lay = self.row_lay[task] = (QVBoxLayout if side else QHBoxLayout)(g)
-                lay.setContentsMargins(5, 5, 5, 5)
-                lay.setSpacing(0)
-                for b in bs.values():
-                    b.set_mode(cls)
-                    lay.addWidget(b)
-                lay.activate()
-        used, b = 0, self.bar.geometry()
-        top = self.sel.y() if self.sel is not None and self._up else b.y()
-        for task, (g, bs) in self.rows.items():
-            on = show and task == self.task
-            g.setVisible(on)
-            if not on:
-                continue
-            for k, x in bs.items():
-                x.set_key(self.env, self.fc.shade(self.env))
-                x.set_on(self._row_on(task, k))
-            z = self.row_lay[task].sizeHint()
-            if side:
-                g.setGeometry(b.right() + 7 if side == "left" else b.x() - 6 - z.width(), b.y(), z.width(), z.height())
-            else:
-                mid = b.x() + self.bt[task].geometry().center().x() if task not in self.hidden else b.center().x()
-                r = self.area()["r"]
-                g.setGeometry(max(r.left() + 6, min(mid - z.width() // 2, r.right() - 6 - z.width())), top - z.height() - 6, z.width(), z.height())
-                used = z.height() + 6
-        busy = show and self.busy()
-        self.job.setVisible(busy)
-        if busy:
-            z = self.job.layout().sizeHint()
-            w = max(z.width(), min(460, b.width()))
-            y = (self.area()["bottom"] if side else top - used) - z.height() - 6
-            x = b.x() + (0 if side else (b.width() - w) // 2)
-            if not side and self.at and self.panel.y() + self.panel.height() > y:
-                x = min(x, self.panel.x() - w - 8)
-            self.job.setGeometry(max(0, x), y, w, z.height())
-            used += 0 if side else z.height() + 6
-        return used
 
     def busy(self) -> bool:
         j = self.view.job()
@@ -418,84 +553,13 @@ class RenderDeck(FT.Deck):
             self.many = (v.doc["id"], None if v.empty and v.fresh else len(v.renders()))
             self.soon.start()
 
-    def hole_in(self, w: QWidget) -> QRect:
-        if not self.free.isValid() or not self.showing():
-            return w.rect()
-        at = w.mapTo(self.host, QPoint(0, 0)) if self.host is not w else QPoint(0, 0)
-        return self.free.translated(-at) & w.rect()
-
     def _floating(self) -> None:
         """Los avisos y la tarjeta del principio, en el hueco que dejan los grupos."""
         ui, r = self.ui, self.hole_in(self.ui.center)
         ui.toast.move(r.center().x() - ui.toast.width() // 2, r.bottom() - ui.toast.height() - 10)
         ui.empty.move(max(0, r.center().x() - ui.empty.width() // 2), max(r.top(), r.center().y() - ui.empty.height() // 2))
 
-    def place(self) -> None:
-        if self.ready:
-            super().place()
-
-    def lay_extra(self, d: dict, show: bool, m: list) -> None:
-        r = d["r"]
-        used = self._lay_rows(show)
-        a = max(r.left() + m[0], d["left"] if self.pen_side() != "left" else 0)
-        b = r.right() + 1 - (m[2] if show else 0)
-        top = d["top"]
-        if self.sel is not None and self.host is self.view and self.sel.y() < r.top() + 60:
-            top = max(top, self.sel.geometry().bottom() + 7)
-        low = min(d["floor"], r.bottom() + 1)
-        self.free = QRect(a, top, max(1, b - a), max(1, low - used - top)) if show else r
-        pad = (max(0, a - r.left()), max(0, top - r.top()), max(0, r.right() + 1 - b), max(0, r.bottom() + 1 - low)) if show else (0, 0, 0, 0)
-        m[:] = [0, 0, 0, 0]
-        quad = self.view.viewer.layout3d.mode == "quad" and self.ui.tab != "result"
-        out, pad = (pad, (0, 0, 0, 0)) if quad else ((0, 0, 0, 0), pad)     # las cuatro vistas, solo en el hueco: si no, medio dibujo queda debajo
-        box = self.ui.center.parentWidget().layout()
-        if box.contentsMargins() != FT._margins(out):
-            box.setContentsMargins(*out)
-        self.pad_in = pad
-        vw = self.view.viewer
-        off = (pad[2], max(0, pad[1] - 6))
-        if vw.cube_off != off:
-            vw.cube_off = off
-            vw.update()
-        clear = (max(pad[0], pad[2]) + 8, max(pad[1], pad[3] + used) + 8) if any(pad) else (0, 0)
-        if vw.clear != clear:                                             # el encuadre entero a la vista: la cámara no se mueve
-            vw.clear = clear
-            vw.update()
-        if pad != self._pad:
-            self._pad = pad
-            QTimer.singleShot(0, self, self.refit)
-            self.ui.picture.update()
-        self._floating()
-        self.v_box.setVisible(self.view.isVisible() and self.alone() and not self.fc.tucked)
-        QTimer.singleShot(0, self, self._name_fits)
-
-    def refit(self) -> None:
-        """Cambia el hueco: si la escena estaba encajada se vuelve a encajar; si no, o si se mira por la cámara, no se toca."""
-        vw = self.view.viewer
-        if self.ready and vw.shot is None and vw.sc and self._seen == (self._where(vw), vw):
-            vw.fit()
-
-    def area(self) -> dict:
-        """Con sitio justo, la mascota encogida cabe entre las tareas y Atajos."""
-        d = super().area()
-        if self.host is not self.view and not self.pen_side() and d["b"] - d["a"] - 38 >= self.bar.width() > d["b"] - d["a"] - 80:
-            d["b"] -= 38
-        return d
-
-    def side_w(self) -> int:
-        g = self.rows.get(self.task, (None,))[0]
-        return self.bar.width() + (6 + g.width() if g is not None else 0)
-
     # ------------------------------------------------------------ las vistas
-    def look(self, k: str) -> None:
-        if k == "quad":
-            self.ui.set_views("single" if self.view.viewer.layout3d.mode == "quad" else "quad")
-        else:
-            if self.view.viewer.layout3d.mode == "quad":
-                self.ui.set_views("single")
-            self.view.viewer.set_view(k)
-        self.sync()
-
     # ------------------------------------------------------------ valores
     def value(self, key: str) -> str:
         v, s = self.view, self.view.shot()
@@ -635,16 +699,6 @@ class RenderDeck(FT.Deck):
         super().close()
         self.fc.shell.s.setValue(self._key("open"), "")
 
-    def pinned(self) -> bool:                                             # sale fijado de fábrica (el dibujo)
-        x = self.fc.shell.s.value(self._key("pin"), True)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
-
-    def title(self, key: str) -> str:
-        return tr(PAGES[key])
-
-    def width_of(self, key: str) -> int:
-        return 360 if self.fc.mode == "touch" else 330
-
     def need_h(self, w: int) -> int:
         if self.at in ("materials", "results"):
             return 760
@@ -767,11 +821,3 @@ class RenderDeck(FT.Deck):
             vw.cameraChanged.emit(i)
             vw.update()
         self.soon.start()
-
-    def eventFilter(self, obj, e):
-        t = e.type()
-        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and self.view.tool() == "select":
-            self.touch()
-        elif t == QEvent.Resize:
-            self.soon.start()
-        return False

@@ -471,8 +471,16 @@ class Window(FrameCase):
         s.menus.input.set_mode("mouse", emit=True)
         s.menus.input.set_mode("auto", emit=True)
 
+    def undealt(self):
+        """Un módulo como si aún no estuviera repartido (hoy lo están todos)."""
+        import shell_frame_tasks as FT
+        p = mock.patch.object(FT, "ENVS", tuple(e for e in FT.ENVS if e != "sculpt"))
+        p.start()
+        self.addCleanup(lambda: (self.f.set_on(False), p.stop()))
+        self.sh.switch("sculpt")
+
     def test_only_one_thing_open_and_a_click_outside_closes_it(self):
-        self.sh.switch("sculpt")                                     # uno sin repartir: solo los grupos del marco
+        self.undealt()                                               # solo los grupos del marco
         f = self.on()
         f.toggle("view")
         f.toggle("mode")
@@ -624,7 +632,7 @@ class Window(FrameCase):
 
     def test_nothing_overlaps_or_grows_the_window(self):
         """Franja: ningún grupo pisa la zona de trabajo ni a otro, también en 1366 y en táctil."""
-        self.sh.switch("sculpt")                                     # los repartidos flotan: test_studio_frame, test_events_frame y test_edits_frame
+        self.undealt()                                               # los repartidos flotan: test_studio_frame, test_events_frame y test_edits_frame
         s, f = self.sh, self.on()
         f.set_pinned(True)
         for mode in ("mouse", "touch"):

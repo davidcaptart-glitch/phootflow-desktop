@@ -233,3 +233,14 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Las vistas junto al nombre y cómo se encaja la escena en el hueco son las de `forms_frame`. Con cuatro vistas, la zona de trabajo se queda entre los grupos.
 - Dividida y estrecha: el panel tapa parte de la escena; se cierra con × o Tab.
 - Arreglado de paso, también sin el marco: `video_to_share` podía contestar varias veces con el equipo cargado.
+
+## SCULPT (trozo 16)
+
+- `sculpt_frame.SculptDeck`. Selector: Esculpir (Pinceles, Caída) · Construir (Crear, Profundidad, Malla) · Pintar (Color, Borde). Máscara, Tamaño, Fuerza y Simetría valen al esculpir y al pintar; Partes y Más, siempre.
+- El selector va con el pincel: una tecla de color lleva a Pintar y una de esculpir a Esculpir. Por dentro siguen las pestañas de siempre (`TAB`).
+- Encima de la barra, los pinceles, los de color, los de máscara o las seis maneras de crear. Tamaño, Fuerza, Caída y Borde abren la misma página, «Pincel».
+- El panel «Partes», fijado de fábrica. «Profundidad» lleva el paso guiado y los reguladores de siempre; «Color», la paleta entera.
+- «Crear en 3D con IA» tapa la zona de trabajo: mientras está delante, las tareas se esconden.
+- Mate, Arcilla, Alambre y Rayos X, en «Vista». Pose no se pone: aún no existe.
+- Lo común con RENDER está en `render_frame.Stage`: el hueco libre, las filas (si no caben pierden las teclas y, si aún no, van en dos líneas) y las vistas.
+- `shell_frame_tasks.Deck`: al volver a un módulo sus tareas se colocan solas (`_Shown`), y las vistas junto al nombre son solo las suyas.
