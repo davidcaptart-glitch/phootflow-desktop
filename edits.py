@@ -536,6 +536,9 @@ class EditCanvas(QWidget):
         p.fillRect(self.rect(), QColor(T.BG))
         if self.pm is None:
             p.setPen(QColor(T.MUTED))
+            f = p.font()
+            f.setPixelSize(15)
+            p.setFont(f)
             p.drawText(self.rect().adjusted(110, 0, -110, 0), Qt.AlignCenter | Qt.TextWordWrap, self.msg)  # sin tapar las herramientas flotantes
             return
         area = self._area()
@@ -1322,6 +1325,7 @@ class EditsView(QWidget):
         self.prop_lay.setContentsMargins(0, 0, 0, 0)
         pv.addWidget(self.prop_box)
         self._pages = {}
+        self._only_when: list = []           # (botón, ¿hay algo que hacer en esta capa?): si no, apagado
         self._build_prop_pages()
         self.adj_panel = UI.AdjustPanel(SliderRow)
         self.adj_panel.changed.connect(self._adj_changed)
@@ -1530,6 +1534,7 @@ class EditsView(QWidget):
         lay.addWidget(SL.link(SL.tr("Modelos de IA: cambiar en Ajustes ›"), "ai", "models"))
         b = _btn("Quitar el último trazo", "ghost")
         b.clicked.connect(lambda: self._pop_last("ops", "Quitar trazo"))
+        self._only_when.append((b, lambda lay: lay.get("ops")))
         lay.addWidget(b)
 
         lay = page("paint")
@@ -1541,9 +1546,11 @@ class EditsView(QWidget):
         lay.addWidget(self.paint_info)
         b = _btn("Quitar el último trazo", "ghost")
         b.clicked.connect(lambda: self._pop_last("strokes", "Quitar trazo"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
         b = _btn("Borrar todo lo pintado", "ghost")
         b.clicked.connect(lambda: self._clear_list("strokes", "Borrar pintura"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
 
         lay = page("group")
@@ -1570,6 +1577,7 @@ class EditsView(QWidget):
                                   "Textura alta = se conservan los poros finos."))
         b = _btn("Borrar las zonas pintadas", "ghost")
         b.clicked.connect(lambda: self._clear_list("strokes", "Borrar zonas de piel"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
 
         lay = page("light")
@@ -1579,6 +1587,7 @@ class EditsView(QWidget):
         lay.addWidget(self.light_info)
         b = _btn("Quitar el último trazo", "ghost")
         b.clicked.connect(lambda: self._pop_last("strokes", "Quitar trazo"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
 
         lay = page("portrait")
@@ -1618,6 +1627,7 @@ class EditsView(QWidget):
         lay.addWidget(self.liq_info)
         b = _btn("Quitar el último trazo", "ghost")
         b.clicked.connect(lambda: self._pop_last("strokes", "Quitar trazo"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
 
         lay = page("background")
@@ -1670,6 +1680,7 @@ class EditsView(QWidget):
                                   "«Transparente» se exporta en PNG o TIFF con transparencia."))
         b = _btn("Borrar las zonas pintadas", "ghost")
         b.clicked.connect(lambda: self._clear_list("strokes", "Borrar zonas del fondo"))
+        self._only_when.append((b, lambda lay: lay.get("strokes")))
         lay.addWidget(b)
 
         lay = page("text")
@@ -1705,7 +1716,8 @@ class EditsView(QWidget):
         self.logo_w = SliderRow("width", "Ancho", 2, 60, 0.5, 16)
         self.logo_w.changed.connect(lambda k, val, f: self._set_prop("width", float(val), f))
         self.logo_pos = self._pos_combo()
-        self.logo_ko = QCheckBox("Quitar el fondo del logo (JPG o con recuadro)")
+        self.logo_ko = QCheckBox("Quitar el fondo del logo")
+        self.logo_ko.setToolTip("Para un logo en JPG o con recuadro")
         self.logo_ko.toggled.connect(lambda on: self._set_prop("knockout", bool(on), True))
         self.logo_tol = SliderRow("tol", "Tolerancia", 1, 80, 1, 12)
         self.logo_tol.changed.connect(lambda k, val, f: self._set_prop("tol", int(val), f))
@@ -1738,7 +1750,7 @@ class EditsView(QWidget):
                                   "(Mayús+B) para quitarla de donde no debe dar."))
 
         lay = page("particles")
-        self.part_ctl = FXU.ParticleControls()
+        self.part_ctl = FXU.ParticleControls(row=SliderRow)
         self.part_ctl.changed.connect(lambda p_, final: self._set_prop("p", p_, final, delay=not final))
         lay.addWidget(self.part_ctl)
         lay.addWidget(self._label("Nieve, lluvia, confeti, pétalos, bokeh, destellos, polvo dorado o corazones, en "
@@ -1786,7 +1798,8 @@ class EditsView(QWidget):
             self.speed_det.addItem(label, k)
         self.speed_det.activated.connect(lambda i: self._set_prop("detect", self.speed_det.itemData(i), True))
         lay.addWidget(self.speed_det)
-        self.speed_auto = QCheckBox("Dirección automática (forma y posición del sujeto)")
+        self.speed_auto = QCheckBox("Dirección automática")
+        self.speed_auto.setToolTip("Por la forma y la posición del sujeto")
         self.speed_auto.toggled.connect(lambda on: self._set_prop("auto", bool(on), True))
         lay.addWidget(self.speed_auto)
         self.speed_w = {}
@@ -1848,8 +1861,10 @@ class EditsView(QWidget):
             return
         e = self._fx(lay, k)
         if e.get(field) == value:
+            self._let_go(lay, final)
             return
         e[field] = value
+        self._dragged = None if final else lay["id"]
         lay.setdefault("fx", {})[k] = e
         if field == "on":
             self.fx_w[k][1].setVisible(bool(value))
@@ -2611,6 +2626,11 @@ class EditsView(QWidget):
             kw = {k: self.prefs[k] for k in ("text", "font", "color") if self.prefs.get(k)}
         elif kind == "logo" and self.prefs.get("logo") and os.path.isfile(self.prefs["logo"]):
             kw = {"path": self.prefs["logo"]}
+        elif kind == "logo":
+            path = self._ask_logo()
+            if not path:                                                 # sin archivo no se deja una capa vacía
+                return
+            kw = {"path": path}
         sel = self._layer()
         if kind == "rays" and sel and sel["kind"] not in EE.OVERLAY:
             kw["above"] = sel["id"]
@@ -2619,8 +2639,6 @@ class EditsView(QWidget):
         if kind == "rays":
             self.set_tool("move")
         self._commit("Nueva capa: " + lay["name"].lower())
-        if kind == "logo" and not lay.get("path"):
-            self._pick_logo()
         if kind == "text":
             self.txt.setFocus()
             self.txt.selectAll()
@@ -2962,6 +2980,8 @@ class EditsView(QWidget):
             w.setVisible(name == kind)
         self.mask_info.setVisible(bool(lay and lay.get("mask")))
         self._show_fx(lay)
+        for b, ok in self._only_when:
+            b.setEnabled(bool(lay and ok(lay)))
         self.blend_cb.setEnabled(lay is not None)
         self.clip_chk.blockSignals(True)
         self.clip_chk.setChecked(bool(lay and lay.get("clip")))
@@ -3103,11 +3123,20 @@ class EditsView(QWidget):
             self.logo_tol.set_value(lay.get("tol", 12))
             self.logo_tol.setVisible(bool(lay.get("knockout")))
 
+    def _let_go(self, lay, final) -> None:
+        """Al soltar un regulador el valor ya es el del último arrastre: aun así hay que apuntar el paso (y verlo a tamaño completo)."""
+        if final and lay and getattr(self, "_dragged", None) == lay["id"]:
+            self._dragged = None
+            self.request()
+            self._prop_timer.start(0)
+
     def _set_prop(self, key, value, final=True, delay=False):
         lay = self._layer()
         if not lay or lay.get(key) == value:
+            self._let_go(lay, final)
             return
         lay[key] = value
+        self._dragged = None if final else lay["id"]
         if key == "blend":
             lay["blend_v"] = 2                                          # el modo se elige ahora: como Photoshop en los extremos
         if lay["kind"] == "image" and key == "cut":
@@ -3144,15 +3173,20 @@ class EditsView(QWidget):
             self._set_prop(key, c.name(), True)
             self._show_props()
 
-    def _pick_logo(self):
-        lay = self._layer()
-        if not lay or lay["kind"] != "logo":
-            return
+    def _ask_logo(self) -> str:
         p, _ = QFileDialog.getOpenFileName(self, "Elegir logo", os.path.dirname(self.prefs.get("logo", "")),
                                            "Imágenes (*.png *.jpg *.jpeg *.webp)")
         if p:
             self.prefs["logo"] = p
             self._save_prefs()
+        return p
+
+    def _pick_logo(self):
+        lay = self._layer()
+        if not lay or lay["kind"] != "logo":
+            return
+        p = self._ask_logo()
+        if p:
             self._set_prop("path", p, True)
             self._show_props()
 

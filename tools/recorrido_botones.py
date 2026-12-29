@@ -40,12 +40,29 @@ class Menu(QMenu):
     on = staticmethod(lambda m: None)
 
     def exec(self, *_a):
+        self.aboutToShow.emit()                 # como el de verdad: ahí se apaga lo que no toca
         return Menu.on(self)
 
     exec_ = popup = exec
 
 
 _QW.QMenu = Menu
+
+def keep(owner):
+    """Los submenús que Qt hace por su cuenta (`addMenu("Capa")`) también, o el programa no los encuentra."""
+    add = owner.addMenu
+
+    def add_menu(self, *a):
+        if a and isinstance(a[-1], str):
+            m = Menu(a[-1], self)
+            if len(a) > 1:
+                m.setIcon(a[0])
+            add(self, m)
+            return m
+        return add(self, *a)
+    owner.addMenu = add_menu
+keep(_QW.QMenuBar)
+keep(Menu.__mro__[1])
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -134,7 +151,7 @@ class Walk:
 
         def menu(m, *_a):
             acts = [a for a in m.actions() if not a.isSeparator() and a.isVisible()]
-            flat = [x for a in acts for x in ([y for y in a.menu().actions() if not y.isSeparator()] if a.menu() else [a])]
+            flat = [x for a in acts for x in ([y for y in a.menu().actions() if not y.isSeparator()] if a.menu() and a.isEnabled() else [a])]
             me.found = [(a.text(), a.isEnabled()) for a in flat]
             me.note("menú", " | ".join(a.text() + ("" if a.isEnabled() else " (apagado)") for a in flat))
             if me.choice is not None and me.choice < len(flat) and flat[me.choice].isEnabled():

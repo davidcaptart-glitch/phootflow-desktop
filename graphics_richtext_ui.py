@@ -277,7 +277,9 @@ def selection_bar(box, colors) -> QHBoxLayout:
             m.addAction(_swatch_icon(c), c[:7]).triggered.connect(lambda _=False, c=c: box.set_color(c))
         m.addSeparator()
         m.addAction("Personalizado…").triggered.connect(lambda: _custom())
-        m.addAction("Quitar el color propio").triggered.connect(lambda: box.set_color(None))
+        own = m.addAction("Quitar el color propio")
+        own.setEnabled(any(r.get("color") for r in box.runs()))
+        own.triggered.connect(lambda: box.set_color(None))
         m.exec(col.mapToGlobal(col.rect().bottomLeft()))
 
     def _custom():

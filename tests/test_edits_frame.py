@@ -173,7 +173,7 @@ class Edits(FrameCase):
         import edits_adjust as EA
         d, v = self.deck(), self.v
         wide = {}
-        for k, make in [(k, v.add_adjust) for k in EA.ADJUSTMENTS] + [(k, v.add_layer) for k in ("portrait", "text", "paint")]:
+        for k, make in [(k, v.add_adjust) for k in EA.ADJUSTMENTS] + [(k, v.add_layer) for k in ("portrait", "text", "paint", "speed", "background", "particles", "enhance")]:
             n = len(v.doc["layers"])
             make(k)
             QTest.qWait(60)
@@ -183,6 +183,40 @@ class Edits(FrameCase):
             self.assertGreater(len(v.doc["layers"]), n, k)
             v.undo()
         self.assertEqual(wide, {})
+
+    def test_dragged_slider_is_one_step(self):
+        """Al soltar el regulador, el valor ya está puesto: el paso se apunta igual y Ctrl+Z solo quita eso."""
+        v = self.v
+        self.deck()
+        v.add_layer("skin")
+        QTest.qWait(60)
+        n = v.hpos
+        for x in (60, 70, 80):
+            v.skin_amount.changed.emit("amount", x, False)
+        v.skin_amount.changed.emit("amount", 80, True)
+        QTest.qWait(350)
+        self.assertEqual(v.hpos, n + 1)
+        v.undo()
+        self.assertEqual([(x["kind"], x["amount"]) for x in v.doc["layers"][-1:]], [("skin", 55)])
+        v.undo()
+
+    def test_logo_cancelled_leaves_nothing(self):
+        v = self.v
+        n = len(v.doc["layers"])
+        v._ask_logo = lambda: ""
+        try:
+            v.add_layer("logo")
+        finally:
+            del v._ask_logo
+        self.assertEqual(len(v.doc["layers"]), n)
+
+    def test_nothing_to_remove_is_off(self):
+        v = self.v
+        v.add_layer("skin")
+        QTest.qWait(60)
+        off = [b.isEnabled() for b, _ in v._only_when]
+        self.assertFalse(any(off))
+        v.undo()
 
     def test_new_canvas_shows_its_colour(self):
         """«Nuevo lienzo» se abre con el marco y sin él, y enseña el color del fondo."""

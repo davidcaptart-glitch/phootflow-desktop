@@ -55,7 +55,7 @@ def _style(box, color: str) -> None:
     """Fondo del cuadro con los tonos del estilo común: oscuro con texto claro, claro con texto oscuro."""
     import theme as T
     col = G.qcolor(color)
-    bg = T.SURFACE_2 if col.lightness() >= 140 else T.TEXT_STRONG
+    bg = T.either(T.SURFACE_2, "INK") if col.lightness() >= 140 else T.either(T.TEXT_STRONG, "WHITE")
     box.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE}; "
                       "border-radius: 6px; padding: 2px; }")
 

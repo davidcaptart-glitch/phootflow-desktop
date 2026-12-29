@@ -30,6 +30,7 @@ import studio as ST
 import studio_layout as SL
 import theme as T
 
+FLOAT = T.either("rgba(13,16,24,240)", "SURFACE")   # avisos y píldoras sobre la foto
 BLUE = BI.ACCENT["edits"]   # el acento de Edits (#4C8DF6)
 LAYER_ROW = 56   # alto de una fila de capas (52 de la maqueta + aire)
 
@@ -81,12 +82,12 @@ QFrame#edPalette {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; 
 QPushButton#edTool {{ padding: 0; margin: 0; border: 0; border-radius: 9px; background: transparent; }}
 QPushButton#edTool:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#edTool:checked {{ background: {T.SURFACE_4}; border: 1px solid {BLUE}; }}
-QFrame#edPill {{ background: rgba(13,16,24,240); border: 1px solid {BLUE}; border-radius: 18px; }}
-QFrame#edHints {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 23px; }}
+QFrame#edPill {{ background: {FLOAT}; border: 1px solid {BLUE}; border-radius: 18px; }}
+QFrame#edHints {{ background: {FLOAT}; border: 1px solid {T.EDGE}; border-radius: 23px; }}
 QPushButton#edFix {{ height: 30px; min-height: 30px; padding: 0 14px; border: 0; border-radius: 15px;
     background: {BLUE}; color: {T.BORDER}; font-weight: 600; font-size: 12px; }}
 QPushButton#edX {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 13px; padding: 0 6px; }}
-QLabel#edToast {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; color: {T.TEXT};
+QLabel#edToast {{ background: {FLOAT}; border: 1px solid {T.EDGE}; border-radius: 16px; color: {T.TEXT};
     padding: 7px 14px; font-size: 12px; }}
 QProgressBar#edProg {{ background: transparent; border: 0; }}
 QProgressBar#edProg::chunk {{ background: {BLUE}; }}
@@ -236,7 +237,7 @@ class LayersDelegate(EUI.LayersDelegate):
         if sel:
             path = QPainterPath()
             path.addRoundedRect(r, 7, 7)
-            p.fillPath(path, QColor("#1A2236"))
+            p.fillPath(path, QColor(T.either("#1A2236", "SURFACE_3")))
             p.setPen(QPen(QColor(getattr(self.view, "ed_tone", "") or BLUE), 1))
             p.drawPath(path)
         cy = r.center().y()
@@ -276,7 +277,7 @@ class LayersDelegate(EUI.LayersDelegate):
         tr = QRectF(x, cy - 15, 40, 30)
         tp = QPainterPath()
         tp.addRoundedRect(tr, 4, 4)
-        p.fillPath(tp, QColor("#202636"))
+        p.fillPath(tp, QColor(T.either("#202636", "SURFACE_2")))
         th = d.get("thumb")
         if isinstance(th, QPixmap) and not th.isNull():
             p.save()
@@ -285,7 +286,7 @@ class LayersDelegate(EUI.LayersDelegate):
             p.drawPixmap(QRect(int(tr.center().x() - s.width() / 2), int(tr.center().y() - s.height() / 2),
                                s.width(), s.height()), th)
             p.restore()
-        p.setPen(QPen(QColor("#34405A"), 1))
+        p.setPen(QPen(QColor(T.either("#34405A", "LINE")), 1))
         p.drawPath(tp)
         x += 48
         if d.get("mask"):
@@ -314,7 +315,7 @@ class LayersDelegate(EUI.LayersDelegate):
         f2.setPixelSize(12)
         f2.setItalic(False)   # la maqueta: el fondo, como las demás
         p.setFont(f2)
-        p.setPen(QColor(T.WHITE if sel else T.TEXT_SOFT))
+        p.setPen(QColor(T.either(T.WHITE, "TEXT_STRONG") if sel else T.TEXT_SOFT))
         p.drawText(QRectF(x, r.y(), max(10.0, right - x), r.height()), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(d.get("name", ""), Qt.ElideRight, int(max(10.0, right - x))))
         p.restore()
@@ -665,9 +666,11 @@ def _build_ctx(v) -> QFrame:
     put.addAction("Dibujo de VECTOR o SVG…", lambda: _run(v, "edits.layer.place_vector"))
     put.addSeparator()
     put.addAction("Lienzo en blanco…", v.new_canvas)
+    turn = _chip("Transformar · Ctrl+T", v.free_transform)
+    v._only_when.append((turn, lambda lay: lay.get("kind") == "image"))
     extra("montage", [_menu_chip("Colocar ▾", put, "Una imagen, un dibujo de VECTOR o un SVG (se actualiza con su "
                                                    "original), o un lienzo en blanco. También arrastrándolos"),
-                      _chip("Transformar · Ctrl+T", v.free_transform),
+                      turn,
                       _chip("Doble exposición…", v.double_exposure)])
     extra("text", [_chip("Nueva capa de texto", lambda: v.add_layer("text"))])
     fx_more = QMenu(bar)
@@ -853,13 +856,14 @@ def _build_right(v) -> QFrame:
         new_menu.insertMenu(new_menu.actions()[0] if new_menu.actions() else None, adj)
     mask_menu = QMenu(w)
     mask_menu.addAction("De la selección (o en blanco)", v.add_mask_from_selection)
-    mask_menu.addAction("Invertir la máscara", v.invert_mask)
-    mask_menu.addAction("Quitar la máscara", v.delete_mask)
+    masked = [mask_menu.addAction("Invertir la máscara", v.invert_mask), mask_menu.addAction("Quitar la máscara", v.delete_mask)]
     mask_menu.addSeparator()
     mask_menu.addAction("Recortar a la capa de debajo  (Alt+Ctrl+G)", lambda: v.toggle_clip())
     group_menu = QMenu(w)
     group_menu.addAction("Agrupar las elegidas  (Ctrl+G)", v.group_layers)
-    group_menu.addAction("Desagrupar  (Mayús+Ctrl+G)", v.ungroup)
+    apart = group_menu.addAction("Desagrupar  (Mayús+Ctrl+G)", v.ungroup)
+    mask_menu.aboutToShow.connect(lambda: [a.setEnabled(bool((v._layer() or {}).get("mask"))) for a in masked])
+    group_menu.aboutToShow.connect(lambda: apart.setEnabled(_grouped(v)))
     fx_menu = QMenu(w)
     fx_menu.aboutToShow.connect(lambda: _fill_fx_menu(v, fx_menu))
     for i, (text, menu, tip) in enumerate((("＋ Capa", new_menu, "Nueva capa, capa de ajuste o imagen"),
@@ -956,6 +960,11 @@ def _fill_fx_menu(v, menu) -> None:
         menu.addAction("Elige una capa de imagen o de pintura").setEnabled(False)
 
 
+def _grouped(v) -> bool:
+    lay = v._layer() or {}
+    return lay.get("kind") == "group" or bool(lay.get("parent"))
+
+
 def _layer_menu(v, pos) -> None:
     m = QMenu(v)
     m.addAction("Duplicar  (Ctrl+J)", v.duplicate_layer)
@@ -963,7 +972,7 @@ def _layer_menu(v, pos) -> None:
     m.addAction("Bajar  (Ctrl+[)", lambda: v.move_layer(-1))
     m.addSeparator()
     m.addAction("Agrupar  (Ctrl+G)", v.group_layers)
-    m.addAction("Desagrupar", v.ungroup)
+    m.addAction("Desagrupar", v.ungroup).setEnabled(_grouped(v))
     m.addAction("Recortar a la de debajo  (Alt+Ctrl+G)", lambda: v.toggle_clip())
     m.addSeparator()
     m.addAction("Eliminar la capa", v.delete_layer)
@@ -1231,6 +1240,7 @@ def fill_photo_menu(v, menu, shell=None) -> list:
         m = v.ed_menus.get(t)
         if m is not None:
             out.append(menu.addMenu(m))
+            out[-1].setEnabled(bool(v.doc))
     out.append(menu.addSeparator())
     out.append(menu.addAction("Ver el antes  (\\)", v.toggle_before))
     out.append(menu.addAction("Antes / después  (Y)", v.next_split))

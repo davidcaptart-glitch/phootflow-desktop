@@ -763,7 +763,7 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
         m.addSeparator()
         for t in ("Filtro", "Capa", "Imagen", "Selección", "Texto"):
             if v.ed_menus.get(t) is not None:
-                m.addMenu(v.ed_menus[t])
+                m.addMenu(v.ed_menus[t]).setEnabled(bool(has))          # sin foto no hay a qué aplicarlos
         m.addSeparator()
         add("Guardar como PSD con capas…", lambda: EDL._run(v, "edits.file.save_psd"), has)
         add("Vectorizar para imprenta…", v.export_vectorized, has)

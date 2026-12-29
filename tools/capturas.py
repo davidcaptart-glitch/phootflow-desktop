@@ -70,6 +70,22 @@ def prepare(gl: bool = False) -> str:
 
         exec_ = popup = exec
     QtWidgets.QMenu = Menu
+
+    def keep(owner):
+        """Los submenús que Qt hace por su cuenta (`addMenu("Capa")`) también, o el programa no los encuentra."""
+        add = owner.addMenu
+
+        def add_menu(self, *a):
+            if a and isinstance(a[-1], str):
+                m = Menu(a[-1], self)
+                if len(a) > 1:
+                    m.setIcon(a[0])
+                add(self, m)
+                return m
+            return add(self, *a)
+        owner.addMenu = add_menu
+    keep(QtWidgets.QMenuBar)
+    keep(Menu.__mro__[1])
     return base
 
 

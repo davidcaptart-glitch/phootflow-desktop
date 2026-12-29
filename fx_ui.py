@@ -194,7 +194,8 @@ class ParticleControls(QWidget):
     """Tipo, densidad, tamaño, profundidad, ángulo, movimiento, opacidad, colores y semilla."""
     changed = Signal(dict, bool)  # parámetros, final (al soltar)
 
-    def __init__(self, p: dict | None = None):
+    def __init__(self, p: dict | None = None, row=None):
+        """`row`: el regulador del módulo (`studio.SliderRow` o su sustituto), para que sean como los de las demás capas."""
         super().__init__()
         self.p = dict(p or FX.particle_defaults("snow"))
         f = QFormLayout(self)
@@ -209,6 +210,12 @@ class ParticleControls(QWidget):
         for key, lab, lo, hi in (("density", "Cantidad", 0, 100), ("size", "Tamaño", 0, 100),
                                  ("depth", "Profundidad", 0, 100), ("angle", "Ángulo", -60, 60),
                                  ("motion", "Movimiento", 0, 100), ("opacity", "Opacidad", 0, 100)):
+            if row is not None:
+                s = self.sl[key] = row(key, lab, lo, hi, 1, 0)
+                s.set_value(self.p.get(key, 50))
+                s.changed.connect(lambda k, v, final: self._set(k, v, final))
+                f.addRow(s)
+                continue
             s = _slider(lo, hi, self.p.get(key, 50))
             s.valueChanged.connect(lambda v, key=key: self._set(key, v, False))
             s.sliderReleased.connect(lambda: self.changed.emit(dict(self.p), True))
@@ -232,10 +239,14 @@ class ParticleControls(QWidget):
         self.kind.setCurrentIndex(max(0, self.kind.findData(self.p.get("kind", "snow"))))
         self.kind.blockSignals(False)
         for key, s in self.sl.items():
-            s.blockSignals(True)
-            s.setValue(int(self.p.get(key, 50)))
-            s.blockSignals(False)
+            self._put(s, self.p.get(key, 50))
         self._paint_colors()
+
+    @staticmethod
+    def _put(s, v) -> None:
+        s.blockSignals(True)
+        s.setValue(int(v)) if isinstance(s, QSlider) else s.set_value(v)
+        s.blockSignals(False)
 
     def _set(self, key, v, final):
         self.p[key] = float(v)
@@ -246,9 +257,7 @@ class ParticleControls(QWidget):
         d = FX.particle_defaults(k)
         self.p.update(kind=k, colors=d["colors"], angle=d["angle"], motion=d["motion"])
         for key in ("angle", "motion"):
-            self.sl[key].blockSignals(True)
-            self.sl[key].setValue(int(self.p[key]))
-            self.sl[key].blockSignals(False)
+            self._put(self.sl[key], self.p[key])
         self._paint_colors()
         self.changed.emit(dict(self.p), True)
 

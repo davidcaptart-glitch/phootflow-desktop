@@ -162,7 +162,7 @@ diferencia media 0–255.
 GRAPHICS sale casi igual que EDITS porque construye a partir de él. Los 20 peores, mirados al lado de su imagen:
 - **Modos de fusión sobre lo transparente** (`blend-modes`, 31 archivos, media 48): tres elipses de forma con modo
   «Tono», «Color», «Superponer»… sobre un lienzo vacío. Photoshop las enseña tal cual donde no hay nada debajo; en
-  PhootFlow casi desaparecen. **Fallo de verdad**, en la mezcla de EDITS.
+  PhootFlow casi desaparecen. Era un fallo de la mezcla de EDITS; **corregido** (media 48,6 → 3,6).
 - **Cortar a través** (knockout, 5 de los 20; `transparency`, media 45): no se tiene; sale el color de la capa.
 - **Mezclador de canales y corrección selectiva**: hechos (30/12/2026). En RGB, a 0,17 y 0,19 de media de lo que guardó
   Photoshop. En un archivo CMYK sus números son de tintas: no se traen, el informe lo dice y la capa oculta «Como lo
@@ -174,7 +174,7 @@ GRAPHICS sale casi igual que EDITS porque construye a partir de él. Los 20 peor
 - `clipping-alpha` (6 de los 20): la imagen acoplada que traen es **magenta plano**; no sirve de referencia, no cuenta
   como fallo nuestro.
 
-**Los dos de nativeBaseSketch, diseños de interfaz de verdad** (iOS 6485 × 5096 y Android 7882 × 5097, cientos de capas, textos y efectos): EDITS 0,002 y 0,11, GRAPHICS 0,55 y 0,55 (≈ 0,1 % de píxeles que se apartan): **iguales**. Pero tarda: 13–15 min cada uno construyendo en EDITS y en GRAPHICS seguidos (para mirar en el cierre de EDITS).
+**Los dos de nativeBaseSketch, diseños de interfaz de verdad** (iOS 6485 × 5096 y Android 7882 × 5097, cientos de capas, textos y efectos): EDITS 0,002 y 0,11, GRAPHICS 0,55 y 0,55 (≈ 0,1 % de píxeles que se apartan): **iguales**. Tardaban 13–15 min cada uno construyendo en los dos módulos seguidos; desde el 30/12/2026, en EDITS 67 s el de iOS y entre 110 y 160 s el de Android, y en GRAPHICS 51 s el de iOS (el de Android no se ha medido).
 
 Ningún archivo de David hecho en Photoshop todavía.
 
