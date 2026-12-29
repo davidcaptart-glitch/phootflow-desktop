@@ -345,6 +345,65 @@ class Forms(FrameCase):
                         self.assertFalse(g.geometry().intersects(o.geometry()), (mode, w, g.accessibleName(), o.accessibleName()))
             self.shot("8_" + mode)
 
+    def test_a_long_name_gives_way_to_the_selector(self):
+        d, v = self.deck(), self.v
+        self.piece()
+        v.s.doc["name"] = "Soporte de la barandilla de la terraza, lado del jardín"
+        for w in (1500, 1420, 1920):
+            self.sh.resize(w, 900)
+            self.f.refresh()
+            self.f.place()
+            self.idle(200)
+            self.assertEqual(d.sel.y(), self.f.left.y(), w)                # arriba, a la altura del nombre
+            self.assertGreater(d.sel.x(), self.f.left.geometry().right())
+            self.assertLess(d.sel.geometry().right(), self.f.right.x())
+            self.assertIn("terraza", self.f.b_name.toolTip())             # entero, al pasar por encima
+            if w == 1500:
+                self.shot("9_nombre_largo")
+        self.sh.resize(1366, 768)                                         # aquí no cabrían ni tres letras: baja, y el nombre se lee entero
+        self.f.place()
+        self.idle(200)
+        self.assertGreater(d.sel.y(), 400)
+        self.assertGreater(self.f.b_name.width(), 300)
+
+    def test_sections_fold_and_remember(self):
+        from forms_frame import Section
+        d, v = self.deck(), self.v
+        self.piece()
+        ui, s = v.ui, self.sh.s
+        order = ("mat", "color", "params")
+        secs = lambda: {k: next(x for x in ui.props.findChildren(Section) if x.key == k and not x.isHidden()) for k in order}
+        now = secs()
+        self.assertEqual([x.isChecked() for x in now.values()], [False] * 3)
+        self.assertEqual((now["mat"].note.text(), now["params"].note.text()), ("Sin material", str(len(v.part["params"]))))
+        self.assertTrue(ui.mat_now.isHidden() and ui.color_box.isHidden() and ui.new_param[0].isHidden() is False and not ui.new_param[0].isVisible())
+        now["mat"].click()
+        self.idle()
+        self.assertTrue(ui.mat_now.isVisible())
+        ui._fill_props()                                                  # se rehace con cada cambio: se queda como estaba
+        self.idle()
+        self.assertEqual([x.isChecked() for x in secs().values()], [True, False, False])
+        self.shot("9_apartados")
+        v.set_tool("bucket")                                              # el bote necesita los colores
+        self.idle()
+        self.assertTrue(ui.color_box.isVisible())
+        v.set_tool("select")
+        self.idle()
+        self.assertFalse(ui.color_box.isVisible())
+        # el árbol crece con sus operaciones y no deja sin sitio a lo de debajo
+        few, p = ui.tree.height(), P.plate()[0]
+        p["features"] += [{"id": f"m{k}", "type": "move", "by": [0.0, 0.0, 1.0]} for k in range(9)]
+        v._set_doc(D.new_form("Muchas", p), False)
+        self.idle(200)
+        self.assertGreater(ui.tree.height(), few + 200)
+        self.assertGreaterEqual(ui.area.height(), 110)
+        self.shot("9_muchas_operaciones")
+        ui = v.ui
+        self.f.set_on(False)
+        self.idle(200)
+        self.assertEqual(ui.props.findChildren(Section), [])
+        self.assertTrue(ui.mat_now.isVisible() and ui.color_box.isVisible() and ui.color_box.title.isVisible())
+
     # ------------------------------------------------------------ apagado
     def look(self, ui):
         """Dónde está y cómo se ve cada mando de siempre."""

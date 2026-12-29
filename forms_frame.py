@@ -19,6 +19,7 @@ import forms_inplace_view as FIV
 import forms_panels as FPN
 import forms_prefs as FPR
 import forms_weld_view as FWV
+import icons
 import settings_link as SL
 import shell_buttons as B
 import shell_frame_tasks as FT
@@ -119,6 +120,45 @@ class Flow(FlowLayout):
 
 def _named(v) -> dict:
     return {**FPN.INFO, **FWV.INFO, **{k: (n, t, key, 1) for k, (n, t, key, _o) in FAP.AssemblyUi.INFO.items() if k not in FPN.INFO}}
+
+
+NAME_MIN = 100                                # px: el icono, unas letras con «…» y la flecha
+
+
+class Section(QPushButton):
+    """El rótulo de un apartado del panel, que lo abre y lo pliega. Plegado dice lo que hay dentro."""
+
+    def __init__(self, text: str, inside: list, note: str, open_: bool, keep, extra: QWidget | None = None):
+        super().__init__()
+        self.setObjectName("mcSection")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setCheckable(True)
+        self.inside, self.extra, self.name = inside, extra, text
+        self.mark, self.title, self.note = QLabel(), QLabel(text), QLabel(note)
+        self.title.setObjectName("fmLbl")
+        self.note.setObjectName("fmHint")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        for w in (self.mark, self.title, self.note):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            h.addWidget(w, 0, Qt.AlignVCenter)
+        h.insertStretch(2, 1)
+        if extra is not None:
+            h.addWidget(extra)
+        self.setChecked(open_)
+        self.show_(open_)
+        self.toggled.connect(self.show_)
+        self.clicked.connect(keep)
+
+    def show_(self, on: bool) -> None:
+        self.mark.setPixmap(icons.pixmap("chev_up" if on else "chev_down", 16, T.TEXT_SOFT))
+        self.note.setVisible(not on)
+        if self.extra is not None:
+            self.extra.setVisible(on)
+        for w in self.inside:
+            w.setVisible(on)
+        self.setAccessibleName(f"{self.name}, " + (SL.tr("abierto") if on else SL.tr("plegado") + (f" · {self.note.text()}" if self.note.text() else "")))
 
 
 class FormsDeck(FT.Deck):
@@ -369,7 +409,14 @@ class FormsDeck(FT.Deck):
                 fill()
                 self._wrap(lay)
             self.put(ui, "options", options)
-            main = ui.apply_btn
+            main, props = ui.apply_btn, ui._fill_props
+
+            def filled():
+                props()
+                self._sections(ui)
+                self.soon.start()
+            self.put(ui, "_fill_props", filled)
+            self._undo.append(lambda low=ui.tree.minimumHeight(), high=ui.tree.maximumHeight(): (ui.tree.setMinimumHeight(low), ui.tree.setMaximumHeight(high)))
         else:
             lay = QVBoxLayout(opts)
             lay.setContentsMargins(0, 0, 0, 0)
@@ -403,8 +450,36 @@ class FormsDeck(FT.Deck):
                 self.names[""] = "Trozos" if both else self.names[""]
                 self.panel.title.setText(self.title("tree"))
             self.put(ui.weld, "show", shown)
-            high = ui.tree.maximumHeight()
-            self._undo.append(lambda: ui.tree.setMaximumHeight(high))
+
+    def _sections(self, ui) -> None:
+        """Material, Color y Parámetros se pliegan, y se quedan como los dejas."""
+        ws, box = qt_gc.widgets(ui.p_lay), getattr(ui, "color_box", None)
+        at = [(i, w) for i, w in enumerate(ws) if w is not None]
+        end = next((i for i, w in at if w is getattr(ui, "sel_lbl", None)), len(ws))
+        head = {w.text(): i for i, w in at if isinstance(w, QLabel) and w.objectName() == "fmLbl"}
+        color = next((i for i, w in at if w is box), None)
+        v, out = self.view, []
+        if tr("MATERIAL") in head:
+            i = head[tr("MATERIAL")]
+            stop = color if color is not None and color > i else end
+            names = v.material_names(None if v.mat_all or not v.chosen_bodies() else v.chosen_bodies())
+            out.append(("mat", i, ws[i], ws[i + 1:stop], ", ".join(names) if names and all(names) else tr("Sin material")))
+        if color is not None:
+            stop = min(i for i in (*head.values(), end, len(ws)) if i > color)
+            out.append(("color", color, box.title, ws[color:stop], ""))
+        if tr("PARÁMETROS") in head:
+            i = head[tr("PARÁMETROS")]
+            out.append(("params", i, ws[i], ws[i + 1:], str(len(v.part["params"]) or "")))
+        for key, i, title, inside, note in reversed(out):
+            on = str(self.fc.shell.s.value(self._key("sec_" + key), "0")) == "1" or key == "color" and v.tool == "bucket"      # con el bote en la mano, los colores a la vista
+
+            def keep(open_, key=key):
+                self.fc.shell.s.setValue(self._key("sec_" + key), "1" if open_ else "0")
+                self._heights()
+            title.hide()
+            sec = Section(title.text(), [w for w in inside if w is not None], note, on, keep, box.other if key == "color" else None)
+            sec.key = key
+            ui.p_lay.insertWidget(i, sec)
 
     @staticmethod
     def _wrap(lay) -> None:
@@ -425,6 +500,7 @@ class FormsDeck(FT.Deck):
             return                                                        # un ensamblaje que ya se ha cerrado
         if hasattr(ui, "opt_lay"):
             ui._opt_tool = None
+            ui._fill_props()                                              # sin los apartados que se pliegan
         ui._tool(ui.v.tool)
         ui.sync()
         ui.place()
@@ -772,12 +848,31 @@ class FormsDeck(FT.Deck):
     def has_row(self) -> bool:
         return len(self.rows().get(self.task, ())) > 1
 
+    def _short_name(self) -> None:
+        """Si el nombre no deja sitio al selector, se acorta con «…» (entero, al pasar por encima); el selector sigue arriba."""
+        fc, g = self.fc, self.head if self.editing() else self.sel
+        if self.host is self.view or not fc.on or not (self.editing() or self.has_sel()):
+            return
+        g.layout().invalidate()
+        noted = not fc.notice.isHidden()
+        a = (fc.notice if noted else fc.left).geometry().right() + 13
+        short, now = g.layout().sizeHint().width() - (fc.right.x() - 12 - a), fc.b_name.width()
+        if short <= 0 or now - short < NAME_MIN:                          # ni así cabría: el nombre se queda entero
+            return
+        fc.b_name.setFixedWidth(now - short)
+        fc.left.layout().invalidate()
+        fc.left.resize(fc.left.layout().sizeHint().width(), fc.left.height())
+        if noted:
+            fc.notice.move(fc.notice.x() - short, fc.notice.y())
+
     def _place_sel(self, d: dict) -> int:
         """El selector, o en su sitio lo que se está editando; y la fila de herramientas encima de las tareas."""
+        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
+        for b in (*self.picks.values(), self.h_no, self.h_yes):
+            b.set_mode(cls)
+        self._short_name()
         up, side, r = super()._place_sel(d), self.pen_side(), d["r"]
         if self.editing():
-            for b in (self.h_no, self.h_yes):
-                b.set_mode({"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick"))
             had, sel, picks = self.has_sel, self.sel, self.picks
             self.sel, self.has_sel = self.head, lambda: True
             try:
@@ -789,7 +884,6 @@ class FormsDeck(FT.Deck):
         if not self.has_row():
             self.row.setGeometry(self.bar.x(), self.bar.y(), 0, 0)
             return up
-        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
         room, bare = r.width() - 2 * EDGE_GAP, self.fc.mode in ("pen", "touch")
         self._fill_row(cls, bool(side), bare)
         if not side and not bare and self.row_lay.sizeHint().width() > room:
@@ -986,6 +1080,13 @@ class FormsDeck(FT.Deck):
             if it.isExpanded():
                 todo += [it.child(i) for i in range(it.childCount())]
         high = max(1, n) * max(24, t.sizeHintForRow(0)) + 8
+        if not (ui.weld.on and ui.weld.panel.isVisible()):                # crece con sus operaciones; lo de debajo conserva un tercio, o lo que ocupe si es menos
+            room = ui.tree.height() + ui.area.height()
+            ui.p_lay.activate()
+            low = min(ui.props.sizeHint().height(), max(120, room // 3))
+            t.setFixedHeight(max(80, min(high, room - low)))
+            return
+        t.setMinimumHeight(0)
         part = 3 if ui.weld.on and ui.weld.panel.isVisible() else 2       # con lo de la tarea debajo, un tercio
         t.setMaximumHeight(max(80, min(high, self.panel.height() // part if self.panel.height() > 200 else high)))
 
@@ -998,6 +1099,10 @@ QFrame#mcForms, QWidget#mcPanel QTreeWidget, QWidget#mcPanel QWidget#fmTools {{ 
 QWidget#mcPanel QTreeWidget {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; outline: 0; }}
 QWidget#mcPanel QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QLabel#fmLbl {{ {T.ui_css(T.UI_TITLE)} font-size: 13px; font-weight: 600; letter-spacing: 0; color: {T.TEXT_SOFT}; padding-top: 4px; }}
+QWidget#mcPanel QPushButton#mcSection, QWidget#mcPanel QPushButton#mcSection:checked {{ background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 0; }}
+QWidget#mcPanel QPushButton#mcSection:hover {{ background: {T.SURFACE_3}; }}
+QWidget#mcPanel QPushButton#mcSection:focus {{ border-color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QPushButton#mcSection QLabel#fmLbl {{ padding: 4px 0; }}
 QWidget#mcPanel QLabel#fmHint {{ font-size: 13px; color: {T.TEXT_SOFT}; }}
 QWidget#mcPanel QPushButton {{ min-height: {hit}px; padding: 0 8px; font-size: 13px; }}
 QWidget#mcPanel QPushButton:checked {{ color: {T.TEXT_STRONG}; }}

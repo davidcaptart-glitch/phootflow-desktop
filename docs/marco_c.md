@@ -219,6 +219,8 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - El árbol y las medidas, en un panel a la derecha, fijado de fábrica en los cuatro. Es el panel de siempre, prestado: las medidas van en una columna, no en las dos del dibujo.
 - El modelo llega hasta los bordes y se encaja en el hueco libre. Con cuatro vistas, el desplegado o una tabla debajo, la zona de trabajo se queda entre los grupos.
 - FORMS tiene dos juegos de piezas (la pieza y el ensamblaje): `_mount` / `_unmount` prestan y devuelven las del que se ve.
+- Un nombre largo se acorta con «…» (entero al pasar por encima) para que el selector siga arriba; si no quedaría sitio ni para unas letras (a 1366 px), el selector baja y el nombre se queda entero.
+- El árbol crece con sus operaciones; lo de debajo conserva un tercio. Material, Color y Parámetros se pliegan (`Section`, plegados de fábrica) y se quedan como los dejas; con el bote en la mano, los colores se abren solos.
 - El cubo de las vistas se aparta del panel con `Viewer.cube_off` (0, 0 sin el marco).
 
 ## RENDER (trozo 15)
