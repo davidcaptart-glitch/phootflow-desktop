@@ -81,6 +81,13 @@ if __import__("os").environ.get("PHOOTFLOW_TEMA", NIGHT) != NIGHT:
     THEME = load_theme(__import__("os").environ["PHOOTFLOW_TEMA"])
     _apply(THEME)
 
+
+
+def either(night: str, day: str) -> str:
+    """Un color que de noche no tiene nombre propio: `night` de noche; con otro tema, el del nombre `day` («SURFACE_4»)."""
+    return night if THEME["id"] == NIGHT else globals()[day]
+
+
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
 GRADIENTS = {
     "temp": "stop:0 #3b6fd8, stop:0.5 #9a9a9a, stop:1 #e0b232",
@@ -176,15 +183,15 @@ QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSp
 
 QPushButton {{ background: {SURFACE_3}; border: 1px solid {LINE}; border-radius: 7px; padding: 6px 13px;
                font-weight: 500; color: {TEXT}; }}
-QPushButton:hover {{ background: #222839; border-color: #2c3447; }}
-QPushButton:pressed {{ background: #151a26; }}
-QPushButton:checked {{ background: #242b3d; border-color: #3a4257; color: {TEXT_STRONG}; }}
-QPushButton:disabled {{ color: {FAINT}; border-color: #161b27; background: #10141e; }}
+QPushButton:hover {{ background: {either('#222839', 'SURFACE_4')}; border-color: {either('#2c3447', 'EDGE')}; }}
+QPushButton:pressed {{ background: {either('#151a26', 'SURFACE_3')}; }}
+QPushButton:checked {{ background: {either('#242b3d', 'SURFACE_4')}; border-color: {either('#3a4257', 'EDGE_HOVER')}; color: {TEXT_STRONG}; }}
+QPushButton:disabled {{ color: {FAINT}; border-color: {either('#161b27', 'LINE')}; background: {either('#10141e', 'SURFACE_2')}; }}
 QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {VIOLET});
                        border: none; color: white; font-weight: 600; padding: 7px 16px; }}
-QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 #9150ff); }}
+QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 {either('#9150ff', 'VIOLET')}); }}
 QPushButton#primary:pressed {{ background: {ACCENT_PRESS}; }}
-QPushButton#primary:disabled {{ background: #2a1630; color: #7d5a80; }}
+QPushButton#primary:disabled {{ background: {either('#2a1630', 'SURFACE_3')}; color: {either('#7d5a80', 'MUTED')}; }}
 QPushButton#ghost {{ background: transparent; border: 1px solid {LINE}; }}
 QPushButton#ghost:hover {{ background: {SURFACE_3}; }}
 QPushButton#small {{ padding: 3px 9px; }}
@@ -194,7 +201,7 @@ QPushButton#flat:checked {{ color: {ACCENT_HOVER}; }}
 QPushButton#seg {{ background: transparent; border: none; border-radius: 3px; padding: 4px 10px; color: {MUTED}; }}
 QPushButton#seg:checked {{ background: {SURFACE_3}; color: {TEXT_STRONG}; }}
 QPushButton#seg:hover {{ color: {TEXT_STRONG}; }}
-QFrame#segBar {{ background: #151515; border: 1px solid {LINE}; border-radius: 4px; }}
+QFrame#segBar {{ background: {either('#151515', 'SURFACE_2')}; border: 1px solid {LINE}; border-radius: 4px; }}
 QPushButton#tooltab {{ background: transparent; border: none; border-left: 2px solid transparent; border-radius: 0;
                        padding: 10px 0; color: {MUTED}; font-size: 15pt; }}
 QPushButton#tooltab:hover {{ color: {TEXT}; }}
@@ -202,14 +209,14 @@ QPushButton#tooltab:checked {{ color: {TEXT_STRONG}; border-left: 2px solid {ACC
 QPushButton#section {{ background: {SURFACE_2}; border: none; border-top: 1px solid {BORDER}; border-radius: 0;
                        text-align: left; padding: 6px 10px; color: {TEXT}; font-weight: 600; font-size: 8.5pt;
                        letter-spacing: 0.6px; }}
-QPushButton#section:hover {{ background: #282828; }}
+QPushButton#section:hover {{ background: {either('#282828', 'SURFACE_3')}; }}
 
 QCheckBox {{ spacing: 7px; background: transparent; }}
 
 /* chips: opciones que se encienden (magenta) y se apagan con un clic, en vez de casillas */
 QPushButton#chip, QCheckBox#chip {{ background: {SURFACE_2}; border: 1px solid {LINE}; border-radius: 13px;
     padding: 4px 11px; color: {MUTED}; font-weight: 500; min-height: 18px; }}
-QPushButton#chip:hover, QCheckBox#chip:hover {{ color: {TEXT_STRONG}; border-color: #34405a; }}
+QPushButton#chip:hover, QCheckBox#chip:hover {{ color: {TEXT_STRONG}; border-color: {either('#34405a', 'EDGE_HOVER')}; }}
 QPushButton#chip:checked, QCheckBox#chip:checked {{ background: rgba(245, 13, 138, 0.16);
     border: 1px solid rgba(245, 13, 138, 0.75); color: {TEXT_STRONG}; }}
 QPushButton#chip:disabled, QCheckBox#chip:disabled {{ color: {FAINT}; }}
@@ -231,12 +238,12 @@ QPushButton#iconBtn:disabled {{ background: transparent; border-color: transpare
 /* revisión: aprobar / rechazar bien visibles (rellenos cuando es la decisión de esa foto) */
 QPushButton#approve, QPushButton#reject {{ border-radius: 18px; padding: 8px 22px; font-size: 10.5pt;
                                            font-weight: 600; min-height: 20px; }}
-QPushButton#approve {{ background: rgba(76, 195, 138, 0.16); border: 1px solid rgba(76, 195, 138, 0.75); color: #e3f7ec; }}
+QPushButton#approve {{ background: rgba(76, 195, 138, 0.16); border: 1px solid rgba(76, 195, 138, 0.75); color: {either('#e3f7ec', 'OK')}; }}
 QPushButton#approve:hover {{ background: rgba(76, 195, 138, 0.32); }}
-QPushButton#approve:checked {{ background: #2f9e6c; border-color: #4cc38a; color: white; }}
-QPushButton#reject {{ background: rgba(229, 72, 77, 0.14); border: 1px solid rgba(229, 72, 77, 0.7); color: #fbe3e4; }}
+QPushButton#approve:checked {{ background: {either('#2f9e6c', 'OK')}; border-color: {either('#4cc38a', 'OK')}; color: white; }}
+QPushButton#reject {{ background: rgba(229, 72, 77, 0.14); border: 1px solid rgba(229, 72, 77, 0.7); color: {either('#fbe3e4', 'DANGER_TEXT')}; }}
 QPushButton#reject:hover {{ background: rgba(229, 72, 77, 0.30); }}
-QPushButton#reject:checked {{ background: #c4373c; border-color: #e5484d; color: white; }}
+QPushButton#reject:checked {{ background: {either('#c4373c', 'DANGER')}; border-color: {either('#e5484d', 'DANGER')}; color: white; }}
 /* selector de módulos en píldora */
 QFrame#modulePill {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 17px; }}
 QPushButton#pill {{ background: transparent; border: none; border-radius: 13px; padding: 5px 14px; color: {MUTED};
@@ -247,24 +254,24 @@ QPushButton#pill:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, 
 /* pasos Analizar → Revisar → Exportar */
 QPushButton#step {{ background: transparent; border: 1px solid {LINE}; border-radius: 16px; padding: 6px 14px;
                     color: {MUTED}; }}
-QPushButton#step:hover {{ color: {TEXT_STRONG}; border-color: #34405a; }}
+QPushButton#step:hover {{ color: {TEXT_STRONG}; border-color: {either('#34405a', 'EDGE_HOVER')}; }}
 QPushButton#stepNext {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {VIOLET});
                         border: none; border-radius: 16px; padding: 7px 16px; color: white; font-weight: 600; }}
-QPushButton#stepNext:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 #9150ff); }}
+QPushButton#stepNext:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 {either('#9150ff', 'VIOLET')}); }}
 QPushButton#stepDone {{ background: rgba(76, 195, 138, 0.10); border: 1px solid rgba(76, 195, 138, 0.45);
-                        border-radius: 16px; padding: 6px 14px; color: #bfe9d3; }}
+                        border-radius: 16px; padding: 6px 14px; color: {either('#bfe9d3', 'OK')}; }}
 QLabel#stepLine {{ color: {FAINT}; }}
 /* bloques del panel lateral, panel deslizante de ajustes y paleta de órdenes */
 QFrame#block {{ background: transparent; border: none; border-bottom: 1px solid {LINE}; }}
 QLabel#blockTitle {{ color: {FAINT}; font-size: 7.5pt; font-weight: 700; letter-spacing: 1.6px; }}
 QDialog#sheet {{ background: {SURFACE}; border: 1px solid {LINE}; }}
 QFrame#sheetHead {{ background: {CHROME}; border-bottom: 1px solid {LINE}; }}
-QDialog#palette {{ background: {SURFACE}; border: 1px solid #2c3447; border-radius: 12px; }}
+QDialog#palette {{ background: {SURFACE}; border: 1px solid {either('#2c3447', 'EDGE')}; border-radius: 12px; }}
 QLineEdit#paletteEdit {{ background: transparent; border: none; font-size: 12pt; padding: 6px; }}
 QListWidget#paletteList::item {{ padding: 7px 8px; border-radius: 6px; color: {TEXT}; }}
 QListWidget#paletteList::item:selected {{ background: rgba(245, 13, 138, 0.16); color: {TEXT_STRONG}; }}
 QFrame#sessionChip {{ background: {SURFACE_2}; border: 1px solid {LINE}; border-radius: 10px; }}
-QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 2px; border: 1px solid #4a4a4a; background: #121212; }}
+QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 2px; border: 1px solid {either('#4a4a4a', 'EDGE_HOVER')}; background: {either('#121212', 'SURFACE_2')}; }}
 QCheckBox::indicator:hover {{ border-color: #777; }}
 QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url(:/check.svg); }}
 
@@ -283,24 +290,24 @@ QTabBar::tab:selected {{ color: {TEXT_STRONG}; border-bottom: 2px solid {ACCENT}
 
 QSplitter::handle {{ background: {BORDER}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: #3a3a3a; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: #4a4a4a; }}
+QScrollBar::handle:vertical {{ background: {either('#3a3a3a', 'EDGE')}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {either('#4a4a4a', 'EDGE_HOVER')}; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
-QScrollBar::handle:horizontal {{ background: #3a3a3a; border-radius: 3px; min-width: 30px; }}
+QScrollBar::handle:horizontal {{ background: {either('#3a3a3a', 'EDGE')}; border-radius: 3px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QAbstractScrollArea::corner {{ background: transparent; border: none; }}   /* sin cuadro blanco entre las dos barras */
-QToolTip {{ background: {SURFACE_3}; color: {TEXT_STRONG}; border: 1px solid #2c3447; padding: 5px 8px;
+QToolTip {{ background: {SURFACE_3}; color: {TEXT_STRONG}; border: 1px solid {either('#2c3447', 'EDGE')}; padding: 5px 8px;
              border-radius: 6px; }}
-QMenu {{ background: {SURFACE}; border: 1px solid #2c3447; padding: 5px; border-radius: 8px; }}
+QMenu {{ background: {SURFACE}; border: 1px solid {either('#2c3447', 'EDGE')}; padding: 5px; border-radius: 8px; }}
 QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 5px; }}
 QMenu::item:selected {{ background: {SURFACE_3}; color: {TEXT_STRONG}; }}
 QMenu::section {{ color: {FAINT}; font-size: 8pt; padding: 6px 10px 2px; }}
 QMessageBox {{ background: {SURFACE}; }}
 
 /* sliders finos con tirador pequeño (sin relleno de color: el valor neutro está en el centro) */
-QSlider::groove:horizontal {{ height: 2px; background: #3c3c3c; border-radius: 1px; }}
-QSlider::sub-page:horizontal {{ background: #3c3c3c; }}
-QSlider::handle:horizontal {{ background: #cfcfcf; width: 10px; height: 10px; margin: -4px 0; border-radius: 5px; }}
+QSlider::groove:horizontal {{ height: 2px; background: {either('#3c3c3c', 'EDGE')}; border-radius: 1px; }}
+QSlider::sub-page:horizontal {{ background: {either('#3c3c3c', 'EDGE')}; }}
+QSlider::handle:horizontal {{ background: {either('#cfcfcf', 'TEXT_STRONG')}; width: 10px; height: 10px; margin: -4px 0; border-radius: 5px; }}
 QSlider::handle:horizontal:hover {{ background: white; }}
 """
 

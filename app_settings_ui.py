@@ -29,9 +29,9 @@ import sistema
 PINK, VIOLET = T.ACCENT, T.VIOLET
 WHITE = "#FFFFFF"
 # Sin token en theme.py todavía (los mismos tonos que el carril y las maquetas). Lista para la fase de temas:
-PANEL_DEEP, FIELD, EDGE, SELECTED = "#0B0E15", "#121622", "#2A3144", "#1A1F2D"
-EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = "#34405A", "#3A4258", "#C3C7D3", "#5A6278"
-PINK_SOFT, VIOLET_SOFT = "#FF6BB0", "#B886FF"
+PANEL_DEEP, FIELD, EDGE, SELECTED = T.either("#0B0E15", "SURFACE"), T.SURFACE_2, T.EDGE, T.SURFACE_3
+EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = T.either("#34405A", "EDGE_HOVER"), T.EDGE_HOVER, T.TEXT_SOFT, T.either("#5A6278", "FAINT")
+PINK_SOFT, VIOLET_SOFT = T.either("#FF6BB0", "ACCENT"), T.either("#B886FF", "VIOLET")
 
 ICONS = {
     "general": '<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',

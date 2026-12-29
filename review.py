@@ -266,7 +266,7 @@ class ReviewDialog(QDialog):
         b_close.clicked.connect(self.reject)
         b_close.setIcon(I.icon("check", 16))
         self.b_export = _btn("Exportar aprobadas", "primary")
-        self.b_export.setIcon(I.icon("export", 16, "#ffffff"))
+        self.b_export.setIcon(I.icon("export", 16, T.WHITE))
         self.b_export.setProperty("exports", True)
         self.b_export.clicked.connect(self._export)
         top.addWidget(self.title)
@@ -318,7 +318,7 @@ class ReviewDialog(QDialog):
         self.b_ok = _btn("  Aprobar", "approve", "Aprobar y pasar a la siguiente (A)")
         self.b_no = _btn("  Rechazar", "reject", "Rechazar y pasar a la siguiente (R)")
         for b_, ic in ((self.b_ok, "check"), (self.b_no, "x")):
-            b_.setIcon(I.icon(ic, 18, "#ffffff", "#ffffff"))
+            b_.setIcon(I.icon(ic, 18, T.either(T.WHITE, "OK" if ic == "check" else "DANGER_TEXT"), T.WHITE))
             b_.setIconSize(QSize(18, 18))
             b_.setCheckable(True)
         self.b_fav = _ibtn("star", "Favorita (F): para filtrarlas y 5 estrellas en el XMP", checkable=True)

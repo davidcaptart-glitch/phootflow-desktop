@@ -17,15 +17,15 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDateTimeEdit, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QAbstractSpinBox, QComboBox, QColorDialog, QDateTimeEdit, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
                                QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionFrame, QStyleOptionViewItem, QTableView, QTableWidget, QToolTip, QWidget)
 
 import shell_buttons as B
 import shell_inside as IN
 import theme as T
 
-PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6")          # el magenta de antes y sus vecinos
-VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF")
+PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6", T.ACCENT, T.ACCENT_HOVER, T.ACCENT_PRESS)          # el magenta de antes y sus vecinos
+VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF", T.VIOLET, T.VIOLET_LIGHT)
 TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22|1a0b1c|120b22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
 _HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
 _RGBA = re.compile(r"rgba\(\s*(?:245\s*,\s*13\s*,\s*138|123\s*,\s*47\s*,\s*247)\s*,\s*([\d.]+%?)\s*\)")
@@ -70,6 +70,7 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
             return tone if _HEX.search(s) else s
         block = TINTS.sub(veil + ".2)", _GRAD.sub(grad, block))
         block = _RGBA.sub(lambda m: veil + m[1] + ")", _HEX.sub(tone, block))
+        block = re.sub(rf"(?<![-\w])color:\s*{tone}", f"color: {B.tone_of(tone)}", block, flags=re.I)      # escrito, no relleno: de día, el tono oscuro
         caps = "letter-spacing" in block and "QPushButton" not in sel
         block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
         if caps:
@@ -141,7 +142,7 @@ QPushButton#primary:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE
 QDialogButtonBox QPushButton {{ padding: 0 16px; font-weight: 600; }}
 QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.INK}; }}
 QDialogButtonBox QPushButton:default:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
-QPushButton#primary[exports="true"], QPushButton#primary[exports="true"]:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
+QPushButton#primary[exports="true"]:enabled, QPushButton#primary[exports="true"]:enabled:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
     background: {T.ACCENT}; border-color: {T.ACCENT}; color: white; }}
 QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
@@ -310,6 +311,7 @@ class _Keeper(QObject):
     def __init__(self, w: QWidget, key: str):
         super().__init__(w)
         self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.cols, self.seen = w, key, None, {}, {}, {}, {}, {}, set()
+        self.boxes: dict = {}                    # casillas-chip: (su dibujo, en tinta)
         self.heads: list = []
         self.tall, self.narrow = {}, {}
         self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
@@ -325,6 +327,13 @@ class _Keeper(QObject):
         elif self.now is not None and e.type() in (QEvent.StyleChange, QEvent.LayoutRequest):
             self.soon.start()
         return False
+
+    def _box(self, on: bool, c=None) -> None:
+        """El dibujo de una casilla-chip: Qt pinta siempre el de «apagada»; llena de color, va en tinta."""
+        c = c or self.sender()
+        pair = self.boxes.get(c)
+        if pair and c.icon().cacheKey() != pair[bool(on)].cacheKey():
+            c.setIcon(pair[bool(on)])
 
     def sync(self) -> None:
         new = look_of(self.w, self.key)
@@ -402,6 +411,12 @@ class _Keeper(QObject):
                 own = c.icon()
                 c.setIcon(_dark(own, c.iconSize()))
                 self.icons[c] = own, c.icon().cacheKey()
+            elif isinstance(c, QCheckBox) and c.objectName() == "chip" and not c.icon().isNull():
+                if c not in self.boxes:
+                    own = c.icon()
+                    self.boxes[c] = own, _dark(own, c.iconSize())
+                    c.toggled.connect(self._box)
+                self._box(c.isChecked(), c)
             elif isinstance(c, QAbstractButton) and c.isCheckable() and not c.icon().isNull() \
                     and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1] and _pink(c.icon(), c.iconSize()):
                 own = c.icon()
@@ -458,6 +473,11 @@ class _Keeper(QObject):
         for c, m in self.pads.items():
             if shiboken6.isValid(c):
                 c.lineEdit().setTextMargins(m)
+        for c, (own, _ink) in self.boxes.items():
+            if shiboken6.isValid(c):
+                c.toggled.disconnect(self._box)
+                c.setIcon(own)
+        self.boxes = {}
         for c, (own, key) in self.icons.items():
             if shiboken6.isValid(c) and c.icon().cacheKey() == key:
                 c.setIcon(own)

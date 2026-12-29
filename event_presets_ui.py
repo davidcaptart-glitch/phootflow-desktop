@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDial
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import event_presets as EP
+import shell_inside_old as OLD
 import theme as T
 
 PAGES = ("grid", "big", "parts", "import", "mine")
@@ -72,6 +73,11 @@ def to_image(a: np.ndarray) -> QImage:
 def fit(a: np.ndarray, side: int) -> np.ndarray:
     f = side / max(a.shape[:2])
     return a if f >= 1 else cv2.resize(a, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+
+
+def _px(w: QWidget, before: int, now: int) -> int:
+    """La letra que se pinta: un punto más con el marco nuevo."""
+    return now if OLD.tone(w, "") else before
 
 
 class Painter(QObject):
@@ -205,10 +211,10 @@ class Card(QWidget):
             cover(p, QRectF(area.x() + half + 2, area.y() + h + 1, half, area.height() - h - 1), self.picture(self.p, 2), 3)
         if self.on or self.hasFocus():
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(T.ACCENT if self.on else T.EDGE_HOVER), 2))
+            p.setPen(QPen(QColor(OLD.tone(self) if self.on else T.EDGE_HOVER), 2))
             p.drawRoundedRect(area if self.small else r, 8, 8)
         f = QFont(self.font())
-        f.setPixelSize(12)
+        f.setPixelSize(_px(self, 12, 13))
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(T.TEXT_STRONG))
@@ -221,9 +227,9 @@ class Card(QWidget):
         side = self.badge or ("" if self.small else self.p.desc)
         if side and room - used > 24:
             f.setWeight(QFont.Normal)
-            f.setPixelSize(11)
+            f.setPixelSize(_px(self, 11, 12))
             p.setFont(f)
-            p.setPen(QColor(T.ACCENT_HOVER if self.badge else T.MUTED))
+            p.setPen(QColor(OLD.tone(self, T.ACCENT_HOVER) if self.badge else T.MUTED))
             p.drawText(line.adjusted(used, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft,
                        p.fontMetrics().elidedText(side, Qt.ElideRight, int(room - used)))
         if self.star and not self.small:
@@ -486,10 +492,10 @@ class PhotoItem(QStyledItemDelegate):
         sel = bool(opt.state & QStyle.State_Selected)
         if sel:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(T.ACCENT), 2))
+            p.setPen(QPen(QColor(OLD.tone(opt.widget)), 2))
             p.drawRoundedRect(pic, 7, 7)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(T.ACCENT))
+            p.setBrush(QColor(OLD.tone(opt.widget)))
             p.drawEllipse(QPointF(pic.right() - 10, pic.top() + 10), 7, 7)
             p.setPen(QColor(T.WHITE))
             p.drawText(QRectF(pic.right() - 17, pic.top() + 3, 14, 14), Qt.AlignCenter, "✓")
@@ -544,6 +550,11 @@ class PresetsPage(QWidget):
             v.addWidget(r)
             self.right.addWidget(f)
         self.page = "grid"
+
+    def retone(self, _tone: str) -> None:
+        """Con la letra nueva, las dos columnas necesitan más sitio."""
+        self.side.setFixedWidth(OLD.wide(self, 196, 232, 252))
+        self.right.setFixedWidth(OLD.wide(self, 290, 330, 350))
 
     # ------------------------------------------------------------------ sesión
     def folder(self) -> str:
@@ -669,6 +680,7 @@ class PresetsPage(QWidget):
         f = QFrame()
         f.setObjectName("epSide")
         f.setFixedWidth(196)
+        self.side = f
         v = QVBoxLayout(f)
         v.setContentsMargins(10, 12, 10, 12)
         v.setSpacing(2)
@@ -1677,7 +1689,7 @@ class _Icons(QStyledItemDelegate):
         if opt.state & QStyle.State_Selected:
             p.save()
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor(T.ACCENT), 3))
+            p.setPen(QPen(QColor(OLD.tone(opt.widget)), 3))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r, 7, 7)
             p.restore()
@@ -1717,6 +1729,7 @@ def open_page(m) -> PresetsPage:
     if page is None:
         page = m.presets_page = PresetsPage(m, m.cfg_dir)
         m._ev_root.addWidget(page, 1)
+        OLD.wear(page, "events")
         page.closed.connect(lambda: close_page(m))
     m._ev_page.hide()
     page.show()

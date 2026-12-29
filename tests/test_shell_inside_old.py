@@ -93,6 +93,30 @@ class Pantalla(unittest.TestCase):
         pump()
         self.plain = self.state()
 
+    def test_the_icon_of_a_chip_box_is_ink_when_on(self):
+        """Qt pinta siempre el dibujo «apagado» de una casilla: gris sobre el color lleno no se leía."""
+        c = QCheckBox("EXIF")
+        c.setObjectName("chip")
+        pm = QPixmap(16, 16)
+        pm.fill(QColor("#888888"))
+        c.setIcon(QIcon(pm))
+        c.setChecked(True)
+        self.d.layout().addWidget(c)
+        own = c.icon().cacheKey()
+
+        def color():
+            return c.icon().pixmap(16, 16).toImage().pixelColor(8, 8).name()
+        self.fc.on = True
+        OLD.wear(self.d, "events")
+        pump()
+        self.assertEqual(color(), T.INK.lower())
+        c.setChecked(False)
+        self.assertEqual(color(), "#888888")
+        c.setChecked(True)
+        self.assertEqual(color(), T.INK.lower())
+        OLD.take_off(self.d)
+        self.assertEqual(c.icon().cacheKey(), own)
+
     def tearDown(self):
         self.d.close()
         self.win.deleteLater()

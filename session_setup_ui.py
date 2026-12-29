@@ -32,7 +32,7 @@ LAST = "Los últimos usados"
 _QSS = f"""
 QPushButton#optCard {{ text-align: left; background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 8px;
     padding: 0; }}
-QPushButton#optCard:hover {{ border-color: #34405a; }}
+QPushButton#optCard:hover {{ border-color: {T.either('#34405a', 'EDGE_HOVER')}; }}
 QPushButton#optCard:checked {{ background: rgba(245, 13, 138, 0.12); border: 1px solid {T.ACCENT}; }}
 QLabel#optTitle {{ color: {T.TEXT_STRONG}; font-weight: 600; background: transparent; }}
 QLabel#optText {{ color: {T.MUTED}; font-size: 8.5pt; background: transparent; }}

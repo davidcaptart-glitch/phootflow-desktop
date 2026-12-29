@@ -939,7 +939,7 @@ class ThumbDelegate(QStyledItemDelegate):
         sel = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#262626"))
+        p.setBrush(QColor(T.CELL))
         p.drawRoundedRect(r, 3, 3)
         img = r.adjusted(6, 6, -6, -30)
         pm = self.win.thumb_pixmap(ph)
@@ -982,7 +982,7 @@ class ThumbDelegate(QStyledItemDelegate):
             c.setAlpha(230)
             p.setBrush(c)
             p.drawRoundedRect(box, 9, 9)
-            p.setPen(QColor("#0B0B12"))
+            p.setPen(QColor(T.either("#0B0B12", "WHITE")))
             p.drawText(box, Qt.AlignCenter, text)
             x += w + 4
         # pie: nombre y ajustes
@@ -997,7 +997,7 @@ class ThumbDelegate(QStyledItemDelegate):
             p.drawText(foot, Qt.AlignRight | Qt.AlignVCenter, f"{coma(ph.ev):+.1f} EV · {ph.best}")
         if sel or hover:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor((getattr(self.win, "ev_tone", "") or T.ACCENT) if sel else "#3A4163"), 2))
+            p.setPen(QPen(QColor((getattr(self.win, "ev_tone", "") or T.ACCENT) if sel else T.either("#3A4163", "EDGE")), 2))
             p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 3, 3)
         p.restore()
 

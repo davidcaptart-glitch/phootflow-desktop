@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QListV
 import theme as T
 
 ACCENT, VIOLET = T.ACCENT, T.VIOLET
-GRAPHICS_C, FLOW_C = T.VIOLET_LIGHT, "#2EC4D6"
+GRAPHICS_C, FLOW_C = T.VIOLET_LIGHT, T.either("#2EC4D6", "TECH")
 OK_C, DROP_C = T.OK, T.DANGER
 
 QSS = f"""
@@ -40,8 +40,8 @@ QFrame#evCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QLabel#evLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
 QPushButton#evAct {{ min-height: 28px; max-height: 28px; padding: 0 11px; border: 1px solid {T.EDGE};
     border-radius: 7px; background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12.5px; }}
-QPushButton#evAct:hover {{ border-color: {T.EDGE_HOVER}; color: #FFFFFF; }}
-QPushButton#evAct:checked {{ border-color: {T.ACCENT}; color: #FFFFFF; background: rgba(245, 13, 138, 0.10); }}
+QPushButton#evAct:hover {{ border-color: {T.EDGE_HOVER}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; }}
+QPushButton#evAct:checked {{ border-color: {T.ACCENT}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; background: rgba(245, 13, 138, 0.10); }}
 QPushButton#evAct:disabled {{ color: {T.FAINT}; border-color: {T.LINE}; }}
 QLabel#evCount {{ color: {T.MUTED}; font-size: 12px; }}
 QFrame#evSep {{ background: {T.LINE}; }}
@@ -61,16 +61,16 @@ QPushButton#evUse {{ text-align: left; padding: 8px 10px; border: 0; border-radi
 QPushButton#evUse:hover {{ background: {T.SURFACE_3}; }}
 QLabel#evNone {{ color: {T.FAINT}; font-size: 12px; }}
 QFrame#evStrip {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
-QLabel#evHint {{ color: {T.MUTED}; font-size: 11.5px; background: rgba(5, 7, 15, 0.75); padding: 6px 10px;
+QLabel#evHint {{ color: {T.MUTED}; font-size: 11.5px; background: {T.either('rgba(5, 7, 15, 0.75)', 'SURFACE')}; padding: 6px 10px;
     border-radius: 6px; }}
-QFrame#evExport {{ background: rgba(13, 16, 24, 0.96); border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#evExport {{ background: {T.either('rgba(13, 16, 24, 0.96)', 'SURFACE')}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#evExRow {{ text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: {T.SURFACE_2};
     color: {T.TEXT}; font-size: 12px; }}
-QPushButton#evExRow:hover, QPushButton#evExRow[first="true"] {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
+QPushButton#evExRow:hover, QPushButton#evExRow[first="true"] {{ background: {T.SURFACE_3}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; }}
 QPushButton#evExRow:disabled {{ color: {T.FAINT}; }}
 QLabel#evRowText {{ background: transparent; color: {T.TEXT}; font-size: 12px; }}
 QLabel#evRowSide {{ background: transparent; color: {T.MUTED}; font-size: 12px; }}
-QLabel#evToast {{ color: {T.TEXT}; font-size: 11.5px; background: rgba(5, 7, 15, 0.85); padding: 6px 10px;
+QLabel#evToast {{ color: {T.TEXT}; font-size: 11.5px; background: {T.either('rgba(5, 7, 15, 0.85)', 'SURFACE')}; padding: 6px 10px;
     border-radius: 6px; }}
 QFrame#evPop {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
 """
@@ -158,7 +158,7 @@ class _Track(QWidget):
             big = self.height() > 30
             y, line, x = self.height() / 2, 10 if big else 4, self._x(self.s.frac())
             zero = self._x((min(self.s.hi, max(self.s.lo, 0.0)) - self.s.lo) / (self.s.hi - self.s.lo))
-            p.setPen(QPen(QColor("#39425A"), line, Qt.SolidLine, Qt.RoundCap))
+            p.setPen(QPen(QColor(T.either("#39425A", "EDGE")), line, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(line / 2, y), QPointF(self.width() - line / 2, y))
             if abs(x - zero) > .5:
                 p.setPen(QPen(QColor(self.s.mc), line, Qt.SolidLine, Qt.FlatCap))
@@ -198,7 +198,7 @@ class _Track(QWidget):
 
 
 class Histogram(QWidget):
-    """Histograma de luminancia de lo que se ve: 40 barras sobre #121622, como la maqueta."""
+    """Histograma de luminancia de lo que se ve: 40 barras sobre `SURFACE_2`, como la maqueta."""
 
     def __init__(self):
         super().__init__()
@@ -229,7 +229,7 @@ class Histogram(QWidget):
         n, pad, gap = len(self.bins), 8, 2
         bw = (self.width() - 2 * pad - gap * (n - 1)) / n
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#5A6278"))
+        p.setBrush(QColor(T.either("#5A6278", "MUTED")))
         for i, v in enumerate(self.bins):
             hh = max(1.0, (self.height() - 2 * pad) * (v / m) ** 0.6)
             p.drawRoundedRect(QRectF(pad + i * (bw + gap), self.height() - pad - hh, bw, hh), 1, 1)
@@ -346,7 +346,7 @@ class RadialMenu(QWidget):
             edge = DROP_C if key == "discard" else (ACCENT if key == self.hover else T.EDGE)
             p.setPen(QPen(QColor(edge), 1))
             p.drawEllipse(rr)
-            p.setPen(QColor("#FFFFFF"))
+            p.setPen(QColor(T.either("#FFFFFF", "TEXT_STRONG")))
             p.drawText(rr, Qt.AlignCenter, text)
         g = QLinearGradient(QPointF(126, 126), QPointF(174, 174))
         g.setColorAt(0, QColor(ACCENT))
