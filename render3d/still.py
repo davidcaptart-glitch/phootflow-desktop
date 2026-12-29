@@ -45,14 +45,15 @@ vec3 tone(vec3 c) {
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
     return pow(c, vec3(1.0 / 2.2));
 }
-""" + SL.VIEW + """
+""" + SL.VIEW + SL.GRAD + """
 void main() {
     vec4 c = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0) * uK;
     if (uWhat == 0) { frag = c; return; }
     if (c.a > 1e-5) c.rgb /= c.a;
     if (uWhat == 2) { frag = vec4(vec3((log2(max(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3)) + 10.0) / 20.0), 1.0); if (c.a < 0.5) frag.rgb = vec3(0.0); return; }
     float a = clamp(c.a, 0.0, 1.0), A = a + uBg.a * (1.0 - a);
-    vec3 q = shown(c.rgb) * a + uBg.rgb * uBg.a * (1.0 - a);
+    vec3 back = uGA.w > 0.5 ? gradient(vAt * 2.0 - 1.0) : uBg.rgb;
+    vec3 q = shown(c.rgb) * a + back * uBg.a * (1.0 - a);
     // un poco de grano por debajo de un nivel: los fondos degradados salen sin escalones
     float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     frag = vec4(clamp(q + n / 255.0, 0.0, A), A);
@@ -171,7 +172,7 @@ class Still:
         self._clear()
 
     # --- pasadas
-    def _pass(self, tex: int, fbo, w: int, h: int, what: int, k: float, bg=(0, 0, 0, 0), add: bool = False, tone: str = "linear") -> None:
+    def _pass(self, tex: int, fbo, w: int, h: int, what: int, k: float, bg=(0, 0, 0, 0), add: bool = False, tone: str = "linear", grad=None) -> None:
         from PySide6.QtGui import QVector4D
         f, p = self.f, self.prog
         fbo.bind()
@@ -191,6 +192,7 @@ class Still:
         p.setUniformValue1i("uWhat", what)
         p.setUniformValue1i("uTone", SL.TONES[tone])
         p.setUniformValue("uBg", QVector4D(*map(float, bg)))
+        SL.set_grad(p, grad, self.full[0] / self.full[1], self.crop[:4] if self.crop else (0, 0, 1, 1))
         self.vao.bind()
         f.glDrawArrays(RG.GL_TRIANGLES, 0, 3)
         self.vao.release()
@@ -251,7 +253,8 @@ class Still:
         out = _Fbo(self.f, self.w, self.h, RGBA8)
         c = QColor(self.sc["env"].get("bg") or self.r._env(self.r.opts)["bg"])
         bg = (0, 0, 0, 0) if self.shot["transparent"] else (c.redF(), c.greenF(), c.blueF(), 1)
-        self._pass(self.sum.fbo.texture(), out.fbo, self.w, self.h, 1, 1.0 / self.k, bg, tone=self.shot["tone"])
+        self._pass(self.sum.fbo.texture(), out.fbo, self.w, self.h, 1, 1.0 / self.k, bg, tone=self.shot["tone"],
+                   grad=None if self.shot["transparent"] else self.sc["env"].get("grad"))
         img = out.fbo.toImage()
         return img.convertToFormat(QImage.Format_RGBA8888 if self.shot["transparent"] else QImage.Format_RGB888)
 

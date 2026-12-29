@@ -570,6 +570,8 @@ class RenderDeck(Stage):
             return str(len(doc["lights"]) or "")
         if key == "materials":
             return str(len({p["mat"] for n in doc["nodes"] if n["mesh"] and n.get("role") != "backdrop" for p in doc["meshes"][n["mesh"]]["prims"] if p["mat"]}) or "")
+        if key == "env" and doc["env"].get("grad"):
+            return tr("Degradado")
         if key == "env":
             if any(n.get("role") == "backdrop" for n in doc["nodes"]):
                 return tr("Fondo infinito")

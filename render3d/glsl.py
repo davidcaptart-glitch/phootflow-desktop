@@ -154,6 +154,20 @@ vec3 neutral(vec3 c) {
 vec3 shown(vec3 c) { return uTone == 2 ? min(c, vec3(64.0)) : uTone == 1 ? clamp(toSrgb(neutral(c)), 0.0, 1.0) : tone(c); }
 """
 
+# Fondo degradado (`scene.gradient`), en los colores que se ven: `at` va de −1 a 1 por el encuadre entero.
+GRAD = """
+uniform vec4 uGA, uGB;           // arriba o en el centro, y abajo o en los bordes; uGA.w = 0 no hay, 1 de arriba abajo, 2 desde el centro
+uniform vec4 uGF;                // qué trozo del encuadre es esto: centro y parte
+uniform float uGR;               // ancho entre alto del encuadre
+vec3 gradient(vec2 at) {
+    vec2 q = uGF.xy + at * uGF.zw;
+    if (uGA.w < 1.5) return mix(uGB.rgb, uGA.rgb, clamp(q.y * 0.5 + 0.5, 0.0, 1.0));
+    return mix(uGA.rgb, uGB.rgb, smoothstep(0.0, 1.0, length(q * vec2(uGR, 1.0)) / length(vec2(uGR, 1.0))));
+}
+float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5; }
+"""
+GRAD_KINDS = {"up": 1.0, "center": 2.0}
+
 ENV = """
 float box(vec3 R, vec4 b, float soft) {
     if (b.w <= 0.0) return 0.0;
@@ -173,6 +187,15 @@ vec3 env(vec3 R, float rough) {
     return mix(c, avg, rough * rough * 0.6);
 }
 """
+
+
+def set_grad(p, g: dict | None, aspect: float = 1.0, crop=(0.0, 0.0, 1.0, 1.0)) -> None:
+    from PySide6.QtGui import QColor, QVector4D
+    for k, u in (("a", "uGA"), ("b", "uGB")):
+        c = QColor(g[k] if g else "#000000")
+        p.setUniformValue(u, QVector4D(c.redF(), c.greenF(), c.blueF(), GRAD_KINDS[g["kind"]] if g and k == "a" else 0.0))
+    p.setUniformValue("uGF", QVector4D(*map(float, crop)))
+    p.setUniformValue1f("uGR", float(aspect))
 
 
 def set_env(p, e: dict) -> None:

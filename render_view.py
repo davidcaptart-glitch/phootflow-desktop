@@ -106,6 +106,7 @@ class RenderView(QWidget):
         self.setAcceptDrops(True)
         self.lib = MT.Library(cfg)
         self.bg = _Bg(self)
+        self._last_grad: dict | None = None           # el último fondo degradado, por si se vuelve a poner
         self._queue: Q.Queue | None = None
         self.item: tuple[str, str] = ("", "")       # lo elegido: («node»|«light»|«env»|«shot», id)
         self.mat_id = ""                            # material de la escena que se está viendo
@@ -865,6 +866,37 @@ class RenderView(QWidget):
         if kw.keys() & {"show"} or self.doc["env"]["kind"] != "photo":
             self._photo_behind()
         self.commit(tr("Entorno"), key="env" + "".join(kw))
+
+    def edit_gradient(self, **kw) -> None:
+        """Cambia el fondo degradado, o lo pone."""
+        e = self.doc["env"]
+        g = {**(e.get("grad") or self._last_grad or {"kind": "center", **dict(zip("ab", LT.GRADIENTS[0][3:]))}), **kw}
+        if e["kind"] == "photo" and e.get("show", True):      # lo pide a propósito: la foto sigue iluminando, pero no se ve detrás
+            e["show"] = False
+        self.doc["env"], self._last_grad = SC.environment({**e, "grad": g}), g
+        self._photo_behind()
+        self.commit(tr("Fondo degradado"), key="grad" + "".join(kw))
+
+    def set_gradient(self, kind: str) -> None:
+        if kind:
+            self.edit_gradient(kind=kind)
+        elif self.doc["env"].get("grad"):
+            self._last_grad = self.doc["env"].pop("grad")
+            self.commit(tr("Quitar el degradado"))
+
+    def toggle_gradient(self) -> None:
+        self.set_gradient("" if self.doc["env"].get("grad") else (self._last_grad or {}).get("kind", "center"))
+        self.item = ("env", "")
+        self.selected.emit()
+
+    def ready_gradient(self, key: str) -> None:
+        _k, _n, kind, a, b = next(x for x in LT.GRADIENTS if x[0] == key)
+        self.edit_gradient(kind=kind, a=a, b=b)
+
+    def swap_gradient(self) -> None:
+        g = self.doc["env"].get("grad")
+        if g:
+            self.edit_gradient(a=g["b"], b=g["a"])
 
     # ------------------------------------------------------------------ materiales
     def use_material(self, lib_id: str) -> None:

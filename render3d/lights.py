@@ -158,6 +158,12 @@ def backdrop_prim(radius: float, width: float = WIDTH, front: float = 7.0, back:
     return SC.prim(np.column_stack([x, p2[:, 1], p2[:, 0]]) * radius, tri, np.column_stack([np.zeros(2 * n), p2[:, 3], p2[:, 2]]))
 
 
+GRADIENTS = (("grey", "Gris de estudio", "center", "#F2F2F0", "#8E9299"), ("white", "Blanco suave", "up", "#FFFFFF", "#D3D6DA"),
+             ("sand", "Arena", "center", "#F4E7D3", "#B99770"), ("sky", "Cielo", "up", "#6F9CC4", "#E6EEF3"),
+             ("night", "Azul noche", "center", "#3C5684", "#0A1020"), ("coal", "Carbón", "center", "#4A4D55", "#0D0E11"))
+# (clave, nombre, forma, arriba o centro, abajo o bordes)
+
+
 def backdrop(doc: dict) -> dict | None:
     return next((n for n in doc["nodes"] if n.get("role") == "backdrop"), None)
 

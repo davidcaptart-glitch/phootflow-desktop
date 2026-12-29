@@ -146,7 +146,8 @@ def power(li: dict) -> float:
 
 def environment(d=None) -> dict:
     """El entorno: un estudio procedural (`render3d.glsl.ENVIRONMENTS`) o, con `kind` «photo», la foto 360° de `texture`
-    (`render3d.hdr`): `show` = se ve detrás, `blur` = lo desenfocada que se ve. `bg` = un color liso en su lugar."""
+    (`render3d.hdr`): `show` = se ve detrás, `blur` = lo desenfocada que se ve. `bg` = un color liso en su lugar.
+    `grad` (solo si lo hay) = un fondo degradado: detrás de todo o, con el fondo infinito puesto, pintado en él."""
     d = d if isinstance(d, dict) else {}
     e = {**ENV, **d}
     e["kind"] = str(e["kind"])
@@ -154,7 +155,15 @@ def environment(d=None) -> dict:
     e["rotation"] = _num(e["rotation"], 0.0) % 360.0
     e["bg"], e["show"] = _hex(e["bg"], ""), bool(e["show"])
     e["blur"], e["clip"] = min(1.0, max(0.0, _num(e["blur"], 0.0))), max(0.0, _num(e["clip"], 0.0))
-    return e
+    g = gradient(e.pop("grad", None))
+    return {**e, "grad": g} if g else e
+
+
+def gradient(g) -> dict | None:
+    """Un fondo degradado: `kind` «up» (`a` arriba, `b` abajo) o «center» (`a` en el centro, `b` en los bordes). None = no hay."""
+    if not isinstance(g, dict) or g.get("kind") not in ("up", "center"):
+        return None
+    return {"kind": g["kind"], "a": _hex(g.get("a"), "#FFFFFF"), "b": _hex(g.get("b"), "#8E9299")}
 
 
 def camera(**kw) -> dict:

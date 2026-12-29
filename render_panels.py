@@ -533,7 +533,7 @@ class Ui(QObject):
         from actions import bind as AB
         m.clear()
         for a in ("file.import", "file.garment", "file.vehicle", "file.piece", "file.figure", None, "scene.area", "scene.sun", "scene.spot", "scene.point", "scene.hdri", None,
-                  "scene.backdrop", "scene.camera"):
+                  "scene.backdrop", "scene.gradient", "scene.camera"):
             self.entry(m, "render." + a, AB) if a else m.addSeparator()
 
     def _fill_tree(self) -> None:
@@ -1017,6 +1017,33 @@ class Ui(QObject):
         g.addWidget(self.e_show)
         self.e_blur = Num("Desenfoque", 0, 1, lambda x: v.edit_env(blur=x), 0.05, 2)
         g.addWidget(self.e_blur)
+        g.addWidget(label("COLOR DEL FONDO", "rdLbl"))
+        self.b_kind = Pick("Fondo", [("", "El de siempre"), ("up", "Degradado hacia arriba"), ("center", "Degradado desde el centro")], v.set_gradient,
+                           "Detrás de la pieza. Con el fondo infinito puesto se pinta en él y la sombra se queda")
+        g.addWidget(self.b_kind)
+        self.b_ready = []
+        for k, name, *_x in LT.GRADIENTS:
+            b = chip(tr(name), checkable=False)
+            b.clicked.connect(lambda _=0, k=k: v.ready_gradient(k))
+            self.b_ready.append(b)
+        g.addWidget(flow(*self.b_ready))
+        self.b_box = QWidget()
+        bg = QVBoxLayout(self.b_box)
+        bg.setContentsMargins(0, 0, 0, 0)
+        bg.setSpacing(7)
+        self.b_names, self.b_colors = [], []
+        for k in ("a", "b"):
+            row = QHBoxLayout()
+            lb = label("", "rdHint", False)
+            lb.setFixedWidth(82)
+            row.addWidget(lb)
+            c = ColorButton(lambda c, k=k: v.edit_gradient(**{k: c}))
+            row.addWidget(c, 1)
+            bg.addLayout(row)
+            self.b_names.append(lb)
+            self.b_colors.append(c)
+        bg.addWidget(flow(button("Cambiar uno por otro", v.swap_gradient, "El color de arriba, abajo; el del centro, a los bordes")))
+        g.addWidget(self.b_box)
 
     def _env_kind(self, k: str) -> None:
         self.v.photo_dialog() if k == "photo" else self.v.edit_env(kind=k)
@@ -1350,6 +1377,14 @@ class Ui(QObject):
         put(self.e_show, e["show"])
         self.e_blur.set(e["blur"])
         self.e_blur.setVisible(bool(e["show"]))
+        b = e.get("grad")
+        self.b_kind.set(b["kind"] if b else "")
+        self.b_box.setVisible(b is not None)
+        if b:
+            for lb, c, k, t in zip(self.b_names, self.b_colors, "ab", ("Arriba", "Abajo") if b["kind"] == "up" else ("En el centro", "En los bordes")):
+                lb.setText(tr(t))
+                c.set(b[k])
+                c.setAccessibleName(tr(t))
 
     def _s_material(self) -> None:
         v = self.v

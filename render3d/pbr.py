@@ -51,6 +51,7 @@ OPTS = {"env": "",                                    # vacío = el de la escena
         "select": SELECT,            # color de lo elegido
         "strokes": None,             # líneas con grosor de `render3d.strokes`, sobre la escena
         "z_up": False}               # la escena viene de piezas con Z arriba (FORMS): los ejes, con sus colores
+WALL = {"up": 2.8, "center": 3.4}   # hasta dónde llega el degradado en el fondo infinito, en radios de lo que se fotografía
 XRAY = 0.28                       # lo que tapa cada superficie con rayos X
 
 VERT = """
@@ -104,6 +105,8 @@ uniform vec2 uTexO;
 uniform int uDetail;             // relieve y oclusión con su propia colocación
 uniform vec4 uDetM;
 uniform vec2 uDetO;
+uniform vec4 uWallA, uWallB;     // fondo infinito degradado (lineal): uWallA.w = 0 no, 1 hacia arriba, 2 desde el centro; uWallB.w = hasta dónde (mm)
+uniform vec3 uWallC;             // desde dónde: el suelo, o la pared justo detrás de lo que se fotografía
 uniform vec4 uInside;            // color de la cara de dentro (w = 1 si lo tiene)
 uniform int uCount;
 uniform int uLSlot[NL];          // su cuadro en el mapa de sombras (-1 = no tiene)
@@ -291,6 +294,7 @@ void main() {
         return;
     }
     vec4 base = uBase;
+    if (uWallA.w > 0.5) base.rgb = mix(uWallA.rgb, uWallB.rgb, smoothstep(0.0, 1.0, uWallA.w > 1.5 ? distance(vPos, uWallC) / uWallB.w : 1.0 - (vPos.y - uWallC.y) / uWallB.w));
     float metal = uMetal, rough = uRough, occ = 1.0;
     vec3 N = Ng, emis = uEmis;
     if (uMode == 0) {
@@ -437,6 +441,14 @@ void main() { frag = vec4(uColor.rgb, uColor.a * (1.0 - uFade * smoothstep(0.35,
 """
 
 
+GRAD_FRAG = """
+#version 330 core
+in vec2 vAt;
+out vec4 frag;
+""" + SL.GRAD + """void main() { frag = vec4(gradient(vAt * 2.0 - 1.0) + grain(gl_FragCoord.xy) / 255.0, 1.0); }
+"""
+
+
 def _lin3(hexc: str, k: float = 1.0) -> QVector3D:
     c = QColor(hexc)
     return QVector3D(*[float(srgb_to_linear(v) * k) for v in (c.redF(), c.greenF(), c.blueF())])
@@ -535,6 +547,7 @@ class SceneRenderer:
         self._sel_items: list = []
         self._sel_dirty = False
         self.sample = None
+        self.gprog = None                             # el fondo degradado
         self.sprog, self.strokes, self.tprog = None, None, None         # `render3d.strokes`: el programa se hace la primera vez
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
         self.around: dict = {}                        # (objeto, primitiva) → lo que ve esa piedra (`look_around`)
@@ -634,7 +647,7 @@ class SceneRenderer:
             self.grid = None
         if self.strokes:
             self.strokes.release()
-        self.strokes = self.sprog = self.tprog = None
+        self.strokes = self.sprog = self.tprog = self.gprog = None
         self.shadow_fbo = None
 
     def select(self, nodes=(), faces=()) -> None:
@@ -852,7 +865,9 @@ class SceneRenderer:
         proj, view = cam.matrices(w / max(h, 1))
         vp = proj @ view
         photo = self._photo(o)
-        if photo and env.get("show", True) and not (o["bg"] or env.get("bg") or cam.ortho) and o["mode"] in ("shaded", "clay"):
+        if env.get("grad") and not o["bg"] and o["tone"] != "linear" and not (photo and env.get("show", True)) and o["mode"] in ("shaded", "clay"):
+            self._draw_grad(env["grad"], w / max(h, 1))
+        elif photo and env.get("show", True) and not (o["bg"] or env.get("bg") or cam.ortho) and o["mode"] in ("shaded", "clay"):
             self._draw_photo(photo, cam, w / max(h, 1), o)
         if o["grid"]:
             self._draw_grid(cam, vp, h, o)
@@ -884,6 +899,31 @@ class SceneRenderer:
         if photo:
             photo.bind(self.f, p, ENV_UNIT)
 
+    def _draw_grad(self, g: dict, aspect: float) -> None:
+        if self.gprog is None:
+            self.gprog = RG.program(EM.FULL_VERT, GRAD_FRAG)[0] or False
+        if not self.gprog:
+            return
+        f, p = self.f, self.gprog
+        p.bind()
+        SL.set_grad(p, g, aspect)
+        self._full()
+        p.release()
+
+    def _full(self) -> None:
+        """Un dibujo que llena la vista, detrás de todo."""
+        f = self.f
+        if self.empty is None:
+            self.empty = QOpenGLVertexArrayObject()
+            self.empty.create()
+        f.glDisable(RG.GL_DEPTH_TEST)
+        f.glDisable(RG.GL_BLEND)
+        self.empty.bind()
+        f.glDrawArrays(RG.GL_TRIANGLES, 0, 3)
+        self.empty.release()
+        f.glEnable(RG.GL_DEPTH_TEST)
+        f.glEnable(RG.GL_BLEND)
+
     def _draw_photo(self, photo, cam, aspect: float, o: dict) -> None:
         f, p, env = self.f, self.bprog, self.sc["env"]
         right, up, back = cam.axes()
@@ -898,17 +938,8 @@ class SceneRenderer:
         p.setUniformValue1f("uK", float(env["strength"] * 2.0 ** max(-10.0, min(10.0, o["exposure"]))))
         p.setUniformValue1i("uTone", p_tone)
         p.setUniformValue1f("uBlur", float(env.get("blur", 0.0)))
-        if self.empty is None:
-            self.empty = QOpenGLVertexArrayObject()
-            self.empty.create()
-        f.glDisable(RG.GL_DEPTH_TEST)
-        f.glDisable(RG.GL_BLEND)
-        self.empty.bind()
-        f.glDrawArrays(RG.GL_TRIANGLES, 0, 3)
-        self.empty.release()
+        self._full()
         p.release()
-        f.glEnable(RG.GL_DEPTH_TEST)
-        f.glEnable(RG.GL_BLEND)
 
     def _draw_solid(self, cam, view, vp, mode, o, e, bg, todo, lights, slots) -> None:
         f, p = self.f, self.prog
@@ -982,6 +1013,7 @@ class SceneRenderer:
                 self._material(mat, mode)
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
+                self._wall(nid in plain)
                 self._facets(it, m, mat)
                 self._beside(nid, it, mat)
                 it["vao"].bind()
@@ -1015,6 +1047,20 @@ class SceneRenderer:
         f.glActiveTexture(RG.GL_TEXTURE0)
         p.release()
 
+    def _wall(self, on: bool) -> None:
+        """El degradado, pintado en el fondo infinito: el suelo conserva su sombra."""
+        p, g = self.prog, self.sc["env"].get("grad") if on else None
+        if not g:
+            p.setUniformValue("uWallA", QVector4D())
+            return
+        lo, hi = SC.bbox(self.sc) or (np.zeros(3), np.ones(3))
+        r, c = max(float(np.linalg.norm(hi - lo)) / 2, 1e-3), (lo + hi) / 2
+        up = g["kind"] == "up"
+        a, b = _lin3(g["a"]), _lin3(g["b"])
+        p.setUniformValue("uWallA", QVector4D(a.x(), a.y(), a.z(), SL.GRAD_KINDS[g["kind"]]))
+        p.setUniformValue("uWallB", QVector4D(b.x(), b.y(), b.z(), WALL[g["kind"]] * r))
+        p.setUniformValue("uWallC", QVector3D(float(c[0]), float(lo[1] if up else c[1]), float(c[2] - (0 if up else 2.4 * r))))       # el centro, en la pared de detrás
+
     @staticmethod
     def _ink(o: dict, bg: str, mode: str) -> tuple[float, float, float]:
         """Color de las aristas; sobre un fondo oscuro y sin material debajo, tinta clara."""
@@ -1037,7 +1083,10 @@ class SceneRenderer:
         if not photo:
             lux += np.asarray(e["top"]) * e["amb"] * self.sc["env"].get("strength", 1.0)
         self.prog.setUniformValue("uPool", QVector4D(float(c[0]), float(lo[1]), float(c[2]), 1.6 * max(float(np.linalg.norm(hi - lo)) / 2, 1e-3)))
-        a = _lin3(mat["color"])
+        g = self.sc["env"].get("grad")
+        a = _lin3(g["b"] if g else mat["color"])
+        if g and g["kind"] == "center":
+            a = (a + _lin3(g["a"])) / 2
         return QVector4D(*(float(v) for v in np.array([a.x(), a.y(), a.z()]) * lux), 1.0)
 
     def _facets(self, it: dict, m: np.ndarray, mat: dict) -> None:

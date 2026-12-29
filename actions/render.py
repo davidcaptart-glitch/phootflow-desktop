@@ -43,6 +43,7 @@ ACTIONS = [
     _doc("scene.point", "Añadir una bombilla", keywords="luz punto"),
     _doc("scene.hdri", "Entorno: foto de 360°…", ("Shift+E",), keywords="hdr hdri reflejos cielo"),
     _doc("scene.backdrop", "Fondo infinito", ("Shift+B",), keywords="suelo pared ciclorama"),
+    _doc("scene.gradient", "Fondo degradado", keywords="color detrás estudio transición"),
     # Materiales
     _a("material.library", "Biblioteca de materiales", ("Shift+M",), kind="panel", keywords="metal plastico tela madera"),
     _a("material.apply", "Pintar material con un clic", ("B",), kind="tool", keywords="aplicar pieza"),
