@@ -156,9 +156,12 @@ class PropsMixin:
             self.props.addWidget(kind)
             self._title("Alinear")
             g = QGridLayout()
-            for i, (t, k) in enumerate((("⇤", "left"), ("⇹", "hcenter"), ("⇥", "right"), ("⤒", "top"),
-                                        ("⇕", "vcenter"), ("⤓", "bottom"))):
-                g.addWidget(_btn(t, "", f"Alinear: {k}", lambda _=False, k=k: self.align(k)), i // 3, i % 3)
+            for i, (t, k) in enumerate((("A la izquierda", "left"), ("Al centro", "hcenter"), ("A la derecha", "right"), ("Arriba", "top"),
+                                        ("En medio", "vcenter"), ("Abajo", "bottom"))):
+                b = _btn("", "", f"Alinear: {t.lower()}", lambda _=False, k=k: self.align(k))
+                b.setIcon(I.icon(("align_l", "align_hc", "align_r", "align_t", "align_vc", "align_b")[i], 18))
+                b.setAccessibleName(f"Alinear: {t.lower()}")
+                g.addWidget(b, i // 3, i % 3)
             self.props.addLayout(g)
             self._title("Buscatrazos")
             g2 = QGridLayout()
@@ -234,7 +237,21 @@ class PropsMixin:
             cv.setValue(int(el.get("curve", 0)))
             cv.setToolTip("Texto en arco: a la derecha curva hacia arriba, a la izquierda hacia abajo (0 = recto)")
             cv.valueChanged.connect(lambda v: self.set_prop(el, "curve", float(v) if abs(v) >= 3 else 0.0))
-            self._row("Curva", cv)
+            if G.wave_on(el):                                  # onda y curva no van juntas: en onda, sus tres barras
+                self.wave_bars = {}
+                for key, name, lo, hi, k, base, tip in (
+                        ("amount", "Onda", 5, 100, 1, 35, "Cuánto suben y bajan las letras"),
+                        ("waves", "Ondas", 2, 24, 4, 1.5, "Cuántas ondas hay a lo ancho del texto"),
+                        ("phase", "Empieza en", 0, 360, 1, 0, "Por dónde empieza la onda")):
+                    b = self.wave_bars[key] = QSlider(Qt.Horizontal)
+                    b.setRange(lo, hi)
+                    b.setValue(round(float(el["wave"].get(key, base)) * k))
+                    b.setToolTip(tip)
+                    b.setAccessibleName(name)
+                    b.valueChanged.connect(lambda v, key=key, k=k: self.set_prop(el, "wave", dict(el["wave"], **{key: v / k})))
+                    self._row(name, b)
+            else:
+                self._row("Curva", cv)
             self._gradient_row(el)
             import graphics_textfx_ui as TFXUI
             TFXUI.build_section(self, el)
@@ -535,7 +552,7 @@ class PropsMixin:
         rs.currentIndexChanged.connect(lambda i: rs.itemData(i) and self.resize_design(rs.itemData(i)))
         self.props.addWidget(rs)
         self._title("Consejos")
-        tips = QLabel("• Plantillas, elementos, texto y tu marca: barra de la izquierda.\n• Arrastra fotos desde «Subidos» o gráficos desde «Elementos».\n• Rueda: desplazar · Ctrl+rueda: zoom · espacio + arrastrar: "
+        tips = QLabel("• Arrastra al diseño fotos desde «Subidas» o gráficos desde «Elementos».\n• Rueda: desplazar · Ctrl+rueda: zoom · espacio + arrastrar: "
                       "desplazar.\n• Mayús al escalar: libera o fija la proporción.\n• Alt al mover una manecilla: "
                       "esquina.")
         tips.setObjectName("faint")

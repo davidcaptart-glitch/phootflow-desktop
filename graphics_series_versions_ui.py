@@ -42,7 +42,7 @@ class SeriesDialog(QDialog):
         super().__init__(view)
         self.view, self.s = view, s
         self.setWindowTitle("Otra versión de toda la serie")
-        self.resize(1280, 720)
+        self.resize(1280, 670)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         t = QLabel("Otra versión de toda la serie")

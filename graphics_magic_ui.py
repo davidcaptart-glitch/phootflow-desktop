@@ -123,7 +123,7 @@ class SessionDialog(QDialog):
         super().__init__(owner)
         self.owner = owner
         self.setWindowTitle("Diseñar con las fotos de la sesión")
-        self.resize(1180, 760)
+        self.resize(1180, 670)
         self.folder = folder
         self.result_design = None
         self.cache = G.ImageCache(limit=60)

@@ -444,7 +444,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.mine = QListWidget()
         self.mine.setViewMode(QListWidget.IconMode)
         self.mine.setIconSize(QSize(110, 110))
-        self.mine.setGridSize(QSize(122, 146))
+        self.mine.setGridSize(QSize(136, 166))
         self.mine.setResizeMode(QListWidget.Adjust)
         self.mine.setMovement(QListWidget.Static)
         self.mine.setWordWrap(True)
@@ -528,7 +528,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         h.setContentsMargins(8, 6, 12, 6)
         h.setSpacing(2)
         home = _btn("", "gTopBtn", "Inicio: tus diseños, plantillas y crear uno nuevo", self.open_home)
-        home.setIcon(I.icon("events", 18, T.WHITE))
+        home.setIcon(I.icon("events", 18, T.TEXT_STRONG))
         home.setIconSize(QSize(18, 18))
         h.addWidget(home)
         arch = PUI.collapse_menubar(menubar, self, h, 1)
@@ -556,9 +556,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         h.addWidget(rs)
         h.addSpacing(6)
         self.top_undo = _btn("", "gTopBtn", "Deshacer (Ctrl+Z)", self.undo)
-        self.top_undo.setIcon(I.icon("undo", 18, T.WHITE))
+        self.top_undo.setIcon(I.icon("undo", 18, T.TEXT_STRONG))
         self.top_redo = _btn("", "gTopBtn", "Rehacer (Ctrl+Y)", self.redo)
-        self.top_redo.setIcon(QIcon(I.pixmap("undo", 18, T.WHITE).transformed(QTransform().scale(-1, 1))))
+        self.top_redo.setIcon(QIcon(I.pixmap("undo", 18, T.TEXT_STRONG).transformed(QTransform().scale(-1, 1))))
         for b_ in (self.top_undo, self.top_redo):
             b_.setIconSize(QSize(18, 18))
             h.addWidget(b_)
@@ -684,7 +684,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         for i, (name, tf, bf, sample) in enumerate(TEXT_PAIRS):
             b = _btn(sample.split("\n")[0].replace("&", "&&"), "gTextBtn", f"{name}: título en {tf} y texto en {bf}",
                      lambda _=False, tf=tf, bf=bf, sm=sample: self.add_text_pair(sm, tf, bf))
-            b.setStyleSheet(f"font-family: '{tf}'; font-size: 12pt;")
+            b.setStyleSheet(f"font-family: '{tf}'; font-size: 10.5pt; padding: 6px 4px;")
             b.setMinimumHeight(52)
             grid.addWidget(b, i // 2, i % 2)
         v.addLayout(grid)
@@ -1620,12 +1620,17 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
 
     def refresh_mine(self):
         self.mine.clear()
+        todo = []
         for path, d in G.list_designs(self.ddir):
             png = os.path.splitext(path)[0] + ".png"
             icon = QIcon(png) if os.path.exists(png) else QIcon()
             it = QListWidgetItem(icon, f"{d.get('name', '')}\n{G.size_label(d)}")
             it.setData(Qt.UserRole, path)
             self.mine.addItem(it)
+            if icon.isNull():
+                todo.append((path, d, it))
+        import graphics_home as GH
+        GH.draw_missing(self.mine, todo)
 
     def _tab_title(self):
         """La pestaña del Shell con el nombre del diseño abierto (la pone al entrar; aquí, al abrir otro o renombrar)."""

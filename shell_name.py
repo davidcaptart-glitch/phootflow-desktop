@@ -45,7 +45,7 @@ QLineEdit#snFind:focus {{ border: 2px solid {T.TEXT_STRONG}; padding: 0 9px; min
 QPushButton#snChip {{ {text} font-size: {f}px; font-weight: 500; color: {T.TEXT_STRONG}; background: {T.SURFACE_3};
     border: 2px solid transparent; border-radius: 9px; padding: 0 9px; min-height: {d['chip'] - 4}px; max-height: {d['chip'] - 4}px; }}
 QPushButton#snChip:hover {{ border-color: {T.EDGE_HOVER}; }}
-QPushButton#snChip:checked {{ background: {T.TEXT_STRONG}; color: {B.INK}; font-weight: 600; }}
+QPushButton#snChip:checked {{ background: {T.TEXT_STRONG}; color: {T.CHROME}; font-weight: 600; }}
 QPushButton#snChip:focus {{ border-color: {T.TEXT_STRONG}; }}
 QPushButton#snChip:checked:focus {{ border-color: {T.EDGE_HOVER}; }}
 QLabel#snSec {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; color: {T.TEXT_SOFT}; padding: 5px 0 2px 0; }}

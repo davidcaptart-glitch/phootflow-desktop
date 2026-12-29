@@ -196,6 +196,13 @@ class TestTextEffectsAndWave(unittest.TestCase):
         self.assertEqual((back["tfx"]["type"], back["wave"]["amount"]), ("dots", 35.0))
         G.export_image_pdf(v.d, os.path.join(self.cfg, "w.pdf"), G.ImageCache(), 0.25, cmyk=True)
         self.assertGreater(os.path.getsize(os.path.join(self.cfg, "w.pdf")), 0)
+        before = len(v.undo_st)
+        v.wave_bars["waves"].setValue(12)                                 # sus barras, en las propiedades del texto
+        v.wave_bars["amount"].setValue(60)
+        self.assertEqual((v.selected()[0]["wave"]["waves"], v.selected()[0]["wave"]["amount"]), (3.0, 60.0))
+        self.assertEqual(len(v.undo_st), before + 1)
+        v.undo()
+        v.rebuild(select=[t["id"]])
         self.h["graphics.text.wave_off"]()
         self.assertNotIn("wave", _el(v.d, "el título"))
         v.undo()

@@ -409,7 +409,8 @@ class ElementsPanel(QWidget):
         if "Pexels" in msg:
             self.info.setText("Pon tu clave gratuita de Pexels con «Clave…» o usa Openverse.")
         else:
-            self.info.setText("No se pudo conectar. Lo que ya usaste está en «Recientes».\n" + msg[:120])
+            self.info.setText("No se pudo conectar. Lo que ya usaste está en «Recientes».")
+            self.info.setToolTip(msg[:200])
 
     def _placeholder(self, w=64, h=64):
         pm = QPixmap(w, h)

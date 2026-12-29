@@ -9,7 +9,7 @@ la ventana. Conserva el ancho fijo de la columna y su visibilidad (ocultar la ca
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QWidget
+from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QTabWidget, QWidget
 
 MAX_MIN_HEIGHT = 520   # lo más alto que puede pedir `GraphicsView` (lo comprueba tests/test_graphics_fit.py)
 _QWIDGETSIZE_MAX = (1 << 24) - 1
@@ -34,6 +34,11 @@ class _Column(QScrollArea):
             self.setFixedWidth(inner.maximumWidth())
         self.setWidget(inner)
         self.setMinimumHeight(0)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if isinstance(self.inner, QTabWidget):               # las pestañas miden lo de la caja: la más ancha no corta a las demás
+            self.inner.setMaximumWidth(max(1, self.viewport().width()))
 
     def minimumSizeHint(self):
         s = super().minimumSizeHint()

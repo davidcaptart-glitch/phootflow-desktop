@@ -115,7 +115,7 @@ QCheckBox::indicator {{ width: 17px; height: 17px; border-radius: 5px; border: 1
 QCheckBox::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{TICK}"); }}
 QRadioButton::indicator {{ width: 15px; height: 15px; border-radius: 8px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
 QRadioButton::indicator:checked {{ background: {tone}; border-color: {T.TEXT_STRONG}; }}
-QCheckBox:focus, QRadioButton:focus {{ color: {T.WHITE}; text-decoration: underline; }}
+QCheckBox:focus, QRadioButton:focus {{ color: {T.TEXT_STRONG}; text-decoration: underline; }}
 QListWidget {{ background: transparent; border: 0; outline: 0; }}
 QListWidget::item {{ border-radius: 9px; color: {T.TEXT_STRONG}; }}
 QListWidget::item:hover {{ background: {T.SURFACE_3}; }}

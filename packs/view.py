@@ -70,7 +70,7 @@ class PackWindow(QWidget):
         self.rows: list[dict] = []
         self.privacy: list[str] = []     # lo que un permiso retirado ha cambiado en el pack guardado
         self.setWindowTitle("Jornada de partido")
-        self.resize(1280, 820)
+        self.resize(1280, 670)
         self.pack = self._open_pack(style, template)
         self.style_doc = self._style(self.pack["style"])
         self.cache = G.ImageCache()
@@ -949,7 +949,7 @@ class SourceDialog(QWidget):
         page.add(VK.note("Después vendrán más: boda, noche, mini sesión.", "faint"))
         go = page.primary("Usar este")
         go.clicked.connect(self.accept)
-        self.resize(900, 760)
+        self.resize(900, 670)
 
     def choice(self) -> dict:
         it = self.styles.currentItem()

@@ -168,7 +168,7 @@ class CompareView(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(5, 7, 15, 200))
         p.drawRoundedRect(r, 6, 6)
-        p.setPen(QColor(T.TEXT_STRONG))
+        p.setPen(QColor(T.WHITE))
         p.drawText(r, Qt.AlignCenter, text)
 
     def _split_x(self) -> float | None:
@@ -226,7 +226,7 @@ class ConvertToVectorDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Convertir en vector")
         self.setObjectName("vectorizeDialog")
-        self.resize(1180, 720)
+        self.resize(1180, 670)
         self.eng = engine or VE.get_engine()
         self.module = module
         self.name = name or (os.path.splitext(os.path.basename(source))[0] if isinstance(source, str) else "vector")

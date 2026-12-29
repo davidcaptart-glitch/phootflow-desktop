@@ -353,6 +353,7 @@ class LibraryDialog(QDialog):
             title = f
         ts = self._by_use(ts)
         self.title.setText(title)
+        self._only_catalog = all(GT.is_catalog(t) for t in ts)       # si todas lo son, no se repite en cada una
         n_t = len(ts)
         self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una.")
         self._todo = []
@@ -361,7 +362,7 @@ class LibraryDialog(QDialog):
         for t in ts:
             n, pages = 1 + len(t["design"].get("versions") or []), len(t["design"].get("pages") or [0])
             size = f"{pages} páginas" if pages > 1 and n == 1 else f"{n} formato{'s' if n != 1 else ''}"
-            tag = " · del catálogo" if GT.is_catalog(t) else ""
+            tag = " · del catálogo" if GT.is_catalog(t) and f is None and not self._only_catalog else ""
             uses = t.get("uses", 0)
             used = f" · usada {uses} {'vez' if uses == 1 else 'veces'}" if uses else ""
             it = QListWidgetItem(blank, f"{t['name']}\n{size}{used}{tag}")
@@ -677,6 +678,9 @@ class UseDialog(QDialog):
         sets.insert(0, list(self.t.get("palette") or []))
         self.color_sets = [s for s in sets if s]
         self.c_combo = QComboBox()
+        self.c_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)    # cuatro códigos no ensanchan la columna
+        self.c_combo.setMinimumContentsLength(12)
+        self.c_combo.setIconSize(QSize(72, 18))
         for s in self.color_sets:
             pm = QPixmap(18 * max(1, len(s[:4])), 18)
             pm.fill(Qt.transparent)
@@ -685,7 +689,8 @@ class UseDialog(QDialog):
             for n, c in enumerate(s[:4]):
                 p.fillRect(n * 18, 0, 18, 18, QColor(c))
             p.end()
-            self.c_combo.addItem(QIcon(pm), " ".join(s[:4]))
+            self.c_combo.addItem(QIcon(pm), " ".join(s[:4]) if len(self.color_sets) > 1 else "Los de la plantilla")
+            self.c_combo.setItemData(self.c_combo.count() - 1, " ".join(s[:4]), Qt.ToolTipRole)
         self.c_combo.currentIndexChanged.connect(self.refresh)
         lay.addWidget(self.c_combo)
 

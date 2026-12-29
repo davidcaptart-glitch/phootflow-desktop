@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDial
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 import champions as CH
+import icons as I
 import team_series as TS
 
 SIZE_NAMES = {"wide": "Cartel 40 × 30 (4:3)", "screen": "Pantalla 4:3", "square": "Cuadrado", "portrait": "4:5",
@@ -79,10 +80,10 @@ class SeriesDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.horizontalHeader().setSectionResizeMode(9, QHeaderView.Stretch)
         self.table.verticalHeader().setDefaultSectionSize(64)
-        self.table.setColumnWidth(0, 110)
-        self.table.setIconSize(QSize(100, 75))
+        self.table.setColumnWidth(0, 92)
+        self.table.setIconSize(QSize(80, 60))
         self._thumbs: dict = {}
-        for c, w in ((1, 160), (2, 130), (3, 70), (4, 84), (5, 60), (6, 130), (7, 70), (8, 170)):
+        for c, w in ((1, 130), (2, 112), (3, 74), (4, 104), (5, 60), (6, 200), (7, 76), (8, 120)):
             self.table.setColumnWidth(c, w)
         import team_series_style_ui as TSU
         self.tabs = QTabWidget()
@@ -211,19 +212,29 @@ class SeriesDialog(QDialog):
             box = QWidget()
             h = QHBoxLayout(box)
             h.setContentsMargins(0, 0, 0, 0)
-            cb = QPushButton("Colores")
-            cb.setToolTip("Los colores de este equipo: los de la serie o propios")
+            h.setSpacing(3)
+
+            def small(name, ic, tip):                     # cuatro con texto no caben: icono con su nombre
+                b = QPushButton()
+                b.setObjectName("flat")
+                b.setIcon(I.icon(ic, 18))
+                b.setIconSize(QSize(18, 18))
+                b.setFixedSize(30, 34)
+                b.setAccessibleName(name)
+                b.setToolTip(f"{name}. {tip}")
+                return b
+            cb = small("Colores", "palette", "Los colores de este equipo: los de la serie o propios")
             cb.clicked.connect(lambda _=False, it=it, cb=cb, r=r: (self.pick_colors(it, cb), self._state(r, it)))
             h.addWidget(cb)
-            rev = QPushButton("Revisar" + (" •" if it.get("review") else ""))
-            rev.setToolTip("Abre el recorte con el pincel" + (": aún sin revisar" if it.get("review") else ""))
+            rev = small("Revisar", "warn" if it.get("review") else "mask",
+                        "Abre el recorte con el pincel" + (": aún sin revisar" if it.get("review") else ""))
             rev.setEnabled(bool(it.get("src") and it.get("mask")))
             rev.clicked.connect(lambda _=False, it=it: self.review(it))
             h.addWidget(rev)
-            ret = QPushButton("Retocar")
+            ret = small("Retocar", "edits", "Abre el cartel en GRAPHICS")
             ret.setEnabled(bool(self.open_design))
             ret.clicked.connect(lambda _=False, it=it: self.retouch(it))
-            rm = QPushButton("Quitar")
+            rm = small("Quitar", "trash", "Deja de estar en la serie; su cartel no se borra")
             rm.clicked.connect(lambda _=False, it=it: self.remove(it))
             h.addWidget(ret)
             h.addWidget(rm)
@@ -359,7 +370,7 @@ class SeriesDialog(QDialog):
                 return
             out.append(c.name())
         it["colors"] = out
-        btn.setText("Propios")
+        btn.setToolTip("Colores. Este equipo tiene los suyos")
 
     def add_team(self):
         import graphics_engine as G

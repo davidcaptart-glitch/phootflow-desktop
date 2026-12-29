@@ -748,6 +748,8 @@ class GraphicsDeck(FT.Deck):
                     b.setStyleSheet(f"background: {c[:7]}; border: 1px solid {T.EDGE_HOVER};")
                     b.clicked.connect(lambda _=False, c=c: (self.set_bg(c), self.sync()))
                     self.bg_grid.addWidget(b, n // 5, n % 5)
+                self.own["bg"].widget().adjustSize()
+                QTimer.singleShot(0, self.panel, self.place)                    # el panel crece hasta enseñarlos todos
         elif key == "fx":
             self.fx_note.setText(tr("Elige en la página la foto o el texto que quieres cambiar.") if not sel else "")
             self.fx_note.setVisible(not sel)

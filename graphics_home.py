@@ -213,6 +213,28 @@ def design_thumb(d: dict, side: int = 190, cache=None, seed: int = 0, page: int 
     return img
 
 
+def draw_missing(where, todo: list) -> None:
+    """Los diseños sin miniatura (hechos en serie, traídos de otro equipo): se dibuja y se guarda de una en una, sin frenar."""
+    if not todo:
+        return
+    t = QTimer(where)
+
+    def one():
+        if not todo:
+            t.stop()
+            t.deleteLater()
+            return
+        path, d, it = todo.pop(0)
+        try:
+            png = os.path.splitext(path)[0] + ".png"
+            G.thumbnail(G.page_views(d)[0], G.ImageCache(), 220).save(png)
+            it.setIcon(QIcon(png))
+        except Exception:                    # la lista ya es otra, o un diseño que no se deja dibujar: se queda sin miniatura
+            pass
+    t.timeout.connect(one)
+    t.start(30)
+
+
 def _ready_thumb(name: str) -> str:
     """La miniatura que viene hecha con el programa (`python tools/captura_plantillas.py miniaturas`), si la trae."""
     import engine as E
@@ -644,11 +666,15 @@ class HomePage(QWidget):
         grid = CardGrid(214, 156, max_rows)
         grid.setContextMenuPolicy(Qt.CustomContextMenu)
         grid.customContextMenuRequested.connect(lambda pos, g=grid: self._design_menu(g, pos))
+        todo = []
         for path, d in designs:
             png = os.path.splitext(path)[0] + ".png"
             icon = QIcon(png) if os.path.exists(png) else QIcon()
             grid.add(d.get("name") or "Diseño sin título",
                      f"{G.size_label(d)} · {G.edited_ago(d.get('modified', 0))}", path, icon, design=True)
+            if icon.isNull():
+                todo.append((path, d, grid.item(grid.count() - 1)))
+        draw_missing(grid, todo)
         grid.activated_payload.connect(self.owner.open_path_editor)
         self.cv.addWidget(grid)
         return grid
@@ -806,7 +832,7 @@ class CreateDialog(QDialog):
         self.setObjectName("gCreate")
         self.setWindowTitle("Crear un diseño")
         self.setStyleSheet(HOME_QSS)
-        self.resize(1120, 760)
+        self.resize(1120, 670)
         self.choice = None
         self.used = [u for u in (used or []) if G.preset_info(u)]
         h = QHBoxLayout(self)
@@ -933,7 +959,7 @@ class CreateDialog(QDialog):
         self._custom_preview()
         b = QPushButton("Crear diseño nuevo")
         b.setObjectName("primary")
-        b.setStyleSheet(f"QPushButton {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); "
+        b.setStyleSheet(f"QPushButton {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); "
                         f"border: none; border-radius: 8px; color: {T.WHITE}; font-weight: 600; "
                         "padding: 10px 22px; }")
         b.setCursor(Qt.PointingHandCursor)

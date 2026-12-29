@@ -353,7 +353,7 @@ class ApplyDialog(QDialog):
         self.job = None
         self.cards: dict = {}
         self.thumbs: dict = {}
-        self.resize(1180, 720)
+        self.resize(1180, 670)
         self.pages = QStackedWidget()
         lay = QVBoxLayout(self)
         lay.addWidget(self.pages)
@@ -1211,7 +1211,7 @@ class SaveStyleDialog(QDialog):
         self.saved = None
         self.chosen = None
         self.job = None
-        self.resize(1180, 700)
+        self.resize(1180, 670)
         root = QVBoxLayout(self)
         title = QLabel("Guardar el estilo con nombre")
         title.setObjectName("h1")

@@ -39,9 +39,8 @@ exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable despu
 ## Lo que falta
 
 - La onda y la curva no van juntas: poner una quita la otra. El subrayado y el tachado no siguen la onda.
-- La onda no tiene aún barras propias en las propiedades del texto: sale con su alto y sus ondas de partida (en el
-  estilo de la serie, la barra de la curva da lo alta que es). Los tres efectos nuevos sí tienen las suyas en el panel
-  de efectos (largo, desvanecer, corrido, tamaño del punto).
+- La onda tiene sus tres barras en las propiedades del texto (alto, cuántas ondas y dónde empieza), desde el 29/12/2026. Los tres
+  efectos nuevos, las suyas en el panel de efectos.
 - Una versión de PhootFlow anterior conserva las versiones al guardar, pero lo que añada ahí no tiene fecha: sale
   «Se ha quedado atrás» sin decir cuándo.
 
@@ -49,3 +48,11 @@ exportado (PNG, PDF, PDF CMYK) sale como en el lienzo. Todo sigue editable despu
 
 - Cómo recorta la IA a una persona con pelo suelto o con otra detrás: la prueba usa una silueta lisa.
 - Si «La persona sale del marco» deja ver lo bastante de la cabeza con los encuadres de David.
+
+## Cierre del módulo entero (29/12/2026)
+
+Cada botón, casilla, menú y ventana pulsado en la ventana real con `python tools/recorrido_graphics.py <carpeta> graphics 1366x768` (y 1920x1080):
+unas 1.900 pulsaciones por medida, con su deshacer. Arreglado: varios elegidos se deshacen de una; las versiones y la serie dicen por qué no se
+puede; las ventanas caben a 1366 × 768; las filas de «Un cartel por equipo» ya no se pisan; los diseños sin miniatura la dibujan solos; colores de
+interfaz por su nombre (aspecto diurno). Capturas de todo, de noche y de día: `python tools/capturas_graphics.py <carpeta> graphics 1920x1080 noche`.
+Fuera a propósito: onda y curva a la vez, y subrayado o tachado siguiendo la onda.

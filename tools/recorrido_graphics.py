@@ -239,7 +239,7 @@ class Graphics(RB.Walk):
         if cur is not self.v:
             row["did"].append(f"va a {type(cur).__name__}")
             self.shot(self.sh, f"{self.page}_va_a_{type(cur).__name__}")
-            self.sh.switch("graphics", quiet=True)
+            self.sh.switch(self.space, quiet=True)
             pump(.3)
         elif self.look() != look:
             row["did"].append("cambia lo que se ve")
