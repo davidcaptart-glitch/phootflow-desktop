@@ -29,6 +29,7 @@ import forms_thread_card as TD
 import forms_sizes_ui as SU
 import forms_fit_card as FI
 import forms_gear_card as GA
+import forms_limits_ui as LIM
 import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
@@ -1419,6 +1420,9 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             return False
         self.change("Parámetro", lambda p: D.set_param(p, name, v), typed=True)
         return True
+
+    def set_limits(self, name: str, lo: str, hi: str) -> bool:
+        return LIM.limits(self, name, lo, hi)
 
     def _color(self, now: str) -> str:
         return CUI.ask_color(self, now)

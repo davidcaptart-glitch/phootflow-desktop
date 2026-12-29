@@ -261,8 +261,31 @@ def set_param(part: dict, name: str, value) -> None:
     if not re.fullmatch(r"[^\W\d]\w*", name) or name in PA.FUNCS or name in PA.CONSTS:
         raise PA.ParamError(f"«{name}» no vale como nombre")
     p = dict(part["params"])
-    p[name] = {"expr": value} if isinstance(value, str) else {"value": float(value)}
-    PA.resolve(p)
+    p[name] = {**({"expr": value} if isinstance(value, str) else {"value": float(value)}), **{k: p[name][k] for k in ("min", "max") if name in p and k in p[name]}}
+    _within(p)
+    part["params"] = p
+
+
+def _within(params: dict) -> None:
+    """Todas las medidas dentro de sus límites, también las que son una cuenta con otras."""
+    for k, v in PA.resolve(params).items():
+        lo, hi = params[k].get("min"), params[k].get("max")
+        if lo is not None and v < lo - 1e-9 or hi is not None and v > hi + 1e-9:
+            say = f"va de {_num(lo)} a {_num(hi)}" if None not in (lo, hi) else f"no baja de {_num(lo)}" if hi is None else f"no pasa de {_num(hi)}"
+            raise PA.ParamError(f"«{k}» {say}, y quedaría en {_num(v)}")
+
+
+def _num(v: float) -> str:
+    return f"{v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def set_limits(part: dict, name: str, lo: float | None = None, hi: float | None = None) -> None:
+    """De cuánto a cuánto puede ir una medida con nombre; None = sin ese tope. `ParamError` si no valen o si ahora está fuera."""
+    if None not in (lo, hi) and not lo < hi:
+        raise PA.ParamError("El límite de abajo tiene que ser menor que el de arriba")
+    p = dict(part["params"])
+    p[name] = {**{k: v for k, v in p[name].items() if k not in ("min", "max")}, **{k: float(v) for k, v in (("min", lo), ("max", hi)) if v is not None}}
+    _within(p)
     part["params"] = p
 
 

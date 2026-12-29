@@ -205,6 +205,13 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - No se puede aún: poner dos tamaños de la misma pieza en un ensamblaje, ni traer la tabla de una hoja de cálculo.
 - `forms/sizes.py` (`part["sizes"]`), `forms_sizes_ui.py`. Pruebas: `tests/test_forms_sizes.py` y `tests/test_forms_sizes_view.py`.
 
+## Medidas con límites (29/12/2026, tanda 3 de las 600 fichas)
+
+Cada medida con nombre puede llevar «Desde» y «Hasta» (botón **Límites**, en PARÁMETROS). Con los dos sale un deslizador: la pieza se rehace mientras se tira
+y al soltar queda un solo paso para deshacer. Una medida fuera de sus límites no se acepta y se dice cuáles son. Los límites los pone quien dibuja: FORMS no
+calcula solo hasta dónde aguanta la pieza. Una medida que sale de una cuenta tiene límites, pero no deslizador.
+Código: `forms/doc.py` (`set_limits`), `forms_limits_ui.py`. Pruebas: `tests/test_forms_limits.py`.
+
 ## Cómo repetirlo
 
 ```

@@ -22,6 +22,7 @@ import forms_thread_card as TD
 import forms_sizes_ui as SU
 import forms_fit_card as FI
 import forms_gear_card as GA
+import forms_limits_ui as LIM
 import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
@@ -1631,10 +1632,7 @@ class Ui(QObject):
         self.p_lay.addWidget(self.sel_lbl)
         self._chosen()
         self.p_lay.addWidget(label("PARÁMETROS", "fmLbl"))
-        for name, p in v.part["params"].items():
-            e = Measure(p.get("expr", p.get("value")), self.reads, "", True)
-            e.editingFinished.connect(lambda e=e, name=name, was=e.text(): e.text() != was and (v.set_param(name, e.text()) or e.setText(was)))
-            self._row(name, e)
+        LIM.fill(self)
         box = QWidget()
         h = QHBoxLayout(box)
         h.setContentsMargins(0, 0, 0, 0)
