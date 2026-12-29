@@ -799,6 +799,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.t_sess = _table(["Sesión", "Fotos", "Analizadas", "Revisadas", "Conservadas", "Exportadas",
                               "Carpeta"])
         self.t_sess.setTextElideMode(Qt.ElideLeft)            # de la carpeta importa el final
+        self.t_sess.horizontalHeader().setMinimumSectionSize(84)
         self.t_sess.setMinimumHeight(LIST_MIN - 80)
         self.t_sess.itemDoubleClicked.connect(lambda *_: self.open_in_events())
         card.add(self.t_sess, 1)
