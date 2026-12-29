@@ -99,7 +99,7 @@ class PhotoView(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(self.hint[1]))
             p.drawRoundedRect(box, 12, 12)
-            p.setPen(QColor(T.CHROME))
+            p.setPen(QColor(T.INK))
             p.setFont(f)
             p.drawText(box, Qt.AlignCenter, self.hint[0])
         p.end()

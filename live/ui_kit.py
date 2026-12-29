@@ -185,7 +185,7 @@ class BigButton(QPushButton):
         p.drawText(QRectF(x + 29, 0, tw + 2, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if kw:
             p.setFont(fk)
-            p.setPen(QColor(T.CHROME if on else T.MUTED))
+            p.setPen(QColor(T.INK if on else T.MUTED))
             p.drawText(QRectF(x + 29 + tw + 8, 0, kw, self.height()), Qt.AlignVCenter | Qt.AlignLeft, tr(self.key))
         p.end()
 
