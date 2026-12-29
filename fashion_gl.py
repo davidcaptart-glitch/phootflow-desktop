@@ -412,6 +412,10 @@ class SceneRenderer:
         self.ok = self.prog is not None and self.dprog is not None
         return self.ok
 
+    def forget(self) -> None:
+        """El contexto de antes ya no existe: se sueltan sus recursos sin tocar la GPU."""
+        self.items, self.mann, self.floor, self.backdrop, self.shadow_fbo, self.art = [], None, None, None, None, {}
+
     def _program(self, vs, fs):
         p = QOpenGLShaderProgram()
         if not p.addShaderFromSourceCode(QOpenGLShader.Vertex, vs) or \
@@ -696,7 +700,9 @@ class GarmentViewer(QOpenGLWidget):
         self.cam = Camera()
         self.mesh = None
         self._pending = None
+        self._scene = None                # lo último subido a la GPU: al estrenar contexto se vuelve a subir
         self._pending_art: list = []
+        self._art_up: dict = {}
         self._press = None
         self._moved = False
         self._art = None
@@ -746,6 +752,11 @@ class GarmentViewer(QOpenGLWidget):
 
     # --- GL
     def initializeGL(self) -> None:
+        if self._scene is not None:       # otra ventana u otro panel: Qt estrena contexto y lo de antes ya no vale (se cerraba el programa)
+            self.r.forget()
+            if self._pending is None:
+                self._pending = (self._scene[0], self.r.looks if self._scene[0] else self._scene[1], self._scene[2])
+            self._pending_art.insert(0, (self._art_up, True))
         if not self.r.init(self.context()):
             self.glFailed.emit(self.r.err or "OpenGL 3.3 no disponible")
 
@@ -753,12 +764,13 @@ class GarmentViewer(QOpenGLWidget):
         if not self.r.ok:
             return
         if self._pending is not None:
-            mesh, looks, mann = self._pending
+            mesh, looks, mann = self._scene = self._pending
             self._pending = None
             self.r.set_scene(mesh, looks, mann)
         while self._pending_art:
             tx, rep = self._pending_art.pop(0)
             self.r.set_art(tx, rep)
+            self._art_up = {k: x for k, x in {**({} if rep else self._art_up), **tx}.items() if x is not None}
         dpr = self.devicePixelRatioF()
         self.r.draw(self.cam, int(self.width() * dpr), int(self.height() * dpr), self.defaultFramebufferObject())
 
@@ -842,6 +854,8 @@ class GarmentViewer(QOpenGLWidget):
 
     def grab_image(self, scale: float = 2.0) -> QImage:
         """Imagen de la vista actual a `scale` veces el tamaño del visor (render aparte, no una captura)."""
+        if not self.r.ok:                 # el visor aún no se ha pintado nunca (o sin OpenGL): dibujar aquí tumbaría el programa
+            return QImage()
         w, h = int(self.width() * scale), int(self.height() * scale)
         self.makeCurrent()
         try:

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import numpy as np
+from PySide6.QtCore import Qt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401  (offscreen; los 7 del visor OpenGL, con QT_QPA_PLATFORM=windows)
@@ -209,6 +210,42 @@ class Project(unittest.TestCase):
 
 
 class Render(unittest.TestCase):
+    def test_viewer_survives_a_new_window(self):
+        """Al pasar a otro panel u otra ventana Qt estrena contexto: se vuelve a subir la prenda (antes se cerraba el programa)."""
+        from PySide6.QtGui import QImage
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        import fashion_gl as GL
+        a, b = QWidget(), QWidget()
+        for w in (a, b):
+            QVBoxLayout(w)
+            w.resize(400, 400)
+        vw = GL.GarmentViewer()
+        vw.setAttribute(Qt.WA_DontShowOnScreen, False)
+        a.layout().addWidget(vw)
+        for w in (a, b):
+            w.setAttribute(Qt.WA_DontShowOnScreen, True)
+            w.show()
+        QTest.qWait(80)
+        if not vw.r.ok:
+            self.assertTrue(vw.grab_image(1.0).isNull())                 # sin pintar aún: nada, en vez de cerrarse
+            self.skipTest("sin OpenGL 3.3 en pantalla")
+        tri = {"pos": np.array([[0, 0, 0], [100, 0, 0], [0, 100, 0]], float), "nrm": np.tile([0, 0, 1.0], (3, 1)), "uv": np.zeros((3, 2)),
+               "tri": np.array([[0, 1, 2]])}
+        look = {"front": {"color": "#FF0000", "visual": {}}}
+        im = QImage(8, 8, QImage.Format_RGBA8888)
+        im.fill(Qt.blue)
+        vw._pending = ({"pieces": {"front": tri}, "bbox": ([0, 0, 0], [100, 100, 1])}, look, None)
+        vw._pending_art = [({"front": (im, (0, 0, 1, 1))}, False)]
+        vw.r.draw = lambda *_a: None
+        vw.update()
+        QTest.qWait(80)
+        old = vw.r.items[0]["vao"]
+        b.layout().addWidget(vw)
+        QTest.qWait(120)
+        self.assertEqual((len(vw.r.items), list(vw.r.art)), (1, ["front"]))
+        self.assertIsNot(vw.r.items[0]["vao"], old)
+
     def test_offscreen_render(self):
         from PySide6.QtWidgets import QApplication
         from PySide6.QtCore import QSize
