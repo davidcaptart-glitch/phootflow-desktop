@@ -10,9 +10,9 @@ from __future__ import annotations
 import os
 from fractions import Fraction as F
 
-from PySide6.QtCore import QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPlainTextEdit,
+from PySide6.QtCore import QPointF, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 import shell_buttons as B
@@ -24,6 +24,7 @@ import video.media as MD
 import video.model as M
 import video.ops as O
 from video.player import Player, Renderer, Sounds
+from video.stage import Full, Stage
 from video.store import STORE
 from video.timeline import Timeline, clock
 
@@ -51,6 +52,23 @@ def _tone(b) -> None:
     b._color = TONE
     if hasattr(b, "_ink"):
         b._ink = B.ink_of(TONE)
+
+
+def _step_icon(way: int) -> QPixmap:
+    """Una imagen atrás (-1) o adelante (1): triángulo y raya."""
+    pm = QPixmap(38, 38)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.translate(9.5, 9.5)
+    p.scale(way, 1)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(T.TEXT_STRONG))
+    p.drawPolygon([QPointF(-4, -5.5), QPointF(4, 0), QPointF(-4, 5.5)])
+    p.drawRect(-7, -5, 2, 11)
+    p.end()
+    return pm
 
 
 class Row(QWidget):
@@ -98,6 +116,9 @@ class Row(QWidget):
             self.bar.setSliderDown(False)
             self.bar.setValue(self.start)
             return True
+        if e.type() == e.Type.ShortcutOverride and e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End):
+            e.accept()                                # con el mando enfocado, las flechas son suyas
+            return True
         if e.type() == e.Type.Wheel:                  # la rueda desplaza, no cambia valores sin querer
             e.ignore()
             return True
@@ -114,7 +135,7 @@ class VideoView(QWidget):
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
         T.load_ui_fonts()
-        self.cfg, self.im, self.open_page, self.job = cfg, None, "", None
+        self.cfg, self.im, self.open_page, self.job, self.full = cfg, None, "", None, None
         self.lost: list = []
         self.setObjectName("videoView")
         self.setMinimumSize(980, 620)
@@ -193,11 +214,13 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.b_undo = self._frame_button(self.undo, "", "undo", "Deshacer (Ctrl+Z)")
         self.b_redo = self._frame_button(self.redo, "", "redo", "Rehacer (Ctrl+Y)")
         self.low = self._group("Deshacer", self.b_undo, self.b_redo)
-        self.b_play = self._frame_button(self.player.toggle, "", "play", "Ver (Espacio)", name="Ver")
+        self.stage = Stage(self, TONE)
+        self.b_play = self._frame_button(self.player.toggle, "", "play", "Ver o parar (Espacio)", name="Ver")
+        self.b_back = self._frame_button(lambda: self.step(-1), "", _step_icon(-1), "Una imagen atrás (←)")
+        self.b_next = self._frame_button(lambda: self.step(1), "", _step_icon(1), "Una imagen adelante (→)")
+        self.b_full = self._frame_button(self.full_screen, "", "expand", "Ver a pantalla completa (F)")
         self.l_time = QLabel()
         self.l_time.setObjectName("vClock")
-        self.play = self._group("Ver", self.b_play, self.l_time)
-        self.play.layout().setContentsMargins(6, 0, 14, 0)
         self.line = SF.Group(self, "Línea de tiempo")
         self.line.cut = 14
         v = QVBoxLayout(self.line)
@@ -206,7 +229,21 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.tl.seeked.connect(self.player.seek)
         self.tl.picked.connect(lambda _id: self._sync())
         self.tl.dropped.connect(lambda ps, t: self.add_files(ps, t))
-        v.addWidget(self.tl)
+        head = QHBoxLayout()                           # los mandos de ver, en el centro
+        head.setContentsMargins(10, 0, 0, 0)
+        head.setSpacing(2)
+        side = QWidget()
+        q = QHBoxLayout(side)
+        q.setContentsMargins(0, 0, 0, 0)
+        q.addStretch(1)
+        q.addWidget(self.b_full)
+        head.addWidget(self.l_time, 1)
+        for b in (self.b_back, self.b_play, self.b_next):
+            head.addWidget(b)
+        head.addWidget(side, 1)
+        v.setSpacing(2)
+        v.addLayout(head)
+        v.addWidget(self.tl, 1)
         self.bar = SF.Group(self, "Tareas")
         self.bar.cut, self.bar.square = 18, True
         h = QHBoxLayout(self.bar)
@@ -249,7 +286,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         for w in (a, b, self.b_start):
             v.addWidget(w, 0, Qt.AlignHCenter)
         v.addStretch(1)
-        for g in (self.left, self.right, self.low, self.play, self.line, self.bar):
+        for g in (self.left, self.right, self.low, self.line, self.bar):
             g.show()
 
     def _pages(self) -> None:
@@ -327,6 +364,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         row(q, "zoom", "Acercar", 100, 400, 100, "Encuadre", lambda d, c, x: O.set_frame(d, c, zoom=x / 100), unit=pct)
         row(q, "fx", "De izquierda a derecha", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, x=x / 100), unit=pct)
         row(q, "fy", "De arriba abajo", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, y=x / 100), unit=pct)
+        b = QPushButton("Volver al centro")
+        b.clicked.connect(lambda: self.act("Encuadre", O.set_frame, self.tl.sel, x=.5, y=.5, zoom=1.0, fit="fill"))
+        q.addWidget(b)
         p.addWidget(self.frame_box)
         p.addStretch(1)
         p = page("step")
@@ -370,16 +410,33 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         p.addStretch(1)
 
     def _keys(self) -> None:
-        one = M.frame_dur
-        for keys, fn in (("Space", self.player.toggle), ("S", lambda: self.press("split")), ("Delete", lambda: self.press("remove")),
-                         ("Backspace", lambda: self.press("remove")), ("Ctrl+J", lambda: self.press("join")), ("Ctrl+I", lambda: self.press("add")),
-                         ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo), ("Ctrl+E", self.export), ("Ctrl+S", self.save),
-                         ("Left", lambda: self.player.seek(self.player.t - one(self.doc))), ("Right", lambda: self.player.seek(self.player.t + one(self.doc))),
-                         ("Home", lambda: self.player.seek(0)), ("End", lambda: self.player.seek(M.duration(self.doc))),
-                         ("Ctrl++", lambda: self.tl.zoom(1.4)), ("Ctrl+-", lambda: self.tl.zoom(1 / 1.4)), ("Ctrl+0", self.tl.fit), ("Esc", self._esc)):
-            s = QShortcut(QKeySequence(keys), self)
+        self._put_keys(self, {"S": lambda: self.press("split"), "Delete": lambda: self.press("remove"), "Backspace": lambda: self.press("remove"),
+                              "Ctrl+J": lambda: self.press("join"), "Ctrl+I": lambda: self.press("add"), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo,
+                              "Ctrl+Shift+Z": self.redo, "Ctrl+E": self.export, "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4),
+                              "Ctrl+-": lambda: self.tl.zoom(1 / 1.4), "Ctrl+0": self.tl.fit, "Esc": self._esc})
+        self._play_keys(self)
+        for b in self.panel.findChildren(QAbstractButton):
+            b.setFocusPolicy(Qt.TabFocus)              # un clic no se queda con el Espacio
+
+    @staticmethod
+    def _put_keys(w, keys: dict) -> None:
+        for k, fn in keys.items():
+            s = QShortcut(QKeySequence(k), w)
             s.setContext(Qt.WidgetWithChildrenShortcut)
             s.activated.connect(fn)
+
+    def _play_keys(self, w) -> None:
+        self._put_keys(w, {"Space": self._space, "Left": lambda: self.step(-1), "Right": lambda: self.step(1), "Home": lambda: self.player.seek(0),
+                           "End": lambda: self.player.seek(M.duration(self.doc)), "F": self.full_screen})
+        if w is not self:
+            self._put_keys(w, {"Esc": lambda: self.full_screen(False)})
+
+    def _space(self) -> None:
+        b = QApplication.focusWidget()
+        if self.full is None and isinstance(b, QAbstractButton):
+            b.click()                                  # llegó con Tab: Espacio lo pulsa
+        else:
+            self.player.toggle()
 
     # ------------------------------------------------------------- colocar
     def canvas(self) -> QRect:
@@ -389,42 +446,36 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def resizeEvent(self, _e=None):
         w, h = self.width(), self.height()
-        for g in (self.left, self.right, self.low, self.play, self.bar, self.notice):
+        for g in (self.left, self.right, self.low, self.bar, self.notice):
             g.layout().activate()
         self.left.setGeometry(GAP, GAP, self.left.layout().sizeHint().width(), 46)
         rw = self.right.layout().sizeHint().width()
         self.right.setGeometry(w - GAP - rw, GAP, rw, 46)
-        low, play = self.low.layout().sizeHint().width(), self.play.layout().sizeHint().width()
+        low = self.low.layout().sizeHint().width()
         self.low.setGeometry(GAP, h - GAP - 46, low, 46)
-        self.play.setGeometry(w - GAP - play, h - GAP - 46, play, 46)
         bw = self.bar.layout().sizeHint().width()
-        a, b = GAP + low + 12, w - GAP - play - 12
-        up = 0 if b - a >= bw else 52                  # estrecha: las tareas, encima de los otros dos
+        a, b = GAP + low + 12, w - GAP
+        up = 0 if b - a >= bw else 52                  # estrecha: las tareas, encima de deshacer
         x = max(a, min((w - bw) // 2, b - bw)) if not up else max(4, (w - bw) // 2)
         self.bar.setGeometry(x, h - GAP - 68 - up, bw, 68)
-        th = min(self.tl.wanted_height(), max(96, h // 3)) + 10
+        th = min(self.tl.wanted_height(), max(96, h // 3)) + 46
         self.line.setGeometry(GAP, self.bar.y() - 14 - th, w - 2 * GAP, th)
         self.panel.setGeometry(w - GAP - 300, TOP, 300, max(120, self.line.y() - TOP - 14))
         self._place_notice()
         self.start.setGeometry(self.canvas())
+        self.stage.setGeometry(self.canvas())
+        self.stage.setVisible(M.frames(self.doc) > 0)
         self._ask()
         self.update()
 
     def picture(self) -> QRect:
-        c, (fw, fh) = self.canvas(), M.FORMATS[self.doc["format"]]
-        k = min(c.width() / fw, c.height() / fh)
-        w, h = max(2, int(fw * k)), max(2, int(fh * k))
-        return QRect(c.x() + (c.width() - w) // 2, c.y() + (c.height() - h) // 2, w, h)
+        """Dónde se ve el vídeo, en px de la ventana."""
+        r = self.stage.picture().toRect()
+        return r.translated(self.stage.pos())
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(T.BG))
-        if M.main_track(self.doc)["clips"] or M.frames(self.doc):
-            r = self.picture()
-            p.fillRect(r, QColor("#000000"))
-            if self.im is not None:
-                p.setRenderHint(QPainter.SmoothPixmapTransform)
-                p.drawImage(r, self.im)
         p.end()
 
     # ------------------------------------------------------------- imagen, hora y sonido
@@ -432,7 +483,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if not M.frames(self.doc):
             self.im = None
             return
-        r, dpr = self.picture(), self.devicePixelRatioF()
+        w = self.full or self.stage
+        r, dpr = w.picture(), w.devicePixelRatioF()
         k = min(1.0, 1080 / max(1, min(r.width(), r.height()) * dpr))
         self.render.ask(self.doc, self.player.t, max(2, int(r.width() * dpr * k)), max(2, int(r.height() * dpr * k)))
 
@@ -440,7 +492,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         tag, _t = what
         if tag == "view":
             self.im = im
-            self.update()
+            (self.full or self.stage).update()
         else:
             self.tl.thumbs[tag[1]] = im
             self.tl.update()
@@ -453,6 +505,27 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _playing(self, on: bool) -> None:
         self.b_play.set_icon("pause" if on else "play")
+        self.stage.update()
+
+    def step(self, n: int) -> None:
+        self.player.stop()
+        self.player.seek(self.player.t + n * M.frame_dur(self.doc))
+
+    def full_screen(self, on: bool | None = None) -> None:
+        on = self.full is None if on is None else on
+        if on and self.full is None and M.frames(self.doc):
+            self.full = Full(self, self._play_keys)
+            self.full.setGeometry(self.screen().geometry())
+            self.full.showFullScreen()
+            self.full.activateWindow()
+            self.full.setFocus()
+        elif not on and self.full is not None:
+            self.full.close()
+
+    def _full_gone(self, w) -> None:
+        self.full = None
+        w.deleteLater()
+        self._ask()
 
     def _heard(self) -> None:
         self.player.refresh_sound()
@@ -493,6 +566,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _sync(self) -> None:
         """Botones y panel, según lo elegido."""
+        self.stage.update()
         kind, c = self.picked()
         clips = M.main_track(self.doc)["clips"]
         i = next((n for n, x in enumerate(clips) if x is c), -1)
@@ -632,14 +706,14 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         return out
 
     def undo(self) -> None:
-        if not self.tl.cancel_drag():
+        if not self.tl.cancel_drag() and not self.stage.cancel_drag():
             self.ed.undo()
 
     def redo(self) -> None:
         self.ed.redo()
 
     def _esc(self) -> None:
-        if not self.tl.cancel_drag():
+        if not self.tl.cancel_drag() and not self.stage.cancel_drag():
             if self.open_page:
                 self.show_page("")
             else:
@@ -902,6 +976,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if M.frames(self.doc) and not self.save():
             e.ignore()
             return
+        self.full_screen(False)
         self.player.stop()
         self.render.finish()
         self.sounds.finish()

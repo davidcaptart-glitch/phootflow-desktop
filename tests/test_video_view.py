@@ -9,7 +9,7 @@ from unittest import mock
 import tests._qt_env as QE  # noqa: E402
 
 from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 
 import video.model as M
@@ -174,6 +174,109 @@ class Screen(unittest.TestCase):
         r = v.picture()
         self.assertAlmostEqual(r.width() / r.height(), 9 / 16, delta=.01)
 
+    # --- tocar en la propia imagen
+    def pull(self, a: QPointF, b: QPointF, mod=Qt.NoModifier, drop=True):
+        s = self.v.stage
+        QTest.mousePress(s, Qt.LeftButton, mod, a.toPoint())
+        for k in (.4, .8, 1):
+            e = QMouseEvent(QMouseEvent.MouseMove, a + (b - a) * k, s.mapToGlobal(a + (b - a) * k), Qt.NoButton, Qt.LeftButton, mod)
+            s.mouseMoveEvent(e)
+        if drop:
+            QTest.mouseRelease(s, Qt.LeftButton, mod, b.toPoint())
+
+    def title(self):
+        self.v.player.seek(F(1))
+        c = self.v.act("t", O.add_title, "Hola", F(0), F(3))
+        return lambda: M.find(self.v.doc, c["id"])[2]["style"], c["id"]
+
+    def test_title_dragged_on_the_picture(self):
+        style, cid = self.title()
+        s = self.v.stage
+        c0 = s.title_box(M.find(self.v.doc, cid)[2]).center()
+        r = s.picture()
+        self.pull(c0, c0 - QPointF(0, r.height() * .3), Qt.ControlModifier)
+        self.assertEqual(self.v.tl.sel, cid)
+        self.assertAlmostEqual(style()["y"], .52, delta=.02)
+        self.assertAlmostEqual(style()["x"], .5, delta=.01)
+        self.v.undo()
+        self.assertEqual(style()["y"], .82)
+        self.pull(c0, QPointF(c0.x() + 5, r.center().y() + 5))          # cerca del centro se pega
+        self.assertAlmostEqual(style()["y"], .5, delta=.005)
+        self.assertAlmostEqual(style()["x"], .5, delta=.005)
+
+    def test_title_resized_by_a_corner(self):
+        style, cid = self.title()
+        self.v.tl.choose(cid)
+        b = self.v.stage.title_box(M.find(self.v.doc, cid)[2])
+        self.pull(b.bottomRight(), b.center() + (b.bottomRight() - b.center()) * 1.5)
+        self.assertAlmostEqual(style()["size"], 13.5, delta=.4)
+        self.pull(b.center(), b.center() + QPointF(60, 0), drop=False)
+        self.v._esc()
+        self.assertEqual(style()["x"], .5)
+
+    def test_vertical_frame_moved_by_hand(self):
+        v = self.v
+        v.act("f", O.set_format, "9:16")
+        v.player.seek(F(1))
+        c = lambda: self.clips()[0]["frame"].get("9:16") or {}      # noqa: E731
+        mid = v.stage.picture().center()
+        whole = v.stage._whole(self.clips()[0]["id"])
+        self.pull(mid, mid + QPointF(40, 0))
+        now = v.stage._whole(self.clips()[0]["id"])
+        self.assertAlmostEqual(now.x() - whole.x(), 40, delta=1.5)     # la imagen va con la mano
+        self.assertLess(c()["x"], .5)
+        self.pull(mid, mid + QPointF(5000, 0))
+        self.assertEqual(c()["x"], 0)                                   # nunca deja hueco
+        self.pull(v.stage.picture().bottomRight() - QPointF(9, 9), v.stage.picture().bottomRight() + QPointF(60, 107))
+        self.assertGreater(c()["zoom"], 1.2)
+        self.assertNotIn("16:9", self.clips()[0]["frame"])              # el horizontal no cambia
+        for _ in range(3):
+            v.undo()
+        self.assertEqual(c(), {})
+
+    def test_wheel_zoom_is_one_step_and_double_click_opens(self):
+        v = self.v
+        v.player.seek(F(1))
+        v.tl.choose(self.clips()[0]["id"])
+        p = v.stage.picture().center()
+        for _ in range(3):
+            v.stage.wheelEvent(QWheelEvent(p, p, QPoint(), QPoint(0, 120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+        self.assertAlmostEqual(self.clips()[0]["frame"]["16:9"]["zoom"], 1.331, delta=.01)
+        v.undo()
+        self.assertEqual(self.clips()[0]["frame"], {})
+        QTest.mouseDClick(v.stage, Qt.LeftButton, Qt.NoModifier, p.toPoint())
+        self.assertEqual(v.open_page, "clip")
+
+    def test_play_keys(self):
+        v = self.v
+        v.activateWindow()
+        v.setFocus()
+        v.player.seek(F(1))
+        QTest.keyClick(v, Qt.Key_Right)
+        self.assertEqual(v.player.t, 1 + M.frame_dur(v.doc))
+        v.b_back.click()
+        self.assertEqual(v.player.t, 1)
+        QTest.keyClick(v, Qt.Key_Space)
+        self.assertTrue(v.player.playing)
+        v.b_play.click()
+        self.assertFalse(v.player.playing)
+        v.tl.choose(self.clips()[0]["id"])
+        v.show_page("color")
+        bar, t = v.rows["light"].bar, v.player.t
+        bar.setFocus()
+        QTest.keyClick(bar, Qt.Key_Right)
+        self.assertEqual((bar.value(), v.player.t), (1, t))             # las flechas son del mando enfocado
+
+    def test_full_screen(self):
+        v = self.v
+        v.b_full.click()
+        self.assertIsNotNone(v.full)
+        self.pump(s=.3)
+        QTest.keyClick(v.full, Qt.Key_Space)
+        self.assertTrue(v.player.playing)
+        QTest.keyClick(v.full, Qt.Key_Escape)
+        self.assertIsNone(v.full)
+
     # --- traer, ver, guardar y sacar
     def test_music_and_a_bad_file(self):
         bad = os.path.join(self.cfg, "roto.mp4")
@@ -206,7 +309,7 @@ class Screen(unittest.TestCase):
                 v.show_page(page)
                 r = v.picture()
                 self.assertGreater(r.height(), 150)
-                shown = [g for g in (v.left, v.right, v.low, v.play, v.line, v.bar, v.panel) if g.isVisible()]
+                shown = [g for g in (v.left, v.right, v.low, v.line, v.bar, v.panel) if g.isVisible()]
                 for g in shown:
                     self.assertFalse(r.intersects(g.geometry()), (w, page, g.accessibleName()))
                     self.assertTrue(v.rect().contains(g.geometry()), (w, page, g.accessibleName()))
