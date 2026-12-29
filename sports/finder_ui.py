@@ -45,7 +45,7 @@ class AthleteDelegate(QStyledItemDelegate):
     con su color."""
 
     def sizeHint(self, option, index):
-        return QSize(option.rect.width(), 62)
+        return QSize(option.rect.width(), max(62, 3 * (option.fontMetrics.height() + 1) + 12))   # las tres líneas enteras
 
     def paint(self, p, option, index):
         d = index.data(ROW) or {}
@@ -391,7 +391,8 @@ class FinderPage(QWidget):
                                     "faltan. No se copian hasta que las marques.")
         self.c_with_team.toggled.connect(lambda _v: self.load_hits())
         bar.addWidget(self.c_with_team)
-        bar.addWidget(VK.note("Agrupar por", "faint"))
+        by = QHBoxLayout()                    # en su fila: con todo en una, a 1366 se salía por la derecha
+        by.addWidget(VK.note("Agrupar por", "faint"))
         self.c_group = QComboBox()            # el dato; los chips son su cara visible (como en EVENTS)
         self.c_group.hide()
         self.group_chips = {}
@@ -403,7 +404,7 @@ class FinderPage(QWidget):
             b.setCheckable(True)
             self._gg.addButton(b)
             b.clicked.connect(lambda _c=False, key=k: self.c_group.setCurrentIndex(self.c_group.findData(key)))
-            bar.addWidget(b)
+            by.addWidget(b)
             self.group_chips[k] = b
         self.group_chips["event"].setChecked(True)
         self.c_group.currentIndexChanged.connect(lambda _i: (
@@ -411,9 +412,13 @@ class FinderPage(QWidget):
         self.c_season = QComboBox()
         self.c_season.setMinimumWidth(170)
         self.c_season.currentIndexChanged.connect(lambda _i: self.load_hits())
-        bar.addWidget(self.c_season)
+        by.addStretch(1)
+        by.addWidget(self.c_season)
         self.bar = QWidget()
-        self.bar.setLayout(bar)
+        rows = QVBoxLayout(self.bar)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.addLayout(bar)
+        rows.addLayout(by)
         pg.add(self.bar)
         self.team_note = VK.note("", "muted")
         pg.add(self.team_note)
