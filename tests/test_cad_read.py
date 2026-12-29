@@ -3,7 +3,9 @@ import math
 import os
 import sys
 import tempfile
+import struct
 import unittest
+import zlib
 from unittest import mock
 
 import numpy as np
@@ -28,6 +30,15 @@ class TestContainer(Base):
         a, b = M.box().data(), M.cylinder().data()
         self.assertEqual(sldprt.xt_streams(M.sldprt(a, b, a)), [a, b])
 
+    def test_a_big_shape_comes_in_pieces(self):
+        a, b = M.box().data(), M.cylinder().data()
+        cut = [a[k:k + 300] for k in range(0, len(a), 300)]
+        z = [zlib.compress(q) for q in cut]
+        more = b"".join(struct.pack("<II", len(q), len(c)) + c for q, c in zip(cut[1:], z[1:]))
+        whole = zlib.compress(b)
+        file = M.sldprt() + M.record(b"\0" * 24 + z[0] + more + b"\1" * 16 + struct.pack("<II", len(b), len(whole)) + whole)
+        self.assertEqual(sldprt.xt_streams(file), [a, b])
+
     def test_a_bad_checksum_is_skipped_and_other_files_are_refused(self):
         self.fails("not_sldprt", sldprt.xt_streams, b"hola" + M.record(b"x" * 100, crc=5))
         self.fails("not_sldprt", sldprt.xt_streams, b"")
@@ -39,7 +50,7 @@ class TestContainer(Base):
             self.fails("too_big", sldprt.xt_streams, bomb)
         with mock.patch.object(sldprt.Budget.__init__, "__defaults__", (1_000_000,)):
             self.fails("too_big", sldprt.xt_streams, bomb)
-        self.fails("too_big", sldprt.xt_streams, M.record(b"\0" * 3_000_000, size=10))      # miente en el tamaño
+        self.fails("not_sldprt", sldprt.xt_streams, M.record(b"\0" * 3_000_000, size=10))   # miente en el tamaño: no es una ficha
 
     def test_a_cut_shape_says_so(self):
         import zlib

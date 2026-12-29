@@ -14,7 +14,7 @@ from .errors import CadError, untrusted
 
 N = 33                                  # muestras por arista para contar vueltas
 TAU = 2 * np.pi
-ROUND = ("cylinder", "cone", "sphere", "torus", "revolution")
+ROUND = ("cylinder", "cone", "sphere", "torus", "revolution", "extrusion")
 
 
 @untrusted
@@ -32,7 +32,8 @@ def sew(part: dict) -> dict:
             if b < a and b - lo > 1e-9 * (hi - lo) and hi - a > 1e-9 * (hi - lo):
                 _split(part, i, _vertex(part, G.curve_points(e["curve"], lo)[0]))
     for f in part["faces"]:
-        if f["surface"]["type"] in ROUND and f["loops"]:
+        s = f["surface"]
+        if s["type"] in ROUND and f["loops"] and (s["type"] != "extrusion" or c_round(s["curve"]) or _looped(s["curve"])):
             _face(part, f)
     for e in part["edges"]:
         if e["a"] is None:
@@ -121,7 +122,7 @@ def span(part, i: int) -> tuple[float, float]:
 
 
 def _looped(c) -> bool:
-    return c["type"] == "bspline" and bool(np.linalg.norm(np.subtract(c["poles"][0], c["poles"][-1])) < 1e-4)
+    return c["type"] == "bspline" and bool(np.linalg.norm(np.subtract(*G.curve_points(c, np.array(_range(c))))) < 1e-4)
 
 
 def c_round(c) -> bool:
@@ -141,6 +142,16 @@ def _walk(part, loop):
 
 def _angles(s, pts) -> dict:
     """Las vueltas que se pueden dar: alrededor del eje y, en un toro, alrededor del tubo."""
+    if s["type"] == "extrusion":        # la vuelta, por el parámetro del perfil, mirado a lo largo de la extrusión
+        c, d = s["curve"], G.unit(np.array(s["d"], float))
+        if c_round(c):
+            p, (_, _, x, y) = np.array(c["p"]), G._axes(c)
+            m = np.linalg.solve(np.stack([x * c["r"], y * c.get("r2", c["r"]), d], 1), (pts - p).T)
+            return {"u": np.arctan2(m[1], m[0])}
+        q = np.array(c["poles"])
+        lo, hi = _range(c)
+        t = G.nearest({**c, "poles": (q - np.outer(q @ d, d)).tolist()}, pts - np.outer(pts @ d, d))
+        return {"u": _wrap((t - lo) / (hi - lo) * TAU)}
     p, a = np.array(s["p"]), np.array(s["axis"])
     if "x" not in s:
         s["x"] = _across(a)
@@ -208,7 +219,7 @@ def _join(part, f, s, way, around, ang) -> None:
             v = part["edges"][i]["a"]
             if v is not None:
                 wants.append(float(_angles(s, np.array([part["vertices"][v]["p"]]))[way][0]))
-    wants += [0.0] + list(np.linspace(-np.pi, np.pi, 37))
+    wants = [0.0] if s["type"] == "extrusion" else [*wants, 0.0, *np.linspace(-np.pi, np.pi, 37)]    # su perfil empieza donde empieza
     at = next((u for u in wants if all(_once(ang[k], u) for k in around) and all(_clear(a, u) for a in rest)), None)
     if at is None:
         raise CadError("unknown", f"no hay sitio para la costura de una cara de {s['type']}")
@@ -291,7 +302,7 @@ def _rot(axis, ang: float) -> np.ndarray:
 
 def _turn(s, way: str, at: float) -> None:
     """Pone el cero de la superficie en la costura."""
-    if way != "u":
+    if way != "u" or s["type"] == "extrusion":
         return
     r = _rot(s["axis"], at)
     if s["type"] == "revolution":       # el perfil gira hasta la costura: ahí está el cero
@@ -316,6 +327,9 @@ def _tip(part, s) -> int:
 
 
 def _line(part, s, way: str, at: float, ends) -> dict:
+    if s["type"] == "extrusion":
+        q, r = (np.array(part["vertices"][k]["p"]) for k in (ends[0], ends[-1]))
+        return {"type": "line", "p": q.tolist(), "d": G.unit(r - q).tolist()}
     a, p = np.array(s["axis"]), np.array(s["p"])
     if s["type"] in ("cylinder", "cone"):
         q = np.array(part["vertices"][ends[0]]["p"])

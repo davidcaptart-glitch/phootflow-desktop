@@ -29,14 +29,17 @@ class Budget:
         self.left = total
 
     def inflate(self, data: bytes, wbits: int, limit: int = MAX_STREAM) -> bytes | None:
-        """Lo descomprimido, o None si no es un flujo válido y entero. Pasarse del tope es un error, no un recorte."""
-        limit = min(limit, self.left)
+        """Lo descomprimido, o None si no es un flujo válido y entero o pasa de `limit` (lo que su ficha dice que ocupa: no era una
+        ficha). Pasarse del tope del archivo es un error, no un recorte."""
+        most, limit = min(MAX_STREAM, self.left), min(limit, MAX_STREAM, self.left)
         d = zlib.decompressobj(wbits)
         try:
             out = d.decompress(data, limit + 1)
         except zlib.error:
             return None
         if len(out) > limit:
+            if limit < most:
+                return None
             raise CadError("too_big", "descomprimido ocupa demasiado")
         if not d.eof:
             return None
@@ -100,9 +103,19 @@ def _inner(data: bytes, budget: Budget):
                 x = budget.inflate(data[i:], 15)
                 if x is None:
                     raise CadError("damaged", "la forma está cortada")
-                yield x
                 d = zlib.decompressobj()
                 d.decompress(data[i:])
                 i = len(data) - len(d.unused_data)
+                more = [x]                      # uno grande va en trozos: detrás de cada uno, (tamaño, comprimido) y el siguiente
+                while i + 8 < len(data):
+                    size, packed = struct.unpack_from("<II", data, i)
+                    if not 0 < packed <= len(data) - i - 8 or not 0 < size <= MAX_STREAM or data[i + 8] != 0x78:
+                        break
+                    x = budget.inflate(data[i + 8:i + 8 + packed], 15, size)
+                    if x is None or len(x) != size:
+                        break
+                    more.append(x)
+                    i += 8 + packed
+                yield b"".join(more)
                 continue
         i += 1

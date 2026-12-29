@@ -93,6 +93,20 @@ class TestShapes(unittest.TestCase):
         inner = {"type": "cylinder", "p": (0, 0, 0), "axis": Z, "x": X, "r": 4.0}
         self.check(half_drum({"type": "offset", "base": inner, "d": 1.0}), v, 4)
 
+    def test_a_wall_swept_from_a_closed_curve(self):
+        """Como la guarda el archivo: una curva periódica con los nudos sin repetir, que da la vuelta entera."""
+        n, r = 60, 5.0
+        a = 2 * np.pi * np.arange(-1, n + 2) / n
+        k = r / (2 / 3 + math.cos(2 * math.pi / n) / 3)               # los polos, para que la curva pase por el círculo
+        for ring in (lambda z: {"type": "bspline", "degree": 3, "poles": np.column_stack([k * np.cos(a), k * np.sin(a), 0 * a + z]).tolist(),
+                                "weights": None, "knots": [float(q) for q in range(-3, n + 4)], "mults": [1] * (n + 7)},
+                     lambda z: {"type": "ellipse", "p": (0, 0, z), "axis": Z, "x": X, "r": 5.0, "r2": 3.0}):
+            low, high = ring(0.0), ring(8.0)
+            p = part([], [(low, None, None), (high, None, None)],
+                     [(plane((0, 0, 0), neg(Z)), F, [[(0, F)]]), (plane((0, 0, 8), Z), F, [[(1, T)]]),
+                      ({"type": "extrusion", "d": Z, "curve": low}, F, [[(0, T)], [(1, F)]])])
+            self.check(p, 8 * math.pi * 5 * low.get("r2", 5.0), 3, 1e-2)
+
     def test_a_pipe_elbow(self):
         side = {"type": "torus", "p": (0, 0, 0), "axis": Z, "x": X, "r": 20.0, "r2": 4.0}
         edges = [(circle((20, 0, 0), Y, X, 4.0), None, None), (circle((0, 20, 0), X, Y, 4.0), None, None)]

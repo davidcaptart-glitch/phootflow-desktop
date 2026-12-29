@@ -11,7 +11,8 @@ import sys
 import time
 
 
-MAX_TOL = 0.01                          # mm: con más holgura que esto, una pieza no se da por buena
+MAX_TOL = 0.02                          # mm: con más holgura que esto, una pieza no se da por buena. SolidWorks guarda hasta 0,015
+NEAR = 0.01                             # mm: con menos separación que esto, dos piezas son la misma
 SURE = 1e-5                             # mm: la precisión con que el archivo guarda sus puntos
 
 
@@ -195,11 +196,79 @@ class Build:
         fix.Perform()
         if not d["loops"]:
             fix.FixAddNaturalBound()
-        n = sum(len(q) for q in d["loops"])
-        got = len(each(fix.Result(), "EDGE"))
+        n, out = sum(len(q) for q in d["loops"]), fix.Result()
+        if n and d["surface"]["type"] == "offset":
+            out = self._tips(out)
+        got = len(each(out, "EDGE"))
         if n and got != n:
             self.changed.append([self.count, n, got])
-        return fix.Result(), flip
+        return out, flip
+
+    def _tips(self, shape):
+        """Una superficie desfasada justo su radio se cierra en punta por dentro: ahí el contorno salta de un lado a otro sin moverse
+        del sitio, y OCCT quiere una arista «degenerada» que lo diga. Solo si de verdad no se mueve más que la holgura permitida."""
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepTools import BRepTools_WireExplorer
+        from OCP import collections as T
+        from OCP.Geom2d import Geom2d_BSplineCurve
+        from OCP.TopAbs import TopAbs_Orientation as O
+        from OCP.TopExp import TopExp
+        from OCP.TopLoc import TopLoc_Location
+        from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Wire
+        from OCP.gp import gp_Pnt2d
+        faces = each(shape, "FACE")
+        if len(faces) != 1:
+            return shape
+        f = TopoDS.Face(faces[0])
+        way = f.Orientation()
+        f = TopoDS.Face(f.Oriented(O.TopAbs_FORWARD))
+        g, new, touched = BRep_Tool.Surface_s(f), f.EmptyCopied(), False
+        for w in each(f, "WIRE"):
+            w, edges = TopoDS.Wire(w), []
+            x = BRepTools_WireExplorer(w, f)
+            while x.More():
+                edges.append(TopoDS.Edge(x.Current()))
+                x.Next()
+            if len(edges) != len(each(w, "EDGE")):          # el recorrido se para donde salta: en el orden del archivo
+                edges = [TopoDS.Edge(e) for e in each(w, "EDGE")]
+            ends = []
+            for e in edges:
+                c, a, b = _on(e, f)
+                p, q = c.Value(a), c.Value(b)
+                ends.append((q, p) if e.Orientation() == O.TopAbs_REVERSED else (p, q))
+            out, some = TopoDS_Wire(), False
+            self.b.MakeWire(out)
+            for k, e in enumerate(edges):
+                self.b.Add(out, e)
+                p, q = ends[k][1], ends[(k + 1) % len(edges)][0]
+                far = p.Distance(q)
+                v = TopExp.LastVertex_s(e, True)
+                if far < 1e-3 or not v.IsSame(TopExp.FirstVertex_s(edges[(k + 1) % len(edges)], True)):
+                    continue
+                at = BRep_Tool.Pnt_s(v)
+                way2, off = _tip_path(g, p, q, at)
+                if off > MAX_TOL:
+                    continue
+                n = len(way2)
+                poles, knots, mults = T.Array1_gp_Pnt2d(1, n), T.Array1_double(1, n), T.Array1_int(1, n)
+                for i, uv in enumerate(way2, 1):
+                    poles.SetValue(i, gp_Pnt2d(*uv))
+                    knots.SetValue(i, (i - 1) / (n - 1))
+                    mults.SetValue(i, 2 if i in (1, n) else 1)
+                t = TopoDS_Edge()
+                self.b.MakeEdge(t)
+                self.b.UpdateEdge(t, Geom2d_BSplineCurve(poles, knots, mults, 1, False), f, SURE)
+                self.b.Degenerated(t, True)
+                v = TopoDS.Vertex(v)
+                self.b.UpdateVertex(v, max(BRep_Tool.Tolerance_s(v), off * 1.01))
+                self.b.Add(t, v.Oriented(O.TopAbs_FORWARD))
+                self.b.Add(t, v.Oriented(O.TopAbs_REVERSED))
+                self.b.Range(t, 0.0, 1.0)
+                self.b.Add(out, t)
+                some = touched = True
+            out.Closed(True)
+            self.b.Add(new, out.Oriented(w.Orientation()) if some else w)
+        return new.Oriented(way) if touched else shape
 
     def run(self):
         from OCP.BRepLib import BRepLib
@@ -222,6 +291,43 @@ class Build:
         info["vertex_off"] = self.worst
         info["ok"] = info["valid"] and info["tol"] <= MAX_TOL and info["open"] == 0 and info["volume"] > 0 and info["faces"] == info["faces_file"]
         return s, info
+
+
+def _tip_path(g, p, q, at, n: int = 32):
+    """El camino en la superficie de `p` a `q` que menos se aparta del punto `at`, y cuánto se aparta."""
+    du, dv = q.X() - p.X(), q.Y() - p.Y()
+    long = math.hypot(du, dv)
+    a, b = -dv / long, du / long                            # a los lados del camino recto
+    out, off, side = [], 0.0, 0.0
+
+    def far(i, s):
+        return g.Value(p.X() + du * i / n + a * s, p.Y() + dv * i / n + b * s).Distance(at)
+    for i in range(n + 1):
+        if 0 < i < n:
+            step = 1e-3 * long
+            while step > 1e-8 * long:
+                here = far(i, side)
+                if far(i, side + step) < here:
+                    side += step
+                elif far(i, side - step) < here:
+                    side -= step
+                else:
+                    step /= 3
+        else:
+            side = 0.0
+        out.append((p.X() + du * i / n + a * side, p.Y() + dv * i / n + b * side))
+        off = max(off, far(i, side))
+    for (u0, v0), (u1, v1) in zip(out, out[1:]):
+        off = max(off, g.Value((u0 + u1) / 2, (v0 + v1) / 2).Distance(at))
+    return out, off
+
+
+def _on(e, f):
+    """(la arista dibujada en la superficie de la cara, principio, fin)."""
+    from OCP.BRep import BRep_Tool
+    a, b = BRep_Tool.Range_s(e)
+    c = BRep_Tool.CurveOnSurface_s(e, f, a, b)
+    return (c[0] if isinstance(c, tuple) else c), a, b
 
 
 def each(shape, kind: str) -> list:
@@ -366,7 +472,7 @@ def apart(ours: list, path: str) -> list[float]:
                 look.LoadS1(BRepBuilderAPI_MakeVertex(p).Vertex())
                 look.Perform()
                 d = look.Value()
-                worst = max(worst, d if d <= MAX_TOL else min(d, _onto(p, two)))
+                worst = max(worst, d if d <= NEAR else min(d, _onto(p, two)))
         out.append(worst)
     return out
 
@@ -381,7 +487,7 @@ def _onto(p, shape) -> float:
     best = math.inf
     for f in map(TopoDS.Face, each(shape, "FACE")):
         q = GeomAPI_ProjectPointOnSurf(p, BRep_Tool.Surface_s(f))
-        if q.NbPoints() and q.LowerDistance() < min(best, MAX_TOL):
+        if q.NbPoints() and q.LowerDistance() < min(best, NEAR):
             c = BRepClass_FaceClassifier()
             c.Perform(f, q.NearestPoint(), MAX_TOL / 2)
             if c.State() != TopAbs_State.TopAbs_OUT:
