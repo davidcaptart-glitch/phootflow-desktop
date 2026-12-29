@@ -186,6 +186,54 @@ class Flow(RG.Graphics):
         for s in ("image", "text", "shape", "many"):
             self.part(f"elegido {s}", "pages", s)
         self.actions()
+        self.walk_inside()
+        self.save()
+
+    def walk_inside(self) -> None:
+        """Las ventanas que piden algo antes (un artículo, fotos elegidas, una revisión, una marca, un IDML): se prepara
+        y se abren, y el recorrido pulsa lo que llevan dentro."""
+        from actions import bind as AB
+        if ONLY and "dentro" not in ONLY:
+            return
+        v = self.v
+        self.page, self.where = "dentro", ("", "", False)
+
+        def article():
+            AB.run("flow.add.story_frame")
+            pump(.3)
+            AB.run("flow.text.edit_story")
+
+        def story():
+            v.lib.import_files(list(self.phs))
+            v.refresh_library()
+            v.lib_list.selectAll()
+            v.auto_layout()
+
+        def review_pdf():
+            import flow_share as SH                        # la revisión, como la deja «Nueva revisión» al aceptar
+            sh = SH.new_share(v.doc, "review", "Verano en la sierra · revisión 1")
+            sh["items"] = SH.review_items(v.doc, list(range(len(v.doc["pages"]))))
+            v._share_changed(sh, "Nueva compartición")
+            pump(.3)
+            v.share_report_pdf()
+
+        def brand():
+            from tests.test_brandcheck_modules import make_brand
+            make_brand(v.cfg_dir)
+            AB.run("flow.design.brand_check")
+
+        def idml():
+            from tests.test_interchange_idml import make_idml
+            path = os.path.join(tempfile.mkdtemp(), "folleto.idml")
+            make_idml(path)
+            v.import_idml(path)
+
+        for name, fn in (("Editar el artículo", article), ("Maquetar con fotos (STORY)", story),
+                         ("Informe de la revisión en PDF", review_pdf), ("Comprobar la marca", brand),
+                         ("Abrir un IDML", idml)):
+            self.fresh()
+            self.state()
+            self.one(name, "ventana", fn)
         self.save()
 
 

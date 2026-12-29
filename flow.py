@@ -3547,6 +3547,8 @@ class FlowView(QWidget):
 
     def share_report(self):
         s = self._cur_share()
+        if not s:
+            return
         path, _ = QFileDialog.getSaveFileName(self, "Informe", os.path.join(os.path.expanduser("~"),
                                               f"{s['name']}.txt"), "*.txt")
         if path:
@@ -3555,7 +3557,10 @@ class FlowView(QWidget):
 
     def share_report_pdf(self):
         import flow_story_ui as SU
-        dlg = SU.ReviewPdfDialog(self, self._cur_share())
+        s = self._cur_share()
+        if not s:                                          # sin compartición elegida no hay de qué informar
+            return
+        dlg = SU.ReviewPdfDialog(self, s)
         if dlg.exec() == QDialog.Accepted and dlg.path:
             QMessageBox.information(self, "Flow", f"Informe guardado: {os.path.basename(dlg.path)}")
 
