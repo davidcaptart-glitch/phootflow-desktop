@@ -847,6 +847,13 @@ def template_texts() -> set:
     return _TPL_TEXTS
 
 
+def _painted(e: dict) -> bool:
+    """Una imagen que pinta PhootFlow al montar la plantilla (fondo de «Equipo de la temporada» y su oscurecido): un
+    degradado suave, no una foto. Su resolución no la puede arreglar nadie, y a pocos ppp no se nota."""
+    ch = e.get("champ") or {}
+    return e.get("type") == "image" and ((ch.get("role") == "bg" and ch.get("painted")) or ch.get("role") == "shade")
+
+
 def _opaque(e: dict) -> bool:
     """¿Tapa lo que tiene debajo? Una forma con relleno casi opaco o una foto."""
     if e.get("hidden") or float(e.get("opacity", 1.0)) < 0.85:
@@ -857,6 +864,21 @@ def _opaque(e: dict) -> bool:
         return False
     f = str(e.get("fill") or "")
     return bool(_COLOR.match(f)) and (len(f) < 9 or int(f[7:9], 16) >= 0xD9)
+
+
+_NUM_WORDS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10}
+_PAGES = re.compile(r"\b(\d{1,2}|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:paginas|diapositivas|hojas|caras)\b")
+
+
+def pages_asked(wanted: str) -> int:
+    """Cuántas páginas pidió la persona («de dos páginas», «tres diapositivas», «4 hojas»), o 0 si no lo dice (29-12-2026:
+    en las tres pasadas del examen, `varias-paginas` y `ex-tres-paginas` salían con una sola página)."""
+    m = _PAGES.search(_norm_text(wanted))
+    if not m:
+        return 0
+    g = m.group(1)
+    n = int(g) if g.isdigit() else _NUM_WORDS[g]
+    return n if 2 <= n <= 60 else 0
 
 
 def design_issues(d: dict, page: int, els: list, wanted: str = "") -> list[dict]:
@@ -925,10 +947,15 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
     keep = {"outside", "font_missing", "dpi", "small_text"} if mm else {"outside", "font_missing"}
     try:
         pd = dict(d, layout={"bleed": 0.0, "margins": [0.0] * 4}, assets={})    # un diseño de Graphics, sin sangrado
+        painted = {e["id"] for pg in d["pages"] for e in pg["elements"] if _painted(e)}
         for x in PR.preflight(pd, PR.generic_profile(), cache, "pdf", fonts=fonts):
             if x.get("code") in keep:
-                out.append(_issue(x["code"], sev.get(x.get("level"), "info"), x["message"], x.get("page"),
-                                  x.get("element")))
+                level = sev.get(x.get("level"), "info")
+                msg = x["message"]
+                if x.get("code") == "dpi" and x.get("element") in painted:     # un degradado que pinta PhootFlow:
+                    level = "info"                                            # a pocos ppp no se nota (29-12-2026)
+                    msg += " Es un fondo pintado por PhootFlow (degradado suave): no se nota al imprimir."
+                out.append(_issue(x["code"], level, msg, x.get("page"), x.get("element")))
     except Exception as ex:  # noqa: BLE001
         out.append(_issue("preflight", "info", f"No se pudo hacer la comprobación de imprenta: {type(ex).__name__}"))
     W, H = d["w"], d["h"]
@@ -969,6 +996,11 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
                 inked.append((e, box))
         out.extend(overlaps(inked, i))
         out.extend(design_issues(d, i, pg["elements"], wanted))
+    n = pages_asked(wanted)
+    if n and len(d["pages"]) < n:
+        out.append(_issue("pages", "error", f"La persona pidió {n} páginas y el diseño tiene {len(d['pages'])}: "
+                          "añade las que faltan (graphics.page.add) y escribe en cada una lo suyo.", None, None,
+                          fix={"tool": "graphics.page.add", "params": {}}))
     order = {"error": 0, "warn": 1, "info": 2}
     out = [x for x in out if page < 0 or x["page"] in (None, -1, page)]
     return sorted(out, key=lambda x: (order[x["severity"]], x["page"] if isinstance(x["page"], int) else -1))

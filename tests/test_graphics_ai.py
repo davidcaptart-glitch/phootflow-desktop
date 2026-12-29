@@ -791,6 +791,26 @@ class TemplateTest(unittest.TestCase):
     def texts(self, d):
         return [e.get("text") for e in d["pages"][0]["elements"] if e.get("type") == "text" and not e.get("hidden")]
 
+    def test_pages_asked_must_be_there(self):
+        self.assertEqual(C.pages_asked("Un A4 de dos páginas: la primera…"), 2)
+        self.assertEqual(C.pages_asked("Una presentación 16:9 de tres diapositivas"), 3)
+        self.assertEqual(C.pages_asked("un cartel para el sábado 2"), 0)
+        ctx = C.Ctx(cfg_dir=self.cfg, wanted="Un A4 de dos páginas: «Memoria 2026» y el índice.")
+        d = C.new_design(ctx, size="A4 vertical")
+        pages = [i for i in C.check(d, ctx)["issues"] if i["rule"] == "pages"]
+        self.assertEqual([(i["severity"], i["fix"]["tool"]) for i in pages], [("error", "graphics.page.add")])
+        C.apply("graphics.page.add", d, ctx)
+        self.assertFalse([i for i in C.check(d, ctx)["issues"] if i["rule"] == "pages"])
+
+    def test_painted_background_is_not_a_dpi_error(self):
+        # El fondo que pinta PhootFlow (degradado suave) en un cartel A2: el modelo no puede arreglar su resolución
+        # y antes paraba el encargo («no consigo dejar el diseño sin errores», 29-12-2026).
+        d = C.new_design(self.ctx, size="Póster A2")
+        C.apply("graphics.page.use_template", d, self.ctx, template="Equipo de la temporada")
+        dpi = [i for i in C.check(d, self.ctx)["issues"] if i["rule"] == "dpi"]
+        self.assertTrue(dpi)
+        self.assertEqual({i["severity"] for i in dpi}, {"info"})
+
     def test_write_puts_title_and_every_line(self):
         d = C.new_design(self.ctx, template="Post de evento")             # 2 huecos: título y una línea
         out = C.apply("graphics.page.write", d, self.ctx, title="Noche de jazz",
