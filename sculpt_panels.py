@@ -404,6 +404,8 @@ class Ui(QObject):
             r.addWidget(b)
         r.addWidget(button("Quitar la máscara", lambda: self.v.set_mask("clear"), "De la parte elegida"))
         r.addWidget(button("Invertir la máscara", lambda: self.v.set_mask("invert"), "De la parte elegida"))
+        r.addWidget(button("Separar la zona", lambda: self.v.split_zone(), "Lo tapado, en otra parte: las dos quedan cerradas y encajan"))
+        r.addWidget(button("Sacar con grosor…", lambda: self.v.peel_zone(), "Lo tapado, como una pieza puesta encima: una prenda, una placa"))
         # --- Crear
         w, r = self._opts("vector")
         r.addWidget(button("Traer un dibujo…", self.v.bring_drawing, "De VECTOR o un SVG: cada capa, una parte", True))
@@ -1048,6 +1050,9 @@ class Ui(QObject):
         from sculpt_warp_card import WarpCard
         self.warp = WarpCard(self)
         p.addWidget(self.warp)
+        from sculpt_join_card import JoinCard
+        self.join = JoinCard(self)
+        p.addWidget(self.join)
         self.twin = QCheckBox(tr("Igual al otro lado"))
         self.twin.setToolTip(tr("Para una oreja o un brazo dibujados una vez, o para que los dos lados sean idénticos"))
         self.twin.clicked.connect(lambda on: self.v.set_twin(on))
@@ -1189,6 +1194,7 @@ class Ui(QObject):
             self.why.setText("")
             self.line.sync()
             self.warp.sync()
+            self.join.sync()
             return
         n = v.place_of(p["id"])
         self.which.setText(f"{n + 1} {tr('de')} {len(v.model.doc['parts'])}")
@@ -1219,6 +1225,7 @@ class Ui(QObject):
                                     "Por qué lado del perfil pasa el eje"))
         self.line.sync()
         self.warp.sync()
+        self.join.sync()
         if own and own.get("curves"):
             self.why.setText("")
         self.why.setVisible(bool(self.why.text()))

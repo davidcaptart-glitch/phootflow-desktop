@@ -10,7 +10,7 @@ import atexit
 import time
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QLineF, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPen
 
 import brand_icons as BI
@@ -81,7 +81,8 @@ class SculptViewer(SceneViewer):
         self.free = True                      # False = la malla se está rehaciendo
         self.sculptors: dict[str, B.Sculptor] = {}
         self._stroke = None                   # {st, s, pid, cam, pane, plane}
-        self.shade = ""                       # el color del módulo en el marco nuevo; lo pone él
+        self._shade = ""                       # el color del módulo en el marco nuevo; lo pone él
+        self.seam: np.ndarray | None = None   # por dónde se cortan dos partes: tramos (n, 2, 3) (`sculpt.cut.seam`)
         self.warp: dict | None = None         # lo que se está doblando: {"w", "pts"} (`sculpt.warp`); lo pone la ventana
         self._turning: tuple | None = None    # (dónde se agarró, grados que había, hacia dónde crecen en la pantalla)
         self._line: dict | None = None        # la línea que se está dibujando
@@ -107,6 +108,16 @@ class SculptViewer(SceneViewer):
     @property
     def _dial(self) -> list:
         return self.dials["texture" if self.kind == "texture" else "line" if self.lining else self.coloring]
+
+    @property
+    def shade(self) -> str:
+        return self._shade
+
+    @shade.setter
+    def shade(self, c: str) -> None:
+        self._shade = c
+        if self.tint:
+            self.set_option("select", c or ACCENT)
 
     @property
     def ink(self) -> QColor:
@@ -208,7 +219,7 @@ class SculptViewer(SceneViewer):
     def set_tint(self, on: bool) -> None:
         """Con el acento, la parte elegida; esculpiendo solo se tiñe lo tapado por la máscara, en oscuro."""
         self.tint, self._mask_dirty = on, True
-        self.set_option("select", ACCENT if on else T.EDGE_HOVER)
+        self.set_option("select", (self.shade or ACCENT) if on else T.EDGE_HOVER)
 
     # --- el asa común (`render3d.gizmo`): mueve la parte elegida y lo que lleva encima
     def held(self) -> list[str]:
@@ -662,6 +673,11 @@ class SculptViewer(SceneViewer):
             self._paint_line(p)
         if self.warp:
             self._paint_warp(p)
+        if self.seam is not None and len(self.seam):
+            p.setPen(QPen(self.ink, 2.6))
+            for i, (a, b, w, h) in self.layout3d.rects(self.width(), self.height()).items():
+                q, ok = GZ.project(self.layout3d.cams[i], w, h, self.seam.reshape(-1, 3))
+                p.drawLines([QLineF(a + u[0], b + u[1], a + z[0], b + z[1]) for u, z, k, j in zip(q[::2], q[1::2], ok[::2], ok[1::2]) if k and j])
         h = self._hit
         if not self.kind or h is None:
             return

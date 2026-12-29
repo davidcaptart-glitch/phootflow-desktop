@@ -36,6 +36,7 @@ from sculpt import shapes as SH
 from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
+from sculpt import cut as CT
 from sculpt import tube as TB
 from sculpt import warp as WP
 import sculpt_jewel as JW
@@ -95,8 +96,10 @@ class SculptView(QWidget):
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
         self.shortcuts: list = []
+        self.joining: dict | None = None                    # unir o restar: {"with": la otra parte, "lines": el corte o None, "inside"}
         self.bend: dict | None = None                       # lo que se está doblando: {"ids", "at", "w", "pts", "step"}
         self.bend_all = False                               # doblar la figura entera, y no solo la parte tocada
+        self._cutting = QTimer(self, interval=120, singleShot=True, timeout=self._join_seen)
         self._bending = QTimer(self, interval=70, singleShot=True, timeout=self._warp_go)
         self.wound: dict = {}                               # los reguladores con los que se quedó cada tipo de línea
         self._apart = False                                 # la próxima línea empieza otra parte
@@ -242,6 +245,8 @@ class SculptView(QWidget):
         if parts and not any(p["id"] == self.sel for p in parts):
             self.sel = parts[-1]["id"]
         self.viewer.show_model(self.model, refit)
+        if self.joining is not None:
+            self._cutting.start()
         self._mark()
         self.ui.sync()
         self.changed.emit()
@@ -520,6 +525,101 @@ class SculptView(QWidget):
             self.warp_start(b["part"], b["at"])
             self.warp_to(angle=angle)
         self.ui.sync()
+
+    # --- una zona, y dos partes
+    def split_zone(self, thick: float | None = None) -> None:
+        """Lo tapado con la máscara, en otra parte: el trozo o, con `thick`, una pieza de ese grosor encima."""
+        why = self._stuck()
+        if why:
+            self.ui.say(why)
+            return
+        model, pid = self.model, self.sel
+
+        def end(new):
+            self.set_brush("")
+            self.select(new)
+            self.ui.say("La zona ya es otra parte: muévela, píntala o expórtala aparte" if thick is None else "Ya es otra parte, encima de la de antes, que no ha cambiado", 5000)
+        self.run("Separar la zona" if thick is None else "Sacar la zona con grosor", lambda: CT.apart(model, pid, thick), end, "Separando:")
+
+    def peel_zone(self) -> None:
+        m = self.model._mesh.get(self.sel)
+        if m is None or not (m["mask"] > 0.5).any():
+            self.ui.say("Pinta antes con la máscara la zona que quieres sacar")
+            return
+        tall = max(p["pos"][:, 1].max() for p in self.model._mesh.values()) - min(p["pos"][:, 1].min() for p in self.model._mesh.values())
+        mm = self._decimal(tr("Grosor de la pieza (mm):"), max(0.4, round(0.02 * float(tall), 1)), 0.1, max(1.0, 0.25 * float(tall)))
+        if mm:
+            self.split_zone(mm)
+
+    def _decimal(self, title: str, now: float, lo: float, hi: float) -> float:
+        got, ok = QInputDialog.getDouble(self, "SCULPT", title, now, lo, hi, 1)
+        return got if ok else 0.0
+
+    def join_start(self) -> None:
+        """Abre «Unir o restar», con la parte que más se mete en la elegida."""
+        parts = [p["id"] for p in self.model.doc["parts"] if p["id"] != self.sel]
+        if not parts or not self.sel:
+            self.ui.say("Hacen falta dos partes: añade una forma o un modelo")
+            return
+        if self.kind:
+            self.set_brush("")
+        a = self.model.mesh(self.sel)["pos"]
+
+        def shared(i):
+            b = self.model.mesh(i)["pos"]
+            return float(np.prod(np.clip(np.minimum(a.max(axis=0), b.max(axis=0)) - np.maximum(a.min(axis=0), b.min(axis=0)), 0, None)))
+        self.join_with(max(reversed(parts), key=shared))
+
+    def join_with(self, pid: str) -> None:
+        self.joining = {"with": pid, "lines": None, "inside": False, "key": None}
+        self._cutting.start()
+        self.ui.sync()
+
+    def join_end(self) -> None:
+        if self.joining is not None:
+            self.joining = self.viewer.seam = None
+            self.viewer.update()
+            self.ui.sync()
+
+    def _join_seen(self) -> None:
+        """Por dónde se cortan ahora, en otro hilo; se rehace solo cuando algo se mueve."""
+        j = self.joining
+        if j is None:
+            return
+        ids = {p["id"] for p in self.model.doc["parts"]}
+        if self.sel not in ids or j["with"] not in ids or self.sel == j["with"]:
+            self.join_end()
+            return
+        if self.busy:
+            self._cutting.start()
+            return
+        a, b = self.model.mesh(self.sel), self.model.mesh(j["with"])
+        key = tuple((x, id(m["pos"]), m.get("rev"), float(m["pos"].sum())) for x, m in ((self.sel, a), (j["with"], b)))
+        if key == j["key"]:
+            return
+        j["key"] = key
+
+        def end(got, err):
+            if self.joining is not j or j["key"] != key:
+                return
+            j["lines"], j["inside"] = got if err is None else (np.zeros((0, 2, 3)), False)
+            self.viewer.seam = j["lines"]
+            self.viewer.update()
+            self.ui.join.sync()
+        a, b = ({k: m[k].copy() for k in ("pos", "tri")} for m in (a, b))
+        self.bg.run(lambda: CT.touching(a, b), end)
+
+    def join(self, op: str) -> None:
+        j, why = self.joining, self._stuck()
+        if j is None or why:
+            self.ui.say(why or "Elige antes con qué parte")
+            return
+        model, a, b, keep = self.model, self.sel, j["with"], self.ui.join.keep.isChecked()
+        if D.get(model.doc, b)["locked"] and not keep:
+            self.ui.say("La otra parte está bloqueada: quítale el candado o marca «Conservar también la otra parte»")
+            return
+        self.join_end()
+        self.run(CT.OPS[op], lambda: CT.combine(model, a, b, op, keep), None, {"add": "Uniendo:", "cut": "Restando:", "common": "Buscando lo común:"}[op])
 
     def line_apart(self) -> None:
         """La próxima línea, en otra parte: para darle otro color u otro grosor."""
@@ -879,6 +979,8 @@ class SculptView(QWidget):
             self.warp_end()
             self._flush()
             self.sel = pid
+            if self.joining is not None:
+                self.joining = self.viewer.seam = None
             self._mark()
             self.ui.sync()
 
@@ -1055,6 +1157,8 @@ class SculptView(QWidget):
 
     def set_brush(self, kind: str) -> None:
         self.warp_end()
+        if kind and self.joining is not None:
+            self.joining = self.viewer.seam = None
         self.kind = kind
         if kind:
             self._flush()

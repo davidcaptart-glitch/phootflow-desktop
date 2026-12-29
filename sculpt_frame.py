@@ -30,7 +30,8 @@ CREATE = (("puff", "Traer un dibujo", "file.vector"), ("ai", "Crear con IA", "fi
           ("model", "Modelo 3D", "file.model"), ("scan", "Escanear", ""))
 PLACED = {"move": "edit.move", "rotate": "edit.rotate", "scale": "edit.scale", "copy": "part.duplicate", "bend": "place.bend", "twist": "place.twist"}
 MASK = (("mask", "Pintar", "Pinta lo que no se debe mover; con Ctrl, lo quita"), ("invert", "Invertir", "Lo tapado queda libre, y al revés, en la parte elegida"),
-        ("clear", "Quitar", "Quita la máscara de la parte elegida"))
+        ("clear", "Quitar", "Quita la máscara de la parte elegida"), ("split", "Separar", "Lo tapado, en otra parte: las dos quedan cerradas y encajan"),
+        ("peel", "Sacar con grosor", "Lo tapado, como una pieza puesta encima: una prenda, una placa"))
 
 
 def _go(aid: str) -> None:
@@ -123,6 +124,7 @@ class SculptDeck(Stage):
         o.addLayout(r)
         o.addWidget(self.take(ui.warp))
         o.addWidget(self.take(ui.line))
+        o.addWidget(self.take(ui.join))
         o.addWidget(PN.button("Profundidad de esta parte", lambda: self.press("depth") if self.at != "depth" else None, "Grosor, relieve, adelanto y dónde se apoya"))
         lay.addWidget(self.of)
         lay.addStretch(1)

@@ -24,6 +24,7 @@ def handlers(v) -> dict:
         "file.to_render": v.to_render, "file.to_print": v.to_print, "edit.undo": v.undo, "edit.redo": v.redo, "part.depth": lambda: v.set_step(True),
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
+        "mask.split": lambda: v.split_zone(), "mask.peel": v.peel_zone, "part.join": v.join_start,
         "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
         "file.model": v.bring_model, "file.ai": lambda: v.create.start(), "color.clear": v.clear_paint, "color.edges": v.edges_start, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
@@ -48,7 +49,7 @@ def handlers(v) -> dict:
         return go
     for k in ("brush.texture_photo", "part.depth", "file.refresh", "file.duplicate", "file.save_version"):
         h[k] = need(h[k], False)
-    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "line.apart", "part.duplicate", "part.mirror"):
+    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mask.split", "mask.peel", "part.join", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "line.apart", "part.duplicate", "part.mirror"):
         h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
     nav = nav_handlers("sculpt", vw, v.set_tool, ui._views, ui.fit, ui.say)
