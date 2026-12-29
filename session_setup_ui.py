@@ -48,6 +48,7 @@ class OptionCard(QPushButton):
         super().__init__()
         self.setObjectName("optCard")
         self.setCheckable(True)
+        self.setAccessibleName(title)
         self.setCursor(Qt.PointingHandCursor)
         h = QHBoxLayout(self)
         h.setContentsMargins(12, 9, 12, 9)
@@ -71,19 +72,24 @@ class OptionCard(QPushButton):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
         if width:
             self.setFixedWidth(width)
-        self.setMinimumHeight(58)
         self.setSizePolicy(QSizePolicy.Fixed if width else QSizePolicy.Preferred, QSizePolicy.Fixed)
 
     def retone(self, tone: str) -> None:
         self.ic.setPixmap(I.pixmap(self.icon_name, 20, tone or T.ACCENT_HOVER))
         self.title.setWordWrap(bool(tone))        # la letra nueva es más ancha: un nombre largo, en dos líneas
-        QTimer.singleShot(0, self, lambda: (self.layout().invalidate(), self.updateGeometry()))
+        QTimer.singleShot(0, self, self._tall)
+
+    def _tall(self) -> None:
+        """Su alto es el mínimo: el de los botones de la hoja nueva dejaba que Qt encogiera la tarjeta en una ventana baja y cortara la frase."""
+        self.layout().invalidate()
+        self.setMinimumHeight(self.sizeHint().height())
+        self.updateGeometry()
 
     def sizeHint(self):
         lay = self.layout()
         w = self.maximumWidth() if self.minimumWidth() == self.maximumWidth() else lay.sizeHint().width()
         h = lay.heightForWidth(w) if lay.hasHeightForWidth() else lay.sizeHint().height()
-        return QSize(w, max(h, self.minimumHeight()))
+        return QSize(w, max(h, 58))
 
 
 def _section(title: str) -> tuple[QWidget, QVBoxLayout]:
