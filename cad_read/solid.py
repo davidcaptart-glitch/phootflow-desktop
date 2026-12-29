@@ -14,14 +14,15 @@ import time
 import temporales
 from forms import engine as FE
 
-from . import brep, seam, sldprt, xt
+from . import brep, registry, seam, sldprt, xt
 from .errors import CadError
 
 SECONDS, MB = 120.0, 4000
 
 
-def read_part(path: str) -> list[dict]:
-    """Los sólidos de la pieza, en neutro. De cada configuración, la suya; las idénticas, una vez."""
+def read_configs(path: str) -> list[list[dict]]:
+    """Los sólidos de la pieza, en neutro, por configuración; las configuraciones idénticas, una vez. Pasa por el registro."""
+    registry.require("solidworks", registry.READ)
     if os.path.getsize(path) > sldprt.MAX_FILE:
         raise CadError("too_big")
     with open(path, "rb") as f:
@@ -30,11 +31,18 @@ def read_part(path: str) -> list[dict]:
     if not files:
         raise CadError("no_shape")
     # la forma de trabajo es la «partición»; lo suelto son copias o piezas auxiliares, y solo vale si no hay otra cosa
-    got = [s for f in files if f.what == "partition" for s in brep.solids(f)] or [s for f in files for s in brep.solids(f)]
-    if not got:
+    got = [brep.solids(f) for f in files if f.what == "partition"]
+    if not any(got):
+        got = [brep.solids(f) for f in files]
+    once = {json.dumps(s, sort_keys=True): s for s in got if s}
+    if not once:
         raise CadError("no_solid")
-    once = {json.dumps(s, sort_keys=True): s for s in got}
-    return [seam.sew(s) for s in once.values()]
+    return [[seam.sew(s) for s in q] for q in once.values()]
+
+
+def read_part(path: str) -> list[dict]:
+    """Todos los sólidos seguidos, de todas las configuraciones."""
+    return [s for q in read_configs(path) for s in q]
 
 
 def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict:
@@ -71,11 +79,8 @@ def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict
     return out
 
 
-def open_part(path: str, folder: str, seconds: float = SECONDS) -> dict:
-    """Lee, construye y comprueba. Deja en `folder` un `.brep` por sólido bueno."""
-    t = time.perf_counter()
-    got = read_part(path)
-    read_ms = round((time.perf_counter() - t) * 1000)
+def build(got: list[dict], folder: str, seconds: float = SECONDS) -> dict:
+    """Construye y comprueba piezas neutras. Deja en `folder` un `.brep` por sólido bueno."""
     work = temporales.carpeta("pf_cad_")
     try:
         out = run({"solids": got}, work, seconds)
@@ -86,4 +91,12 @@ def open_part(path: str, folder: str, seconds: float = SECONDS) -> dict:
                 shutil.copyfile(os.path.join(work, f"{i}.brep"), s["path"])
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return {**out, "read_ms": read_ms, "total_ms": round((time.perf_counter() - t) * 1000)}
+    return out
+
+
+def open_part(path: str, folder: str, seconds: float = SECONDS) -> dict:
+    """Lee, construye y comprueba."""
+    t = time.perf_counter()
+    got = read_part(path)
+    read_ms = round((time.perf_counter() - t) * 1000)
+    return {**build(got, folder, seconds), "read_ms": read_ms, "total_ms": round((time.perf_counter() - t) * 1000)}

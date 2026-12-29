@@ -1,0 +1,189 @@
+"""Conversor CAD (D-519; sin Qt): entra el archivo de otro programa y sale STEP o IGES, en milímetros.
+
+    convert("soporte.sldprt", "soporte.step", "step") → informe {source, path, format, unit, solids, volume, area, box, lost, …}
+    convert_many([…], carpeta, "iges") → {done: [informe…], failed: [{source, code, why}…]}
+
+Escribe con lo que ya tiene FORMS (`forms.out`), en su proceso. Lo escrito se vuelve a leer y se compara sólido a sólido con lo
+leído; si no cuadra no se entrega nada. El original solo se lee y nunca se pisa un archivo.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+
+import temporales
+from forms import doc as D
+from forms import engine as FE
+from forms import importer as IM
+from forms import out
+from forms.export import ExportError
+
+from . import registry as R
+from . import solid
+from .errors import CadError
+
+FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges")}
+LOST = ("operaciones con las que se hizo", "cotas, tolerancias y notas", "colores y materiales", "nombres y propiedades")
+REL, SIZE = 1e-5, 0.01                           # diferencia admitida: volumen y área (proporción) y medidas (mm)
+
+
+def convert(source: str, target: str, format: str = "step", config: int | None = None, engine=None, progress=None, cancel=None) -> dict:
+    """`config` (desde 1) elige la configuración si el archivo trae varias formas distintas; sin decirla, se pregunta con un error."""
+    _target(target, format)
+    _free(target)
+    groups = _read(source)
+    if config is None and len(groups) > 1:
+        raise CadError("configs", str(len(groups)))
+    if config is not None and not 1 <= config <= len(groups):
+        raise CadError("no_config", f"{config} de {len(groups)}")
+    return _make(source, groups[(config or 1) - 1], target, format, engine, progress, cancel) | {"config": config or 1, "configs": len(groups)}
+
+
+def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None) -> dict:
+    """Uno detrás de otro; que uno falle no para a los demás. Un archivo con varias configuraciones da uno por cada una."""
+    done, failed = [], []
+    if format not in FORMATS:
+        _target("x" + str(format), format)
+    if not os.path.isdir(folder):
+        raise CadError("no_folder", folder)
+    engine = FE.Engine()
+    try:
+        for n, source in enumerate(sources):
+            if cancel is not None and cancel.is_set():
+                failed += [{"source": s, "code": "cancelled", "why": str(CadError("cancelled"))} for s in sources[n:]]
+                break
+            if progress:
+                progress(n / len(sources), os.path.basename(source))
+            try:
+                groups = _read(source)
+            except CadError as e:
+                failed.append({"source": source, "code": e.code, "why": str(e)})
+                continue
+            stem = os.path.splitext(os.path.basename(source))[0]
+            for k, got in enumerate(groups, 1):
+                name = stem if len(groups) == 1 else f"{stem} (configuración {k} de {len(groups)})"
+                try:
+                    done.append(_make(source, got, _unused(folder, name, FORMATS[format][0]), format, engine, None, cancel) | {"config": k, "configs": len(groups)})
+                except CadError as e:
+                    failed.append({"source": source, "config": k, "code": e.code, "why": str(e)})
+    finally:
+        engine.close()
+    return {"done": done, "failed": failed}
+
+
+def _target(path: str, format: str) -> None:
+    """Lo que se puede escribir. Un formato de otro programa va a la puerta del registro, que hoy los rechaza todos."""
+    named = [R.PROGRAMS[format]] if format in R.PROGRAMS else R.of("x." + str(format).lstrip("."))
+    for p in named + R.of(path):
+        R.require(p.id, R.WRITE)
+    if format not in FORMATS or named or R.of(path):
+        raise CadError("bad_format", str(format))
+    if R.extension(path) not in FORMATS[format]:
+        raise CadError("bad_format", f"{os.path.basename(path)} · {format.upper()}")
+
+
+def _free(path: str) -> None:
+    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+        raise CadError("no_folder", os.path.dirname(path))
+    if os.path.lexists(path):
+        raise CadError("exists", os.path.basename(path))
+
+
+def _unused(folder: str, name: str, ext: str) -> str:
+    n, path = 1, os.path.join(folder, name + ext)
+    while os.path.lexists(path):
+        n += 1
+        path = os.path.join(folder, f"{name}-{n}{ext}")
+    return path
+
+
+def _read(source: str) -> list[list[dict]]:
+    """Las piezas neutras del archivo, por configuración."""
+    programs = R.of(source)
+    if not programs:
+        raise CadError("bad_source", os.path.basename(source))
+    if len(programs) > 1:                       # .prt y .asm son de dos programas: si ninguno se lee, se dicen los dos
+        ready = [p for p in programs if R.state(p.id, R.READ) == R.ON]
+        if not ready:
+            raise CadError("no_reader", " o ".join(p.name for p in programs))
+        programs = ready
+    p = R.require(programs[0].id, R.READ)
+    if R.extension(source) in p.assemblies:
+        raise CadError("assembly", os.path.basename(source))
+    try:
+        return solid.read_configs(source)
+    except OSError as e:
+        raise CadError("no_file", e.strerror or "") from None
+
+
+def _make(source: str, neutral: list[dict], target: str, format: str, engine, progress, cancel) -> dict:
+    work = temporales.carpeta("pf_cad_")
+    own = engine or FE.Engine()
+    try:
+        r = solid.build(neutral, work)
+        bad = [i for i, s in enumerate(r["solids"], 1) if not s["ok"]]
+        if bad:
+            raise CadError("not_sound", f"{len(bad)} de {len(neutral)}")
+        name = os.path.splitext(os.path.basename(source))[0]
+        doc = D.new_form(name)
+        for s in r["solids"]:
+            got = IM.look(own, s["path"], cancel=cancel)
+            if len(got["bodies"]) != 1 or not got["bodies"][0]["valid"]:
+                raise CadError("not_sound", "al pasarla al motor")
+            IM.bring(D.first(doc), got, 0, work, op="new")
+        made = os.path.join(work, "salida" + R.extension(target))
+        out.save(own, out.tree(doc, work), made, progress=progress, cancel=cancel)
+        back = solid.run({"path": made}, work)["solids"]
+        off = compare(r["solids"], back)
+        _deliver(made, target, format)
+        return {"source": source, "path": os.path.abspath(target), "format": format, "unit": "mm", "solids": len(back),
+                "volume": sum(s["volume"] for s in r["solids"]), "area": sum(s["area"] for s in r["solids"]),
+                "box": _box(r["solids"]), "difference": off, "approx": max(s["approx"] for s in r["solids"]), "lost": list(LOST),
+                "bytes": os.path.getsize(target)}
+    except FE.EngineError as e:
+        raise CadError("cancelled" if e.code == "cancelled" else "engine", str(e)) from e
+    except ExportError as e:
+        raise CadError("not_same", str(e)) from e
+    finally:
+        if engine is None:
+            own.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _box(solids: list[dict]) -> list[float]:
+    return [(min if k < 3 else max)(s["box"][k] for s in solids) for k in range(6)]
+
+
+def compare(want: list[dict], got: list[dict]) -> dict:
+    """Lo escrito contra lo leído, sólido a sólido. Devuelve la mayor diferencia; si pasa de lo admitido, `CadError`."""
+    if len(want) != len(got):
+        raise CadError("not_same", f"salen {len(got)} sólidos y eran {len(want)}")
+    left, worst = list(got), {"volume": 0.0, "area": 0.0, "size": 0.0}
+    for w in want:
+        def far(g, w=w):
+            return max(abs(a - b) for a, b in zip(w["box"] + w["centre"], g["box"] + g["centre"]))
+        g = min(left, key=far)
+        left.remove(g)
+        now = {"volume": abs(abs(g["volume"]) / w["volume"] - 1), "area": abs(g["area"] / w["area"] - 1), "size": far(g)}
+        if not g["valid"] or g["open"] or now["volume"] > REL or now["area"] > REL or now["size"] > SIZE:
+            raise CadError("not_same", f"volumen {now['volume']:.2g}, área {now['area']:.2g}, medidas {now['size']:.2g} mm"
+                           + ("" if g["valid"] and not g["open"] else ", y no se lee como un sólido cerrado"))
+        worst = {k: max(worst[k], now[k]) for k in worst}
+    return worst
+
+
+def _deliver(made: str, target: str, format: str) -> None:
+    """El último paso, y el único que escribe en la carpeta del usuario: vuelve a pasar por la puerta y nunca pisa."""
+    _target(target, format)
+    try:
+        f = open(target, "xb")
+    except FileExistsError:
+        raise CadError("exists", os.path.basename(target)) from None
+    except OSError as e:
+        raise CadError("cannot_write", e.strerror or "") from None
+    try:
+        with f, open(made, "rb") as g:
+            shutil.copyfileobj(g, f)
+    except OSError as e:
+        os.remove(target)
+        raise CadError("cannot_write", e.strerror or "") from None

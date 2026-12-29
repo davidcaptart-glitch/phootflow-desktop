@@ -13,6 +13,24 @@ WORDS = {
     "no_solid": "El archivo no trae ningún sólido.",
     "engine": "El motor de sólidos no ha podido construir la pieza.",
     "mismatch": "La pieza construida no cuadra con lo que dice el archivo.",
+    # conversor
+    "unknown_program": "No conozco ese programa.",
+    "no_reader": "PhootFlow todavía no sabe abrir archivos de este programa.",
+    "read_off": "Abrir archivos de este programa está apagado.",
+    "no_writer": "PhootFlow no escribe archivos de este programa. Puedes guardarlo en STEP o IGES.",
+    "write_off": "Escribir archivos de este programa está apagado.",
+    "bad_format": "Solo se puede guardar en STEP (.step, .stp) o IGES (.igs, .iges).",
+    "bad_source": "Este archivo no es de ninguno de los programas que conocemos.",
+    "assembly": "Es un ensamblaje. Por ahora solo se convierten piezas sueltas.",
+    "configs": "El archivo trae varias configuraciones con formas distintas. Elige cuál quieres.",
+    "no_config": "Esa configuración no está en el archivo.",
+    "not_sound": "Lo que hemos leído no es un sólido correcto, así que no se convierte.",
+    "not_same": "Lo escrito no coincide con la pieza original, así que no se entrega.",
+    "exists": "Ya hay un archivo con ese nombre. No se ha tocado.",
+    "no_folder": "No se encuentra la carpeta de destino.",
+    "no_file": "No se puede leer el archivo de origen.",
+    "cannot_write": "No se ha podido guardar el archivo.",
+    "cancelled": "Cancelado.",
 }
 
 
