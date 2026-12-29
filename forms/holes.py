@@ -19,7 +19,7 @@ from . import threads as TH
 
 GAP = 0.2                                     # holgura de partida para imprimir: cada impresora pide la suya
 SHOWN = ("M", "G", "UNC", "UNF", "Tr")        # la métrica fina se elige por el paso
-HEADS = ("bore", "sink")
+HEADS = ("bore", "sink", "nut", "bearing")                # cajeado, avellanado, hueco de tuerca y alojamiento de rodamiento
 
 
 def num(v: float) -> str:
@@ -32,7 +32,14 @@ def plain(diameter=6.0, depth=None) -> dict:
 
 def of(f: dict) -> dict:
     """Lo del agujero que hay en una operación, aparte."""
-    return copy.deepcopy({"diameter": f.get("diameter", 6.0), "depth": f.get("depth"), "thread": f.get("thread"), "head": f.get("head")})
+    return copy.deepcopy({"diameter": f.get("diameter", 6.0), "depth": f.get("depth"), "thread": f.get("thread"), "head": f.get("head"), "insert": f.get("insert")})
+
+
+def with_insert(h: dict, size: str) -> dict:
+    """El agujero de un inserto que se mete en caliente: el diámetro que da su fabricante y, de fondo, su largo."""
+    from .hardware import INSERTS
+    d, long, _wall = INSERTS[size]
+    return {"diameter": d, "depth": long, "thread": None, "head": None, "insert": size}
 
 
 def pitches(kind: str, size: str) -> list[dict]:
@@ -56,14 +63,16 @@ def with_thread(h: dict, kind: str, size: str, pitch: float | None = None, **mor
     h, old = copy.deepcopy(h), h.get("thread") or {}
     r = TH.find(kind, size, pitch)
     h["thread"] = {"hand": "right", "depth": None, "make": "tap", "gap": GAP, **old, "kind": kind, "size": size, "pitch": r["pitch"], **more}
-    h["diameter"] = r["drill"]
+    h["diameter"], h["insert"] = r["drill"], None
+    if (h.get("head") or {}).get("type") in ("nut", "bearing"):
+        h["head"] = None                                         # no van con rosca
     if h.get("head"):
         h = with_head(h, h["head"]["type"], keep=False)          # la cabeza es la del tornillo nuevo
     return h
 
 
 def without_thread(h: dict) -> dict:
-    return {**copy.deepcopy(h), "thread": None}
+    return {**copy.deepcopy(h), "thread": None, "insert": None}
 
 
 def with_head(h: dict, kind: str, screw: str | None = None, keep: bool = True) -> dict:
@@ -72,6 +81,14 @@ def with_head(h: dict, kind: str, screw: str | None = None, keep: bool = True) -
     h = copy.deepcopy(h)
     if kind not in HEADS:
         return {**h, "head": None}
+    if kind == "bearing":
+        from .hardware import BEARINGS, lip
+        name = screw if screw in BEARINGS else (h.get("head") or {}).get("bearing") or "608"
+        _d, wide, b = BEARINGS[name]
+        return {**h, "thread": None, "insert": None, "diameter": lip(name), "head": {"type": kind, "screw": None, "bearing": name, "d": round(wide + GAP, 3), "h": float(b), "angle": 90.0}}
+    if kind == "nut" and h.get("thread"):                        # la tuerca es del mismo tornillo; la rosca ya no hace falta
+        screw, h["thread"] = screw or (h["thread"]["size"] if h["thread"]["size"] in TH.SCREWS else None), None
+    h["insert"] = None
     if screw is None:
         t = h.get("thread")
         screw = (h.get("head") or {}).get("screw") if keep else None
@@ -85,6 +102,10 @@ def with_head(h: dict, kind: str, screw: str | None = None, keep: bool = True) -
             d = h["diameter"] if isinstance(h["diameter"], (int, float)) else 6
             screw = min(TH.SCREWS, key=lambda k: abs(TH.SCREWS[k][0] - d))
     through, wide, deep, sink = TH.SCREWS[screw]
+    if kind == "nut":
+        from .hardware import NUTS
+        flats, high = NUTS[screw]
+        return {**h, "diameter": through, "head": {"type": kind, "screw": screw, "d": round(flats + GAP, 3), "h": high, "angle": 90.0, "turn": 0}}
     h["head"] = {"type": kind, "screw": screw, "d": wide if kind == "bore" else sink, "h": deep, "angle": 90.0}
     if not h.get("thread"):
         h["diameter"] = through
@@ -130,12 +151,14 @@ def resolve(f: dict, vals: dict) -> dict:
                 raise ValueError("El ángulo del avellanado va de 30 a 150 grados")
             h = (d - out["diameter"]) / 2 / math.tan(math.radians(a) / 2)
         if h <= 0:
-            raise ValueError("El cajeado necesita una profundidad mayor que cero")
+            raise ValueError("El hueco de la cabeza necesita una profundidad mayor que cero")
         if depth is not None and h >= depth - 1e-9:
             raise ValueError("La cabeza es más honda que el agujero")
         if out["thread"] and out["thread"]["depth"] is not None and h >= out["thread"]["depth"] - 1e-9:
             raise ValueError("La cabeza es más honda que la rosca")
         out["head"] = {"type": hd["type"], "d": d, "h": h}
+        if hd["type"] == "nut":
+            out["head"]["turn"] = PA.number(hd.get("turn") or 0, vals)
     return out
 
 
@@ -160,6 +183,11 @@ def removed(t: dict, length: float) -> float:
 def hints(f: dict) -> list[str]:
     """Lo que conviene saber de este agujero, sin ser un fallo."""
     out, t = [], f.get("thread")
+    if f.get("insert"):
+        from .hardware import INSERTS
+        row_ = INSERTS.get(f["insert"])
+        if row_:
+            out.append(f"Deja al menos {num(row_[2])} mm de pared alrededor: es lo que pide el fabricante. Si el tornillo asoma por detrás del inserto, dale más fondo.")
     if t and t.get("make", "tap") == "tap" and f.get("depth") is not None and (t.get("depth") is None or t["depth"] == f["depth"]):
         out.append("Un macho no llega a roscar hasta el fondo: deja la broca más honda que la rosca.")
     return out

@@ -543,6 +543,11 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
         self.do("Quitar la unión", lambda a: a.remove_joint(jid))
 
     # ------------------------------------------------------------------ piezas
+    def add_hardware(self, kind: str, size: str, length: float | None = None) -> None:
+        """Un tornillo, una tuerca o un rodamiento: queda entre tus piezas y se enlaza como las demás."""
+        from forms import hardware as HW
+        self._add(lambda a: a.add_form(HW.keep(a.cfg, kind, size, length)))
+
     def add_form(self, fid: str) -> None:
         self._add(lambda a: a.add_form(fid))
 

@@ -403,7 +403,7 @@ def project_edge(doc: dict, face, flat: dict, piece: str) -> str:
     return fid
 
 
-def drill(doc: dict, face, c, diameter, depth=None, thread=None, head=None) -> str:
+def drill(doc: dict, face, c, diameter, depth=None, thread=None, head=None, insert=None) -> str:
     """Un taladro en un punto de una cara. `depth` None = pasante; rosca y cabeza, las de `forms.holes`."""
     if not D.has_body(doc) or isinstance(face, str):
         raise GestureError("El agujero va en una cara plana de la pieza")
@@ -411,7 +411,7 @@ def drill(doc: dict, face, c, diameter, depth=None, thread=None, head=None) -> s
     o = M.add_point(sk, *c)
     M.add_constraint(sk, "fixed", [o])
     return D.add(doc, "hole", sketch=_on_face(doc, face, sk), diameter=diameter, depth=depth,
-                 **{k: copy.deepcopy(v) for k, v in (("thread", thread), ("head", head)) if v})
+                 **{k: copy.deepcopy(v) for k, v in (("thread", thread), ("head", head), ("insert", insert)) if v})
 
 
 def groove(doc: dict, face, a, b, width, depth=None) -> str:

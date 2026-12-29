@@ -11,13 +11,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPushButton
 
 import settings_link as SL
+from forms import hardware as HW
 from forms import holes as H
 from forms import threads as TH
 
 tr = SL.tr
 
 HANDS = (("right", "Derecha (la normal)"), ("left", "Izquierda"))
-HEADS = (("", "Sin hueco para la cabeza"), ("bore", "Cajeado"), ("sink", "Avellanado"))
+HEADS = (("", "Sin hueco para la cabeza"), ("bore", "Cajeado"), ("sink", "Avellanado"), ("nut", "Hueco de tuerca"), ("bearing", "Alojamiento de rodamiento"))
 
 
 def _seg(ui, items, now, done, name: str) -> None:
@@ -122,8 +123,11 @@ def fill(ui, h: dict, take, look=None) -> None:
     def part(key: str, **more) -> None:
         use({**h, key: {**h[key], **more}})
     t, hd = h["thread"], h["head"]
-    _seg(ui, (("", "Liso", "Un taladro sin rosca"), ("thread", "Con rosca", "Para atornillar en la pieza")), "thread" if t else "",
-         lambda k: use(H.with_thread(h, "M", "M6") if k else H.without_thread(h)), "Agujero")
+    _seg(ui, (("", "Liso", "Un taladro sin rosca"), ("thread", "Con rosca", "Para atornillar en la pieza"),
+              ("insert", "Inserto", "Para meter en caliente una rosca de latón en una pieza impresa")), "thread" if t else "insert" if h.get("insert") else "",
+         lambda k: use(H.with_thread(h, "M", "M6") if k == "thread" else H.with_insert(h, "M3") if k else H.without_thread(h)), "Agujero")
+    if h.get("insert"):
+        _combo(ui, "Inserto", [(k, k) for k in HW.INSERTS], h["insert"], lambda k: use(H.with_insert(h, k)))
     if t:
         kind = "M" if t["kind"] == "MF" else t["kind"]
         _combo(ui, "Rosca", [(k, TH.KINDS[k]) for k in H.SHOWN], kind,
@@ -152,19 +156,31 @@ def fill(ui, h: dict, take, look=None) -> None:
     else:
         _field(ui, "Diámetro", h["diameter"], lambda v: use({**h, "diameter": v}))
         _field(ui, "Fondo", h["depth"], lambda v: use({**h, "depth": v}), "pasante")
+    if h.get("insert"):
+        hint("Medidas de los insertos ruthex. Si los tuyos son de otra marca, escribe las suyas.")
+        for x in H.hints(h):
+            hint(x)
+        return
     _combo(ui, "Cabeza", HEADS, hd["type"] if hd else "", lambda k: use(H.with_head(h, k)),
            "El hueco para que la cabeza del tornillo no sobresalga")
-    if hd:
+    if hd and hd["type"] == "bearing":
+        _combo(ui, "Rodamiento", [(k, "{} · {} × {} × {}".format(k, *map(H.num, v))) for k, v in HW.BEARINGS.items()], hd.get("bearing"), lambda k: use(H.with_head(h, "bearing", k)))
+        _field(ui, "Ancho", hd["d"], lambda v: part("head", d=v))
+        _field(ui, "Hondo", hd["h"], lambda v: part("head", h=v))
+        hint(tr("El ancho lleva {} mm de holgura, un punto de partida: pruébala en tu impresora. El agujero de detrás deja libre el aro de dentro.").format(H.num(H.GAP)))
+    elif hd:
         screws = [(k, k) for k in TH.SCREWS]
         if hd.get("screw") not in TH.SCREWS:
             screws.insert(0, (hd.get("screw"), "—"))
         _combo(ui, "Tornillo", screws, hd.get("screw"), lambda k: use(H.with_head(h, hd["type"], k)))
-        _field(ui, "Ancho", hd["d"], lambda v: part("head", d=v))
-        if hd["type"] == "bore":
+        _field(ui, "Entre caras" if hd["type"] == "nut" else "Ancho", hd["d"], lambda v: part("head", d=v))
+        if hd["type"] != "sink":
             _field(ui, "Hondo", hd["h"], lambda v: part("head", h=v))
         else:
             _field(ui, "Ángulo", hd["angle"], lambda v: part("head", angle=v))
-        hint("Medidas orientativas: compruébalas con tu tornillo y cámbialas si hace falta." if hd.get("screw") else
+        if hd["type"] == "nut":
+            _field(ui, "Girada", hd.get("turn") or 0, lambda v: part("head", turn=v), unit="°")
+        hint(tr("Entre caras lleva {} mm de holgura, un punto de partida: pruébala en tu impresora.").format(H.num(H.GAP)) if hd["type"] == "nut" and hd.get("screw") else"Medidas orientativas: compruébalas con tu tornillo y cámbialas si hace falta." if hd.get("screw") else
              "No tengo la cabeza de este tornillo: mídela y escribe su ancho.")
     for x in H.hints(h):
         hint(x)

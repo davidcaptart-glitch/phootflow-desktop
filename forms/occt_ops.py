@@ -1159,11 +1159,40 @@ def helix(st: State, marks: list[dict]) -> tuple[Body, list]:
     return body, failed
 
 
+def _nut(s: dict, fr: Frame, c: dict) -> Body:
+    """El hueco de una tuerca: seis caras, con `d` entre caras y una punta hacia `turn` grados."""
+    h = s["head"]
+    r, ps = h["d"] / math.sqrt(3), []
+    for k in range(6):
+        a = math.radians(60 * k + h.get("turn", 0.0))
+        ps.append((c["p"][0] + r * math.cos(a), c["p"][1] + r * math.sin(a)))
+    poly = BRepBuilderAPI_MakePolygon()
+    for p in ps:
+        poly.Add(fr.pt(p))
+    poly.Close()
+    b = Body(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), fr.vec(-h["h"])).Shape())
+    o = _xyz(fr.pt(c["p"]))
+    for f, _ in b.faces():
+        pl = surface(f).Plane()
+        n = _xyz(pl.Axis().Direction())
+        if abs(sum(x * y for x, y in zip(n, fr.n))) > 0.5:
+            b.tag(f, [f"{s['id']}/seat/{c['id']}"])
+            continue
+        far = sum((x - y) * z for x, y, z in zip(_xyz(pl.Location()), o, n))                # hacia fuera, mire a donde mire su normal
+        out = [math.copysign(1.0, far) * v for v in n]
+        mids = [_xyz(fr.pt(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))) for p, q in zip(ps, ps[1:] + ps[:1])]
+        k = max(range(6), key=lambda k: sum((x - y) * z for x, y, z in zip(mids[k], o, out)))
+        b.tag(f, [f"{s['id']}/head{k + 1}/{c['id']}"])
+    return b
+
+
 def _headed(s: dict, fr: Frame, c: dict) -> Body:
     """Lo que quita la cabeza del tornillo: un cilindro o un cono desde la cara."""
     h = s["head"]
+    if h["type"] == "nut":
+        return _nut(s, fr, c)
     a = gp_Ax2(fr.pt(c["p"]), gp_Dir(*(-k for k in fr.n)), gp_Dir(*fr.x))
-    mk = BRepPrimAPI_MakeCylinder(a, h["d"] / 2, h["h"]) if h["type"] == "bore" else BRepPrimAPI_MakeCone(a, h["d"] / 2, s["diameter"] / 2, h["h"])
+    mk = BRepPrimAPI_MakeCylinder(a, h["d"] / 2, h["h"]) if h["type"] in ("bore", "bearing") else BRepPrimAPI_MakeCone(a, h["d"] / 2, s["diameter"] / 2, h["h"])
     b = Body(mk.Shape())
     for f, _ in b.faces():
         b.tag(f, [f"{s['id']}/{'seat' if surface(f).GetType() == ST.GeomAbs_Plane else 'head'}/{c['id']}"])

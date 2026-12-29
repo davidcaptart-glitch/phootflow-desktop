@@ -1527,6 +1527,10 @@ elige el tipo de archivo; allí llega terminada, sin los pasos:
 Son dos archivos, así que exporta dos veces. Forms vuelve a leer cada uno, comprueba que el volumen coincide y te dice qué roscas
 van dentro.
 
+## Si la vas a imprimir
+En la tarjeta del agujero, **Inserto** pone la medida para meter en caliente una rosca de latón, que aguanta más que la de plástico. En **Cabeza** están
+además **Hueco de tuerca** y **Alojamiento de rodamiento**: eliges la medida y no dibujas nada. La holgura es un punto de partida: haz antes una prueba.
+
 ## Consejo
 Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al taller qué rosca lleva cada agujero.
 """),
@@ -1643,6 +1647,10 @@ La pieza no cambia: mide lo mismo que antes, pero ahora sabe por qué.
 
 ## 4. Cambia una sola
 Vuelve a **PARÁMETROS** y escribe 120 en largo. La placa pasa a 120 × 60 y el agujero sigue en el centro. Ctrl+Z lo deshace.
+
+## 5. Ponle límites
+Al lado de largo, pulsa **Límites** y escribe 40 en **Desde** y 200 en **Hasta**. Sale un deslizador: tira de él y mira cómo cambia la placa. Una medida
+fuera de los límites no se acepta, así nadie rompe la pieza sin querer. Hasta dónde aguanta lo decides tú.
 
 ## Si algo no vale
 Con un nombre que no existe, lo dice y no cambia nada. Con una medida imposible, como un largo de 0, el árbol marca qué operación falla.

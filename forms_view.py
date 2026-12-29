@@ -1151,7 +1151,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         """Lo elegido en la tarjeta: para la operación `fid`, y con la herramienta en la mano, también para los siguientes."""
         from forms_panels import written
         if self.tool == "hole" or not fid:
-            self.hole = {"thread": h["thread"], "head": h["head"]}
+            self.hole = {k: h.get(k) for k in ("thread", "head", "insert")}
             self.opts["hole.d"], self.opts["hole.depth"] = written(h["diameter"]), written(h["depth"])
         if fid:
             self.change("Agujero", lambda p: D.get(p, fid).update(copy.deepcopy(h)), typed=True)

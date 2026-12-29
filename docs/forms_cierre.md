@@ -233,6 +233,21 @@ Es una propuesta por cajas: reparte por lo que cada pieza ocupa de largo y ancho
 raras. La separación (5 mm) y el borde (10 mm) son un punto de partida: los dice el taller. A VECTOR siguen yendo sin repartir.
 Código: `forms/nest.py`, `forms_nest_ui.py`. Pruebas: `tests/test_forms_nest.py` y `tests/test_forms_nest_view.py`.
 
+## Insertos, tornillería y rodamientos (29/12/2026, tanda 3)
+
+En la tarjeta del agujero: **Inserto** (M2 a M6, con el agujero, el largo y la pared mínima que da ruthex) y, en **Cabeza**, **Hueco de tuerca** (M3 a M10) y
+**Alojamiento de rodamiento** (623, 624, 625, 608, 688, 6000, 6001, 6200, 6201 y 6202). En un ensamblaje, **Añadir pieza › Tornillería…**: tornillo de cabeza
+cilíndrica (M3 a M10, con el largo que escribas), tuerca y rodamiento, ya hechos. Quedan entre tus piezas, con su nombre, y la misma medida no se repite.
+
+De dónde salen las medidas: tornillos ISO 4762, tuercas ISO 4032 y rodamientos, cada una de dos fuentes publicadas que coinciden; los insertos, de las tablas del
+fabricante publicadas en su distribuidor (el diámetro del agujero es el de su juego de brocas). Las direcciones, en `SOURCES` de `forms/hardware.py`. Las normas
+de pago no se han leído. Quedan fuera el rodamiento 626 (solo una fuente) y los insertos M2,5 y M8 (sin tabla completa).
+
+Es nuestro, no de una norma: los 0,2 mm de holgura de la tuerca y del rodamiento (punto de partida para imprimir) y el agujero de detrás del rodamiento (a media
+altura entre el eje y el canto). Las piezas van simplificadas: sin hélice, sin redondeos y sin bolas. No se colocan solas en su agujero: se unen con «Eje con eje»
+y «Cara con cara».
+Pruebas: `tests/test_forms_hardware.py` (volúmenes medidos en el sólido) y `tests/test_forms_hardware_view.py`.
+
 ## Cómo repetirlo
 
 ```

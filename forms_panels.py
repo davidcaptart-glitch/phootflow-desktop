@@ -1413,6 +1413,8 @@ class Ui(QObject):
             return tr("pasante")
         if t == "thread":
             return TD.note(f)
+        if t == "hole" and f.get("insert"):
+            return tr("inserto") + " " + f["insert"]
         if t == "hole" and f.get("thread"):
             return HO.label(f["thread"]) + (tr(" · modelada") if f["thread"].get("make") == "model" else "")
         if t == "fix":

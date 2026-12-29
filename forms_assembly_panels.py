@@ -141,10 +141,11 @@ class Adder(QFrame):
         lay.addWidget(label("Añadir pieza", "fmTitle", False))
         self.b_forms = button("Tus piezas de FORMS", self.open, name="faTab")
         self.b_file = button("Un archivo STEP o IGES…", self.file, name="faTab")
-        for b in (self.b_forms, self.b_file):
+        self.b_hard = button("Tornillería…", self.hardware, name="faTab")
+        for b in (self.b_forms, self.b_file, self.b_hard):
             b.setCheckable(True)
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text()) + 26)      # en negrita, elegida, ocupa más
-        lay.addLayout(line(self.b_forms, self.b_file, None))
+        lay.addLayout(line(self.b_forms, self.b_file, self.b_hard, None))
         self.head = label("", "fmBody")
         lay.addWidget(self.head)
         self.list = QListWidget()
@@ -157,11 +158,24 @@ class Adder(QFrame):
         self.list.itemDoubleClicked.connect(lambda _i: self.add())
         self.list.currentRowChanged.connect(self._row)
         lay.addWidget(self.list, 1)
+        import forms_hardware_ui as FHW
+        self.hard = FHW.Picker()
+        self.hard.hide()
+        lay.addWidget(self.hard, 1)
         self.foot = label("La pieza se enlaza: la original no cambia. Si más adelante la cambias, aquí te avisa.")
         lay.addWidget(self.foot)
         self.ok = button("Añadir", self.add, primary=True)
+        self.hard.changed = lambda: self._row(0)
         lay.addLayout(line(None, button("Cancelar", self.shut), self.ok))
         self.hide()
+
+    def hardware(self) -> None:
+        """Tornillos, tuercas y rodamientos, por medida."""
+        self.look = None
+        self.pics.want([])
+        self.head.setText("")
+        self._show(True)
+        self._row(0)
 
     def open(self) -> None:
         self.look = None
@@ -209,25 +223,38 @@ class Adder(QFrame):
         self.list.setCurrentRow(0 if texts else -1)
         self._row(self.list.currentRow())
 
-    def _show(self) -> None:
+    def _show(self, hard: bool = False) -> None:
+        self.hard.setVisible(hard)
+        self.list.setVisible(not hard)
         self._marks()
         self.head.setVisible(bool(self.head.text()))
         self.show()
         self.raise_()
         self.ui.place()
         self.ui.empty_show()
-        self.list.setFocus()
+        (self.hard.kind if hard else self.list).setFocus()
 
     def _marks(self) -> None:
-        put(self.b_forms, self.look is None)
+        put(self.b_forms, self.look is None and self.hard.isHidden())
+        put(self.b_hard, not self.hard.isHidden())
         put(self.b_file, self.look is not None)
 
     def _row(self, i: int) -> None:
+        if not self.hard.isHidden():
+            self.ok.setEnabled(self.hard.picked() is not None)
+            self.ok.setText(tr("Añadir"))
+            return
         self.ok.setEnabled(i >= 0)
         name = "" if i < 0 else self.look[1]["bodies"][i]["name"] or f"Cuerpo {i + 1}" if self.look else self.rows[i]["name"]
         self.ok.setText(tr("Añadir") + (f" «{name if len(name) < 24 else name[:23] + '…'}»" if name else ""))
 
     def add(self) -> None:
+        if not self.hard.isHidden():
+            got = self.hard.picked()
+            if got and not self.v.busy:
+                self.hide()
+                self.v.add_hardware(*got)
+            return
         i = self.list.currentRow()
         if i < 0 or self.v.busy:
             return
