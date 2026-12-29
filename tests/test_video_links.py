@@ -75,6 +75,22 @@ class Files(unittest.TestCase):
         self.assertIn(mine["id"], cat._private_ids())                                                          # apagado, ni el que ya estaba
         self.assertNotIn(".pfvideo", {**SO.DOC_EXT, **LK.DOC_EXT_ENV})
 
+    def test_exported_mp4_comes_from_its_project(self):
+        import export_visible as EV
+        from library import exports as LX
+        VS.turn(True)
+        out = V.video(os.path.join(self.d, "Viaje a la costa.mp4"), 25)
+        real = LX.record_export
+        with mock.patch.object(LX, "record_export", lambda *a, **k: real(*a, cfg_dir=self.cfg, **k)):         # nunca en la Library de verdad
+            EV.note_exports([out], derived_from=self.p, module="video")
+        self.assertTrue(LX.flush())
+        cat = C.Catalog(C.default_path(self.cfg))
+        self.addCleanup(cat.close)
+        a, b = cat.by_path(out), cat.by_path(self.p)
+        self.assertEqual(a["module"], "video")
+        r, = cat.relations(a["ref"], "derived_from", direction="out")
+        self.assertIn(b["ref"], r.values())
+
 
 class Guide(unittest.TestCase):
     def test_guide_only_with_video_and_only_what_exists(self):
@@ -157,6 +173,27 @@ class Doors(FrameCase):
             self.assertIsNone(B.document(["PhootFlow.exe", a]))
         finally:
             VS.turn(True)
+
+    def test_history_strip_and_export_noted(self):
+        import history_shell as HSH
+        from history import live as HL
+        import export_visible as EV
+        a = saved(self.v.cfg, "Con historial", [self.photo])
+        self.assertTrue(self.sh.open_in(None, a))
+        self.v.act("Formato", O.set_format, "1:1")
+        host = self.sh.history_host if hasattr(self.sh, "history_host") else None
+        self.assertTrue(host is None or host.env == "video")
+        self.assertIsNotNone(HSH.store())
+        tr = HL.tracker("video")
+        tr.flush()
+        fid, _ = tr.current()
+        self.assertEqual(HSH.store().action(HSH.store().active(fid)["cursor"])["label"], "Formato")
+        # al acabar de sacar el vídeo: el MP4 «sale de» su montaje
+        e = mock.Mock(state="done", path=os.path.join(self.dir, "fuera.mp4"))
+        self.v.job, self.v.poll, self.v.job_from = e, mock.Mock(), a
+        with mock.patch.object(EV, "note_exports") as note:
+            self.v._export_step()
+        note.assert_called_once_with([e.path], derived_from=a, module="video")
 
     def test_new_and_copy(self):
         import work_copy as WC

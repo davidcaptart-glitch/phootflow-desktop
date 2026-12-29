@@ -793,7 +793,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         return out
 
     # el historial de abajo (`video_actions.RecipeHistory`)
-    im_of, want_thumb = None, False
+    im_of, want_thumb, job_from = None, False, ""
     hist = property(lambda self: self.ed.history)
 
     def undo(self) -> None:
@@ -1167,6 +1167,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def export_to(self, path: str) -> None:
         self.player.stop()
+        self.save()
+        self.job_from = self.path                      # al acabar puede haber otro abierto
         self.job = X.Export(self.doc, path, self.cfg).start()
         self.copies.hold(True)
         self.poll = QTimer(self)
@@ -1185,7 +1187,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.copies.hold(False)
         if e.state == X.DONE:
             import export_visible as EV
-            EV.note_exports([e.path], module="video")
+            EV.note_exports([e.path], derived_from=self.job_from or None, module="video")
             self.say(f"✓  Guardado: {os.path.basename(e.path)}", "Abrir la carpeta", lambda: self._show(os.path.dirname(e.path)))
         elif e.state == X.FAILED:
             self.say("⚠  " + e.error)
