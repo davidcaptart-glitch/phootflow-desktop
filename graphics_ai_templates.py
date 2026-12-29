@@ -20,7 +20,17 @@ import functools
 import os
 import unicodedata
 
-import graphics_engine as G
+
+class _Engine:
+    """`graphics_engine` (y con él OpenCV) solo cuando hace falta: leer el registro de acciones pasa por aquí
+    (`actions.graphics._templates_list` pregunta por el interruptor) y no debe cargar el motor de imagen."""
+
+    def __getattr__(self, name):
+        import graphics_engine
+        return getattr(graphics_engine, name)
+
+
+G = _Engine()
 
 ON = os.environ.get("PHOOTFLOW_IA_PLANTILLAS", "") == "1"
 LIST_MAX = 10
