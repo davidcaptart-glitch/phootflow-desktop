@@ -30,9 +30,19 @@ from .engine import EngineError
 SECONDS = 400                                     # lo que se deja al motor como mucho; él para antes por su cuenta
 STALL = 8                                         # segundos sin acabar un intento: no va a acabar
 TRIES = 9
+LEAVE = 5                                         # operaciones que se dejan como forma antes de rendirse
+NOPE = "Lo reconocido no rehace la misma pieza: se queda como estaba"
 NEAR = 5e-3                                       # mm: es la misma arista
 WORDS = {"fillet": ("redondeo", "redondeos"), "chamfer": ("chaflán", "chaflanes"), "hole": ("agujero", "agujeros")}
 LEAD = "Es una propuesta de PhootFlow a partir de la forma, no la historia original del archivo."
+
+
+class Miss(ValueError):
+    """Esa operación no se puede poner en la receta: se deja como forma y se sigue con las demás."""
+
+    def __init__(self, key: str):
+        super().__init__(NOPE)
+        self.key = key
 
 
 def _dot(a, b) -> float:
@@ -105,9 +115,20 @@ def propose(engine, part: dict, fid: str, folder: str, skip=(), progress=None, c
     f = D.get(part, fid)
     src = os.path.join(folder, *f["file"].split("/"))
     tell = progress or (lambda *_: None)
-    got = _look(engine, {"path": src, "faces": f.get("faces"), "face_next": f.get("face_next", 1), "skip": list(skip)}, tell, cancel)
-    if not got["ops"]:
-        return {"part": None, "ops": [], "left": got["left"]}
+    drop: list[str] = []
+    avoid: list[str] = []                                      # lo que ya se sabe que el motor no acaba
+    for _ in range(LEAVE + 1):
+        got = _look(engine, {"path": src, "faces": f.get("faces"), "face_next": f.get("face_next", 1), "skip": [*skip, *drop]}, tell, cancel, avoid)
+        if not got["ops"]:
+            return {"part": None, "ops": [], "left": got["left"]}
+        try:
+            return _put(engine, part, fid, folder, got, skip, src, tell, cancel, common)
+        except Miss as e:
+            drop.append(e.key)
+    raise ValueError(NOPE)
+
+
+def _put(engine, part, fid, folder, got, skip, src, tell, cancel, common) -> dict:
     base = got["base"]
     file = f"{I.BODIES}/{base['sha256']}.brep"
     dst = os.path.join(folder, *file.split("/"))
@@ -119,8 +140,9 @@ def propose(engine, part: dict, fid: str, folder: str, skip=(), progress=None, c
         try:
             new, done = _build(engine, part, fid, folder, base, ops_, skip, src, tell, cancel, common)
             return {"part": new, "ops": done, "left": got["left"]}
-        except ValueError:
-            if k or few == got["ops"]:
+        except ValueError as e:
+            alone = isinstance(e, Miss) and sum(o["key"] == e.key for o in got["ops"]) == 1      # no era por haberlas juntado
+            if k or few == got["ops"] or alone:
                 raise
     raise AssertionError
 
@@ -150,9 +172,12 @@ def _build(engine, part, fid, folder, base, found_, skip, src, tell, cancel, com
         tell(0.8 + 0.18 * i / len(found_), "Escribir las operaciones")
         r = engine.call("rebuild", {"steps": D.plan(new, common=common, files=folder)["steps"], "topology": True}, SECONDS, None, cancel)
         if r["failed"]:
-            raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+            raise Miss(found_[i - 1]["key"]) if i else ValueError(NOPE)
         n = len(new["features"])
-        _write(new, op, r["topology"], fid)
+        try:
+            _write(new, op, r["topology"], fid)
+        except (ValueError, G.GestureError):
+            raise Miss(op["key"]) from None
         for x in new["features"][n:]:
             x["found"] = True
         last = new["features"][-1]
@@ -160,16 +185,17 @@ def _build(engine, part, fid, folder, base, found_, skip, src, tell, cancel, com
         done.append({"id": last["id"], "type": op["type"], "size": op["size"], "n": op["n"]})
     tell(0.98, "Comparar con la original")
     r = engine.call("compare", {"steps": D.plan(new, common=common, files=folder)["steps"], "body": fid, "path": src}, SECONDS, None, cancel)
+    if r["failed"]:                                            # la última no se había probado
+        raise Miss(found_[-1]["key"])
     if not r["same"]:
-        raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+        raise ValueError(NOPE)
     D.get(new, fid)["mark"] = _mark(new)
     return new, done
 
 
-def _look(engine, data: dict, tell, cancel) -> dict:
+def _look(engine, data: dict, tell, cancel, avoid: list[str]) -> dict:
     """Lo que se reconoce. Con algunas formas el motor entra en un bucle del que no sale, o se cae: si lleva `STALL` segundos con lo mismo, se
     vuelve a empezar sin eso (y a la segunda, sin nada de esa medida)."""
-    avoid: list[str] = []
     fd, log = tempfile.mkstemp(suffix=".txt")
     os.close(fd)
     slow = STALL + len(data.get("faces") or ()) / 40
@@ -216,8 +242,8 @@ def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
         got = []
         for mid, _long in op["edges"]:
             near = [e for e in tp["edges"] if math.dist(e["mid"], mid) < NEAR] or [e for e in tp["edges"] if _on(e, mid)]
-            if len(near) != 1:
-                raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+            if len(near) != 1 or (near[0].get("ref") or {}).get("twins"):      # hay otra igual: después no se sabría cuál era
+                raise ValueError(NOPE)
             if near[0] not in got:
                 got.append(near[0])
         (G.round_edges if op["type"] == "fillet" else G.bevel)(part, got, nice(op["size"]))
@@ -226,7 +252,7 @@ def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
     flat = [f for f in tp["faces"] if f.get("frame") and f.get("ref") and _dot(f["frame"]["n"], n) > 1 - 1e-4
             and abs(_dot([a - b for a, b in zip(f["frame"]["o"], at[0])], n)) < NEAR]
     if not flat:
-        raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+        raise ValueError(NOPE)
     face = max(flat, key=lambda f: f["area"])
     fr, sk = face["frame"], M.new_sketch()
     ps = [[tidy(_dot([a - b for a, b in zip(p, fr["o"])], fr[k])) for k in "xy"] for p in at]

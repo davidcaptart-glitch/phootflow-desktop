@@ -148,6 +148,22 @@ class Reconocer(unittest.TestCase):
             R.propose(self.e, part, fid, self.dir.name)
         self.assertEqual(part, was)
 
+    def test_la_que_no_se_puede_poner_se_queda_como_forma_y_las_demas_no(self):
+        part, fid = self.bring()
+        real = R._write
+
+        def write(p, op, *a):
+            if op["type"] == "chamfer":
+                raise ValueError("no")
+            real(p, op, *a)
+        R._write = write
+        self.addCleanup(lambda: setattr(R, "_write", real))
+        got = R.propose(self.e, part, fid, self.dir.name)
+        self.assertEqual({o["type"] for o in got["ops"]}, {"hole", "fillet"})
+        self.assertIn("1 chaflán", R.left(got))
+        self.assertAlmostEqual(self.session(got["part"]).shown["body"]["volume"], self.volume, delta=1e-3)
+        self.assertNotIn("skip", D.get(got["part"], fid))                    # no es algo que haya pedido nadie
+
     def test_un_intento_que_no_acaba_se_salta(self):
         calls = []
 
@@ -163,13 +179,13 @@ class Reconocer(unittest.TestCase):
                 return {"ops": []}
         was, R.STALL = R.STALL, 0.2
         self.addCleanup(lambda: setattr(R, "STALL", was))
-        self.assertEqual(R._look(Motor(), {}, lambda *_: None, None), {"ops": []})
+        self.assertEqual(R._look(Motor(), {}, lambda *_: None, None, []), {"ops": []})
         self.assertEqual(calls, [[], ["fillet 0.4 1"], ["fillet 0.4 1", "fillet 0.4"]])
         calls.clear()
         stop = threading.Event()
         stop.set()                                                           # cancelar es cancelar: no se vuelve a intentar
         with self.assertRaises(E.EngineError):
-            R._look(Motor(), {}, lambda *_: None, stop)
+            R._look(Motor(), {}, lambda *_: None, stop, [])
         self.assertEqual(len(calls), 1)
 
 

@@ -148,7 +148,7 @@ class Adder(QFrame):
         for b in (self.b_forms, self.b_file, self.b_hard):
             b.setCheckable(True)
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text()) + 26)      # en negrita, elegida, ocupa más
-        lay.addLayout(line(self.b_forms, self.b_file, self.b_hard, None))
+        lay.addLayout(flow(self.b_forms, self.b_file, self.b_hard))
         self.head = label("", "fmBody")
         lay.addWidget(self.head)
         self.list = QListWidget()

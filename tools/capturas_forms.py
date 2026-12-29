@@ -88,6 +88,9 @@ def run(s: Shots, w: FormsWalk) -> None:
             if not cut and (at.look_doc.get("section") or {}).get("on"):          # el corte se queda puesto: lo demás se enseña entero
                 at.cut.switch(False)
         s.screen(f, what, go, name in MAIN)
+    if only == "reconocer":
+        s.n = 101
+        recognize(s, docs["piece"])
     if only:
         return
     from forms import doc as D
@@ -131,6 +134,39 @@ def run(s: Shots, w: FormsWalk) -> None:
         v.import_file(path)
         st.wait(2500)
     s.window("Importar_cuerpos", "Un archivo con varios cuerpos: cuál se trae y cómo se une", bring)
+    recognize(s, docs["piece"])
+
+
+def recognize(s: Shots, doc) -> None:
+    """Una pieza de otro programa: la pregunta, y sus agujeros y redondeos ya como operaciones."""
+    st, v = s.st, s.v
+    from forms import recognize as RZ
+    st.put(copy.deepcopy(doc))
+    path = os.path.join(st.cfg, "Soporte de otro programa.step")
+    v._info = lambda _t: None
+    v.export(path)
+    st.wait(800)
+    v.new_doc()
+    st.wait(400)
+    ask, choose, asked = v._ask, v._choose_body, []
+    v._choose_body, v._ask = (lambda r: (0, "new", False)), (lambda t: asked.append(t))
+    v.import_file(path)
+    for _ in range(60):
+        if asked and not v.busy:
+            break
+        st.wait(250)
+    v._ask, v._choose_body = ask, choose
+    if not asked:
+        print("NO HA SALIDO Reconocer")
+        return
+    s.window("Reconocer_pregunta", "Al traer una pieza con detalles: si se ponen como operaciones", lambda: v._ask(asked[0]))
+    v.recognize()
+    for _ in range(120):
+        if RZ.found(v.part) and not v.busy:
+            break
+        st.wait(250)
+    v.select(next(f["id"] for f in v.part["features"] if f["type"] == "hole"))
+    s.screen("Reconocer", "Un agujero reconocido: su medida se cambia, o se deja como venía", None, True)
 
 
 if __name__ == "__main__":
