@@ -16,49 +16,50 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScroll
                                QVBoxLayout, QWidget)
 
 import brand_icons as BI
+import theme as T
 
 WIDTH = 76
 
-QSS = """
-QFrame#moduleRail { background: #05070F; border-right: 1px solid #141927; }
-QToolButton#railBtn { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
-    border: 0; border-radius: 10px; background: transparent; color: #8A90A2; font-size: 10.5px; font-weight: 600; }
-QToolButton#railBtn:hover { background: #121622; color: #D9DCE6; }
-QToolButton#railBtn:checked { background: #1A1F2D; color: #FFFFFF; }
-QToolButton#railBtn[locked="true"] { color: #5A6275; }
-QToolButton#railBtn[coming="true"] { color: #5A6275; padding-top: 12px;
-    min-height: 46px; max-height: 46px; }
-QToolButton#railBtn[coming="true"]:hover { background: #121622; color: #8A90A2; }
-QLabel#railSoon { font-size: 7px; font-weight: 700; padding: 0 2px; border-radius: 3px;
-    background: #1A1F2D; color: #8A90A2; border: 1px solid #2A3144; }
-QFrame#comingCard { background: #0D1018; border: 1px solid #2A3144; border-radius: 12px; }
-QLabel#comingTitle { color: #FFFFFF; font-size: 15px; font-weight: 700; }
-QLabel#comingTag { color: #8A90A2; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
-QLabel#comingText { color: #C3C7D3; font-size: 12px; }
-QLabel#comingMuted { color: #8A90A2; font-size: 11px; }
-QToolButton#railAcademy, QToolButton#railLibrary { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
-    border: 1px solid #2A3144; border-radius: 10px; background: #0D1018; color: #D9DCE6; font-size: 10.5px;
-    font-weight: 600; }
-QToolButton#railAcademy:hover, QToolButton#railLibrary:hover { border-color: #3A4258; color: #FFFFFF; }
-QToolButton#railLibrary[active="true"] { background: #1A1F2D; border-color: #34405A; color: #FFFFFF; }
-QToolButton#railSettings { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
-    border: 1px solid #2A3144; border-radius: 10px; background: #0D1018; color: #D9DCE6; font-size: 10.5px;
-    font-weight: 600; }
-QToolButton#railSettings:hover { border-color: #3A4258; color: #FFFFFF; }
-QToolButton#railSettings[active="true"] { background: #1A1F2D; border: 1px solid #F50D8A; color: #FFFFFF; }
-QToolButton#railExport { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
+QSS = f"""
+QFrame#moduleRail {{ background: {T.BORDER}; border-right: 1px solid #141927; }}
+QToolButton#railBtn {{ min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
+    border: 0; border-radius: 10px; background: transparent; color: {T.MUTED}; font-size: 10.5px; font-weight: 600; }}
+QToolButton#railBtn:hover {{ background: {T.SURFACE_2}; color: {T.TEXT}; }}
+QToolButton#railBtn:checked {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
+QToolButton#railBtn[locked="true"] {{ color: #5A6275; }}
+QToolButton#railBtn[coming="true"] {{ color: #5A6275; padding-top: 12px;
+    min-height: 46px; max-height: 46px; }}
+QToolButton#railBtn[coming="true"]:hover {{ background: {T.SURFACE_2}; color: {T.MUTED}; }}
+QLabel#railSoon {{ font-size: 7px; font-weight: 700; padding: 0 2px; border-radius: 3px;
+    background: {T.SURFACE_3}; color: {T.MUTED}; border: 1px solid {T.EDGE}; }}
+QFrame#comingCard {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QLabel#comingTitle {{ color: #FFFFFF; font-size: 15px; font-weight: 700; }}
+QLabel#comingTag {{ color: {T.MUTED}; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }}
+QLabel#comingText {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
+QLabel#comingMuted {{ color: {T.MUTED}; font-size: 11px; }}
+QToolButton#railAcademy, QToolButton#railLibrary {{ min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
+    border: 1px solid {T.EDGE}; border-radius: 10px; background: {T.SURFACE}; color: {T.TEXT}; font-size: 10.5px;
+    font-weight: 600; }}
+QToolButton#railAcademy:hover, QToolButton#railLibrary:hover {{ border-color: {T.EDGE_HOVER}; color: #FFFFFF; }}
+QToolButton#railLibrary[active="true"] {{ background: {T.SURFACE_3}; border-color: #34405A; color: #FFFFFF; }}
+QToolButton#railSettings {{ min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
+    border: 1px solid {T.EDGE}; border-radius: 10px; background: {T.SURFACE}; color: {T.TEXT}; font-size: 10.5px;
+    font-weight: 600; }}
+QToolButton#railSettings:hover {{ border-color: {T.EDGE_HOVER}; color: #FFFFFF; }}
+QToolButton#railSettings[active="true"] {{ background: {T.SURFACE_3}; border: 1px solid {T.ACCENT}; color: #FFFFFF; }}
+QToolButton#railExport {{ min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 0; border-radius: 10px; color: #FFFFFF; font-size: 10.5px; font-weight: 600;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F50D8A, stop:1 #7B2FF7); }
-QToolButton#railExport:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF2C9C, stop:1 #8E49FF); }
-QToolButton#railExport:disabled { background: #1A1F2D; color: #5A6275; }
-QFrame#railLine { background: #1F2534; max-height: 1px; min-height: 1px; }
-QScrollArea#railScroll, QWidget#railMods { background: transparent; border: 0; }
-QToolButton#railMore { border: 0; padding: 0; color: #D9DCE6; font-size: 13px; font-weight: 600; }
-QToolButton#railMore:hover { color: #FFFFFF; }
-QToolButton#railMore[edge="top"] { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #05070F,
-    stop:0.8 #05070F, stop:1 rgba(5,7,15,0)); }
-QToolButton#railMore[edge="bottom"] { background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 #05070F,
-    stop:0.8 #05070F, stop:1 rgba(5,7,15,0)); }
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+QToolButton#railExport:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF2C9C, stop:1 #8E49FF); }}
+QToolButton#railExport:disabled {{ background: {T.SURFACE_3}; color: #5A6275; }}
+QFrame#railLine {{ background: {T.LINE}; max-height: 1px; min-height: 1px; }}
+QScrollArea#railScroll, QWidget#railMods {{ background: transparent; border: 0; }}
+QToolButton#railMore {{ border: 0; padding: 0; color: {T.TEXT}; font-size: 13px; font-weight: 600; }}
+QToolButton#railMore:hover {{ color: #FFFFFF; }}
+QToolButton#railMore[edge="top"] {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {T.BORDER},
+    stop:0.8 {T.BORDER}, stop:1 rgba(5,7,15,0)); }}
+QToolButton#railMore[edge="bottom"] {{ background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 {T.BORDER},
+    stop:0.8 {T.BORDER}, stop:1 rgba(5,7,15,0)); }}
 """
 
 MORE_H = 18        # alto de la franja «hay más»
@@ -92,7 +93,7 @@ class ModuleScroll(QScrollArea):
             b = QToolButton(self)
             b.setObjectName("railMore")
             b.setProperty("edge", edge)
-            b.setIcon(I.icon(ico, 16, "#D9DCE6"))
+            b.setIcon(I.icon(ico, 16, T.TEXT))
             b.setIconSize(QSize(16, 16))
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)

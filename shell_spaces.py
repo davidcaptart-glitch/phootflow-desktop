@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
                                QToolButton, QVBoxLayout, QWidget)
 
 import brand_icons as BI
+import theme as T
 
 PHOTO_ENVS = {"events", "studio", "edits"}
 GROUPS = ("Fotografía", "Diseño y producción")
@@ -27,27 +28,27 @@ COLORS = {"tattoo": "#E0405A", "dtf": "#FF7A59", "brand": "#9B6BFF", "signage": 
           "nightlife": "#B04CFF", "sports": "#12A36B", "food": "#F5A524", "jewelry": "#8FEFFF", "illustration": "#62B4FF"}
 _SPARE = ("#E0405A", "#FF7A59", "#9B6BFF", "#2EC4D6", "#E8B04A", "#4C8DF6", "#4CC38A", "#F50D8A", "#B04CFF")
 
-QSS = """
-QWidget#spacesScreen { background: #07090F; }
-QLabel#spTitle { color: #FFFFFF; font-size: 24px; font-weight: 700; }
-QLabel#spSub { color: #AEB3C2; font-size: 13px; }
-QLabel#spGroup { color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }
-QLineEdit#spSearch { height: 40px; border-radius: 10px; border: 1px solid #2A3144; background: #121622;
-    color: #FFFFFF; padding: 0 12px; font-size: 13px; }
-QFrame#spCard { background: #0D1018; border: 1px solid #1F2534; border-radius: 14px; }
-QFrame#spCard:hover { border-color: #3A4258; }
-QFrame#spCard[current="true"] { border: 1px solid #F50D8A; }
-QLabel#spName { color: #FFFFFF; font-size: 14px; font-weight: 700; }
-QLabel#spName[dim="true"] { color: #8A90A2; }
-QLabel#spUses { color: #8A90A2; font-size: 11.5px; }
-QLabel#spState { font-size: 11.5px; color: #4CC38A; }
-QLabel#spState[st="lock"] { color: #8A90A2; }
-QLabel#spState[st="soon"] { color: #5A6278; }
-QToolButton#spPin { border: 0; background: transparent; color: #5A6278; font-size: 11.5px; }
-QToolButton#spPin:hover { color: #FFFFFF; }
-QToolButton#spPin:checked { color: #F50D8A; }
-QPushButton#spOpen { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; color: #FFFFFF; font-weight: 600;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F50D8A, stop:1 #7B2FF7); }
+QSS = f"""
+QWidget#spacesScreen {{ background: {T.CHROME}; }}
+QLabel#spTitle {{ color: #FFFFFF; font-size: 24px; font-weight: 700; }}
+QLabel#spSub {{ color: {T.ICON}; font-size: 13px; }}
+QLabel#spGroup {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QLineEdit#spSearch {{ height: 40px; border-radius: 10px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2};
+    color: #FFFFFF; padding: 0 12px; font-size: 13px; }}
+QFrame#spCard {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 14px; }}
+QFrame#spCard:hover {{ border-color: {T.EDGE_HOVER}; }}
+QFrame#spCard[current="true"] {{ border: 1px solid {T.ACCENT}; }}
+QLabel#spName {{ color: #FFFFFF; font-size: 14px; font-weight: 700; }}
+QLabel#spName[dim="true"] {{ color: {T.MUTED}; }}
+QLabel#spUses {{ color: {T.MUTED}; font-size: 11.5px; }}
+QLabel#spState {{ font-size: 11.5px; color: {T.OK}; }}
+QLabel#spState[st="lock"] {{ color: {T.MUTED}; }}
+QLabel#spState[st="soon"] {{ color: #5A6278; }}
+QToolButton#spPin {{ border: 0; background: transparent; color: #5A6278; font-size: 11.5px; }}
+QToolButton#spPin:hover {{ color: #FFFFFF; }}
+QToolButton#spPin:checked {{ color: {T.ACCENT}; }}
+QPushButton#spOpen {{ height: 30px; padding: 0 12px; border: 0; border-radius: 8px; color: #FFFFFF; font-weight: 600;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
 """
 
 

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDoubleSpi
                                QLineEdit, QMenuBar, QPushButton, QSpinBox, QToolButton, QWidget)
 
 import brand_icons as BI
+import theme as T
 
 MODES = (("mouse", "Ratón", "Ratón y teclado: controles compactos"),
          ("pen", "Lápiz", "Tableta o pantalla con lápiz: controles más grandes y herramientas a mano"),
@@ -28,28 +29,28 @@ NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "
          "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms",
          "sculpt": "Sculpt", "video": "Video"}
 
-QSS = """
-QFrame#menuStrip { background: #05070F; border-bottom: 1px solid #141927; }
-QFrame#menuStrip QMenuBar { background: transparent; color: #C3C7D3; font-size: 12.5px; }
-QFrame#menuStrip QMenuBar::item { padding: 5px 9px; background: transparent; border-radius: 5px; }
-QFrame#menuStrip QMenuBar::item:selected { background: #1A1F2D; color: #FFFFFF; }
-QFrame#inputSeg { border: 1px solid #1F2534; border-radius: 7px; }
-QPushButton#segBtn { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent;
-    color: #8A90A2; font-size: 11.5px; }
-QPushButton#segBtn:checked { background: #1A1F2D; color: #FFFFFF; }
-QPushButton#segAuto { width: 18px; min-width: 18px; height: 24px; padding: 0; border: 0; border-radius: 5px;
-    background: transparent; color: #5A6278; font-size: 9.5px; font-weight: 700; }
-QPushButton#segAuto:checked { color: #FF6BB0; }
-QFrame#sessionTabs { background: #0D1018; border-bottom: 1px solid #1F2534; }
-QToolButton#sessionName { border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
-    padding: 0 4px 0 0; }
-QLabel#viewLbl { color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; margin: 0 4px 0 10px; }
-QFrame#docTab { border-radius: 8px; background: transparent; }
-QFrame#docTab[active="true"] { background: #1A1F2D; border: 1px solid #2A3144; }
-QFrame#docTab QLabel#docName { color: #8A90A2; font-size: 12.5px; }
-QFrame#docTab[active="true"] QLabel#docName { color: #FFFFFF; font-weight: 600; }
-QToolButton#docClose { border: 0; background: transparent; color: #555B6E; font-size: 13px; padding: 0 2px; }
-QToolButton#docClose:hover { color: #FFFFFF; }
+QSS = f"""
+QFrame#menuStrip {{ background: {T.BORDER}; border-bottom: 1px solid #141927; }}
+QFrame#menuStrip QMenuBar {{ background: transparent; color: {T.TEXT_SOFT}; font-size: 12.5px; }}
+QFrame#menuStrip QMenuBar::item {{ padding: 5px 9px; background: transparent; border-radius: 5px; }}
+QFrame#menuStrip QMenuBar::item:selected {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
+QFrame#inputSeg {{ border: 1px solid {T.LINE}; border-radius: 7px; }}
+QPushButton#segBtn {{ height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent;
+    color: {T.MUTED}; font-size: 11.5px; }}
+QPushButton#segBtn:checked {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
+QPushButton#segAuto {{ width: 18px; min-width: 18px; height: 24px; padding: 0; border: 0; border-radius: 5px;
+    background: transparent; color: #5A6278; font-size: 9.5px; font-weight: 700; }}
+QPushButton#segAuto:checked {{ color: #FF6BB0; }}
+QFrame#sessionTabs {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
+QToolButton#sessionName {{ border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
+    padding: 0 4px 0 0; }}
+QLabel#viewLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; margin: 0 4px 0 10px; }}
+QFrame#docTab {{ border-radius: 8px; background: transparent; }}
+QFrame#docTab[active="true"] {{ background: {T.SURFACE_3}; border: 1px solid {T.EDGE}; }}
+QFrame#docTab QLabel#docName {{ color: {T.MUTED}; font-size: 12.5px; }}
+QFrame#docTab[active="true"] QLabel#docName {{ color: #FFFFFF; font-weight: 600; }}
+QToolButton#docClose {{ border: 0; background: transparent; color: {T.FAINT}; font-size: 13px; padding: 0 2px; }}
+QToolButton#docClose:hover {{ color: #FFFFFF; }}
 """
 
 
@@ -193,7 +194,7 @@ class _Chip(QToolButton):
         self.clicked.connect(lambda: owner.activated.emit(key))
 
     def set_current(self, on: bool) -> None:
-        c = BI.ACCENT.get(self.key, "#8A90A2")
+        c = BI.ACCENT.get(self.key, T.MUTED)
         self.setStyleSheet(
             f"QToolButton#journeyChip {{ height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11px; "
             f"border: 1px solid {c}; color: {'#05070F' if on else c}; background: {c if on else 'transparent'}; "
@@ -301,7 +302,7 @@ class SessionTabs(QFrame):
         self.follow.setToolTip("Lo que se suele hacer después con esta sesión")
         self.follow.setCursor(Qt.PointingHandCursor)
         self.follow.setPopupMode(QToolButton.InstantPopup)
-        self.follow.setStyleSheet("QToolButton#followBtn { border: 0; background: transparent; color: #8A90A2; "
+        self.follow.setStyleSheet(f"QToolButton#followBtn {{ border: 0; background: transparent; color: {T.MUTED}; "
                                   "font-size: 11px; padding: 0 4px; } QToolButton#followBtn:hover { color: #FF6BB0; }"
                                   " QToolButton#followBtn::menu-indicator { image: none; }")
         self.follow.hide()
@@ -414,7 +415,7 @@ class SessionTabs(QFrame):
         c = _Chip(key, self)
         if self.chips:   # «›» entre los pasos del recorrido, como en la maqueta
             sep = QLabel("›")
-            sep.setStyleSheet("color: #555B6E; font-size: 12px;")
+            sep.setStyleSheet(f"color: {T.FAINT}; font-size: 12px;")
             self._chips_box.addWidget(sep)
             c.sep = sep
         self._chips_box.addWidget(c)
