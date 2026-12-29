@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLa
                                QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
+import theme as T
 
 ACCENT = "#FF7A59"
 GROUPS = (("garment", "Prenda"), ("pattern", "Patrón"), ("fabric", "Tela"), ("print", "Estampado"),
@@ -38,51 +39,51 @@ SESSION_FILES = 8
 SHORT = {"front": "Pecho", "back": "Espalda"}
 
 QSS = f"""
-QFrame#faCtx {{ background: #0D1018; border-bottom: 1px solid #1F2534; }}
+QFrame#faCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QFrame#faCtx QPushButton, QFrame#faCtx QToolButton {{ height: 30px; min-height: 30px; padding: 0 12px;
-    border-radius: 7px; border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12.5px; }}
-QFrame#faCtx QPushButton:hover, QFrame#faCtx QToolButton:hover {{ color: #FFFFFF; border-color: #3A4258; }}
+    border-radius: 7px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12.5px; }}
+QFrame#faCtx QPushButton:hover, QFrame#faCtx QToolButton:hover {{ color: #FFFFFF; border-color: {T.EDGE_HOVER}; }}
 QFrame#faCtx QToolButton::menu-indicator {{ image: none; }}
-QFrame#faCtx QComboBox {{ height: 30px; min-height: 30px; border-radius: 7px; border: 1px solid #2A3144;
-    background: #121622; color: #F5F6FA; padding: 0 10px; font-size: 12.5px; }}
+QFrame#faCtx QComboBox {{ height: 30px; min-height: 30px; border-radius: 7px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; padding: 0 10px; font-size: 12.5px; }}
 QFrame#faGroups {{ background: transparent; border: 0; }}
 QFrame#faCtx QFrame#faGroups QPushButton {{ height: 32px; min-height: 32px; padding: 0 15px; border: 0;
-    border-radius: 7px; background: transparent; color: #AEB3C2; font-size: 13px; font-weight: 600; }}
+    border-radius: 7px; background: transparent; color: {T.ICON}; font-size: 13px; font-weight: 600; }}
 QFrame#faCtx QFrame#faGroups QPushButton:checked {{ background: {ACCENT}; color: #05070F; }}
 QToolButton#faDot, QFrame#faCtx QToolButton#faDot {{ width: 22px; height: 22px; min-height: 22px; padding: 0;
     border-radius: 11px; }}
-QLabel#faLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
-QFrame#faSide {{ background: #0B0E15; border-right: 1px solid #1F2534; }}
-QFrame#faPat {{ background: #0B0E15; border-left: 1px solid #1F2534; }}
+QLabel#faLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
+QFrame#faSide {{ background: #0B0E15; border-right: 1px solid {T.LINE}; }}
+QFrame#faPat {{ background: #0B0E15; border-left: 1px solid {T.LINE}; }}
 QLabel#faTitle {{ color: #FFFFFF; font-size: 14px; font-weight: 700; }}
-QLabel#faNote {{ color: #8A90A2; font-size: 11.5px; }}
+QLabel#faNote {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#faPiece {{ color: {ACCENT}; font-weight: 700; }}
-QLabel#faArt {{ color: #D9DCE6; }}
-QPushButton#faSmall {{ height: 26px; min-height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid #2A3144;
-    background: transparent; color: #AEB3C2; font-size: 11.5px; }}
-QPushButton#faSmall:checked {{ border-color: {ACCENT}; background: #1A1F2D; color: #FFFFFF; }}
-QPushButton#faFile {{ text-align: left; padding: 8px; border-radius: 11px; border: 1px solid #2A3144;
-    background: #121622; color: #F5F6FA; }}
-QPushButton#faFile:hover {{ border-color: {ACCENT}; background: #1A1F2D; }}
-QPushButton#faAdd {{ height: 34px; min-height: 34px; border-radius: 8px; border: 1px solid #2A3144;
-    background: #121622; color: #D9DCE6; font-size: 12px; }}
-QToolButton#faAdd {{ border-radius: 9px; border: 1px solid #2A3144; background: #121622; color: #D9DCE6;
+QLabel#faArt {{ color: {T.TEXT}; }}
+QPushButton#faSmall {{ height: 26px; min-height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid {T.EDGE};
+    background: transparent; color: {T.ICON}; font-size: 11.5px; }}
+QPushButton#faSmall:checked {{ border-color: {ACCENT}; background: {T.SURFACE_3}; color: #FFFFFF; }}
+QPushButton#faFile {{ text-align: left; padding: 8px; border-radius: 11px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; }}
+QPushButton#faFile:hover {{ border-color: {ACCENT}; background: {T.SURFACE_3}; }}
+QPushButton#faAdd {{ height: 34px; min-height: 34px; border-radius: 8px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12px; }}
+QToolButton#faAdd {{ border-radius: 9px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT};
     font-size: 11px; padding: 4px 0; }}
 QPushButton#faAdd:hover, QToolButton#faAdd:hover {{ border-color: {ACCENT}; color: #FFFFFF; }}
-QFrame#faBottom {{ background: #0D1018; border-top: 1px solid #1F2534; }}
+QFrame#faBottom {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
 QFrame#faBottom QPushButton {{ height: 34px; min-height: 34px; padding: 0 13px; border-radius: 17px;
-    border: 1px solid #2A3144; background: #121622; color: #AEB3C2; font-size: 12px; }}
+    border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.ICON}; font-size: 12px; }}
 QFrame#faBottom QPushButton:checked {{ border-color: {ACCENT}; background: rgba(255,122,89,40); color: #FFFFFF; }}
-QFrame#faFloat {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 12px; }}
-QFrame#faFloat QToolButton, QFrame#faFloat QPushButton {{ border: 0; background: transparent; color: #D9DCE6;
+QFrame#faFloat {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#faFloat QToolButton, QFrame#faFloat QPushButton {{ border: 0; background: transparent; color: {T.TEXT};
     border-radius: 8px; min-width: 34px; min-height: 34px; font-size: 15px; }}
-QFrame#faFloat QToolButton:hover, QFrame#faFloat QPushButton:hover {{ background: #1A1F2D; }}
-QFrame#faFloat QToolButton:checked {{ background: #1A1F2D; border: 1px solid {ACCENT}; }}
-QFrame#faFloat QPushButton#faFit {{ background: #1A1F2D; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
+QFrame#faFloat QToolButton:hover, QFrame#faFloat QPushButton:hover {{ background: {T.SURFACE_3}; }}
+QFrame#faFloat QToolButton:checked {{ background: {T.SURFACE_3}; border: 1px solid {ACCENT}; }}
+QFrame#faFloat QPushButton#faFit {{ background: {T.SURFACE_3}; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
     padding: 0 12px; }}
-QLabel#faBanner {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 16px; color: #D9DCE6;
+QLabel#faBanner {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 16px; color: {T.TEXT};
     padding: 6px 14px; font-size: 12.5px; }}
-QLabel#faHint {{ color: #8A90A2; font-size: 11.5px; background: transparent; }}
+QLabel#faHint {{ color: {T.MUTED}; font-size: 11.5px; background: transparent; }}
 QPushButton#faSpot {{ min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px; padding: 0;
     border-radius: 11px; border: 0; background: #FFFFFF; color: #05070F; font-size: 11px; font-weight: 700; }}
 QPushButton#faSpot[on="true"] {{ background: {ACCENT}; }}
@@ -585,7 +586,7 @@ def fill_files(v) -> None:
         col = QVBoxLayout()
         col.setSpacing(2)
         nm = _label(f["name"], "faArt")
-        nm.setStyleSheet("font-weight: 600; color: #F5F6FA;")
+        nm.setStyleSheet(f"font-weight: 600; color: {T.TEXT_STRONG};")
         col.addWidget(nm)
         chip = QLabel(f["mod"].capitalize() if f["mod"] != "studio" else "Studio")
         chip.setStyleSheet(f"font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #05070F; "
@@ -685,7 +686,7 @@ def _center(v) -> QWidget:
     nl.addWidget(b)
     sep = QFrame()
     sep.setFixedSize(1, 22)
-    sep.setStyleSheet("background: #2A3144;")
+    sep.setStyleSheet(f"background: {T.EDGE};")
     nl.addWidget(sep)
     b = _btn("−", tip="Alejar")
     b.clicked.connect(lambda: zoom(v, 1 / 1.2))
