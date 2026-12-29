@@ -115,6 +115,7 @@ class Psd:
         self.big = psd.version == 2
         self.dpi = _dpi(psd)
         self.icc = _icc(psd)
+        self.own = not _is_srgb(self.icc)         # con sRGB no se convierte: el ida y vuelta mueve los 0 y los 255
         self.nodes: list[Node] = []
 
     def merged(self) -> np.ndarray | None:
@@ -122,7 +123,7 @@ class Psd:
         try:
             if not self.psd.has_preview():
                 return None
-            im = self.psd.topil()
+            im = self.psd.topil(apply_icc=self.own)
         except Exception:
             return None
         if im is None:
@@ -135,7 +136,7 @@ class Psd:
 
     # -------------------------------------------------------------- píxeles de una capa
     def _own(self, layer):
-        im = layer.topil()
+        im = layer.topil(apply_icc=self.own)
         if im is None:
             return None
         alpha = None
@@ -175,7 +176,8 @@ class Psd:
                 if not was:
                     layer.visible = True
                 layer.low_level.opacity = 255            # la suya se pone fuera
-                im = layer.composite(viewport=box, layer_filter=keep, force=node.kind == "fill")
+                im = layer.composite(viewport=box, layer_filter=keep, force=node.kind == "fill",
+                                     apply_icc=self.own)
         except Exception:                        # le falta una pieza (trazo de vector…) o no sabe con ella
             return None
         finally:
@@ -350,6 +352,16 @@ def _icc(psd) -> bytes | None:
         return bytes(d) if d else None
     except Exception:
         return None
+
+
+def _is_srgb(icc: bytes | None) -> bool:
+    if not icc:
+        return True
+    try:
+        from PIL import ImageCms
+        return "srgb iec61966" in ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(icc))).lower()
+    except Exception:
+        return False
 
 
 def _to_rgba(im, alpha, icc: bytes | None) -> np.ndarray:
@@ -579,6 +591,16 @@ def _adjust(l, k: str, doc: Psd):
         if c is None:
             return "", {}, ""
         return "photo_filter", {"color": c, "density": float(l.density), "preserve": bool(l.luminosity)}, ""
+    if k == "channelmixer":
+        rows = [[float(r[i]) for i in (0, 1, 2, 4)] for r in l.coefficients or []]
+        mono = bool(l.monochrome)
+        if doc.mode != "RGB" or len(rows) < (1 if mono else 3):
+            return "", {}, ""
+        return "channel_mixer", dict(mono=True, gray=rows[0]) if mono else dict(mono=False, r=rows[0], g=rows[1], b=rows[2]), ""
+    if k == "selectivecolor":
+        if doc.mode != "RGB" or l.corrections is None:
+            return "", {}, ""
+        return "selective_color", {"absolute": l.method == 1, "colors": {c: [float(x) for x in v] for c, v in l.corrections.items()}}, ""
     if k == "posterize":
         return "posterize", {"levels": int(l.posterize)}, ""
     if k == "threshold":

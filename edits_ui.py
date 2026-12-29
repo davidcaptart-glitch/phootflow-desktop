@@ -474,7 +474,7 @@ def selection_outline(alpha: np.ndarray, box, max_px: int = 900) -> list:
 # ------------------------------------------------------------------ panel de ajustes (botones) y páginas
 
 ADJ_ICONS = {"brightness": "☀", "levels": "▥", "curves": "∿", "exposure": "±", "vibrance": "▽",
-             "hue_sat": "◑", "color_balance": "⚖", "black_white": "◧", "photo_filter": "◎", "invert": "◩",
+             "hue_sat": "◑", "color_balance": "⚖", "black_white": "◧", "photo_filter": "◎", "channel_mixer": "☷", "selective_color": "◔", "invert": "◩",
              "posterize": "▦", "threshold": "▬", "clarity": "◇", "dehaze": "≋", "grain": "⁘", "relight": "✺",
              "look": "✧", "solid": "■", "sharpen": "◬", "vignette": "◌", "hair": "≀"}
 
@@ -754,6 +754,59 @@ class AdjustPanel(QWidget):
         cb.setChecked(bool(self.p.get("preserve", True)))
         cb.toggled.connect(lambda on: (self.p.update(preserve=bool(on)), self._emit(True)))
         self.bl.addWidget(cb)
+
+    def _pick_row(self, label, options, now, on_change):
+        """«Etiqueta: [desplegable]» para elegir qué se ajusta con los reguladores de debajo."""
+        cb = QComboBox()
+        cb.setAccessibleName(label)
+        for k, name in options:
+            cb.addItem(name, k)
+        cb.setCurrentIndex([k for k, _ in options].index(now))
+        cb.currentIndexChanged.connect(lambda i: on_change(cb.itemData(i)))
+        row = QHBoxLayout()
+        lab = QLabel(label + ":")
+        lab.setObjectName("meta")
+        row.addWidget(lab)
+        row.addWidget(cb, 1)
+        self.bl.addLayout(row)
+        return cb
+
+    def _ui_channel_mixer(self):
+        def row():
+            return self.p["gray" if self.p.get("mono") else self.p.get("channel", "r")]
+
+        def show():
+            out.setEnabled(not self.p.get("mono"))
+            for s, v in zip(sliders, row()):
+                s.set_value(v)
+
+        out = self._pick_row("Canal de salida", (("r", "Rojo"), ("g", "Verde"), ("b", "Azul")), self.p.get("channel", "r"),
+                             lambda k: (self.p.update(channel=k), show()))
+        sliders = [self._slider(name, -200, 200, 1, 0, lambda v, i=i: row().__setitem__(i, float(v)))
+                   for i, name in enumerate(("Rojo", "Verde", "Azul", "Constante"))]
+        cb = QCheckBox("Monocromo")
+        cb.setChecked(bool(self.p.get("mono")))
+        cb.toggled.connect(lambda on: (self.p.update(mono=bool(on)), show(), self._emit(True)))
+        self.bl.addWidget(cb)
+        show()
+
+    def _ui_selective_color(self):
+        def show():
+            for s, v in zip(sliders, self.p["colors"][self.p.get("color", "reds")]):
+                s.set_value(v)
+
+        names = ("Rojos", "Amarillos", "Verdes", "Cianes", "Azules", "Magentas", "Blancos", "Neutros", "Negros")
+        self._pick_row("Colores", tuple(zip(A.SELECTIVE, names)), self.p.get("color", "reds"),
+                       lambda k: (self.p.update(color=k), show()))
+        sliders = [self._slider(name, -100, 100, 1, 0,
+                                lambda v, i=i: self.p["colors"][self.p.get("color", "reds")].__setitem__(i, float(v)))
+                   for i, name in enumerate(("Cian", "Magenta", "Amarillo", "Negro"))]
+        cb = QCheckBox("Absoluta")
+        cb.setToolTip("Suma o quita la tinta entera; sin marcar, en proporción a la que ya hay")
+        cb.setChecked(bool(self.p.get("absolute")))
+        cb.toggled.connect(lambda on: (self.p.update(absolute=bool(on)), self._emit(True)))
+        self.bl.addWidget(cb)
+        show()
 
     def _ui_invert(self):
         lab = QLabel("Invierte los colores. Con una máscara, solo dentro de ella.")

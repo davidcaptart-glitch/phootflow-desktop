@@ -1,6 +1,7 @@
 """Abrir PSD y PSB en EDITS (D-431), con archivos sintéticos. La referencia es la imagen acoplada de psd-tools."""
 import json
 import os
+import struct
 import tempfile
 import unittest
 from unittest import mock
@@ -111,6 +112,21 @@ class Open(Base):
                 d = 0                                            # psd-tools no pinta la referencia sin scipy
             self.assertEqual((self.L[name]["kind"], self.L[name]["adj"]), ("adjust", want))
             self.assertLess(d, tol, name)
+
+    def test_channel_mixer_and_selective_color(self):
+        p = F.new()
+        F.layer(p, F.scene(), "Fondo")
+        F.adjust(p, Tag.CHANNEL_MIXER, PA.ChannelMixer(version=1, monochrome=0, data=[90, 10, 0, 0, 5], unknown=struct.pack(
+            ">15h", 0, 80, 20, 0, 0, 0, 0, 100, 0, -5, 0, 0, 0, 0, 0)), "Mezclador 1")
+        F.adjust(p, Tag.SELECTIVE_COLOR, PA.SelectiveColor(version=1, method=1, data=[[0] * 4, [10, 20, 30, 40]] + [[0] * 4] * 8),
+                 "Corrección 1")
+        self.load(p)
+        m, c = self.L["Mezclador 1"], self.L["Corrección 1"]
+        self.assertEqual((m["adj"], m["p"]["mono"], m["p"]["r"], m["p"]["g"], m["p"]["b"]),
+                         ("channel_mixer", False, [90, 10, 0, 5], [0, 80, 20, 0], [0, 0, 100, -5]))
+        self.assertEqual((c["adj"], c["p"]["absolute"], c["p"]["colors"]["reds"], c["p"]["colors"]["blacks"]),
+                         ("selective_color", True, [10, 20, 30, 40], [0, 0, 0, 0]))
+        self.assertEqual(self.rep.entries("failed"), [])
 
     def test_unknown_adjustment_is_told(self):
         p = F.new()

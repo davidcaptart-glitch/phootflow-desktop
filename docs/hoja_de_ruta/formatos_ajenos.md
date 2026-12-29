@@ -164,8 +164,11 @@ GRAPHICS sale casi igual que EDITS porque construye a partir de él. Los 20 peor
   «Tono», «Color», «Superponer»… sobre un lienzo vacío. Photoshop las enseña tal cual donde no hay nada debajo; en
   PhootFlow casi desaparecen. **Fallo de verdad**, en la mezcla de EDITS.
 - **Cortar a través** (knockout, 5 de los 20; `transparency`, media 45): no se tiene; sale el color de la capa.
-- **Ajustes que no hay en EDITS** (mezclador de canales, corrección selectiva; `adjustments`, media 20): el informe ya
-  dice que no se han podido abrir y la capa oculta «Como lo guardó Photoshop» está para compararlo.
+- **Mezclador de canales y corrección selectiva**: hechos (30/12/2026). En RGB, a 0,17 y 0,19 de media de lo que guardó
+  Photoshop. En un archivo CMYK sus números son de tintas: no se traen, el informe lo dice y la capa oculta «Como lo
+  guardó Photoshop» está para compararlo. Siguen sin tenerse la consulta de colores (LUT) y el mapa de degradado.
+- **Luz intensa y mezcla definida**: hechas. Solo fallaban en 0 y en 255; `rgb-blend-modes` queda a 0,20 de media. Las
+  capas guardadas antes se ven igual que siempre (`blend_v`).
 - **Lab** (`lab-color-swatches`): sale en blanco y negro.
 - **Doble trazo de efecto** (`double-stroke-effects`): no sale nada de la forma ni de los dos trazos.
 - `clipping-alpha` (6 de los 20): la imagen acoplada que traen es **magenta plano**; no sirve de referencia, no cuenta

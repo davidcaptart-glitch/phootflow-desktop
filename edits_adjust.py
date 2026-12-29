@@ -26,6 +26,12 @@ ADJUSTMENTS = {  # clave: (nombre, parámetros por defecto)
     "black_white": ("Blanco y negro", dict(weights=[40.0, 60.0, 40.0, 60.0, 20.0, 80.0], tint=False,
                                            tint_color="#e1d3b3")),
     "photo_filter": ("Filtro de fotografía", dict(color="#ec8a00", density=25.0, preserve=True)),
+    "channel_mixer": ("Mezclador de canales", dict(channel="r", mono=False, r=[100.0, 0.0, 0.0, 0.0], g=[0.0, 100.0, 0.0, 0.0],
+                                                   b=[0.0, 0.0, 100.0, 0.0], gray=[40.0, 40.0, 20.0, 0.0])),
+    "selective_color": ("Corrección selectiva", dict(color="reds", absolute=False,
+                                                     colors={c: [0.0, 0.0, 0.0, 0.0] for c in (
+                                                         "reds", "yellows", "greens", "cyans", "blues", "magentas", "whites",
+                                                         "neutrals", "blacks")})),
     "invert": ("Invertir", dict()),
     "posterize": ("Posterizar", dict(levels=4)),
     "threshold": ("Umbral", dict(level=128)),
@@ -57,6 +63,17 @@ BLEND_MODES = {"normal": "Normal", "multiply": "Multiplicar", "screen": "Trama",
                "vivid_light": "Luz intensa", "linear_light": "Luz lineal", "pin_light": "Luz focal",
                "hard_mix": "Mezcla definida", "exclusion": "Exclusión", "subtract": "Restar", "divide": "Dividir",
                "darker_color": "Color más oscuro", "lighter_color": "Color más claro"}
+
+
+# «Luz intensa» y «Mezcla definida» como Photoshop en los extremos (0 y 255). Solo las capas con `blend_v` 2: las guardadas
+# antes se siguen viendo igual.
+EXACT_BLENDS = ("vivid_light", "hard_mix")
+
+
+def mode_of(lay: dict) -> str:
+    """El modo de fusión de la capa, tal y como lo entiende `blend`."""
+    m = lay.get("blend", "normal")
+    return m + ":2" if m in EXACT_BLENDS and lay.get("blend_v") == 2 else m
 
 
 def defaults(kind: str) -> dict:
@@ -389,6 +406,47 @@ def photo_filter(img, color, density, preserve):
 # Fórmulas propias. Todo lo que depende del tamaño va en fracción del lado largo, para que la vista de 2048 px y
 # la exportación a tamaño completo se vean igual.
 
+def channel_mixer(img, p):
+    """Cada canal de salida = suma de los de entrada en % más una constante, sobre los valores del archivo (sin pasar a lineal)."""
+    rows = [p.get("gray")] * 3 if p.get("mono") else [p.get(c) for c in "rgb"]
+    m = np.asarray(rows, np.float32) / 100.0
+    return np.clip(img @ m[:, :3].T + m[:, 3], 0, 1).astype(np.float32)
+
+
+SELECTIVE = ("reds", "yellows", "greens", "cyans", "blues", "magentas", "whites", "neutrals", "blacks")
+
+
+def selective_color(img, colors, absolute):
+    """Tintas (cian, magenta, amarillo y negro, −100..100) que se suman o quitan solo en una familia de color.
+
+    Cuánto es cada píxel de una familia: los primarios, el canal mayor menos el medio; los secundarios, el medio menos el
+    menor; blancos, negros y neutros, por lo cerca que quedan de cada extremo o del centro."""
+    mx, mn = img.max(-1), img.min(-1)
+    md = img.sum(-1) - mx - mn
+    hi, lo = img.argmax(-1), img.argmin(-1)
+    pri, sec = mx - md, md - mn
+    out = img.copy()
+    for name in SELECTIVE:
+        c = [float(v) / 100.0 for v in colors.get(name) or (0, 0, 0, 0)]
+        if not any(c):
+            continue
+        if name in ("reds", "greens", "blues"):
+            w = np.where(hi == ("reds", "greens", "blues").index(name), pri, 0)
+        elif name in ("cyans", "magentas", "yellows"):
+            w = np.where(lo == ("cyans", "magentas", "yellows").index(name), sec, 0)
+        elif name == "whites":
+            w = np.maximum(0, mn * 2 - 1)
+        elif name == "blacks":
+            w = np.maximum(0, 1 - mx * 2)
+        else:
+            w = 1 - (np.abs(mx - 0.5) + np.abs(mn - 0.5))
+        for i in range(3):
+            v = img[..., i]
+            d = (-1 - c[i]) * c[3] - c[i]
+            out[..., i] += w * np.clip(d if absolute else d * (1 - v), -v, 1 - v)
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
 def _blur_fast(x: np.ndarray, sigma: float) -> np.ndarray:
     """Desenfoque gaussiano; con radios grandes se hace a escala reducida (mismo resultado, mucho más rápido)."""
     import cv2
@@ -691,6 +749,10 @@ def apply(img: np.ndarray, kind: str, p: dict, frame=None) -> np.ndarray:
         return black_white(img, p.get("weights", [40, 60, 40, 60, 20, 80]), tint).astype(np.float32)
     if kind == "photo_filter":
         return photo_filter(img, _hex(p.get("color")), float(p.get("density", 25)), bool(p.get("preserve", True)))
+    if kind == "channel_mixer":
+        return channel_mixer(img, dict(defaults(kind), **p))
+    if kind == "selective_color":
+        return selective_color(img, p.get("colors") or {}, bool(p.get("absolute")))
     if kind == "invert":
         return 1.0 - img
     if kind == "posterize":
@@ -767,6 +829,10 @@ def blend(base: np.ndarray, top: np.ndarray, mode: str) -> np.ndarray:
         return np.maximum(0, b + s - 1)
     if mode == "vivid_light":
         return np.where(s <= 0.5, blend(b, 2 * s, "color_burn"), blend(b, 2 * s - 1, "color_dodge"))
+    if mode == "vivid_light:2":                          # la capa negra da negro y la blanca, blanco, sea lo que sea lo de debajo
+        return np.where(s <= 0, 0, np.where(s >= 1, 1, blend(b, s, "vivid_light")))
+    if mode == "hard_mix:2":                             # aquí mandan los extremos de debajo
+        return np.where(b <= 0, 0, np.where(b >= 1, 1, blend(b, s, "hard_mix")))
     if mode == "linear_light":
         return np.clip(b + 2 * s - 1, 0, 1)
     if mode == "pin_light":

@@ -142,7 +142,7 @@ def new_layer(kind: str, **kw) -> dict:
          "motion": _night().motion_defaults()}[kind]
     p.update(kw)
     lay = {"id": uuid.uuid4().hex[:8], "kind": kind, "name": KINDS[kind], "visible": True, "opacity": 100,
-           "blend": "normal", **p}
+           "blend": "normal", "blend_v": 2, **p}
     if kind == "adjust":
         import edits_adjust as A
         lay["p"] = dict(A.defaults(lay["adj"]), **(lay.get("p") or {}))
@@ -2284,7 +2284,7 @@ def image_group_patch(img: np.ndarray, base: dict, clipped: list, frame, key: st
         if c["kind"] == "adjust":
             out = A.apply(rgb, c.get("adj", "curves"), c.get("p") or {})
             if c.get("blend", "normal") != "normal":
-                out = np.clip(A.blend(rgb, out, c["blend"]), 0, 1)
+                out = np.clip(A.blend(rgb, out, A.mode_of(c)), 0, 1)
             mo = float(c.get("opacity", 100)) / 100.0
             if c.get("mask"):
                 mo = (selection_mask(img.shape, c["mask"], img, key)[sl] * mo)[..., None]
@@ -2297,7 +2297,7 @@ def image_group_patch(img: np.ndarray, base: dict, clipped: list, frame, key: st
             ac = _layer_alpha(img, c, rc, key, sl)[..., None]
             top = rc[..., :3]
             if c.get("blend", "normal") != "normal":
-                top = np.clip(A.blend(rgb, top, c["blend"]), 0, 1)
+                top = np.clip(A.blend(rgb, top, A.mode_of(c)), 0, 1)
             rgb = rgb * (1 - ac) + top * ac
     a_raw = rgba[..., 3]
     rgb, a_raw = _fx_blur(rgb, a_raw, fx, side)
@@ -2310,7 +2310,7 @@ def image_group_patch(img: np.ndarray, base: dict, clipped: list, frame, key: st
         sub = _fx_under(sub, a_raw if not base.get("mask") else a / max(o, 1e-6), fx, side, o)
     top = rgb
     if base.get("blend", "normal") != "normal":
-        top = blend_over(sub, rgb, base["blend"], None if below_a is None else below_a[sl])
+        top = blend_over(sub, rgb, A.mode_of(base), None if below_a is None else below_a[sl])
     new = (sub * (1 - a[..., None]) + top * a[..., None]).astype(img.dtype, copy=False)
     if "shadow" in fx or "glow" in fx:  # la sombra y el resplandor también tapan lo transparente
         a = np.maximum(a, np.clip(np.abs(sub - img[sl]).max(-1) * 4, 0, 1))
@@ -2418,7 +2418,7 @@ def apply_pixel_layer(img: np.ndarray, lay: dict, key: str = "", frame=None):
         return img, None
     if lay.get("blend", "normal") != "normal":
         import edits_adjust as A
-        out = np.clip(A.blend(img, out, lay["blend"]), 0, 1)
+        out = np.clip(A.blend(img, out, A.mode_of(lay)), 0, 1)
     o = float(lay.get("opacity", 100)) / 100.0
     m = selection_mask(img.shape, lay["mask"], img, key)[..., None] * o if lay.get("mask") else o
     if lay.get("mask") or o < 1:
@@ -2599,6 +2599,11 @@ def is_empty(layers: list) -> bool:
     return any(l.get("kind") == "background" and l.get("mode") == "empty" and _layer_active(l) for l in layers)
 
 
+def _mode_of(lay: dict) -> str:
+    import edits_adjust as A
+    return A.mode_of(lay)
+
+
 def blend_over(below, top, mode: str, below_a=None):
     """Modo de fusión de `top` sobre `below`. Donde lo de debajo es transparente no hay con qué mezclar y `top` se ve tal
     cual, como en Photoshop y en la norma W3C: (1 − αb)·top + αb·mezcla. Sin alfa (lienzo opaco), la mezcla de siempre."""
@@ -2644,7 +2649,7 @@ def _mix_group(below, below_a, res, res_a, grp, key, over=False):
     """El grupo sobre lo de debajo: modo de fusión, opacidad y máscara del grupo."""
     import edits_adjust as A
     if grp.get("blend", "normal") != "normal":
-        res = blend_over(below, res, grp["blend"], below_a)
+        res = blend_over(below, res, _mode_of(grp), below_a)
     m = float(grp.get("opacity", 100)) / 100.0
     if grp.get("mask"):
         m = selection_mask(below.shape, grp["mask"], below, key) * m
@@ -2682,7 +2687,7 @@ def finish(img, alpha, doc: dict, box):
         a = rgba[..., 3:4] * float(lay.get("opacity", 100)) / 100.0
         top = rgba[..., :3]
         if lay.get("blend", "normal") != "normal":
-            top = blend_over(below, top, lay["blend"], ba if empty else None)
+            top = blend_over(below, top, _mode_of(lay), ba if empty else None)
         out = below * (1 - a) + top * a
         if ba is not None and empty:
             out, ba = _over(below, ba, out, a[..., 0]), ba + a[..., 0] * (1 - ba)

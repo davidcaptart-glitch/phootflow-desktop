@@ -2828,7 +2828,7 @@ class EditsView(QWidget):
                 + (" · con máscara" if l.get("mask") else "") + (" · recortada" if l.get("clip") else "")]
         if EE.fx_of(l):
             rows.append("Efectos: " + ", ".join(k for k, v in (l.get("fx") or {}).items() if v.get("on")))
-        skip = {"id", "kind", "name", "visible", "opacity", "blend", "mask", "clip", "fx", "parent", "strokes", "ops",
+        skip = {"id", "kind", "name", "visible", "opacity", "blend", "blend_v", "mask", "clip", "fx", "parent", "strokes", "ops",
                 "pts", "quad", "collapsed"}
         vals = []
         for k, v in l.items():
@@ -3108,6 +3108,8 @@ class EditsView(QWidget):
         if not lay or lay.get(key) == value:
             return
         lay[key] = value
+        if key == "blend":
+            lay["blend_v"] = 2                                          # el modo se elige ahora: como Photoshop en los extremos
         if lay["kind"] == "image" and key == "cut":
             self.img_tol.setVisible(value == "color")
         if lay["kind"] == "logo" and key == "knockout":
