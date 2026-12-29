@@ -49,8 +49,9 @@ def _b64(o: dict) -> str:
     return base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b"=").decode()
 
 
-EN_PASO = {"programa_vincular": ("codigo",), "dos_pasos_estado": ("codigo", "poner_movil", "activar"), "recuperar_con_codigo": ("codigo", "poner_movil"),
-           "retirada_pedir": ("codigo",), "retirada_completar": ("codigo", "poner_movil")}
+EN_PASO = {"programa_vincular": ("codigo",), "dos_pasos_estado": ("codigo", "poner_movil", "activar", "recuperar"),
+           "recuperar_con_codigo": ("codigo", "poner_movil", "recuperar"), "retirada_pedir": ("codigo", "recuperar"),
+           "retirada_completar": ("codigo", "poner_movil", "recuperar")}
 _ALFA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
@@ -163,13 +164,12 @@ class FakeCuenta(FakeAuth):
     def _paso(self, uid: str, fam: str) -> str:
         r = self.rec.get(uid)
         fs = self._verificados(uid)
-        if r:
-            if any(f["updated"] >= r["desde"] for f in fs):
-                self.rec.pop(uid)
-            elif r["fam"] == fam:
+        if r:                                     # como la 023: solo la sesión que la empezó la termina (G3, G4)
+            if r["fam"] != fam:
+                return "recuperar"
+            if not (self.fam_aal.get(fam) == "aal2" and any(f["updated"] >= r["desde"] for f in fs)):
                 return "poner_movil"
-            else:
-                return "codigo"
+            self.rec.pop(uid)
         if fs:
             self.primer.setdefault(uid, min(f["created"] for f in fs))
             if self.fam_aal.get(fam) == "aal2":
@@ -221,6 +221,12 @@ class FakeCuenta(FakeAuth):
         self.primer.setdefault(uid, min([f["created"] for f in self._verificados(uid)] or [time.time()]))
         self.users[uid]["factors"] = []
         self.rec[uid] = {"fam": fam, "desde": time.time()}
+        for f in list(self.families):                  # cierra las otras sesiones (G3)
+            if self.fam_user.get(f) == uid and f != fam and self.families[f]:
+                self.families[f] = False
+        for f in list(self.fam_aal):                   # Auth baja a aal1 al quitar los factores
+            if self.fam_user.get(f) == uid:
+                self.fam_aal[f] = "aal1"
         self.outbox.append({"to": self.users[uid]["email"], "type": "sin_movil_" + como, "link": "", "cuando": _now()})
 
     def _dos_pasos(self, uid: str, fam: str, a: str, form: dict, paso: str, bearer: str):
@@ -282,6 +288,8 @@ class FakeCuenta(FakeAuth):
                 self._quitar_factores(uid, fam, "codigo")
             return 200, {"paso": "poner_movil"}
         if a == "retirada_pedir":
+            if not self._verificados(uid) and uid not in self.rec:
+                return 404, {"error": "no_existe"}
             if uid in self.retiradas:
                 return 400, {"error": "pendiente_decision"}
             t = secrets.token_hex(32)
@@ -293,7 +301,7 @@ class FakeCuenta(FakeAuth):
             self._event(uid, "retirada_pedida")
             return 200, {"efectiva": self.retiradas[uid]["efectiva"]}
         if a == "retirada_completar":
-            if paso == "codigo":
+            if paso in ("codigo", "recuperar"):
                 r = self.retiradas.get(uid)
                 if not r:
                     return 404, {"error": "no_existe"}

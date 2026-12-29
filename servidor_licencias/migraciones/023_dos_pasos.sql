@@ -6,6 +6,8 @@
 --      ok           puede seguir
 --      codigo       tiene factor y esta sesión no pasó el código
 --      poner_movil  usó una recuperación desde ESTA sesión: solo puede poner un móvil nuevo
+--      recuperar    hay una recuperación a medias de OTRA sesión: desde aquí solo se puede retomar (otro código o la
+--                   retirada). Un móvil puesto por otra sesión durante la recuperación no la termina (G3, G4)
 --      activar      todos lo necesitan (modo «todos», pasada la fecha) y aún no lo tiene
 --    Las sesiones del programa llegan por el servidor OAuth de Auth y la documentación no dice si conservan `aal2`. Por
 --    eso «Permitir» pasa por `cuenta` (`identidad.consentir`, que exige `aal2` a quien tiene factor) y queda atado a ESA
@@ -132,17 +134,27 @@ declare
 begin
     if modo = 'apagado' then return 'ok'; end if;
     select x.aal::text as aal, x.created_at into s from auth.sessions x where x.id = sesion and x.user_id = uid;
-    if not found then return 'ok'; end if;                    -- eso lo dice sesion_valida
-    select * into rec from identidad.recuperaciones r where r.uid = segundo_paso.uid;
-    if found then
-        if exists (select 1 from auth.mfa_factors f where f.user_id = segundo_paso.uid and f.status::text = 'verified'
-                    and f.updated_at >= rec.desde) then
-            delete from identidad.recuperaciones r where r.uid = segundo_paso.uid;   -- ya tiene el móvil nuevo
-        elsif rec.sesion = sesion then
-            return 'poner_movil';
-        else
+    if not found then                                          -- cerrada o de otra persona: lo dice sesion_valida, y
+        -- aquí, por si acaso, nunca «ok» a una cuenta con móvil o a mitad de una recuperación
+        if identidad.factor_verificado(uid)
+           or exists (select 1 from identidad.recuperaciones r where r.uid = segundo_paso.uid) then
             return 'codigo';
         end if;
+        return 'ok';
+    end if;
+    select * into rec from identidad.recuperaciones r where r.uid = segundo_paso.uid;
+    if found then
+        -- Sin factores, Auth deja poner uno a cualquier sesión con la contraseña. Solo termina la recuperación el móvil
+        -- que pone la sesión que la empezó: Auth sube ESA sesión a aal2 al verificarlo (G3).
+        if rec.sesion is distinct from sesion then
+            return 'recuperar';
+        end if;
+        if not (s.aal = 'aal2' and exists (select 1 from auth.mfa_factors f where f.user_id = segundo_paso.uid
+                    and f.status::text = 'verified' and f.updated_at >= rec.desde)) then
+            return 'poner_movil';
+        end if;
+        delete from identidad.recuperaciones r where r.uid = segundo_paso.uid;   -- ya tiene el móvil nuevo
+        perform identidad.evento(uid, 'recuperacion_hecha');
     end if;
     if identidad.factor_verificado(uid) then
         perform identidad._fijar_primer(uid);
@@ -256,6 +268,7 @@ begin
     perform identidad._fijar_primer(uid);
     insert into identidad.recuperaciones (uid, sesion, por) values (uid, sesion, 'codigo')
         on conflict on constraint recuperaciones_pkey do update set sesion = excluded.sesion, desde = now(), por = 'codigo';
+    perform identidad.cerrar_otras(uid, sesion);            -- nadie más sigue dentro mientras se pone el móvil (G3)
     perform identidad.evento(uid, 'codigo_recuperacion_usado');
     return true;
 end $$;
@@ -267,7 +280,11 @@ declare
     fin timestamptz := now() + make_interval(days => coalesce((identidad._dp('retirada_dias') #>> '{}')::integer, 3));
 begin
     if huella_parar !~ '^[0-9a-f]{64}$' then raise exception 'formato'; end if;
-    if not identidad.factor_verificado(uid) then raise exception 'no_existe'; end if;
+    -- también a mitad de una recuperación que se quedó sin móvil y quizá sin códigos (G4): siempre hay salida
+    if not identidad.factor_verificado(uid)
+       and not exists (select 1 from identidad.recuperaciones r where r.uid = retirada_pedir.uid) then
+        raise exception 'no_existe';
+    end if;
     if exists (select 1 from identidad.retiradas r where r.uid = retirada_pedir.uid and r.parada is null
                 and r.completada is null) then
         raise exception 'pendiente_decision';                  -- ya hay una en marcha
@@ -314,6 +331,7 @@ begin
     update identidad.retiradas set completada = now() where id = r.id;
     insert into identidad.recuperaciones (uid, sesion, por) values (uid, sesion, 'retirada')
         on conflict on constraint recuperaciones_pkey do update set sesion = excluded.sesion, desde = now(), por = 'retirada';
+    perform identidad.cerrar_otras(uid, sesion);            -- G3
     delete from identidad.codigos_recuperacion c where c.uid = retirada_completar.uid;
     perform identidad.evento(uid, 'retirada_hecha');
     return 'ok';

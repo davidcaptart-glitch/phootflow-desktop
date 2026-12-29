@@ -299,13 +299,35 @@ class Recorrido(unittest.TestCase):
                    ("rellenar", "Código", codigos[0].lower()), ("pulsar", "Usar el código"),
                    ("ver", "Pon tu móvil nuevo"), ("captura", "d04_movil_nuevo"))
         st, body = f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, token_sin_codigo())
-        self.assertEqual((st, body.get("paso")), (403, "codigo"))          # otra sesión, ni el perfil
+        self.assertEqual((st, body.get("paso")), (403, "recuperar"))       # otra sesión, ni el perfil (G4)
         r = self.guion(("totp", correo), ("pulsar", "Activar"), ("ver", "Guarda tus 10 códigos"), ("texto",),
                        ("marcar", "Los he guardado"), ("pulsar", "Seguir"), ("ver", "Lo que pones aquí es privado"))
         nuevos = re.findall(r"\b[A-Z2-9]{5}-[A-Z2-9]{5}\b", r["textos"][0])
         self.assertEqual(len(nuevos), 10)
         self.assertNotIn(codigos[0], nuevos)
         self.assertIn("codigo_recuperacion_usado", [e["tipo"] for e in f.users[uid]["eventos"]])
+        # 5b. A mitad de otra recuperación se pierde la sesión (salir, borrar el navegador…): al volver a entrar hay
+        # salida (G4) y, mientras, otra sesión con la contraseña que pone su móvil no se queda la cuenta (G3)
+        self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "Usar un código de recuperación"),
+                   ("rellenar", "Código", nuevos[0]), ("pulsar", "Usar el código"), ("ver", "Pon tu móvil nuevo"))
+        intruso = token_sin_codigo()
+        fam_i = f.access[intruso]
+        st, alta = f.handle("POST", "/auth/v1/factors", {}, {"factor_type": "totp"}, intruso)
+        self.assertEqual(st, 200)                                         # Auth se lo deja: la cuenta no tiene móvil
+        from fake_cuenta_web import _totp
+        sec = next(x["secret"] for x in f.users[uid]["factors"] if x["id"] == alta["id"])
+        st, tok_i = f.handle("POST", f"/auth/v1/factors/{alta['id']}/verify", {}, {"code": _totp(sec)}, intruso)
+        self.assertEqual(st, 200)
+        st, body = f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok_i["access_token"])
+        self.assertEqual((st, body.get("paso")), (403, "recuperar"))
+        f.users[uid]["factors"] = [x for x in f.users[uid]["factors"] if x["id"] != alta["id"]]   # se fue (o lo quita)
+        f.families[fam_i] = False
+        self.guion(("salir",), *entrar, ("ver", "Termina de poner tu móvil nuevo"), ("captura", "d04b_a_medias"),
+                   ("pulsar", "Usar un código de recuperación"), ("rellenar", "Código", nuevos[1]),
+                   ("pulsar", "Usar el código"), ("ver", "Pon tu móvil nuevo"))
+        r = self.guion(("totp", correo), ("pulsar", "Activar"), ("ver", "Guarda tus 10 códigos"), ("texto",),
+                       ("marcar", "Los he guardado"), ("pulsar", "Seguir"), ("ver", "Lo que pones aquí es privado"))
+        self.assertEqual(len(re.findall(r"\b[A-Z2-9]{5}-[A-Z2-9]{5}\b", r["textos"][0])), 10)
         # 6. Ni móvil ni códigos: pedirlo, pararlo con el enlace del correo; pedirlo otra vez y, pasados los días, hecho
         self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "No tengo el móvil ni los códigos"),
                    ("pulsar", "Pedir que se quite en 3 días"), ("ver", "Pedido."), ("captura", "d05_retirada_pedida"),

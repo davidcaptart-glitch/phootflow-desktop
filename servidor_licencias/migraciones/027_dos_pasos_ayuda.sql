@@ -54,6 +54,7 @@ begin
     update identidad.retiradas set completada = now() where id = r.id;
     insert into identidad.recuperaciones (uid, sesion, por) values (uid, sesion, 'retirada')
         on conflict on constraint recuperaciones_pkey do update set sesion = excluded.sesion, desde = now(), por = 'retirada';
+    perform identidad.cerrar_otras(uid, sesion);            -- nadie más sigue dentro mientras se pone el móvil (G3)
     delete from identidad.codigos_recuperacion c where c.uid = retirada_completar.uid;
     perform identidad.evento(uid, 'retirada_hecha');
     return 'ok';
@@ -107,7 +108,10 @@ begin
     if not exists (select 1 from auth.users where id = cuenta) then raise exception 'no_existe'; end if;
     if cuenta = quien then raise exception 'a_ti_mismo'; end if;
     if exists (select 1 from public.admin_roles r where r.usuario_id = cuenta) then raise exception 'es_admin'; end if;
-    if not identidad.factor_verificado(cuenta) then raise exception 'sin_factor'; end if;
+    if not identidad.factor_verificado(cuenta)                -- o una recuperación a medias sin móvil (G4)
+       and not exists (select 1 from identidad.recuperaciones r where r.uid = cuenta) then
+        raise exception 'sin_factor';
+    end if;
     -- una caducada deja sitio a otra
     update licencia.dos_pasos_ayudas a set rechazada = now(), rechazada_por = null
      where a.cuenta = admin_ayuda_proponer.cuenta and a.aprobada is null and a.rechazada is null and a.caduca <= now();
@@ -134,7 +138,10 @@ begin
     if a.propuesta_por = quien then raise exception 'misma_persona'; end if;      -- hacen falta dos
     if a.cuenta = quien then raise exception 'a_ti_mismo'; end if;
     if exists (select 1 from public.admin_roles r where r.usuario_id = a.cuenta) then raise exception 'es_admin'; end if;
-    if not identidad.factor_verificado(a.cuenta) then raise exception 'sin_factor'; end if;
+    if not identidad.factor_verificado(a.cuenta)
+       and not exists (select 1 from identidad.recuperaciones r where r.uid = a.cuenta) then
+        raise exception 'sin_factor';
+    end if;
     update identidad.retiradas r set parada = now(), parada_por = 'ayuda'
      where r.uid = a.cuenta and r.parada is null and r.completada is null;
     fin := now() + make_interval(hours => a.espera_horas);

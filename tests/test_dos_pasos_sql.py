@@ -142,13 +142,18 @@ class DosPasos023(unittest.TestCase):
         self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{H()}')"), "f")
         self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[0]}')"), "t")
         self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[0]}')"), "f")   # un uso
+        self.assertEqual(self.sql(f"select count(*) from auth.sessions where id = '{otra}'"), "0")  # cerrada (G3)
+        self.assertEqual(self.paso(u, otra), "codigo")                     # y una cerrada nunca da «ok»
         self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")    # lo hace la función
         self.assertEqual(self.paso(u, mia), "poner_movil")
-        self.assertEqual(self.paso(u, otra), "codigo")                     # sin factor, pero no le vale
-        self.factor(u)                                                     # el móvil nuevo
-        self.assertEqual(self.paso(u, otra), "codigo")
-        self.assertEqual(self.paso(u, self.sesion(u, "aal2")), "ok")
+        nueva = self.sesion(u)
+        self.assertEqual(self.paso(u, nueva), "recuperar")                 # sin factor, pero no le vale
+        self.factor(u)                                                     # el móvil nuevo, desde mia:
+        self.assertEqual(self.paso(u, mia), "poner_movil")                 # hasta que Auth la sube a aal2
+        self.sql(f"update auth.sessions set aal = 'aal2' where id = '{mia}'")
+        self.assertEqual(self.paso(u, mia), "ok")
         self.assertEqual(self.sql(f"select count(*) from identidad.recuperaciones where uid = '{u}'"), "0")
+        self.assertEqual(self.paso(u, nueva), "codigo")                    # ya es una cuenta con móvil
         tipos = self.sql(f"select string_agg(tipo, ',' order by id) from public.eventos_seguridad "
                          f"where usuario_id = '{u}'")
         self.assertIn("codigo_recuperacion_fallo", tipos)
@@ -165,7 +170,60 @@ class DosPasos023(unittest.TestCase):
         self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[1]}')")
         self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")
         self.factor(u)
+        self.sql(f"update auth.sessions set aal = 'aal2' where id = '{mia}'")
+        self.paso(u, mia)
+        intrusa = self.sesion(u, hace_min=0)                               # la de antes la cerró la recuperación
         self.assertEqual(self.paso(u, intrusa), "codigo")
+
+    def _recuperando(self):
+        """Una cuenta con móvil y códigos que acaba de usar uno desde `mia` (la función ya quitó el móvil)."""
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        hs = [H() for _ in range(10)]
+        self.sql(f"select identidad.codigos_guardar('{u}', array{hs})")
+        mia = self.sesion(u)
+        self.sql(f"select identidad.codigo_usar('{u}', '{mia}', '{hs[0]}')")
+        self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")
+        return u, mia, hs
+
+    def test_g3_otra_sesion_con_la_contrasena_no_se_queda_la_cuenta(self):
+        """G3 (F2 de la revisión): sin factores, Auth deja poner uno a cualquiera con la contraseña; su móvil no termina
+        la recuperación de otra sesión y no le da nada (aunque Auth la suba a aal2 y cierre la de la víctima)."""
+        u, mia, _ = self._recuperando()
+        mala = self.sesion(u)                                              # entra después con la contraseña
+        self.factor(u)
+        self.sql(f"update auth.sessions set aal = 'aal2' where id = '{mala}'")
+        self.sql(f"delete from auth.sessions where user_id = '{u}' and aal = 'aal1'")   # lo que hace Auth
+        self.assertEqual(self.paso(u, mala), "recuperar")
+        self.assertEqual(self.sql(f"select count(*) from identidad.recuperaciones where uid = '{u}'"), "1")
+
+    def test_g3_ni_en_una_recuperacion_abandonada(self):
+        """F2b: una recuperación a medias de hace 30 días sigue sin dejar la cuenta a otro."""
+        u, mia, _ = self._recuperando()
+        self.sql(f"update identidad.recuperaciones set desde = now() - interval '30 days' where uid = '{u}'")
+        mala = self.sesion(u)
+        self.factor(u)
+        self.sql(f"update auth.sessions set aal = 'aal2' where id = '{mala}'")
+        self.assertEqual(self.paso(u, mala), "recuperar")
+
+    def test_g4_perder_la_sesion_a_mitad_siempre_tiene_salida(self):
+        """F2c: si se pierde la sesión de la recuperación, la nueva recibe «recuperar» (no «codigo», que sin móvil era
+        un bucle) y la retoma con otro código, o sin códigos con la retirada; un móvil de otro se quita al retomarla."""
+        u, mia, hs = self._recuperando()
+        self.sql(f"delete from auth.sessions where id = '{mia}'")
+        nueva = self.sesion(u)
+        self.assertEqual(self.paso(u, nueva), "recuperar")
+        self.assertEqual(self.sql(f"select identidad.codigo_usar('{u}', '{nueva}', '{hs[1]}')"), "t")
+        self.assertEqual(self.paso(u, nueva), "poner_movil")
+        # y sin códigos (tras una retirada se borran): la retirada sigue valiendo sin móvil
+        self.sql(f"delete from identidad.codigos_recuperacion where uid = '{u}'")
+        self.sql(f"delete from auth.sessions where id = '{nueva}'")
+        otra = self.sesion(u)
+        self.assertEqual(self.paso(u, otra), "recuperar")
+        self.assertTrue(self.sql(f"select identidad.retirada_pedir('{u}', '{otra}', '{H()}')"))
+        self.sql(f"update identidad.retiradas set efectiva = now() - interval '1 minute' where uid = '{u}'")
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{otra}')"), "ok")
+        self.assertEqual(self.paso(u, otra), "poner_movil")
 
     def test_codigos_nuevos_anulan_los_viejos_y_solo_huellas(self):
         u = self.pg.user()
@@ -201,7 +259,8 @@ class DosPasos023(unittest.TestCase):
         self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{s}')"), "ok")
         self.sql(f"delete from auth.mfa_factors where user_id = '{u}'")
         self.assertEqual(self.paso(u, s), "poner_movil")
-        self.assertEqual(self.paso(u, otra), "codigo")
+        self.assertEqual(self.sql(f"select count(*) from auth.sessions where id = '{otra}'"), "0")   # cerrada (G3)
+        self.assertEqual(self.paso(u, self.sesion(u)), "recuperar")
 
     def test_entrar_con_codigo_para_la_retirada(self):
         u = self.pg.user()

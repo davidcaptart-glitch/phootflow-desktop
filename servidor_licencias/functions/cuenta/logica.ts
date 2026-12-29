@@ -109,10 +109,10 @@ const LIMITES: Record<string, number> = {
 // Dos pasos: lo que se puede hacer sin haber puesto el código (según lo que diga `segundo_paso`).
 const EN_PASO: Record<string, string[]> = {
   programa_vincular: ["codigo"],
-  dos_pasos_estado: ["codigo", "poner_movil", "activar"],
-  recuperar_con_codigo: ["codigo", "poner_movil"],
-  retirada_pedir: ["codigo"],
-  retirada_completar: ["codigo", "poner_movil"],
+  dos_pasos_estado: ["codigo", "poner_movil", "activar", "recuperar"],
+  recuperar_con_codigo: ["codigo", "poner_movil", "recuperar"],     // «recuperar»: retomar la de otra sesión (G4)
+  retirada_pedir: ["codigo", "recuperar"],
+  retirada_completar: ["codigo", "poner_movil", "recuperar"],
 };
 // Una función que la base aún no tiene (PostgREST: PGRST202; Postgres: 42883). Sin la 023, todo como antes (nadie
 // tiene códigos ni retiradas); sin la 020, «entrar» no se ofrece (ver `entrar`).
@@ -682,7 +682,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       }
       case "retirada_completar": {
         const quitar = await quitarFactores(deps);
-        if (paso === "codigo") {
+        if (paso === "codigo" || paso === "recuperar") {
           const r = await llamar(deps, "retirada_completar", { uid, sesion });
           if (r === "pronto") throw new Fallo(409, "pronto");
           if (r === "otra_sesion") throw new Fallo(403, "otra_sesion");
