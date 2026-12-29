@@ -38,7 +38,7 @@ def thumb(view, g: dict, dpr: float) -> QPixmap:
     p.setRenderHint(QPainter.Antialiasing)
     path = QPainterPath()
     path.addRoundedRect(QRectF(0, 0, w, h), 7 * dpr, 7 * dpr)
-    p.fillPath(path, QColor(T.SURFACE_3 if light else "#E9EDF5"))
+    p.fillPath(path, QColor(T.SURFACE_3 if light else T.TEXT_STRONG))
     p.setClipPath(path)
     p.drawImage((w - im.width()) // 2, (h - im.height()) // 2, im)
     p.end()

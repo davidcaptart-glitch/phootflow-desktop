@@ -87,7 +87,7 @@ class Window(unittest.TestCase):
 
     def test_marked_in_order(self):
         items = G.from_session(session())
-        d = MakeDialog(items, VV.TONE, "", None, "1:1")
+        d = MakeDialog(items, VV.TONE, "mouse", None, "1:1")
         self.addCleanup(d.reject)
         self.assertEqual(d.order, [1])                                  # empieza con las favoritas
         d.toggle(4)

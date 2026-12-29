@@ -24,6 +24,18 @@ def _view(doc: dict, c: dict) -> dict:
     return M.clean_frame(c["frame"].get(doc["format"]))
 
 
+def tint(color: str, k: float) -> QColor:
+    """Un color del programa (`theme`) sobre el de los paneles: `k` = cuánto. Así, al cambiar el tema, cambia con él."""
+    a, b = QColor(T.SURFACE), QColor(color)
+    return QColor(*(round(x + (y - x) * k) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])))
+
+
+def veil(color: str, alpha: int) -> QColor:
+    c = QColor(color)
+    c.setAlpha(alpha)
+    return c
+
+
 def reach(view) -> float:
     """Cuánto más lejos se coge lo pequeño con lo que se está usando: un dedo no acierta donde el ratón."""
     shell = view._shell()
@@ -122,7 +134,7 @@ class Stage(QWidget):
             p.end()
             return
         r = self.picture()
-        p.fillRect(r, QColor("#000000"))
+        p.fillRect(r, Qt.black)
         if self.v.im is not None:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(r, self.v.im)
@@ -131,7 +143,7 @@ class Stage(QWidget):
         if vo.state == "counting" and vo.left:               # cuenta atrás, grande y sobre el vídeo
             c, k = r.center(), min(r.width(), r.height()) * .17
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(5, 7, 15, 190))
+            p.setBrush(veil(T.CHROME, 190))
             p.drawEllipse(c, k, k)
             p.setPen(QColor(T.WHITE))
             p.setFont(T.ui_font(T.UI_TITLE, max(20, int(k)), 600))
@@ -145,8 +157,8 @@ class Stage(QWidget):
             if whole is not None:
                 _line(p, self.tone, lambda: p.drawRect(whole), Qt.DashLine)
             for k in (1, 2):
-                _line(p, "#ffffff", lambda k=k: p.drawLine(QPointF(r.x() + r.width() * k / 3, r.y()), QPointF(r.x() + r.width() * k / 3, r.bottom())))
-                _line(p, "#ffffff", lambda k=k: p.drawLine(QPointF(r.x(), r.y() + r.height() * k / 3), QPointF(r.right(), r.y() + r.height() * k / 3)))
+                _line(p, T.WHITE, lambda k=k: p.drawLine(QPointF(r.x() + r.width() * k / 3, r.y()), QPointF(r.x() + r.width() * k / 3, r.bottom())))
+                _line(p, T.WHITE, lambda k=k: p.drawLine(QPointF(r.x(), r.y() + r.height() * k / 3), QPointF(r.right(), r.y() + r.height() * k / 3)))
         for g in self.guides:
             a, b = (QPointF(r.center().x(), r.y()), QPointF(r.center().x(), r.bottom())) if g == "x" else \
                 (QPointF(r.x(), r.center().y()), QPointF(r.right(), r.center().y()))
@@ -298,7 +310,7 @@ def _corners(r: QRectF, kind: str) -> list[QPointF]:
 
 def _line(p: QPainter, color: str, draw, style=Qt.SolidLine, width: float = 1) -> None:
     """Con filo oscuro: se ve sobre lo claro y sobre lo oscuro."""
-    for c, w in ((QColor(0, 0, 0, 150), width + 2), (QColor(color), width)):
+    for c, w in ((veil(Qt.black, 150), width + 2), (QColor(color), width)):
         p.setPen(QPen(c, w, style))
         draw()
 
@@ -310,7 +322,7 @@ class Full(QWidget):
         super().__init__(None)
         self.v = view
         self.setWindowTitle("PhootFlow")
-        self.setStyleSheet("background: #000000;")
+        self.setStyleSheet("background: black;")
         self.setMouseTracking(True)
         self.quiet = QTimer(self)
         self.quiet.setSingleShot(True)
@@ -332,7 +344,7 @@ class Full(QWidget):
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#000000"))
+        p.fillRect(self.rect(), Qt.black)
         if self.v.im is not None:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(self.picture(), self.v.im)

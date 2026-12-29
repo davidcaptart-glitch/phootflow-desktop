@@ -16,6 +16,7 @@ GAP = 12
 
 class VideoDeck(FT.Deck):
     env, rest = "video", "Lo demás de Video"
+    look = "video", "PF-VID"                                             # de quién son la letra y el color de sus páginas (`shell_inside`)
     icons = {"add": "anadir", "music": "musica", "text": "texto", "split": "partir_clip", "remove": "quitar", "clip": "trozo", "step": "paso", "color": "color",
              "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas"}
     words = ("step", "color", "clean", "level")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
@@ -219,6 +220,8 @@ class VideoDeck(FT.Deck):
 
     def paint(self, tone: str) -> None:
         self.panel.setStyleSheet(self.view._css() + FT.css(tone, self.fc.mode) + self._round())
+        import shell_inside as IN
+        IN.dress(self.view.stack, *self.look, self.fc.mode or "mouse")
 
     def _round(self) -> str:
         """Con dedo o lápiz, la bola de los reguladores crece redonda y entera, y la barra de desplazar no se come el panel."""
@@ -234,20 +237,17 @@ class VideoDeck(FT.Deck):
 
 class MotionDeck(VideoDeck):
     env, rest = "motion", "Lo demás de Motion"
+    look = "motion", "PF-VID"
     icons = {"add": "anadir", "text": "texto", "shape": "formas", "move": "movimiento", "keys": "puntos_clave", "ease": "curva_tiempo", "time": "duracion",
              "bg": "fondo", "editor": "al_editor", "more": "mas"}
     words = ("move", "ease", "bg", "editor")
     overflow = ("ease", "time", "bg", "shape", "keys", "text")
 
-    def paint(self, tone: str) -> None:
-        import shell_inside as IN
-        super().paint(tone)
-        IN.dress(self.view.stack, "motion", "PF-VID", self.fc.mode or "mouse")
-
 
 class CinemaDeck(VideoDeck):
     """CINEMATICS (3D Design), con la misma forma; su visor va por debajo de los grupos."""
     env, rest = "cinematics", "Lo demás de Cinematics"
+    look = "cinematics", "PF-3D"
     icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
              "format": "formato", "video": "a_video", "more": "mas"}
     words = ()
@@ -259,8 +259,3 @@ class CinemaDeck(VideoDeck):
     def has_sel(self) -> bool:
         """Cinema y Mechanics, cuando hay un mecanismo que mover."""
         return bool(self.view.doc["mechs"])
-
-    def paint(self, tone: str) -> None:
-        import shell_inside as IN
-        super().paint(tone)
-        IN.dress(self.view.stack, "cinematics", "PF-3D", self.fc.mode or "mouse")

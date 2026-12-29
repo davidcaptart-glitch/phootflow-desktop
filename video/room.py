@@ -18,7 +18,7 @@ import theme as T
 from video.model import VideoError
 from video.stage import Full
 
-TONE = "#4FB0FF"               # Video, azules (D-503)
+TONE = B.color_of("video", "PF-VID")               # Video, azules (D-503)
 GAP, TOP = SF.EDGE_GAP, 76
 FULL = "⚠  No se puede guardar {}: comprueba el espacio del disco."
 
@@ -146,7 +146,11 @@ QWidget#mcPanel QLabel#vNum {{ font-weight: 600; }}
 QWidget#mcPanel QLabel#vSec {{ {T.ui_css(T.UI_TITLE)} color: {T.TEXT_SOFT}; padding-top: 10px; }}
 QWidget#mcPanel QComboBox {{ min-height: 32px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; padding: 0 10px; color: {T.TEXT_STRONG}; }}
 QComboBox QAbstractItemView {{ background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; selection-background-color: {T.SURFACE_4}; }}
-QPlainTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 6px; }}
+QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0 8px; }}
+QComboBox QAbstractItemView::item:selected {{ background: {T.SURFACE_4}; border: 0; color: {T.TEXT_STRONG}; }}
+QComboBox {{ combobox-popup: 0; }}
+QPlainTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 6px;
+    selection-background-color: {self.TONE}; selection-color: {T.CHROME}; }}
 QPlainTextEdit:focus {{ border-color: {self.TONE}; }}
 QSlider::groove:horizontal {{ height: 4px; background: {T.EDGE}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {self.TONE}; border-radius: 2px; }}

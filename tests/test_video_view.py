@@ -84,6 +84,29 @@ class Screen(unittest.TestCase):
         self.v.undo()
         self.assertEqual([c["id"] for c in self.clips()], ids)
 
+    def test_what_is_used_most_fits_and_the_position_is_folded(self):
+        v = self.v
+        v.tl.choose(self.clips()[1]["id"])
+        v.show_page("clip")
+        self.pump()
+        self.assertEqual(v.rows["fin"].y(), v.rows["fout"].y())        # la entrada y la salida, en la misma línea
+        self.assertTrue(v.rows["zoom"].isVisible())
+        self.assertFalse(v.rows["fx"].isVisible())
+        v.b_frame.click()
+        self.assertTrue(v.rows["fx"].isVisible())
+
+    def test_no_color_is_written_by_hand(self):
+        """Los colores salen de `theme` y del módulo: los temas de día y de noche los cambian en un solo sitio. Lo que es del vídeo de la persona, no."""
+        import re
+        from pathlib import Path
+        root = Path(VV.__file__).parent.parent
+        own = {("video/model.py", "#FFFFFF"), ("video/paint.py", "#C8C8C8"), ("motion/ops.py", "#FFFFFF"), ("motion/paint.py", "#FFFFFF"),
+               ("motion/view.py", "#FFFFFF"), ("motion/view.py", "#0B1A30")}
+        for f in [*(root / "video").glob("*.py"), *(root / "motion").glob("*.py")]:
+            name = f"{f.parent.name}/{f.name}"
+            for c in re.findall(r"#[0-9A-Fa-f]{6}\b", f.read_text(encoding="utf-8")):
+                self.assertIn((name, c), own)
+
     def test_a_finger_catches_from_further(self):
         """Con el dedo, el borde y el punto de la entrada suave se cogen de más lejos, y no se estorban: arriba el punto, debajo el borde."""
         from PySide6.QtCore import QPointF

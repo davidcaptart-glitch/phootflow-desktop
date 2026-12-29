@@ -18,11 +18,16 @@ import motion.moves as MV
 import motion.ops as O
 import shell_buttons as B
 import theme as T
-from video.stage import reach
+from video.stage import reach, tint, veil
 
 HEAD, RULER, ROW, PROP, GAP = 208, 24, 32, 26, 4
 EDGE, SNAP_PX, EYE = 7, 8, 34
-FILL = {"text": "#4d3a86", "image": "#6e3155", "shape": "#1f5344", "": "#1f4d78"}
+
+
+def paint_of(kind: str) -> QColor:
+    """El color de la barra de una capa."""
+    return tint(*{"text": (T.VIOLET_LIGHT, .45), "image": (T.ACCENT_HOVER, .38), "shape": (T.OK, .37)}.get(kind, (B.color_of("motion", "PF-VID"), .42)))
+
 KEY = 6.5
 SHAPE = {"ellipse": "ellipse", "triangle": "polygon", "star": "star", "line": "line"}
 
@@ -260,7 +265,7 @@ class Lanes(QWidget):
 
     def _bar(self, p, c, y, h) -> None:
         r, on = self.bar(c, y, h), c["id"] in self.sel
-        fill = QColor(FILL.get(_kind(c), FILL[""]))
+        fill = paint_of(_kind(c))
         if c["hidden"]:
             fill = QColor(T.SURFACE_3)
         p.setPen(QPen(QColor(self.tone), 1.6) if on else Qt.NoPen)
@@ -268,7 +273,7 @@ class Lanes(QWidget):
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 6, 6)
         a, b = MV.spans(c["moves"], float(c["dur"]))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 46))           # lo que tarda en entrar y en salir
+        p.setBrush(veil(T.WHITE, 46))           # lo que tarda en entrar y en salir
         if a:
             p.drawPolygon(QPolygonF([QPointF(r.left() + 1, r.bottom() - 1), QPointF(r.left() + a * self.scale, r.bottom() - 1), QPointF(r.left() + a * self.scale, r.top() + 1)]))
         if b:

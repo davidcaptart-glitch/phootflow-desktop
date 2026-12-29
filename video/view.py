@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboB
                                QPushButton, QVBoxLayout, QWidget)
 
 import shell_frame as SF
+import shell_inside as IN
 import theme as T
 import video.export as X
 import video.light as LI
@@ -33,6 +34,12 @@ from video.room import TONE, Room, Row, _secs
 from video.store import STORE
 from video.timeline import Timeline, clock
 
+# lo propio de estas páginas; lo demás, `shell_inside`
+PAGES = f"""
+QLabel#vSoft {{ color: {T.TEXT_SOFT}; font-size: 14px; }}
+QLabel#vNum {{ font-weight: 600; }}
+QLabel#vSec {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; color: {T.TEXT_SOFT}; padding: 8px 0 0 0; }}
+"""
 KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"
 FMT = {"16:9": "Horizontal", "9:16": "Vertical", "1:1": "Cuadrado"}
 TASKS = [("add", "Añadir", "Fotos y vídeos de tu equipo (Ctrl+I)"), ("music", "Música", "Una canción o un sonido de tu equipo"),
@@ -153,6 +160,8 @@ class VideoView(Room):
 
     def _pages(self) -> None:
         self._panel()
+        self.stack.setStyleSheet(PAGES + SU.css(TONE))
+        IN.dress(self.stack, "video", "PF-VID")
         page, sec = self._page, self._section
 
         def row(lay, key, name, lo, hi, start, label, fn, **kw):
@@ -181,14 +190,9 @@ class VideoView(Room):
         self.b_ink.clicked.connect(self._ink_color)
         p.addWidget(self.b_ink)
         row(p, "size", "Tamaño", 3, 30, 9, "Tamaño del título", lambda d, c, x: O.set_text(d, c, size=x), unit=str)
-        self.b_pos = QPushButton("Posición  ›")
-        self.b_pos.setCheckable(True)
-        self.b_pos.setToolTip("También se arrastra en la propia imagen")
-        self.b_pos.toggled.connect(self._show_pos)
-        p.addWidget(self.b_pos)
-        row(p, "tx", "De izquierda a derecha", 0, 100, 50, "Mover el título", lambda d, c, x: O.set_text(d, c, x=x / 100), unit=pct)
-        row(p, "ty", "De arriba abajo", 0, 100, 82, "Mover el título", lambda d, c, x: O.set_text(d, c, y=x / 100), unit=pct)
-        self._show_pos(False)
+        self.b_pos, q = self._fold(p, "Posición", "También se arrastra en la propia imagen")
+        row(q, "tx", "De izquierda a derecha", 0, 100, 50, "Mover el título", lambda d, c, x: O.set_text(d, c, x=x / 100), unit=pct)
+        row(q, "ty", "De arriba abajo", 0, 100, 82, "Mover el título", lambda d, c, x: O.set_text(d, c, y=x / 100), unit=pct)
         p.addStretch(1)
         p = page("clip")
         self.b_join = QPushButton("Unir con el siguiente")
@@ -196,8 +200,11 @@ class VideoView(Room):
         self.b_join.clicked.connect(lambda: self.press("join"))
         p.addWidget(self.b_join)
         row(p, "dur", "Duración", 1, 200, 40, "Duración", lambda d, c, x: O.set_duration(d, [c], F(x, 10)), unit=_secs)
-        row(p, "fin", "Entrada suave", 0, 50, 0, "Entrada suave", lambda d, c, x: O.set_fades(d, c, fade_in=F(x, 10)), unit=_secs)
-        row(p, "fout", "Salida suave", 0, 50, 0, "Salida suave", lambda d, c, x: O.set_fades(d, c, fade_out=F(x, 10)), unit=_secs)
+        h = QHBoxLayout()                              # lo más usado cabe sin desplazarse también a 1366: las dos juntas y la posición, plegada
+        h.setSpacing(8)
+        p.addLayout(h)
+        row(h, "fin", "Entrada", 0, 50, 0, "Entrada suave", lambda d, c, x: O.set_fades(d, c, fade_in=F(x, 10)), unit=_secs)
+        row(h, "fout", "Salida", 0, 50, 0, "Salida suave", lambda d, c, x: O.set_fades(d, c, fade_out=F(x, 10)), unit=_secs)
         self.frame_box = QWidget()
         q = QVBoxLayout(self.frame_box)
         q.setContentsMargins(0, 0, 0, 0)
@@ -208,6 +215,10 @@ class VideoView(Room):
         self.whole.clicked.connect(lambda on: self.act("Encuadre", O.set_frame, self.tl.sel, fit="whole" if on else "fill"))
         q.addWidget(self.whole)
         row(q, "zoom", "Acercar", 100, 400, 100, "Encuadre", lambda d, c, x: O.set_frame(d, c, zoom=x / 100), unit=pct)
+        for k, tip in (("fin", "Entrada suave"), ("fout", "Salida suave")):
+            self.rows[k].setToolTip(tip + ": aparece o se va poco a poco")
+            self.rows[k].bar.setAccessibleName(tip)
+        self.b_frame, q = self._fold(q, "Posición", "También se arrastra en la propia imagen")
         row(q, "fx", "De izquierda a derecha", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, x=x / 100), unit=pct)
         row(q, "fy", "De arriba abajo", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, y=x / 100), unit=pct)
         b = QPushButton("Volver al centro")
@@ -232,6 +243,7 @@ class VideoView(Room):
         for w in (self.b_motion, self.b_fresh, self.l_motion):
             q.addWidget(w)
         row(q, "msize", "Tamaño", 5, 200, 100, "Tamaño de la animación", lambda d, c, x: O.set_place(d, c, size=x / 100), unit=pct)
+        self.b_place, q = self._fold(q, "Posición", "También se arrastra en la propia imagen")
         row(q, "mx", "De izquierda a derecha", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, x=x / 100), unit=pct)
         row(q, "my", "De arriba abajo", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, y=x / 100), unit=pct)
         p.addWidget(self.motion_box)
@@ -907,6 +919,8 @@ class VideoView(Room):
     def make_from_library(self) -> None:
         from ai_order_files_ui import LibraryPicker
         d = LibraryPicker(self.cfg, self)
+        import shell_inside_old as OLD
+        OLD.wear(d, "video")                            # con el marco nuevo, como lo demás
         if d.exec():
             rows = [d.rows[li.data(Qt.UserRole)] for li in d.grid.selectedItems()]
             items = [{"path": r["path"], "name": r["name"], "kind": MD.kind_of(r["path"]), "fav": False, "thumb": ""} for r in rows]
@@ -920,7 +934,7 @@ class VideoView(Room):
         if not items:
             self.say("En esa carpeta no hay fotos ni vídeos.")
             return
-        d = MakeDialog(items, TONE, self._css(), marked, self.doc["format"], self)
+        d = MakeDialog(items, TONE, IN.mode_of(self.stack), marked, self.doc["format"], self)
         if d.exec():
             self.make_with(d.chosen(), d.seconds, name, d.shape)
 
@@ -935,10 +949,25 @@ class VideoView(Room):
             self._say_bad(b.bad)
         self.bring(paths, then=go)
 
-    def _show_pos(self, on: bool) -> None:
-        self.b_pos.setText("Posición  " + ("⌄" if on else "›"))
-        for k in ("tx", "ty"):
-            self.rows[k].setVisible(on)
+    @staticmethod
+    def _fold(lay, name: str, tip: str) -> tuple:
+        """Lo que se toca menos, plegado: (el botón que lo abre, su columna)."""
+        b, box = QPushButton(name + "  ›"), QWidget()
+        b.setObjectName("inQuiet")
+        b.setCheckable(True)
+        b.setToolTip(tip)
+        b.setAccessibleName(name)
+        q = QVBoxLayout(box)
+        q.setContentsMargins(0, 0, 0, 0)
+        box.hide()
+
+        def show(on: bool) -> None:
+            b.setText(name + ("  ⌄" if on else "  ›"))
+            box.setVisible(on)
+        b.toggled.connect(show)
+        lay.addWidget(b)
+        lay.addWidget(box)
+        return b, q
 
     def two_lines(self) -> str:
         """El título elegido partido en dos, si es de una línea y va justo de ancho en esta forma; si no, «»."""

@@ -17,7 +17,7 @@ import motion.ops as O
 import snap_core as SC
 import theme as T
 from render3d.gizmo import NEAR, TURN
-from video.stage import reach
+from video.stage import reach, veil
 
 UP = 30                          # px que sube el punto de girar
 
@@ -152,7 +152,7 @@ class Stage(QWidget):
         if self.v.back_im is not None and not self.v.doc["bg"]:         # detrás, el vídeo del Editor: solo para guiar
             p.save()
             p.setClipRect(r)
-            p.fillRect(r, QColor("#000000"))
+            p.fillRect(r, Qt.black)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(self.v.back_at, self.v.back_im)
             p.restore()
@@ -189,7 +189,7 @@ class Stage(QWidget):
             p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
             q = QRectF(r.x() + 12, r.y() + 12, p.fontMetrics().horizontalAdvance(text) + 24, 28)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(5, 7, 15, 210))
+            p.setBrush(veil(T.CHROME, 210))
             p.drawRoundedRect(q, 14, 14)
             p.setPen(QColor(T.WHITE))
             p.drawText(q, Qt.AlignCenter, text)
@@ -216,7 +216,7 @@ class Stage(QWidget):
     @staticmethod
     def _line(p, draw, width: float, color, style=Qt.SolidLine) -> None:
         """Con filo oscuro: se ve sobre lo claro y sobre lo oscuro."""
-        for c, w in ((QColor(0, 0, 0, 150), width + 2), (QColor(color), width)):
+        for c, w in ((veil(Qt.black, 150), width + 2), (QColor(color), width)):
             p.setPen(QPen(c, w, style))
             draw()
 
@@ -224,10 +224,10 @@ class Stage(QWidget):
         """Los cuadros de «aquí no hay nada»."""
         if self.board is None:
             self.board = QPixmap(24, 24)
-            self.board.fill(QColor("#1b2030"))
+            self.board.fill(QColor(T.SURFACE_3))
             p = QPainter(self.board)
             for x, y in ((0, 0), (12, 12)):
-                p.fillRect(x, y, 12, 12, QColor("#242a3c"))
+                p.fillRect(x, y, 12, 12, QColor(T.SURFACE_4))
             p.end()
         return self.board
 

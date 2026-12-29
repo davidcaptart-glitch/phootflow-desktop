@@ -19,7 +19,7 @@ import sound_core.levels as SL
 import video.model as M
 import video.ops as O
 import video.sound as S
-from video.stage import reach
+from video.stage import reach, tint, veil
 
 RULER, GAP = 24, 4
 ROW = {"video": 58, "title": 28, "audio": 30}
@@ -28,8 +28,12 @@ SMALLEST = 46
 HEAD = 200                    # la cabecera de cada pista
 EDGE = 7                      # px de un borde que se agarran
 SNAP_PX = 8
-MOTION = "#6236c0"            # una animación de MOTION, encima del vídeo
-FILL = {"video": "#1f3a5c", "title": "#43356f", "audio": "#1f5344"}
+
+
+def fill(kind: str) -> QColor:
+    """El color de un trozo: «video», «title», «audio», «motion» (una animación de MOTION) o «lost»."""
+    return tint(*{"video": (B.color_of("video", "PF-VID"), .3), "title": (T.VIOLET_LIGHT, .38), "audio": (T.OK, .37), "motion": (T.VIOLET, .75), "lost": (T.DANGER, .3)}[kind])
+
 
 
 def clock(t, tenths: bool = False) -> str:
@@ -286,7 +290,7 @@ class Timeline(QWidget):
                 q = QPainterPath(QPointF(x, r.bottom()))
                 q.lineTo(x, r.top())
                 q.lineTo(x + side * w, r.top())
-                p.fillPath(q, QColor(0, 0, 0, 120))
+                p.fillPath(q, veil(T.BG, 120))
 
     # ------------------------------------------------------------- pintar
     def paintEvent(self, _e):
@@ -318,7 +322,7 @@ class Timeline(QWidget):
                 bad = c.get("media") in lost
                 p.setPen(Qt.NoPen)
                 motion = t["kind"] == "title" and "media" in c
-                p.fillPath(path, QColor("#4a2024" if bad else MOTION if motion else FILL[t["kind"]]))
+                p.fillPath(path, fill("lost" if bad else "motion" if motion else t["kind"]))
                 left = r.left() + 9
                 p.save()
                 p.setClipPath(path)
@@ -332,11 +336,11 @@ class Timeline(QWidget):
                     q = QPainterPath(QPointF(r.left(), y + h))
                     q.lineTo(r.left() + d, y)
                     q.lineTo(r.left(), y)
-                    p.fillPath(q, QColor(0, 0, 0, 130))
+                    p.fillPath(q, veil(T.BG, 130))
                 self._wave(p, c, r)
                 self._fades(p, c, r)
                 if self.big and t["id"] in quiet:
-                    p.fillPath(path, QColor(0, 0, 0, 120))
+                    p.fillPath(path, veil(T.BG, 120))
                 if c["id"] == self.sel and r.width() > 60:     # que el punto de la entrada no tape el nombre
                     left = max(left, self.dots(c, r)[0].x() + 9)
                 if motion and r.width() > 40:

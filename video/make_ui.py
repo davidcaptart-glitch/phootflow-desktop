@@ -7,13 +7,15 @@ from fractions import Fraction as F
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPixmap
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 
 import qt_threads as QTH
+import shell_inside as IN
 import theme as T
 import video.gather as G
 import video.media as MD
 import video.model as M
+from video.stage import veil
 
 SIZES = ((15, "15 s"), (30, "30 s"), (60, "1 min"), (0, "Lo que dure"))
 SHAPES = (("16:9", "Horizontal"), ("9:16", "Vertical"), ("1:1", "Cuadrado"))
@@ -66,25 +68,22 @@ def look(path: str, cfg: str, stop=lambda: False) -> dict:
 class MakeDialog(QDialog):
     _thumb = Signal(int, QImage)
 
-    def __init__(self, items: list[dict], tone: str, css: str, marked: list[int] | None = None, fmt: str = "16:9", parent=None):
+    def __init__(self, items: list[dict], tone: str, mode: str = "mouse", marked: list[int] | None = None, fmt: str = "16:9", parent=None):
         super().__init__(parent)
         self.items, self.tone, self.order, self.over = items, tone, [], False
         self.seconds, self.shape = 30, fmt
         self.setWindowTitle("Hacer un vídeo")
         self.resize(900, 640)
-        self.setObjectName("mcPanel")
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(css + f"QDialog {{ background: {T.SURFACE}; }} QListWidget {{ background: {T.BG}; border: 1px solid {T.EDGE}; border-radius: 9px;"
-                           f" color: {T.TEXT_STRONG}; }} QWidget#mcPanel QListWidget::item:selected {{ background: transparent; color: {T.TEXT_STRONG}; }}"
-                           f" QWidget#mcPanel QPushButton {{ padding: 0 14px; }}"
-                           f" QWidget#mcPanel QPushButton#vGo {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 600; }}"
-                           f" QWidget#mcPanel QPushButton#vGo:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFACE_3}; color: {T.MUTED}; }}")
+        self.setStyleSheet(f"QDialog {{ background: {T.SURFACE}; }}" + IN.css(tone, mode) + f"""
+QListWidget {{ background: {T.BG}; border: 1px solid {T.EDGE}; border-radius: 9px; font-size: 14px; }}
+QListWidget::item:selected {{ background: transparent; border: 0; }}
+QPushButton:checked {{ font-weight: 500; }}
+QPushButton#inMain:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFACE_3}; color: {T.MUTED}; }}""")
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 16)
         v.setSpacing(12)
         h = QHBoxLayout()
-        title = QLabel("Marca lo que quieras, en orden")
-        title.setObjectName("mcPTitle")
+        title = IN.title("Marca lo que quieras, en orden")
         h.addWidget(title, 1)
         self.b_favs = self._button("Las favoritas", lambda: self.mark([i for i, x in enumerate(items) if x["fav"]]))
         self.b_favs.setVisible(any(x["fav"] for x in items))
@@ -118,13 +117,11 @@ class MakeDialog(QDialog):
         h.addStretch(1)
         v.addLayout(h)
         h = QHBoxLayout()
-        self.note = QLabel()
-        self.note.setObjectName("vSoft")
-        self.note.setWordWrap(True)
+        self.note = IN.text("")
         h.addWidget(self.note, 1)
         h.addWidget(self._button("Cancelar", self.reject))
         self.go = self._button("Hacer el vídeo", self.accept)
-        self.go.setObjectName("vGo")
+        self.go.setObjectName("inMain")
         h.addWidget(self.go)
         v.addLayout(h)
         self._thumb.connect(self._got)
@@ -200,7 +197,7 @@ class MakeDialog(QDialog):
             p.drawImage((TW - s.width()) // 2, (TH - s.height()) // 2, im.scaled(s, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         if self.items[i]["kind"] == "video":
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(0, 0, 0, 170))
+            p.setBrush(veil(T.CHROME, 200))
             p.drawRoundedRect(6, TH - 26, 50, 20, 6, 6)
             p.setPen(QColor(T.WHITE))
             p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
