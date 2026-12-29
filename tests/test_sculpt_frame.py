@@ -192,6 +192,85 @@ class Sculpt(FrameCase):
         wait(100)
         self.assertFalse(self.d.v_box.isHidden())
 
+    def test_the_mask_row_masks(self):
+        v = self.v
+        self.d.choose("sculpt")
+        v.set_brush("clay")
+        self.d.press("mask")
+        self.idle()
+        self.assertEqual(v.kind, "mask")                              # al abrir la fila ya se pinta la máscara, no con el pincel de antes
+        self.d.choose("paint")
+        self.idle()
+        self.assertNotEqual(v.kind, "mask")
+
+    def test_joining_fits_in_its_card(self):
+        v, ui = self.v, self.v.ui
+        self.addCleanup(v.join_end)
+        v.select(v.model.doc["parts"][0]["id"])
+        self.d.choose("build")
+        self.d.open("parts")
+        v.join_start()
+        self.idle(700)
+        for b in ui.join.findChildren(QWidget):
+            if b.isVisible() and b.parentWidget() is ui.join:
+                self.assertLessEqual(b.geometry().bottom(), ui.join.height(), b.objectName())
+        self.assertGreaterEqual(ui.join.height(), ui.join.minimumSizeHint().height())
+        for h in (768, 700):                                          # en una ventana baja el panel se desplaza y los cuatro botones no se pisan
+            self.sh.resize(1366, h)
+            self.idle(100)
+            bs = list(ui.join.ops.values())
+            self.assertFalse([(a.text(), b.text()) for a in bs for b in bs if a is not b and a.geometry().intersects(b.geometry())], h)
+            self.assertGreaterEqual(ui.join.does.height(), ui.join.does.sizeHint().height())
+
+    def test_without_a_figure_the_menu_says_so(self):
+        v = self.v
+        kept = v.snapshot()
+
+        def off():
+            m = QMenu()
+            v.ui.fill_file(m)
+            return {a.text().split("\t")[0] for a in m.actions() if a.text() and not a.isEnabled()}
+        three = {"Llevar a IMPRESIÓN 3D", "Guardar una versión", "Duplicar la figura"}
+        self.assertFalse(off() & three)
+        try:
+            v.new_doc()
+            self.assertLessEqual(three, off())
+        finally:
+            v._put(kept)
+            self.idle()
+
+    def test_a_new_figure_while_joining(self):
+        v = self.v
+        kept = v.snapshot()
+        try:
+            v.select(v.model.doc["parts"][0]["id"])
+            v.set_brush("")
+            v.join_start()
+            self.idle()
+            self.assertIsNotNone(v.joining)
+            v.new_doc()
+            self.idle()
+            self.assertIsNone(v.joining)
+        finally:
+            v._put(kept)
+            self.idle()
+
+    def test_the_detail_only_when_it_does_something(self):
+        v, ui = self.v, self.v.ui
+        ui.sync()
+        self.assertTrue(ui.fine.isEnabled())
+        kept = v.snapshot()
+        try:
+            v.new_doc()
+            v.add_basic("sphere")
+            self.idle()
+            self.assertFalse(ui.fine.isEnabled())
+            self.assertIn("su propia malla", ui.fine.toolTip())
+        finally:
+            v._put(kept)
+            self.idle()
+        self.assertTrue(ui.fine.isEnabled())
+
     def test_more_menu(self):
         m = QMenu()
         self.d.fill_more(m)

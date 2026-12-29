@@ -21,6 +21,7 @@ import icons as IC
 import render_icons as RI
 import settings_link as SL
 import shell_inside_old as OLD
+import sculpt_look as LK
 import theme as T
 from forms_canvas import ACCENT as _FORMS
 from forms_panels import button, label, put
@@ -112,13 +113,13 @@ QLabel#scName {{ color: {T.TEXT_SOFT}; font-size: 10.5px; }}
 QFrame#scStep {{ background: {T.SURFACE_2}; border: 1px solid {ACCENT}; border-radius: 12px; }}
 QToolButton#scTex {{ border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 13px; padding: 2px; }}
 QToolButton#scTex:hover {{ border-color: {T.EDGE_HOVER}; }}
-QToolButton#scTex:checked {{ border: 2px solid {ACCENT}; color: {T.WHITE}; }}
-QToolButton#fmBtn:checked {{ color: {T.WHITE}; border-color: {ACCENT}; background: {T.SURFACE_4}; }}
+QToolButton#scTex:checked {{ border: 2px solid {ACCENT}; color: {LK.STRONG}; }}
+QToolButton#fmBtn:checked {{ color: {LK.STRONG}; border-color: {ACCENT}; background: {T.SURFACE_4}; }}
 QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
-QLabel#scBig {{ color: {T.WHITE}; font-size: 13px; font-weight: 600; }}
+QLabel#scBig {{ color: {LK.STRONG}; font-size: 13px; font-weight: 600; }}
 QSlider::handle:horizontal {{ background: {ACCENT}; }}
 QPushButton#scAi {{ border-color: {ACCENT}; }}
-QFrame#scWell {{ background: #F0{T.SURFACE[1:]}; border: 1px solid {T.OK}; border-radius: 10px; }}
+QFrame#scWell {{ background: {LK.veil(T.SURFACE, 240)}; border: 1px solid {T.OK}; border-radius: 10px; }}
 QPushButton#scGo {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; text-align: left; }}
 QPushButton#scGo:hover, QPushButton#scGo:focus {{ border-color: {ACCENT}; }}
 """ + AI_QSS
@@ -592,7 +593,9 @@ class Ui(QObject):
                 m.addSeparator()
                 continue
             t, key, fn = it
-            m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+            a = m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+            if t in ("Llevar a IMPRESIÓN 3D", "Guardar una versión", "Duplicar la figura"):         # sin figura no harían nada
+                a.setEnabled(bool(v.model.doc["parts"]))
         old = m.addMenu(tr("Volver a una versión"))
         for r in v.versions()[:15]:
             when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))
@@ -1175,7 +1178,10 @@ class Ui(QObject):
         self.style_btn["matte"].parentWidget().setToolTip(self.count.text())
         self.fit_foot()
         self.fine.setText(f"{tr('Detalle')}: {n:,}".replace(",", ".") + "  ▾")
-        self.fine.setEnabled(have)
+        drawn = any(not p["own"] for p in doc["parts"])
+        self.fine.setEnabled(have and drawn)
+        self.fine.setToolTip(tr("Cuántos triángulos: con más caben detalles más pequeños y todo va más despacio" if drawn or not have
+                                else "Estas partes tienen su propia malla: usa Subdividir, Reducir o Remallar"))
         put(self.sym, v.viewer.symmetry is not None)
         put(self.tool_btn["symmetry"], v.viewer.symmetry is not None)
         self._camera()

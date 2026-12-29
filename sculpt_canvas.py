@@ -14,6 +14,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QLineF, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPen
 
 import brand_icons as BI
+import sculpt_look as LK
 import theme as T
 from render3d import gizmo as GZ
 from render3d import gl as RG
@@ -99,6 +100,7 @@ class SculptViewer(SceneViewer):
         self.select_by = "node"
         self.set_option("select", ACCENT)
         self.set_option("edges", False)
+        LK.dress(self)
         self.setAttribute(Qt.WA_TabletTracking, True)
 
     @property
@@ -690,21 +692,23 @@ class SculptViewer(SceneViewer):
         off = h["locked"]
         p.setBrush(Qt.NoBrush)
         if self.kind in ("pick", "fill"):                             # un punto, y el color que se pondría o el que hay
-            p.setPen(QPen(QColor(T.WHITE), 2))
+            p.setPen(QPen(QColor(LK.STRONG), 2))
             p.setBrush(QColor(self.color if self.kind == "fill" else SK.colour_at(self.model, h["part"], h)))
             p.drawEllipse(QPointF(c.x() + 18, c.y() - 18), 9, 9)
             p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() + 7, c.y()))
             p.drawLine(QPointF(c.x(), c.y() - 7), QPointF(c.x(), c.y() + 7))
             return
-        p.setPen(QPen(QColor(T.FAINT) if off else QColor(T.WHITE) if self.coloring else self.ink, 2.2))
+        p.setPen(QPen(QColor(T.FAINT) if off else QColor(LK.STRONG) if self.coloring else self.ink, 2.2))
         p.drawEllipse(c, r, r)
         if self.lining or self.kind in WARPS:
             return
-        p.setPen(QPen(QColor(255, 255, 255, 150), 1.1))
+        soft = QColor(LK.STRONG)
+        soft.setAlpha(150)
+        p.setPen(QPen(soft, 1.1))
         inner = r * (1 - self.edge / 2) if self.coloring else r * {"soft": 0.54, "linear": 0.5, "sharp": 0.3, "flat": 0.92}[self.falloff]          # donde hace la mitad
         p.drawEllipse(c, inner, inner)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.WHITE))
+        p.setBrush(QColor(LK.STRONG))
         p.drawEllipse(c, 1.8, 1.8)
         if self.symmetry is not None:
             m = np.asarray(h["point"], float).copy()
@@ -750,7 +754,7 @@ class SculptViewer(SceneViewer):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T.CHROME))
         p.drawRoundedRect(box, 7, 7)
-        p.setPen(QColor(T.WHITE))
+        p.setPen(QColor(LK.STRONG))
         p.drawText(box, Qt.AlignCenter, text)
 
     def _paint_line(self, p) -> None:

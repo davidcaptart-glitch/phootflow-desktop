@@ -11,6 +11,7 @@ import forms_frame as OF
 import sculpt_panels as PN
 import shell_buttons as B
 import shell_frame_tasks as FT
+import sculpt_look as LK
 import theme as T
 from render_frame import Stage, dress_start
 from shell_frame import Group
@@ -116,6 +117,7 @@ class SculptDeck(Stage):
         lay.addWidget(self.take(ui.jewel))
         lay.addWidget(self.take(ui.none))
         lay.addWidget(self.take(ui.tree))
+        self._undo.append(lambda: ui.join.what.setMinimumHeight(0))
         self._undo.append(lambda: (ui.tree.setMinimumHeight(low), ui.tree.setMaximumHeight(high)))
         self.about = PN.label("La de arriba, delante")
         lay.addWidget(self.about)
@@ -304,6 +306,13 @@ class SculptDeck(Stage):
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         super().lay_extra(d, show, m)
+        if self.at and show:                                              # si no cabe entero se desplaza; sin su alto, Qt aplasta los botones
+            area = self.pages[PAGE.get(self.at, self.at)]
+            lay, vw = area.widget().layout(), self.panel.width() - 31
+            if self.need_h(self.panel.width()) > self.panel.height():
+                vw -= area.verticalScrollBar().sizeHint().width()
+            lay.invalidate()
+            area.widget().setMinimumHeight(lay.totalHeightForWidth(vw) if lay.hasHeightForWidth() else 0)
         r, on = d["r"], show and not self.ui.trip.isHidden()
         self.note.setVisible(on)
         if on:
@@ -397,6 +406,8 @@ class SculptDeck(Stage):
             v.press("symmetry")
         elif key == "color":
             self.task = key
+            if v.kind == "mask":
+                v.set_brush("paint")
             self.close() if self.at == key else self.open(key)
         elif key in self.rows:
             self.task = "" if self.task == key else key
@@ -410,6 +421,8 @@ class SculptDeck(Stage):
                 v.set_brush("")
             if self.task == "brushes" and v.model.doc["parts"] and v.kind not in ROWS["brushes"]:
                 v.set_brush(v._sculpting)
+            if self.task == "mask" and v.model.doc["parts"] and v.kind != "mask":
+                v.set_brush("mask")                                       # lo primero de su fila: si no, se seguiría esculpiendo sin querer
         elif PAGE.get(key, key) in PAGES:
             self.close() if self.at == key else self.open(key)
         self.sync()
@@ -451,6 +464,10 @@ class SculptDeck(Stage):
     def need_h(self, w: int) -> int:
         body = self.pages[PAGE.get(self.at, self.at)].widget()
         lay = body.layout()
+        does = self.view.ui.join.what                                     # siempre dos líneas: al cambiar la frase los botones no se mueven ni se pisan
+        does.setMinimumHeight(2 * does.fontMetrics().lineSpacing() + 2)
+        self.of.layout().invalidate()
+        self.of.updateGeometry()
         lay.invalidate()
         lay.activate()
         h = lay.totalHeightForWidth(w - 31) if lay.hasHeightForWidth() else lay.sizeHint().height()
@@ -524,7 +541,7 @@ class SculptDeck(Stage):
 {name}QToolButton#scTex:checked {{ border: 2px solid {tone}; color: {T.TEXT_STRONG}; }}
 {name}QTreeWidget {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; }}
 {name}QTreeWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
-{name}QSlider::handle:horizontal {{ background: {T.WHITE}; }}
+{LK.rails(name)}{name}QSlider::handle:horizontal {{ background: {LK.STRONG}; }}
 {name}QSlider::sub-page:horizontal {{ background: {tone}; border-radius: 2px; }}
 {name}QFrame#scStep {{ border-color: {tone}; }}
 """)
@@ -580,7 +597,7 @@ QProgressBar#fmProg::chunk {{ background: {tone}; border-radius: 3px; }}
             sub = m.addMenu(tr("Parte elegida"))
             for a in (menu := ui.part_menu(v.sel)).actions():
                 sub.addAction(a)
-            menu.setParent(m)
+            menu.setParent(m, menu.windowFlags())                      # sin sus señas de ventana saldría dentro de este, encima de lo primero
         if D.sources(v.model.doc):
             add(m, "Poner al día con su dibujo", v.refresh_drawing)
         ui.fill_file(m.addMenu(tr("Archivo")))

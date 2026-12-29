@@ -1382,6 +1382,7 @@ class SculptView(QWidget):
     def _put(self, model: D.Model, refit: bool = True) -> None:
         self.viewer.cancel()
         self.viewer.set_tool("select")
+        self.joining = self.viewer.seam = None
         self._last_place = None
         self._want = self._before = None
         self.model, self.history = model, B.History(model)

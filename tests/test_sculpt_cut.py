@@ -287,7 +287,10 @@ class Ventana(Base):
         self.assertFalse(w.ui.join.isHidden())
         w.join_start()
         self.assertEqual(w.joining["with"], b)
-        self.wait(1500)
+        for _ in range(60):                                                                         # con el equipo cargado tarda más
+            self.wait(500)
+            if w.viewer.seam is not None:
+                break
         self.assertGreater(len(w.viewer.seam), 20)
         self.assertTrue(w.ui.join.ops["cut"].isEnabled())
         self.assertEqual(w.joining["bad"], [])                                                      # dos formas sin tocar: ningún aviso

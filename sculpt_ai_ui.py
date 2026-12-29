@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabe
 import brand_icons as BI
 import settings_link as SL
 import shell_inside_old as OLD
+import sculpt_look as LK
 import theme as T
 from forms_panels import button, label
 from forms_view import _Bg
@@ -36,18 +37,18 @@ TOP = 52                                     # la barra de arriba no se tapa
 STEPS = ("Quitar el fondo", "Imaginar la figura", "Darle forma y alisarla", "Ponerle el color y comprobar que está cerrada")
 AT = {"Sacar la forma": 2, "Limpiar la figura": 2, "Poner el color": 3}
 QSS = f"""
-QWidget#scShade {{ background: #9E{T.INK[1:]}; }}
+QWidget#scShade {{ background: {LK.veil(T.INK, 158)}; }}
 QFrame#scCard {{ background: {T.SURFACE}; border: 1px solid {T.EDGE_HOVER}; border-radius: 16px; }}
-QLabel#scHead {{ color: {T.WHITE}; font-size: 18px; font-weight: 700; }}
+QLabel#scHead {{ color: {LK.STRONG}; font-size: 18px; font-weight: 700; }}
 QLabel#scText {{ color: {T.TEXT_SOFT}; font-size: 13px; }}
-QLabel#scNow {{ color: {T.WHITE}; font-size: 14px; }}
+QLabel#scNow {{ color: {LK.STRONG}; font-size: 14px; }}
 QLabel#scDone {{ color: {T.TEXT_STRONG}; font-size: 14px; }}
 QLabel#scWait {{ color: {T.MUTED}; font-size: 14px; }}
 QLabel#scAmber {{ color: {T.WARN}; font-size: 15px; font-weight: 700; }}
 QProgressBar#scBar {{ background: {T.SURFACE_3}; border: 0; border-radius: 4px; min-height: 8px; max-height: 8px; }}
-QProgressBar#scBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+QProgressBar#scBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {OLD.PINKS[0]}, stop:1 {OLD.VIOLETS[0]}); }}
 QToolButton#scClose {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 18px; min-width: 28px; min-height: 28px; }}
-QToolButton#scClose:hover {{ color: {T.WHITE}; }}
+QToolButton#scClose:hover {{ color: {LK.STRONG}; }}
 QWidget#scLook {{ background: {T.BG}; }}
 QFrame#scCol {{ background: {T.SURFACE_2}; border-right: 1px solid {T.EDGE}; }}
 QFrame#scRows {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
@@ -55,7 +56,7 @@ QFrame#scRows {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-r
 
 
 EXTRA = f"""
-QLabel#fmTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#fmTitle {{ color: {LK.STRONG}; font-size: 14px; font-weight: 700; }}
 QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
 """
 
@@ -255,7 +256,7 @@ class Switch(QCheckBox):
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(T.WHITE), 1) if self.hasFocus() else Qt.NoPen)
+        p.setPen(QPen(QColor(LK.STRONG), 1) if self.hasFocus() else Qt.NoPen)
         p.setBrush(QColor(OLD.tone(self, ACCENT) if self.isChecked() else T.EDGE))
         p.drawRoundedRect(QRectF(1, 1, 34, 20), 10, 10)
         p.setPen(Qt.NoPen)
@@ -723,7 +724,8 @@ class Create(QObject):
                         text.style().polish(text)
                     sec.setText(f"{round(time.monotonic() - self._step0)} s" if now else "")
                 n = self.seconds_left()
-                self.left.setText("" if n is None else tr("Ya casi está") if n < 4 else tr("Quedan unos {n} segundos").format(n=n))
+                self.left.setText("" if n is None else tr("Ya casi está") if n < 4 else tr("Quedan unos {n} segundos").format(n=n) if n < 120
+                                      else tr("Quedan unos {n} minutos").format(n=round(n / 60)))
         elif self._note is not None and self.job:
             self._note.setText(self._short())
 

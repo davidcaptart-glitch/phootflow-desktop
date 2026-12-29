@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QToolButton, QVBox
 
 import icons as IC
 import settings_link as SL
+import sculpt_look as LK
 import theme as T
 from forms_panels import button, label
 from sculpt import skin as SK
@@ -40,8 +41,8 @@ class Swatches(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             b.setToolTip(c)
             b.setAccessibleName(f"{self.name} {c}")
-            line = f"2px solid {T.WHITE}" if c == now else f"1px solid {T.EDGE_HOVER}"
-            b.setStyleSheet(f"QToolButton {{ background: {c}; border: {line}; border-radius: 8px; padding: 0; min-width: 0; min-height: 0; max-width: 26px; max-height: 26px; }} QToolButton:hover {{ border-color: {T.WHITE}; }}")
+            line = f"2px solid {LK.STRONG}" if c == now else f"1px solid {T.EDGE_HOVER}"
+            b.setStyleSheet(f"QToolButton {{ background: {c}; border: {line}; border-radius: 8px; padding: 0; min-width: 0; min-height: 0; max-width: 26px; max-height: 26px; }} QToolButton:hover {{ border-color: {LK.STRONG}; }}")
             b.clicked.connect(lambda _=0, c=c: self.pick(c))
             self.row.insertWidget(i, b)
 

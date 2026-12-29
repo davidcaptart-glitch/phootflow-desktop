@@ -55,7 +55,7 @@ class JoinCard(QWidget):
         v = self.v
         parts = v.model.doc["parts"]
         self.setVisible(len(parts) > 1 and v.part is not None and not v.step and v.kind == "")
-        on = v.joining is not None
+        on = v.joining is not None and any(p["id"] == v.joining["with"] for p in parts)              # la otra puede no estar ya: figura nueva, deshacer
         self.open.setChecked(on)
         for w in (self.other, self.what, self.does, self.keep):
             w.setVisible(on)

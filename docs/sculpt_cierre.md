@@ -81,6 +81,17 @@ tarjeta gráfica y se guarda en `<cfg>/sculpt/miniaturas`; «Exportar» dice par
 elige con el selector de «Pintar», y los atajos tienen barra para bajar (antes medían 2.000 píxeles de alto). Al mirar lo creado con IA, el último
 botón ya no queda debajo de «Atajos». Pruebas en `tests/test_sculpt_frame.py`.
 
+## Cierre del módulo (29/12, tarde)
+
+- Todo pulsado con la ventana real a 1366×768 y a 1920×1080, con figura, con un dibujo y sin figura: `tools/recorrido_sculpt.py`. Ningún error, nada cortado.
+- Lo que salió y está arreglado: la fila «Máscara» seguía esculpiendo (ahora coge el pincel de máscara); los cuatro botones de «Unir o restar» se pisaban en una
+  ventana baja; «Nueva figura» con «Unir o restar» abierto daba un error; un submenú de «Más» salía encima de lo primero; «Detalle», «Llevar a IMPRESIÓN 3D»,
+  «Guardar una versión» y «Duplicar la figura» se apagan cuando no harían nada; «Crear con IA» dice los minutos en vez de miles de segundos.
+- Cada pincel, máscara, unión, forma, línea, pintura y cambio de malla: se hace, se deshace y se rehace igual. Guardar, abrir otra y volver: la figura y lo
+  pintado, iguales (la forma, a menos de 0,00001 mm).
+- Aspecto de día (`sculpt_look.py`): lienzo claro, títulos y reguladores legibles. De noche, igual que antes.
+- Capturas: `tools/capturas_sculpt.py`.
+
 ## Lo que falta
 
 - El canto se ve vivo: cada triángulo recuerda de qué trozo viene (`patch`) y `mesh.parted` da a cada cara su luz en esa arista, también al
