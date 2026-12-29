@@ -188,5 +188,6 @@ def paint(p: QPainter, v) -> None:
                     p.drawEllipse(c, 6, 6)
                     p.drawPoint(c)
         if v.cube and not cam.ortho:
+            p.translate(-v.cube_off[0], v.cube_off[1])
             _cube(p, cam, w, h)
         p.restore()

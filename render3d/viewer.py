@@ -84,7 +84,7 @@ class SceneViewer(QOpenGLWidget):
         self.env = ""                                 # el módulo, para leer sus atajos (`nav.install`)
         self.around_point: np.ndarray | None = None   # alrededor de qué se gira; None = el centro de la vista
         self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
-        self.cube = True
+        self.cube, self.cube_off = True, (0, 0)       # lo que se aparta el cubo de su esquina, si algo flota encima
         self.shot: dict | None = None                 # la toma que se encuadra (`render3d.shots`), en la vista 3D
         self.thirds = True
         self.points: list[np.ndarray] = []            # lo que se mide
@@ -477,7 +477,7 @@ class SceneViewer(QOpenGLWidget):
     def _cube_click(self, i: int, x: float, y: float) -> bool:
         a, b, w, h = self.layout3d.rects(self.width(), self.height())[i]
         cam = self.layout3d.cams[i]
-        got = OV.cube_hit(cam, w, h, x - a, y - b) if self.cube and not cam.ortho else None
+        got = OV.cube_hit(cam, w, h, x - a + self.cube_off[0], y - b - self.cube_off[1]) if self.cube and not cam.ortho else None
         if got:                                       # se mira desde ese lado, sin salir del 3D
             _t, cam.yaw, cam.pitch, _o = VIEWS[got]
             cam.roll = 0.0

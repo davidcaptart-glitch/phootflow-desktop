@@ -19,7 +19,7 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
-ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "library", "video")   # los módulos ya repartidos (Video, solo si está encendido)
+ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "forms", "library", "video")   # los módulos ya repartidos (Video, solo si está encendido)
 DASH = "–"
 AIR = 7                               # lo que se separan los números del borde de su campo
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
@@ -730,12 +730,14 @@ def _makers() -> dict:
     import events_frame as EF
     import fashion_frame as MF
     import flow_frame as LF
+    import forms_frame as OF
+    import render_frame as RF
     import graphics_frame as GF
     import library_frame as BF
     import studio_frame as SF
     import vector_frame as CF
     import video_frame as VF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "render": RF.RenderDeck, "forms": OF.FormsDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck}
 
 
 def _view(shell, env: str):
@@ -745,7 +747,7 @@ def _view(shell, env: str):
 
 def _mounted(env: str, v) -> bool:
     """Su distribución ya está puesta (Graphics no lleva `st_ready`: se le conoce por sus últimas piezas)."""
-    return getattr(v, "st_ready", False) or env in ("video", "library") or \
+    return getattr(v, "st_ready", False) or env in ("video", "library", "render", "forms") or \
         hasattr(v, "refs_fold") and (env == "graphics" and hasattr(v, "gl_left") or env == "vector" and hasattr(v, "vx_fold") or env == "fashion" and hasattr(v, "fa_events"))
 
 

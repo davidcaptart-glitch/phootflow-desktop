@@ -1620,7 +1620,7 @@ class Ui(QObject):
         self.mat_now = MU.NowCard(v.materials(), v.part, v.material_names(None if whole else some), v.pick_material)
         self.p_lay.addWidget(self.mat_now)
         if not v.materials_on:
-            self.p_lay.addWidget(label("El material dice cuánto pesa y cómo se verá en RENDER. Para verlo aquí, pulsa «Ver materiales» abajo."))
+            self.p_lay.addWidget(label("El material dice cuánto pesa y cómo se verá en RENDER. Para verlo aquí, pulsa «Ver materiales»" + (", en «Vista»." if getattr(self.v, "marco_flota", False) else " abajo.")))
 
     def _chosen(self) -> None:
         """Lo que se ha tocado en el lienzo, con sus medidas."""

@@ -209,3 +209,14 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Colecciones ocupa la zona de trabajo; cualquier otra tarea vuelve a la prenda.
 - Dividida y estrecha: el patrón se queda pequeño con el panel abierto; al cerrarlo recupera el sitio.
 - Arreglado de paso, también sin el marco: pasar Fashion de Dividida a Una (o soltarla en otra ventana) cerraba el programa, porque Qt estrena contexto de dibujo (`GarmentViewer.initializeGL`).
+
+## FORMS (trozo 14)
+
+- `forms_frame.FormsDeck`. Selector por tipo: Pieza · Chapa · Soldada · Ensamblaje. Se enciende solo el del archivo abierto (Chapa, si la pieza tiene pestañas). Pulsar otro enseña una tarjeta («Nueva…», «Abrir una…» y, en Ensamblaje, «Nuevo con esta pieza») y no toca lo abierto.
+- Abajo, las tareas de cada tipo (`ROWS`): cada una abre su fila de herramientas y dice la última usada o cuántas hay. Más: repetir, gemas, acabar y lo que no cabe.
+- Junto al nombre, las vistas: 3D, planta, alzado, perfil, iso y las cuatro a la vez.
+- Con un croquis abierto, su barra propia y «Cancelar» / «Terminar» en el sitio del selector. Igual al editar una pieza dentro de su ensamblaje.
+- El árbol y las medidas, en un panel a la derecha, fijado de fábrica en los cuatro. Es el panel de siempre, prestado: las medidas van en una columna, no en las dos del dibujo.
+- El modelo llega hasta los bordes y se encaja en el hueco libre. Con cuatro vistas, el desplegado o una tabla debajo, la zona de trabajo se queda entre los grupos.
+- FORMS tiene dos juegos de piezas (la pieza y el ensamblaje): `_mount` / `_unmount` prestan y devuelven las del que se ve.
+- El cubo de las vistas se aparta del panel con `Viewer.cube_off` (0, 0 sin el marco).
