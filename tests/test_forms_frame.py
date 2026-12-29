@@ -156,6 +156,19 @@ class Forms(FrameCase):
         self.assertLessEqual({"Repetir", "Gemas", "Acabar", "Vistas", "Archivo"}, {a.text() for a in m.actions()})
         self.assertIn("Alambre", [c.text() for c in d.view_marks()])
 
+    def test_the_row_stays_in_forms(self):
+        d = self.deck()
+        self.piece()
+        self.v.set_tool("fillet")
+        self.idle()
+        self.assertTrue(d.row.isVisible())
+        self.assertTrue(self.sh.switch("graphics"))
+        self.idle(150)
+        self.assertFalse(d.row.isVisible())
+        self.assertTrue(self.sh.switch("forms"))
+        self.idle(150)
+        self.assertTrue(d.row.isVisible())
+
     def test_the_piece_sits_in_the_gap(self):
         d = self.deck()
         self.piece()

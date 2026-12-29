@@ -24,6 +24,7 @@ import forms_send as SEND
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
+import forms_fit_card as FI
 import forms_gear_card as GA
 import forms_gem_card as GC
 import forms_helper_card as AX
@@ -170,7 +171,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -603,6 +604,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         self.show_loft()
         self.show_split()
         self.show_gear()
+        self.show_fit()
         self.show_sketch()
         self.changed.emit()
 
@@ -790,6 +792,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             self.begin_split()
         elif tool == GA.TOOL:
             self.begin_gear()
+        elif tool == FI.TOOL:
+            self.begin_fit()
         elif was in (*GC.PUT, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
@@ -883,6 +887,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             return self._try_split()
         if self.tool == GA.TOOL:
             return self._try_gear()
+        if self.tool == FI.TOOL:
+            return self._try_fit()
         op, m = self.tool, self.mix
         if op not in CC.TOOLS:
             return
@@ -1003,7 +1009,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         elif kind == "aux":
             self.tap_aux(d["tap"])
         elif kind == "way":
-            self.tap_gear(d or None) if self.tool == GA.TOOL else self.tap_split(d or None) if self.tool == PT.TOOL else self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
+            self.tap_fit(d or None) if self.tool == FI.TOOL else self.tap_gear(d or None) if self.tool == GA.TOOL else self.tap_split(d or None) if self.tool == PT.TOOL else self.tap_loft(d or None) if self.tool == LO.TOOL else self.use_sweep(SW.tap(self.swp, d or None))
         elif kind == "aux_pick":
             self.select(d)
         elif kind == "rect":
@@ -1143,6 +1149,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             self.make_split()
         elif t == GA.TOOL:
             self.make_gear()
+        elif t == FI.TOOL:
+            self.make_fit()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:

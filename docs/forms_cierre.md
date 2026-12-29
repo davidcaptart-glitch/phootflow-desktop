@@ -105,7 +105,7 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 
 ## Lo que falta
 
-- **Necesitan lámina**: ajuste entre piezas, hélice, inclinar caras y escalar.
+- **Necesitan lámina**: hélice, inclinar caras y escalar.
 - **De FORMS a IMPRESIÓN 3D, una pieza sin partir no tiene botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado
   de «Llevar a RENDER» y «Pasar a SCULPT» necesita sitio aprobado. Partida en dos, sí lo tiene (abajo).
 - Los módulos que no pasan por `qt_gc` quedan protegidos en cuanto se abre FORMS, RENDER, SCULPT, JOYERÍA o IMPRESIÓN 3D.
@@ -120,6 +120,15 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - Hechos: doble clic los cambia; asas de ancho, dientes y de qué lado va la segunda. Al borrar la primera, la segunda dice que no encuentra su pareja.
 - La holgura sale con la de partida de FORMS (0,2 mm) y así se dice. Falta: que giren juntos en un ensamblaje.
 - Los botones con dibujo de Barrido, Transición y Partir salían aplastados en el marco nuevo: arreglado.
+
+## Ajuste para imprimir (29/12/2026)
+
+- «Ajuste para imprimir», en Combinar: se tocan las dos piezas (dibujadas a medida, tocándose), y a una se le quita la holgura en las paredes por las que
+  entra; donde apoya, sigue tocando. Entrada opcional y hacia dónde entra. `forms_fit_card.py` sobre `forms/occt_fit.py`.
+- **Ninguna holgura se da por buena**: la de fábrica (0,2 mm) sale como «punto de partida: pruébalo en tu impresora». No hay «apretado», «deslizante» ni «holgado»: no hay fuente.
+- Plaquita de prueba (`forms/fit_plate.py`): agujeros de holgura creciente con su número hundido y un pasador, a un trabajo nuevo de IMPRESIÓN 3D. «La que entra
+  bien» se guarda en la ficha de la impresora (`fit_gap_mm`) y se usa desde entonces. Partir y las roscas siguen con la suya.
+- La fila de herramientas del marco nuevo ya no se queda flotando al irse a otro módulo con una en la mano.
 
 ## Cómo repetirlo
 

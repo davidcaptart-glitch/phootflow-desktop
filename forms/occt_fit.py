@@ -115,7 +115,9 @@ def op_fit(st: O.State, s: dict) -> None:
         raise ValueError("Las dos piezas no se tocan por ninguna cara: dibújalas a medida, tocándose, y la holgura la pone el ajuste")
     normals = {i: _normals(TopoDS.Face(a.map.FindKey(i + 1))) for i in idx}
     if s.get("dir") is not None:
-        d = O._direction(st, s["dir"])[1]
+        back = isinstance(s["dir"], str) and s["dir"].startswith("-")      # «-Z» = hacia abajo
+        d = O._direction(st, s["dir"][1:] if back else s["dir"])[1]
+        d = tuple(-x for x in d) if back else d
         got = _sides(normals, d)
         if got is None:
             raise ValueError("Hacia ahí no puede entrar: una cara de la otra pieza se lo impide")

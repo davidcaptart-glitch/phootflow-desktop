@@ -31,6 +31,7 @@ TOOLS = {
     "revolve": ("volume.revolve", "Revolución", ("Shift+R",), "torno girar eje"),
     "gear": ("volume.gear", "Engranajes", (), "rueda dentada dientes pareja engrana modulo cremallera sinfin corona conico distancia entre ejes"),
     "split": ("combine.split", "Partir en dos piezas", (), "cortar dividir trocear encaje pasadores clavijas cola de milano imprimir"),
+    "fit": ("combine.fit", "Ajuste para imprimir", (), "holgura encaje tolerancia plaquita prueba separar entra suelto justo impresora"),
     "move": ("edit.move", "Mover un cuerpo", ("M",), "desplazar flechas distancia sitio colocar"),
     "rotate": ("edit.rotate", "Girar un cuerpo", ("Q",), "rotar grados eje vuelta"),
     "union": ("combine.union", "Unir cuerpos", ("Ctrl+Shift+U",), "sumar fusionar booleana solido"),

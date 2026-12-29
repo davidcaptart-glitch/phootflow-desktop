@@ -129,17 +129,26 @@ def to_print(v, path: str, fid: str, test: bool = False) -> bool:
     if not test:
         d = _doc(v)
         return go(lambda pv: pv.add_linked({"kind": "part", "path": path, "project": d["id"], "item": d["id"], "name": d["name"], "project_name": "FORMS"}), d["name"])
+    return print_copy(v, _stub(_doc(v), v, fid), "test:" + path, os.path.dirname(path), "el trozo de prueba")
+
+
+def print_copy(v, d: dict, key: str, folder: str, what: str) -> bool:
+    """El documento `d` (algo solo para probar), a un trabajo nuevo de IMPRESIÓN 3D. No queda enlazado a la pieza."""
     from render3d.link import FORM_MESH
-    d = _stub(_doc(v), v, fid)
+    if not _there(v, "IMPRESIÓN 3D"):
+        return False
 
     def end(got, err):
         if err is not None:
             if getattr(err, "code", "") != "cancelled":
-                v._warn(tr("No se ha podido preparar el trozo de prueba: ") + claro(err))
+                v._warn(tr("No se ha podido preparar:") + " " + claro(err))
             return
         from print3d import piece as P
-        go(lambda pv: pv._bring("test:" + path, lambda: P.from_scene(got[0], d["name"]), {"module": "FORMS"}, d["name"], ""), d["name"])
-    return v.work(lambda: LK.scene(v.cfg, d, v.engine, os.path.dirname(path), FORM_MESH), end, "Preparando el trozo de prueba…")
+        if v.shell.open_in("ws:print3d", None, "forms", True):
+            pv = v.shell._ws_views()["ws:print3d"]
+            pv.new_project(d["name"])
+            pv._bring(key, lambda: P.from_scene(got[0], d["name"]), {"module": "FORMS"}, d["name"], "")
+    return v.work(lambda: LK.scene(v.cfg, d, v.engine, folder, FORM_MESH), end, f"Preparando {what}…")
 
 
 def _doc(v) -> dict:
