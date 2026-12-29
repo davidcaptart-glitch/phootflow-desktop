@@ -450,7 +450,7 @@ class WordButton(QAbstractButton):
         """Vuelve a leer el valor. Barato: si no ha cambiado no repinta."""
         v = self._value() if callable(self._value) else self._value
         v = str(v or "")
-        name = ", ".join(x for x in (self._word, v) if x)
+        name = ", ".join(x for x in (self._word, "" if self.icon_name and v == "–" else v) if x)
         if name != self.accessibleName():
             self.setAccessibleName(name)
         if v != self._shown:

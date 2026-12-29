@@ -316,4 +316,4 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 
 - Pieza común: `shell_buttons.task_icon` + `WordButton.set_task_icon`; los dibujos, en `assets/interfaz/barra` (su `LEEME.md` dice cómo son).
 - Un módulo los enciende con `icons = {tarea: dibujo}` en su `Deck`; sin eso, su barra sigue con palabras. `short(tarea, valor)` resume lo que va junto al dibujo: el valor entero queda en la ayuda y en el nombre accesible.
-- El nombre se ve siempre, con ratón, lápiz y dedo. Hechos: Events. Cada módulo, cuando David elige en su lámina.
+- El nombre se ve siempre, con ratón, lápiz y dedo. Hechos: Events y Studio. Cada módulo, cuando David elige en su lámina.

@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
@@ -84,6 +85,28 @@ class Studio(FrameCase):
                 return fn()
             pump(1)
             QTest.qWait(20)
+
+    def test_icons_with_their_name(self):
+        """D-512: junto al dibujo, la cifra; qué se ha cambiado, entero en la ayuda y para el lector de pantalla."""
+        d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        d.sync()
+        for v, small in (("Viñeta −15", "−15"), ("+0,33", "+0,33"), ("Blanco y negro", "B/N"), ("–", ""), ("Selectivo", "Selectivo")):
+            b = d.bt["effects"]
+            with mock.patch.object(SF.StudioDeck, "value", lambda self, k, v=v: v):
+                b.sync()
+                self.assertEqual(b._small(b.value()), small)
+                self.assertEqual(b.accessibleName(), "Efectos" if v == "–" else f"Efectos, {v}")
+                self.assertEqual(b.toolTip().startswith(v + "\n"), small not in ("", v))
+        self.assertEqual(d.short("presets", "Boda en la playa, cálido"), "Boda en l…")
+        d.sync()
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump()
+            for part, _w, _t in d.parts:
+                d.choose(part)
+                pump()
+                self.assertFalse([k for k, b in d.bt.items() if b.isVisible() and b.width() < b.sizeHint().width()], (mode, part))
 
     # ------------------------------------------------------------ mando a mando
     def test_every_control_is_still_there(self):

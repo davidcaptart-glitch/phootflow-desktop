@@ -41,6 +41,8 @@ class StudioDeck(FT.Deck):
     env = "studio"
     specs = TASKS
     parts = (("develop", "Revelar", ("presets", "light", "color", "effects", "detail")), ("retouch", "Retocar", ("crop", "masks", "brush", "ai")))
+    icons = {"photos": "fotos", "presets": "presets", "light": "luz", "color": "color", "effects": "efectos", "detail": "detalle", "crop": "recorte",
+             "masks": "mascaras", "brush": "pincel", "ai": "mejorar", "move": "mover", "more": "mas"}
     overflow = ("move", "ai", "detail", "presets", "effects", "brush", "masks", "crop", "color")
 
     # ------------------------------------------------------------ montar
@@ -350,6 +352,14 @@ class StudioDeck(FT.Deck):
             px = SL._brush_px(v)
             return f"{px} px" if px else FT.DASH
         return self._change(key, s)
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, la cifra («−15»); qué se ha cambiado («Viñeta −15»), en la ayuda."""
+        if key in ("light", "color", "effects", "detail") and value[-1:].isdigit():
+            return value.split()[-1]
+        if value == tr("Blanco y negro"):
+            return tr("B/N")
+        return value if len(value) <= 10 else value[:9].rstrip() + "…"
 
     def _change(self, key: str, s: dict) -> str:
         """La exposición (Luz) o el último cambio de esa tarea."""
