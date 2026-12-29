@@ -8,6 +8,7 @@ import copy
 
 import numpy as np
 
+import cinematics.anim as A
 import cinematics.model as M
 import cinematics.ops as O
 from render3d import lights as LT
@@ -189,14 +190,24 @@ def update(doc: dict, blobs: SD.Blobs, mid: str, got: dict | None = None) -> lis
 
 
 def _still_there(doc: dict, notes: list[str]) -> list[str]:
-    """Si un plano miraba o enfocaba algo que ya no está, se dice."""
+    """Si un plano miraba o enfocaba algo que ya no está, o algo que se movía se ha ido, se dice."""
     have = {n["id"] for n in doc["scene"]["nodes"]}
     for s in doc["shots"]:
         for k, what in (("aim", "miraba a"), ("focus_on", "enfocaba")):
             if s[k] and s[k] not in have:
                 s[k] = ""
                 notes.append(f"El plano «{M.label(doc, s)}» {what} algo que ya no está.")
+    kept = A.clean(doc["tracks"], have, {li["id"] for li in doc["scene"]["lights"]})
+    if len(kept) < len(doc["tracks"]):
+        notes.append("Algo que se movía ya no está: se ha quitado su movimiento.")
+    doc["tracks"] = kept
     return notes
+
+
+def set_lights(doc: dict, sc: dict, blobs: SD.Blobs, recipe: str) -> None:
+    """Todas las luces por unas ya preparadas."""
+    LT.apply(doc["scene"], sc, blobs, recipe)
+    _still_there(doc, [])
 
 
 def unlink(doc: dict, mid: str) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction as F
 
+import cinematics.anim as A
 import cinematics.camera as C
 import cinematics.model as M
 import motion.moves as MV
@@ -26,6 +27,11 @@ def _frames(doc: dict, t) -> F:
     return min(M.MAX_DUR, max(M.snap(doc, M.MIN_DUR), M.snap(doc, t)))
 
 
+def _spans(doc: dict) -> list[dict]:
+    """Cómo están los planos ahora, para llevar detrás lo que se mueve en ellos (`anim.follow`)."""
+    return [{"id": s["id"], "dur": s["dur"]} for s in doc["shots"]]
+
+
 # ------------------------------------------------------------------ planos
 def add_shot(doc: dict, sc: dict, view: dict | None = None, after: str = "", name: str = "", focal: float = 50.0, dur=M.SHOT_DUR, take: dict | None = None) -> dict:
     """Un plano nuevo detrás de `after` (o al final). `view` = desde dónde se mira; sin ella, encuadra toda la escena. `take` = una toma de RENDER."""
@@ -38,7 +44,9 @@ def add_shot(doc: dict, sc: dict, view: dict | None = None, after: str = "", nam
         t = SH.new(sc, "", size, focal, view)
     s = {"id": M.new_id(), "name": name, "dur": _frames(doc, dur), "move": "still", "ease": "smooth", "aim": "", "focus_on": "", "look": M.clean_look(t),
          "keys": [_key(*(t[n] for n in M.LENS))]}
+    was = _spans(doc)
     doc["shots"].insert(doc["shots"].index(M.find(doc, after)) + 1 if after else len(doc["shots"]), s)
+    A.follow(doc, was)
     return s
 
 
@@ -48,19 +56,24 @@ def duplicate_shot(doc: dict, sid: str) -> dict:
     new["id"] = M.new_id()
     for k in new["keys"]:
         k["id"] = M.new_id()
+    was = _spans(doc)
     doc["shots"].insert(doc["shots"].index(s) + 1, new)
+    A.follow(doc, was)
     return new
 
 
 def remove_shot(doc: dict, sid: str) -> None:
+    was = _spans(doc)
     doc["shots"].remove(M.find(doc, sid))
+    A.follow(doc, was)
 
 
 def place_shot(doc: dict, sid: str, at: int) -> None:
     """A otro sitio de la lista (0 = el primero)."""
-    s = M.find(doc, sid)
+    s, was = M.find(doc, sid), _spans(doc)
     doc["shots"].remove(s)
     doc["shots"].insert(min(len(doc["shots"]), max(0, at)), s)
+    A.follow(doc, was)
 
 
 def rename_shot(doc: dict, sid: str, name: str) -> None:
@@ -69,11 +82,12 @@ def rename_shot(doc: dict, sid: str, name: str) -> None:
 
 def set_dur(doc: dict, sid: str, dur) -> None:
     """Más largo o más corto: los puntos se reparten igual en el tiempo nuevo."""
-    s = M.find(doc, sid)
+    s, was = M.find(doc, sid), _spans(doc)
     new = _frames(doc, dur)
     k = new / s["dur"]
     s["dur"] = new
     _tidy(doc, s, [(q, q["t"] * k) for q in s["keys"]])
+    A.follow(doc, was)
 
 
 def _tidy(doc: dict, s: dict, rows: list) -> None:

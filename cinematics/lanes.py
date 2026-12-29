@@ -10,6 +10,7 @@ from fractions import Fraction as F
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
+import cinematics.anim as A
 import cinematics.model as M
 import cinematics.ops as O
 import shell_buttons as B
@@ -17,14 +18,22 @@ import theme as T
 from motion.timeline import EDGE, GAP, HEAD, KEY, RULER, Lanes
 
 TALL, PATH = 44, 30
-BLUE, GREEN = "#1f4d78", "#1f5344"
+BLUE, GREEN, WINE, VIOLET = "#1f4d78", "#1f5344", "#6b2f52", "#4a3a86"
 
 
 class CinemaLanes(Lanes):
     def rows(self) -> list[tuple]:
         """[(qué, clave, dentro, y, alto)]."""
         y = RULER - self.down
-        return [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)] if self.view.doc["shots"] else []
+        if not self.view.doc["shots"]:
+            return []
+        out = [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)]
+        for tr in self.view.doc["tracks"]:
+            out.append((tr["what"], tr["id"], 0, out[-1][3] + out[-1][4] + GAP, PATH))
+        return out
+
+    def track(self, tid: str) -> dict:
+        return next(tr for tr in self.view.doc["tracks"] if tr["id"] == tid)
 
     # ------------------------------------------------------------- elegir (el punto de cámara; el plano es el del cursor)
     def choose(self, ids) -> None:
@@ -40,12 +49,18 @@ class CinemaLanes(Lanes):
 
     def tidy(self) -> None:
         self.sel = []
-        if self.key and self.key_of() is None:
+        if self.key and self.key_of() is None and self.point_of() is None:
             self.key = None
 
     def key_of(self) -> dict | None:
         s = next((s for s in self.view.doc["shots"] if self.key and s["id"] == self.key[0]), None)
         return next((k for k in s["keys"] if k["id"] == self.key[1]), None) if s else None
+
+    def point_of(self) -> tuple | None:
+        """(recorrido, punto) si lo elegido es de un objeto o de una luz."""
+        tr = next((tr for tr in self.view.doc["tracks"] if self.key and tr["id"] == self.key[0]), None)
+        k = next((k for k in tr["keys"] if k["id"] == self.key[1]), None) if tr else None
+        return (tr, k) if k else None
 
     def spans(self) -> list[tuple]:
         """[(plano, dónde empieza)]."""
@@ -59,12 +74,20 @@ class CinemaLanes(Lanes):
         return QRectF(self.x(t), y, max(4.0, float(s["dur"]) * self.scale - 2), h)
 
     def hit(self, p) -> tuple:
-        """(«ruler» | «head» | «body» | «right» | «key» | «lane» | «», plano, punto, None)."""
+        """(«ruler» | «head» | «body» | «right» | «key» | «lane» | «name» | «move» | «point» | «», plano o recorrido, punto, None)."""
         if p.y() < RULER:
             return "ruler", None, None, None
-        for what, _k, _d, y, h in self.rows():
+        for what, tid, _d, y, h in self.rows():
             if not y <= p.y() < y + h:
                 continue
+            if tid:
+                tr = self.track(tid)
+                if p.x() < HEAD:
+                    return "name", tr, None, None
+                got = min(((abs(self.x(k["t"]) - p.x()), i, k) for i, k in enumerate(tr["keys"])), key=lambda v: v[:2])
+                if got[0] <= 9:
+                    return "point", tr, got[2], None
+                return "move" if self.x(tr["keys"][0]["t"]) <= p.x() <= self.x(tr["keys"][-1]["t"]) else "", tr, None, None
             if p.x() < HEAD:
                 return "head", None, what, None
             if what == "camera":
@@ -79,17 +102,18 @@ class CinemaLanes(Lanes):
         return "", None, None, None
 
     # ------------------------------------------------------------- pintar
-    def _head(self, p, what, _k, _deep, y, h) -> None:
+    def _head(self, p, what, tid, _deep, y, h) -> None:
         r = QRectF(1, y, HEAD - 6, h)
-        p.setPen(QPen(QColor(T.EDGE), 1))
+        tr = self.track(tid) if tid else None
+        p.setPen(QPen(QColor(self.tone if tr and self.view.is_picked(tr) else T.EDGE), 1))
         p.setBrush(QColor(T.SURFACE_2))
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 8, 8)
         n = len(self.view.doc["shots"])
-        name, more = ("Planos", str(n)) if what == "shots" else ("Cámara", "")
-        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon("claqueta" if what == "shots" else "camara", 18, self.tone))
+        name, more = ("Planos", str(n)) if what == "shots" else (A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
+        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "light": "luces"}[what], 18, self.tone))
         p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
         p.setPen(QColor(T.TEXT_STRONG))
-        p.drawText(QRectF(38, y, HEAD - 60, h), Qt.AlignVCenter, name)
+        p.drawText(QRectF(38, y, HEAD - 60, h), Qt.AlignVCenter, p.fontMetrics().elidedText(name, Qt.ElideRight, HEAD - 60))
         p.setPen(QColor(T.TEXT_SOFT))
         p.drawText(QRectF(38, y, HEAD - 56, h), Qt.AlignVCenter | Qt.AlignRight, more)
 
@@ -143,6 +167,9 @@ class CinemaLanes(Lanes):
         if len(xs) > 1:
             p.setPen(QPen(QColor(self.tone), 2.2))
             p.drawLine(QPointF(xs[0], m), QPointF(xs[-1], m))
+        self._points(p, s, xs, r, m)
+
+    def _points(self, p, s, xs, r, m) -> None:
         for x, k in zip(xs, s["keys"]):
             mine, over = self.key == (s["id"], k["id"]), self.over == k["id"]
             z = KEY + (2 if mine or over else 0)
@@ -151,12 +178,37 @@ class CinemaLanes(Lanes):
             p.setBrush(QColor(self.tone if mine else T.WHITE))
             p.drawPolygon(QPolygonF([QPointF(x, m - z), QPointF(x + z, m), QPointF(x, m + z), QPointF(x - z, m)]))
 
+    def _keys(self, p, _what, tid, y, h) -> None:              # lo llama `motion.timeline` en las filas con segundo dato
+        self._track(p, self.track(tid), y, h)
+
+    def _track(self, p, tr, y, h) -> None:
+        """Lo que se mueve un objeto, o cambia una luz: de su primer punto al último, y qué hace."""
+        xs = [self.x(k["t"]) for k in tr["keys"]]
+        r = QRectF(xs[0], y, max(2 * KEY + 4.0, xs[-1] - xs[0]), h)
+        fill, on = QColor(VIOLET if tr["what"] == "light" else WINE), self.view.is_picked(tr)
+        p.setPen(QPen(QColor(self.tone), 2) if on else Qt.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 7, 7)
+        words, x = A.words(self.view.doc, tr), xs[0] + 2 * KEY + 6
+        room = next((q for q in xs if q > x + 24), r.right()) - x - KEY - 4
+        p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+        if p.fontMetrics().horizontalAdvance(words) <= room:
+            p.setPen(QColor(T.WHITE))
+            p.drawText(QRectF(x, y, room, h), Qt.AlignVCenter, words)
+        elif r.width() < 90:                                            # no cabe dentro: al lado
+            p.setPen(QColor(T.TEXT_SOFT))
+            p.drawText(QRectF(r.right() + 8, y, 160, h), Qt.AlignVCenter, words)
+        self._points(p, tr, xs, r, y + h / 2)
+
     # ------------------------------------------------------------- ratón
     def mousePressEvent(self, e):
         self.view.setFocus()
         p = e.position()
         what, s, k, _n = self.hit(p)
         if e.button() != Qt.LeftButton or what == "head":
+            return
+        if what in ("name", "move", "point"):
+            self._press_track(what, s, k, p)
             return
         if what in ("ruler", "", "lane"):
             self.choose([])
@@ -174,15 +226,28 @@ class CinemaLanes(Lanes):
         self.drag = {"what": what, "id": s["id"], "p": p, "moved": False, "edge": at}
         self.seeked.emit(min(at + s["dur"] - M.frame_dur(self.view.doc), max(at, self.time(p.x()))))
 
+    def _press_track(self, what, tr, k, p) -> None:
+        self.view.player.stop()
+        self.view.pick_track(tr)
+        if what == "point":
+            self.choose_key(tr["id"], k["id"])
+            self.seeked.emit(k["t"])
+            self.drag = {"what": "point", "id": tr["id"], "kid": k["id"], "t": k["t"], "p": p, "moved": False}
+            return
+        self.choose([])
+        if what == "move":
+            self.seeked.emit(self.time(p.x()))
+            self.drag = {"what": "move", "id": tr["id"], "p": p, "moved": False}
+
     def mouseMoveEvent(self, e):
         p, d = e.position(), self.drag
         if d is None:
             what, _s, k, _n = self.hit(p)
-            over = k["id"] if what == "key" else None
+            over = k["id"] if what in ("key", "point") else None
             if over != self.over:
                 self.over = over
                 self.update()
-            self.setCursor(Qt.SizeHorCursor if what == "right" else Qt.PointingHandCursor if what in ("key", "body") else Qt.ArrowCursor)
+            self.setCursor(Qt.SizeHorCursor if what == "right" else Qt.PointingHandCursor if what in ("key", "body", "point", "move", "name") else Qt.ArrowCursor)
             return
         if d["what"] == "seek":
             self._seek(p.x())
@@ -192,6 +257,13 @@ class CinemaLanes(Lanes):
         d["moved"] = True
         ed, dt = self.view.ed, M.near((p.x() - d["p"].x()) / self.scale)
         was = ed._base or ed.doc
+        if d["what"] == "point":
+            self._see(A.move_key, d["id"], d["kid"], d["t"] + dt)
+            self.seeked.emit(self.point_of()[1]["t"])
+            return
+        if d["what"] == "move":
+            self._see(A.move_track, d["id"], dt)
+            return
         s = M.find(was, d["id"])
         if d["what"] == "body":                         # se ve dónde caerá; se pone al soltar
             edges = [t for _s, t in self.spans()] + [M.duration(was)]
@@ -216,7 +288,7 @@ class CinemaLanes(Lanes):
                     self.view.act("Cambiar el orden", O.place_shot, d["id"], to)
                     self.seeked.emit(M.start(self.view.doc, d["id"]))
             else:
-                self.view.ed.settle({"key": "Mover un punto de cámara"}.get(d["what"], "Duración del plano"))
+                self.view.ed.settle({"key": "Mover un punto de cámara", "point": "Mover un punto", "move": "Mover el movimiento"}.get(d["what"], "Duración del plano"))
         self.update()
 
     def cancel_drag(self) -> bool:
@@ -236,10 +308,22 @@ class CinemaLanes(Lanes):
             self.view.add_key()
         elif what == "body":
             self.view.rename_shot(s["id"])
+        elif what == "move":
+            self.seeked.emit(self.time(e.position().x()))
+            self.view.add_point()
 
     def contextMenuEvent(self, e):
         what, s, k, _n = self.hit(e.pos())
         if s is None:
+            return
+        if what in ("name", "move", "point"):
+            self.view.pick_track(s)
+            if what == "point":
+                self.choose_key(s["id"], k["id"])
+                self.seeked.emit(k["t"])
+            self.view.track_menu(e.globalPos())
+            return
+        if not what:
             return
         if what == "key":
             self.choose_key(s["id"], k["id"])
@@ -250,7 +334,9 @@ class CinemaLanes(Lanes):
 
     def tip(self, p) -> str:
         what, s, _k, _n = self.hit(p)
-        return {"key": "Un punto de la cámara: arrastra para cambiar su hora, botón derecho para quitarlo", "lane": "Doble clic: poner un punto de cámara aquí",
+        if what in ("name", "move"):
+            return f"{A.name(self.view.doc, s)} · {A.words(self.view.doc, s)}"
+        return {"point": "Un punto: arrastra para cambiar su hora, botón derecho para quitarlo", "key": "Un punto de la cámara: arrastra para cambiar su hora, botón derecho para quitarlo", "lane": "Doble clic: poner un punto de cámara aquí",
                 "right": "Arrastra para que dure más o menos", "body": f"{M.label(self.view.doc, s)} · {float(s['dur']):g} s".replace(".", ",") if s else ""}.get(what, "")
 
     def event(self, e):

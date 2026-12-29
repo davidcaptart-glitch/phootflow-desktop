@@ -1201,7 +1201,7 @@ class SceneRenderer:
                     p.setUniformValue1i("uMode", 4 if o.get("depth") else 2)
                     p.setUniformValue("uFlat", QVector3D(float(near), float(far), 0.0) if o.get("depth") else c)
                     p.setUniformValue("uInk", QVector3D(*map(float, go)) if o.get("depth") else c)
-                p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
+                p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain and o.get("tint", True) else 0.0)
                 self._matrices(m)
                 self._opened(nid, it, mat)
                 self._wall(nid in plain)

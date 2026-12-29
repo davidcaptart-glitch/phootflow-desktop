@@ -19,7 +19,8 @@ SOURCES = (("scene", "Traer una escena de Render…", "render luz materiales"), 
 MOVES = (("still", "quieta", "fija tripode"), ("in", "acercar", "travelling zoom"), ("side", "de lado", "travelling lateral"), ("around", "rodear", "orbita girar"),
          ("follow", "seguir a lo elegido", "mirar objeto"), ("hand", "a mano, por puntos", "recorrido libre"))
 FORMATS = (("wide", "16:9", "Medida: horizontal 16:9", "youtube televisor"), ("tall", "9:16", "Medida: vertical 9:16", "reel story movil"), ("square", "1:1", "Medida: cuadrado 1:1", "instagram"))
-PANELS = (("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
+ANIMS = (("turn", "que gire", "rotar vueltas"), ("slide", "que se desplace", "mover lado"), ("lift", "que suba", "bajar elevar"), ("show", "que aparezca", "crecer escala"))
+PANELS = (("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
           ("lights", "Luces", "iluminar encender"), ("env", "Entorno", "fondo ambiente"), ("scene", "Lo que hay en la escena", "objetos traido enlazado"))
 
 ACTIONS = [
@@ -36,6 +37,11 @@ ACTIONS = [
     _doc("shot.duplicate", "Duplicar el plano", ("Ctrl+D",), keywords="copiar"),
     *[_doc("camera." + k, f"Cámara: {n}", keywords="mover plano " + w) for k, n, w in MOVES],
     _doc("camera.key", "Poner un punto de cámara aquí", ("K",), keywords="fotograma clave keyframe recorrido"),
+    *[_doc("anim." + k, f"Lo elegido: {n}", keywords="animar movimiento objeto " + w) for k, n, w in ANIMS],
+    _doc("anim.point", "Poner un punto a lo elegido", keywords="fotograma clave keyframe animar"),
+    _doc("anim.none", "Quitar el movimiento de lo elegido", keywords="quieto parar"),
+    _doc("light.on", "Encender la luz a esta hora", keywords="animar lampara"),
+    _doc("light.off", "Apagar la luz a esta hora", keywords="animar lampara"),
     *[_doc("format." + k, n, keywords="forma tamaño proporcion " + w) for k, _v, n, w in FORMATS],
     *[_a("panel." + k, n, kind="panel", keywords=w) for k, n, w in PANELS],
     _a("view.through", "Mirar por la cámara, o desde fuera", ("C",), keywords="encuadre visor"),

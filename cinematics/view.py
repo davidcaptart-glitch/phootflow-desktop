@@ -7,11 +7,13 @@ from __future__ import annotations
 import os
 from fractions import Fraction as F
 
+import numpy as np
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QColorDialog, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QMenu, QMessageBox,
                                QSizePolicy, QVBoxLayout, QWidget)
 
+import cinematics.anim as A
 import cinematics.bring as BR
 import cinematics.camera as C
 import cinematics.film as X
@@ -35,16 +37,21 @@ from render3d import shots as SH
 from video.room import Room, _tone
 
 TONE = "#8FF0C4"
-TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colocar", "Mover, girar o cambiar de tamaño lo elegido, para todo el rodaje"), None,
+TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colocar", "Mover, girar o cambiar de tamaño lo elegido, a esta hora si ya se mueve, o para todo el rodaje"),
+         ("anim", "Movimiento", "Que lo elegido gire, se desplace, suba o aparezca, por puntos"), None,
          ("shots", "Planos", "Los planos del rodaje, en orden"), ("camera", "Cámara", "Cómo se mueve la cámara en este plano, su objetivo y cuánto dura"),
          ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"), None,
          ("preview", "Vista previa", "Ver el rodaje entero por la cámara"), ("format", "Formato", "La medida del vídeo")]
-SAMPLES = {"shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
-PANELS = {"shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar"}
+SAMPLES = {"anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
+PANELS = {"anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar"}
 CARDS = {"still": "camara_quieta", "in": "camara_acercar", "side": "camara_lado", "around": "camara_rodear", "follow": "camara_seguir", "hand": "camara_mano"}
 TIPS = {"still": "La cámara no se mueve", "in": "Se acerca a lo que mira, o se aleja", "side": "Se desliza hacia un lado", "around": "Da la vuelta alrededor",
         "follow": "Se queda en su sitio y no pierde de vista un objeto", "hand": "Por los puntos que tú pongas"}
 WAYS = {"in": (("1", "Acercar"), ("-1", "Alejar")), "side": (("1", "A la derecha"), ("-1", "A la izquierda")), "around": (("1", "Hacia un lado"), ("-1", "Hacia el otro"))}
+ANIM = {"turn": ("girar", "Da vueltas sobre sí mismo"), "slide": ("objeto_desplazar", "Se va hacia un lado"), "lift": ("objeto_subir", "Sube, o baja"),
+        "show": ("escalar", "Crece desde nada, o se va"), "hand": ("puntos_clave", "Por los puntos que tú pongas")}
+A_WAYS = {"turn": (("1", "Hacia un lado"), ("-1", "Hacia el otro")), "slide": (("1", "A la derecha"), ("-1", "A la izquierda")), "lift": (("1", "Subir"), ("-1", "Bajar")),
+          "show": (("1", "Aparecer"), ("-1", "Desaparecer"))}
 FMT = {"16:9": "Horizontal", "9:16": "Vertical", "1:1": "Cuadrado"}
 STOPS = (0, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4)            # de nítido a muy desenfocado
 ENVS = {"studio": "Estudio", "outdoor": "Exterior", "showroom": "Exposición"}
@@ -65,12 +72,12 @@ def _stop(i: float) -> str:
 class Card(QAbstractButton):
     """Un movimiento preparado: su dibujo y su nombre."""
 
-    def __init__(self, kind: str):
+    def __init__(self, name: str, icon: str, tip: str):
         super().__init__()
-        self.kind = kind
-        self.setText(M.MOVES[kind])
-        self.setAccessibleName(M.MOVES[kind])
-        self.setToolTip(TIPS[kind])
+        self.icon_name = icon
+        self.setText(name)
+        self.setAccessibleName(name)
+        self.setToolTip(tip)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
@@ -87,7 +94,7 @@ class Card(QAbstractButton):
         p.setPen(QPen(QColor(T.TEXT_STRONG if self.hasFocus() else tone if on else T.EDGE_HOVER), 2 if on or self.hasFocus() else 1))
         p.setBrush(QColor(T.SURFACE_4 if on else T.SURFACE_3 if self.underMouse() else T.SURFACE_2))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
-        p.drawPixmap(QPoint((self.width() - 32) // 2, (self.height() - 24 - 32) // 2 + 3), B.task_icon(CARDS[self.kind], 32, tone))
+        p.drawPixmap(QPoint((self.width() - 32) // 2, (self.height() - 24 - 32) // 2 + 3), B.task_icon(self.icon_name, 32, tone))
         p.setPen(QColor(T.TEXT_STRONG))
         p.setFont(T.ui_font(T.UI_TEXT, 13, 500))
         p.drawText(QRectF(0, self.height() - 26, self.width(), 20), Qt.AlignCenter, self.text())
@@ -117,6 +124,7 @@ class CinemaView(Room):
         self.later: set = set()                        # cambios que se han dejado para luego
         self.thumbs: dict = {}                         # plano → (lo que enseña, su imagen)
         self.light, self._steer, self._filling = "", False, False
+        self.stamp, self._posed = 0, None              # cada cambio, un número; y la escena a la hora de ahora
         self._film_queue = None
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
@@ -171,7 +179,26 @@ class CinemaView(Room):
     def now(self) -> dict | None:
         """La toma de este instante."""
         got = self.here()
-        return got and C.look(self.doc, got[0], got[1], self.sc)
+        return got and C.look(self.doc, got[0], got[1], self.posed())
+
+    def posed(self, t=None) -> dict | None:
+        """La escena a la hora del cursor, o a esa. Sus objetos son copias: el visor los mueve al arrastrar sin tocar el proyecto."""
+        if self.sc is None:
+            return None
+        key = (self.player.t if t is None else M.T(t), self.stamp)
+        if self._posed is None or self._posed[0] != key:
+            sc = A.pose(self.doc, self.sc, key[0])
+            got = key, sc if sc is not self.sc else {**sc, "nodes": [dict(n) for n in sc["nodes"]]}
+            if t is not None:
+                return got[1]
+            self._posed = got
+        return self._posed[1]
+
+    def _pose(self) -> None:
+        """Lleva al visor la escena de este instante."""
+        sc = self.posed()
+        if sc is not None and self.stage.sc is not sc and not self.stage._live:
+            self.stage.set_scene(sc, refit=False)
 
     def picked(self) -> list[str]:
         return list(self.stage.nodes)
@@ -236,7 +263,7 @@ class CinemaView(Room):
         g.setSpacing(6)
         self.cards = {}
         for i, k in enumerate(M.MOVES):
-            c = self.cards[k] = Card(k)
+            c = self.cards[k] = Card(M.MOVES[k], CARDS[k], TIPS[k])
             c.clicked.connect(lambda _=False, k=k: self.set_move(k))
             g.addWidget(c, i // 3, i % 3)
         p.addLayout(g)
@@ -270,6 +297,48 @@ class CinemaView(Room):
         self.l_keys = IN.text("")
         p.addWidget(self.l_keys)
         p.addStretch(1)
+        # movimiento
+        p = self._page("anim")
+        self.l_none = IN.text("Toca algo en la escena. Otro toque en lo mismo coge solo esa parte.")
+        p.addWidget(self.l_none)
+        self.anim_box = QWidget()
+        q = QVBoxLayout(self.anim_box)
+        q.setContentsMargins(0, 0, 0, 0)
+        q.setSpacing(p.spacing())
+        p.addWidget(self.anim_box)
+        g = QGridLayout()
+        g.setSpacing(6)
+        self.anims = {}
+        for i, (k, (icon, tip)) in enumerate(ANIM.items()):
+            c = self.anims[k] = Card(A.MOVES[k], icon, tip)
+            c.clicked.connect(lambda _=False, k=k: self.set_anim(k))
+            g.addWidget(c, i // 3, i % 3)
+        q.addLayout(g)
+        self.a_ways = {}
+        for k, items in A_WAYS.items():
+            w = self.a_ways[k] = IN.Segments(items, "1")
+            w.changed.connect(lambda way, k=k: self.set_anim(k, int(way)))
+            q.addWidget(w)
+        q.addWidget(self._slider("turns", "Vueltas", .25, 10, 1, .25, lambda v: f"{v:g}".replace(".", ","), lambda d, v: A.set_amount(d, self._on, v * 360), "Vueltas"))
+        q.addWidget(self._slider("far", "Cuánto", 0, 100, 10, 1, lambda v: f"{v:g} mm".replace(".", ","), lambda d, v: A.set_amount(d, self._on, v), "Cuánto se mueve"))
+        self.l_acurve = IN.section("Curva")
+        q.addWidget(self.l_acurve)
+        self.acurve, self.aeases = Curve(), IN.Segments((("linear", "Recta"), ("smooth", "Suave"), ("bounce", "Rebote")))
+        self.acurve.changed.connect(self._anim_eased)
+        self.aeases.changed.connect(lambda k: self._anim_eased(k, True))
+        q.addWidget(self.acurve)
+        q.addWidget(self.aeases)
+        h = QHBoxLayout()
+        self.b_point = IN.button("Poner un punto", self.add_point, tip="Tal como está ahora, a esta hora")
+        self.b_nopoint = IN.button("Quitar el punto", self.remove_point, "inQuiet")
+        h.addWidget(self.b_point)
+        h.addWidget(self.b_nopoint)
+        q.addLayout(h)
+        self.b_noanim = IN.button("Quitar el movimiento", self.remove_anim, "inQuiet")
+        q.addWidget(self.b_noanim)
+        self.l_points = IN.text("")
+        q.addWidget(self.l_points)
+        p.addStretch(1)
         # luces
         p = self._page("lights")
         self.light_box = QVBoxLayout()
@@ -279,6 +348,16 @@ class CinemaView(Room):
         p.addWidget(self.l_light)
         p.addWidget(self._slider("ev", "Fuerza", -5, 5, 0, .1, lambda v: f"{v:+.1f} EV".replace(".", ","), lambda d, v: self._light(d, ev=v), "Fuerza de la luz"))
         p.addWidget(self._slider("kelvin", "Color", 2000, 10000, 5600, 100, "{:.0f} K".format, lambda d, v: self._light(d, kelvin=v), "Color de la luz"))
+        self.l_when = IN.text("")
+        p.addWidget(self.l_when)
+        h = QHBoxLayout()
+        self.b_lit = IN.button("Encender aquí", lambda: self.light_at(True), tip="Se enciende a la hora del cursor")
+        self.b_dark = IN.button("Apagar aquí", lambda: self.light_at(False), tip="Se apaga a la hora del cursor")
+        h.addWidget(self.b_lit)
+        h.addWidget(self.b_dark)
+        p.addLayout(h)
+        self.b_same = IN.button("Siempre igual", lambda: self.act("La luz, siempre igual", A.remove, self.light), "inQuiet")
+        p.addWidget(self.b_same)
         p.addWidget(IN.section("Ya preparadas"))
         self.recipes = QComboBox()
         self.recipes.setAccessibleName("Luces ya preparadas")
@@ -332,14 +411,14 @@ class CinemaView(Room):
             if self._filling:
                 return
             if self.ed._base is None:
-                self._sid = (self.shot() or {}).get("id", "")
+                self._sid, self._on = (self.shot() or {}).get("id", ""), next(iter(self.picked()), "")
             self._try(lambda: self.ed.preview(fn, v))
             if final:
                 self.ed.settle(label)
         s.changed.connect(go)
         return s
 
-    _sid = ""
+    _sid = _on = ""
 
     @staticmethod
     def _combo(name: str, fn) -> QComboBox:
@@ -355,6 +434,14 @@ class CinemaView(Room):
         self._try(lambda: self.ed.preview(O.set_ease, self._sid, e))
         if final:
             self.ed.settle("Curva de la cámara")
+
+    def _anim_eased(self, e, final: bool) -> None:
+        if self.ed._base is None:
+            self._on = self.picked()[0]
+        got = self.tl.point_of()
+        self._try(lambda: self.ed.preview(A.set_ease, self._on, e, got[1]["id"] if got else ""))
+        if final:
+            self.ed.settle("Curva del movimiento")
 
     def _keys(self) -> None:
         self.put_keys(self)
@@ -399,13 +486,14 @@ class CinemaView(Room):
             self.stage.show_shot() if self.stage.through and not self._steer else self.stage.update()
 
     def _at(self, t) -> None:
+        self._pose()
         self._ask()
         self.tl.set_time(t, self.player.playing)
         self.l_time.setText(f"{clock(t)} / {clock(M.duration(self.doc))}")
         s = self.shot()
         if s is not None and s["id"] != self._seen and not self.player.playing:
             self._sync()
-        elif not self.player.playing and self.open_page == "camera":
+        elif not self.player.playing and self.open_page in ("camera", "anim", "lights"):
             self._fill()
 
     _seen = ""
@@ -467,13 +555,16 @@ class CinemaView(Room):
             first = self.sc is None or not self.sc["nodes"]
             self.sc, self.notes = SD.resolve(d, self.blobs)
             self.serial += 1
-            self.stage.set_scene(self.sc, refit=first)
+            self._posed = None
+            self.stage.set_scene(self.posed(), refit=first)
         elif self._of is not d:                        # iguales, pero son otros objetos: el visor cambia los suyos al arrastrar
             self.sc, self.notes = SD.resolve(d, self.blobs)
-            self.stage.set_scene(self.sc, refit=False)
+            self._posed = None
         self._of = d
+        self._pose()
 
     def _changed(self, first: bool = False) -> None:
+        self.stamp += 1
         self._resolve()
         self.tl.tidy()
         self.start.setVisible(not self.has())
@@ -503,10 +594,11 @@ class CinemaView(Room):
         self._seen = s["id"] if s else ""
         self._path_serial()
         some, tool = self.has(), self.stage.tool
-        can = {"move": bool(self.picked()), "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some}
+        can = {"move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some}
         for k, b in self.bt.items():
             b.setEnabled(can.get(k, True))
         self.bt["shots"].set_value(str(len(self.doc["shots"]) or ""))
+        self.bt["anim"].set_value(str(sum(tr["what"] == "object" for tr in self.doc["tracks"]) or ""))
         self.bt["camera"].set_value(f"{self.now()['focal']:.0f} mm" if s else "")
         self.bt["lights"].set_value(str(len(self.doc["scene"]["lights"]) or ""))
         self.bt["format"].set_value(next((k for k, z in M.FORMATS.items() if z == self.shape()), f"{self.doc['w']} × {self.doc['h']}"))
@@ -583,9 +675,7 @@ class CinemaView(Room):
 
     def _fill_camera(self) -> None:
         s, now = self.shot(), self.now()
-        for w in (self.p_title, getattr(self.mc and self.mc.panel, "title", None)):
-            if w is not None:
-                w.setText(self.page_title("camera"))
+        self._title("camera")
         self.eye.set("in" if self.stage.through else "out")
         for k, c in self.cards.items():
             c.setChecked(k == s["move"])
@@ -611,6 +701,51 @@ class CinemaView(Room):
         self.b_nokey.setEnabled(k is not None)
         self.l_keys.setText(f"{len(s['keys'])} puntos. Lleva el cursor a otra hora, mira por la cámara y muévela: se pone otro solo." if many else
                             "Elige cómo se mueve, o pon puntos tú: la cámara irá de uno a otro.")
+
+    def _fill_anim(self) -> None:
+        on = self.picked()
+        nid = on[0] if len(on) == 1 else ""
+        self._title("anim")
+        self.l_none.setVisible(not nid)
+        self.anim_box.setVisible(bool(nid))
+        if not nid:
+            return
+        tr = A.track(self.doc, nid)
+        got, point = A.amount(tr) if tr else None, self.tl.point_of()
+        for k, c in self.anims.items():
+            c.setChecked(tr is not None and tr["move"] == k)
+        for k, w in self.a_ways.items():
+            w.setVisible(got is not None and tr["move"] == k)
+            w.set("-1" if got and got[0] < 0 else "1")
+        self.rows["turns"].setVisible(got is not None and tr["move"] == "turn")
+        self.rows["far"].setVisible(got is not None and tr["move"] in ("slide", "lift"))
+        if got and tr["move"] == "turn":
+            self.rows["turns"].set(got[1] / 360)
+        elif got and tr["move"] != "show":
+            if self.ed._base is None:
+                most = A.usual(self.sc, nid, tr["move"]) * 5
+                self.rows["far"].hi, self.rows["far"].step = max(most, got[1]), max(1.0, float(f"{most / 200:.1g}"))
+            self.rows["far"].set(got[1])
+        many = tr is not None and len(tr["keys"]) > 1
+        for w in (self.l_acurve, self.acurve, self.aeases):
+            w.setVisible(many)
+        if many:
+            k = point[1] if point and point[0] is tr and point[1] is not tr["keys"][-1] else tr["keys"][0]
+            name = k["ease"] if isinstance(k["ease"], str) else ""
+            self.acurve.set(k["ease"])
+            self.l_acurve.setText("Curva · " + (MV.EASE_NAMES.get(name) or "A tu gusto"))
+            self.aeases.set(name) if name in self.aeases.b else self.aeases.none()
+        self.b_nopoint.setVisible(tr is not None)
+        self.b_nopoint.setEnabled(tr is not None and self._point_here(tr) is not None)
+        self.b_noanim.setVisible(tr is not None)
+        self.l_points.setText("Elige cómo se mueve durante este plano, o pon un punto." if tr is None else
+                              f"{len(tr['keys'])} puntos. Lleva el cursor a otra hora y colócalo: se pone otro solo." if many else
+                              "Un punto. Lleva el cursor a otra hora y colócalo: se moverá de uno a otro.")
+
+    def _title(self, key: str) -> None:
+        for w in (self.p_title, getattr(self.mc and self.mc.panel, "title", None)):
+            if w is not None:
+                w.setText(self.page_title(key))
 
     def _way(self, s: dict, move: str) -> int:
         """Hacia dónde va un movimiento preparado."""
@@ -640,8 +775,12 @@ class CinemaView(Room):
                 h.addWidget(b, 1)
                 self.light_box.addLayout(h)
         li = next((x for x in ls if x["id"] == self.light), None)
-        for w in (self.l_light, self.rows["ev"], self.rows["kelvin"]):
+        tr = A.track(self.doc, self.light)
+        for w in (self.l_light, self.rows["ev"], self.rows["kelvin"], self.l_when, self.b_lit, self.b_dark):
             w.setVisible(li is not None)
+        self.b_same.setVisible(tr is not None)
+        self.l_when.setText("Igual durante todo el rodaje." if tr is None else {"on": "Se enciende a ", "off": "Se apaga a "}[tr["move"]] + clock(tr["keys"][0]["t"]) + "."
+                            if tr["move"] != "hand" else f"Cambia {len(tr['keys'])} veces.")
         if li:
             self.l_light.setText(li["name"])
             self.rows["ev"].set(li["ev"])
@@ -707,6 +846,9 @@ class CinemaView(Room):
         self.resizeEvent()
 
     def page_title(self, key: str) -> str:
+        if key == "anim" and len(self.picked()) == 1:
+            n = SC.node(self.doc["scene"], self.picked()[0])
+            return n["name"] if n else PANELS[key]
         s = self.shot() if key == "camera" else None
         return f"Plano {self.doc['shots'].index(s) + 1}" if s else PANELS[key]
 
@@ -747,18 +889,22 @@ class CinemaView(Room):
         self._sync()
 
     def _placed(self, got: dict) -> None:
-        after = got["after"]
-        self.act(got["label"], lambda d: [BR.place(d, i, m) for i, m in after.items()])
+        after, t = got["after"], self.player.t
+        self.act(got["label"], lambda d: [A.set_pose(d, self.sc, i, t, m) for i, m in after.items()] and None)
+        self._posed = None                             # si no ha valido, vuelve a su sitio
+        self._pose()
 
     def to_floor(self) -> None:
         def go(d):
             for i in ids:
-                b = C.box(self.sc, i)
+                b = C.box(now, i, wm)
                 if b is not None:
-                    m = [list(r) for r in SC.node(d["scene"], i)["matrix"]]
-                    m[1][3] -= float(b[0][1])
-                    BR.place(d, i, m)
-        ids = self.picked()
+                    down = np.eye(4)
+                    down[1, 3] = -float(b[0][1])
+                    up = np.asarray(wm.get(SC.node(now, i).get("parent"), np.eye(4)), float)
+                    A.set_pose(d, self.sc, i, t, np.linalg.inv(up) @ down @ wm[i])
+        ids, t, now = self.picked(), self.player.t, self.posed()
+        wm = SC.world_matrices(now)
         self.act("Apoyar en el suelo", go)
 
     # ------------------------------------------------------------- planos y cámara
@@ -785,6 +931,8 @@ class CinemaView(Room):
         """Lo elegido: un punto de la cámara o un objeto."""
         if self.tl.key_of() is not None:
             self.remove_key()
+        elif self.tl.point_of() is not None:
+            self.remove_point()
         elif self.picked():
             self.act("Quitar de la escena", BR.remove, self.picked())
 
@@ -877,6 +1025,78 @@ class CinemaView(Room):
         m.addAction("Duplicar", self.duplicate)
         m.addAction("Quitar el plano", self.remove_shot)
 
+    # ------------------------------------------------------------- lo que se mueve
+    def is_picked(self, tr: dict) -> bool:
+        return tr["on"] == self.light and self.open_page == "lights" if tr["what"] == "light" else tr["on"] in self.picked()
+
+    def pick_track(self, tr: dict) -> None:
+        if tr["what"] == "light":
+            self.light = tr["on"]
+            self.show_page("lights")
+        else:
+            self.stage.select([tr["on"]])
+            if self.open_page:
+                self.show_page("anim")
+
+    def _one(self) -> str:
+        """El objeto elegido; sin ninguno, lo dice."""
+        on = self.picked()
+        if len(on) != 1:
+            self.say("Toca antes lo que quieres mover.")
+            return ""
+        return on[0]
+
+    def set_anim(self, move: str, way: int = 1) -> None:
+        """Durante el plano del cursor; si ya se movía, en sus mismas horas."""
+        nid = "" if self._filling or not self.doc["shots"] else self._one()
+        if not nid:
+            return
+        self.player.stop()
+        tr, s = A.track(self.doc, nid), self.shot()
+        a = M.start(self.doc, s["id"])
+        a, b = (tr["keys"][0]["t"], tr["keys"][-1]["t"]) if tr and len(tr["keys"]) > 1 else (a, a + s["dur"])
+        got = A.amount(tr) if tr and tr["move"] == move and move != "show" else None
+        self.act(f"{SC.node(self.doc['scene'], nid)['name']}: {A.MOVES[move]}", A.set_move, self.sc, nid, move, a, b, way, got[1] if got else None)
+
+    def _point_here(self, tr: dict) -> dict | None:
+        got = self.tl.point_of()
+        return got[1] if got and got[0]["id"] == tr["id"] else next((k for k in tr["keys"] if k["t"] == self.player.t), None)
+
+    def add_point(self) -> None:
+        nid = self.light if self.open_page == "lights" else self._one()
+        if nid and self.doc["shots"]:
+            self.player.stop()
+            k = self.act("Punto", A.add_key, self.sc, nid, self.player.t)
+            if k:
+                self.tl.choose_key(A.track(self.doc, nid)["id"], k["id"])
+
+    def remove_point(self) -> None:
+        got = self.tl.point_of()
+        tr = got[0] if got else A.track(self.doc, next(iter(self.picked()), ""))
+        k = self._point_here(tr) if tr else None
+        if k:
+            self.act("Quitar un punto", A.remove_key, tr["id"], k["id"])
+
+    def remove_anim(self) -> None:
+        nid = self._one()
+        if nid:
+            self.act("Quitar el movimiento", A.remove, nid)
+
+    def light_at(self, yes: bool) -> None:
+        if not any(li["id"] == self.light for li in self.doc["scene"]["lights"]):
+            self.light = next((li["id"] for li in self.doc["scene"]["lights"]), "")
+        if self.light:
+            self.act("Encender la luz" if yes else "Apagar la luz", A.switch, self.light, self.player.t, yes)
+
+    def track_menu(self, at) -> None:
+        m, got = QMenu(self), self.tl.point_of()
+        tr = got[0] if got else None
+        if got:
+            m.addAction("Quitar este punto", self.remove_point)
+        on = tr["on"] if tr else self.light if self.open_page == "lights" and not self.picked() else next(iter(self.picked()), self.light)
+        m.addAction("Quitar todo el movimiento", lambda: self.act("Quitar el movimiento", A.remove, on))
+        m.exec(at)
+
     # ------------------------------------------------------------- luces y entorno
     def pick_light(self, i: str) -> None:
         self.light = i
@@ -894,7 +1114,7 @@ class CinemaView(Room):
         rid = self.recipes.currentData()
         self.recipes.setCurrentIndex(0)
         if rid:
-            self.act("Luces ya preparadas", lambda d: LT.apply(d["scene"], self.sc, self.blobs, rid))
+            self.act("Luces ya preparadas", BR.set_lights, self.sc, self.blobs, rid)
 
     @staticmethod
     def _env(doc, **kw) -> None:
@@ -1089,10 +1309,15 @@ class CinemaView(Room):
 
     # ------------------------------------------------------------- las imágenes de la línea de tiempo
     def _thumb_key(self, s: dict):
-        return self.serial, s["look"], s["aim"], s["focus_on"], s["keys"][0], self.shape()
+        t = M.start(self.doc, s["id"])
+        return self.serial, s["look"], s["aim"], s["focus_on"], s["keys"][0], self.shape(), [(tr["on"], A.value(tr, t)) for tr in self.doc["tracks"]]
 
     def thumb_of(self, s: dict) -> QPixmap | None:
         return (self.thumbs.get(s["id"]) or (None, None))[1]
+
+    def _thumb(self, s: dict, w: float) -> QPixmap | None:
+        now = self.posed(M.start(self.doc, s["id"]))
+        return self.stage.thumb(C.look(self.doc, s, 0, now), w, THUMB_H, now)
 
     def _next_thumb(self) -> None:
         """Una cada vez, para no parar la ventana."""
@@ -1103,7 +1328,7 @@ class CinemaView(Room):
             key = self._thumb_key(s)
             if (self.thumbs.get(s["id"]) or (None,))[0] != key:
                 w, h = self.shape()
-                self.thumbs[s["id"]] = key, self.stage.thumb(C.look(self.doc, s, 0, self.sc), min(110, THUMB_H * w / h), THUMB_H)
+                self.thumbs[s["id"]] = key, self._thumb(s, min(110, THUMB_H * w / h))
                 self.tl.update()
                 self.look_soon.start(30)
                 return

@@ -153,7 +153,7 @@ class Cinema(FrameCase):
 
     def test_every_panel_and_menu(self):
         d, v = self.deck(), self.v
-        for k in ("shots", "camera", "lights", "env"):
+        for k in ("anim", "shots", "camera", "lights", "env"):
             d.press(k)
             QTest.qWait(60)
             self.assertEqual((v.open_page, d.panel.isVisible()), (k, True))
@@ -243,6 +243,98 @@ class Cinema(FrameCase):
             v.to_floor()
         import cinematics.camera as C
         self.assertAlmostEqual(float(C.box(v.sc, nid)[0][1]), 0, places=3)
+
+    def test_move_the_chosen_thing(self):
+        import cinematics.anim as A
+        d, v = self.deck(), self.v
+        d.press("anim")
+        self.assertTrue(v.l_none.isVisibleTo(v.page["anim"]))
+        cap = next(n["id"] for n in v.sc["nodes"] if n["name"] == "Tapón")
+        way = v.stage.way_to(cap)
+        self.assertEqual((way[0], way[-1]), (M.objects(v.doc)[0]["id"], cap))
+        for want in (*way, way[0]):                                      # cada toque, una parte más dentro; y vuelta
+            with mock.patch.object(v.stage, "pick", return_value={"node": cap}):
+                v.stage._click(1, 1, False)
+            self.assertEqual(v.picked(), [want])
+        v.stage.select([cap])
+        self.assertEqual(d.panel.title.text(), "Tapón")
+        before = M.clone(v.doc)
+        for k in ("turn", "slide", "lift", "show"):
+            v.anims[k].click()
+            self.assertEqual(A.track(v.doc, cap)["move"], k)
+            self.assertEqual(sum(w.isVisibleTo(v.anim_box) for w in v.a_ways.values()), 1)
+            self.assertLessEqual(v.page["anim"].minimumSizeHint().width(), 290)
+        for _ in range(4):
+            v.undo()
+        self.assertEqual(before, v.doc)
+        v.anims["lift"].click()
+        v.rows["far"].changed.emit(80, True)
+        self.assertEqual(A.amount(A.track(v.doc, cap)), (1, 80))
+        dur = v.shot()["dur"]
+        v.player.seek(dur / 2)
+        now = np.asarray([n for n in v.stage.sc["nodes"] if n["id"] == cap][0]["matrix"])
+        self.assertFalse(np.allclose(now, [n for n in v.sc["nodes"] if n["id"] == cap][0]["matrix"]))      # se ve moverse
+        self.assertEqual(v.tl.rows()[2][0], "object")
+        m = now.copy()
+        m[0, 3] += 15
+        n = len(A.track(v.doc, cap)["keys"])
+        v._placed({"label": "Mover", "after": {cap: m}})
+        self.assertEqual(len(A.track(v.doc, cap)["keys"]), n + 1)        # colocarlo a otra hora pone un punto
+        v.tl.choose_key(A.track(v.doc, cap)["id"], A.track(v.doc, cap)["keys"][1]["id"])
+        v.remove()
+        self.assertEqual((len(A.track(v.doc, cap)["keys"]), len(v.doc["shots"])), (n, 2))
+        v.remove_anim()
+        self.assertFalse(v.doc["tracks"])
+
+    def test_dragging_does_not_touch_the_document(self):
+        """El asa mueve lo del visor; el proyecto cambia al soltar, y Ctrl+Z lo devuelve a su sitio."""
+        v = self.v
+        self.deck()
+        nid = M.objects(v.doc)[0]["id"]
+        before = M.clone(v.doc)
+        n = next(n for n in v.stage.sc["nodes"] if n["id"] == nid)
+        n["matrix"] = (np.eye(4) * 2).tolist()
+        self.assertEqual(before, v.doc)
+        m = np.eye(4)
+        m[0, 3] = 70
+        v._placed({"label": "Mover", "after": {nid: m}})
+        self.assertNotEqual(before, v.doc)
+        v.undo()
+        self.assertEqual(before, v.doc)
+
+    def test_the_rows_of_what_moves_are_painted(self):
+        """Un fallo al pintar tira el programa: se pintan de verdad, y las filas nuevas tienen su color."""
+        v = self.v
+        self.deck()
+        v.stage.select([M.objects(v.doc)[0]["id"]])
+        v.set_anim("turn")
+        v.light = v.doc["scene"]["lights"][0]["id"]
+        v.light_at(True)
+        v.tl.resize(900, 260)
+        fails = []
+        with mock.patch("sys.excepthook", lambda *e: fails.append(e)):
+            im = v.tl.grab().toImage()
+        self.assertFalse(fails)
+        k = im.devicePixelRatio()
+        for (what, _i, _d, y, h), tone in zip(v.tl.rows()[2:], ("#6b2f52", "#4a3a86")):
+            tr = v.tl.track(_i)
+            x = v.tl.x(tr["keys"][0]["t"]) + (24 if what == "object" else 10)
+            self.assertEqual(im.pixelColor(int(x * k), int((y + 5) * k)).name(), tone, what)
+
+    def test_a_light_in_time(self):
+        import cinematics.anim as A
+        v = self.v
+        self.deck()
+        v.show_page("lights")
+        li = v.doc["scene"]["lights"][1]["id"]
+        v.pick_light(li)
+        v.player.seek(1)
+        v.light_at(True)
+        self.assertEqual(v.l_when.text(), "Se enciende a 0:01,0.")
+        v.player.seek(0)
+        self.assertFalse(next(x for x in v.stage.sc["lights"] if x["id"] == li)["on"])
+        v.b_same.click()
+        self.assertIsNone(A.track(v.doc, li))
 
     def test_lights_and_background(self):
         v = self.v

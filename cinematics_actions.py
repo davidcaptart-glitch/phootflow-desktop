@@ -23,6 +23,8 @@ def handlers(v) -> dict:
         **{"bring." + k: (lambda k=k: v.bring(k)) for k, _n, _w in AC.SOURCES}, "bring.file": v.from_disk,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.remove": v.remove, "shot.add": v.add_shot, "shot.duplicate": need(v.duplicate),
         **{"camera." + k: need(lambda k=k: v.set_move(k)) for k, _n, _w in AC.MOVES}, "camera.key": need(v.add_key),
+        **{"anim." + k: need(lambda k=k: v.set_anim(k)) for k, _n, _w in AC.ANIMS}, "anim.point": need(v.add_point), "anim.none": need(v.remove_anim),
+        "light.on": need(lambda: v.light_at(True)), "light.off": need(lambda: v.light_at(False)),
         **{"format." + k: size(x) for k, x, _n, _w in AC.FORMATS}, **{"panel." + k: need(lambda k=k: v.show_page(k)) for k, _n, _w in AC.PANELS},
         "view.through": need(lambda: v.set_through(not v.stage.through)), "view.frame_all": v.see_all, "view.play": need(v.player.toggle),
         "view.previous": need(lambda: v.step(-1)), "view.next": need(lambda: v.step(1)), "view.start": lambda: v.player.seek(0),

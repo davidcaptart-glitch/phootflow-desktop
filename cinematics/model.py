@@ -1,6 +1,6 @@
 """El proyecto de CINEMATICS (`.pfcinema`), sin Qt.
 
-    doc   = {id, name, w, h, fps: "25", scene, shots: [plano]}
+    doc   = {id, name, w, h, fps: "25", scene, shots: [plano], tracks: [recorrido]}
       scene   la escena tal como la entiende RENDER (`render3d.scene_doc`): objetos, materiales, luces, entorno y de dónde salió cada cosa.
               Su geometría y sus texturas, en `geo` y `tex` del proyecto. Sus tomas no se usan: aquí hay planos
       plano   {id, name, dur, move, ease, aim, focus_on, look, keys: [punto]}      van seguidos, en orden
@@ -8,6 +8,7 @@
         ease      la curva de todo el plano (`motion.moves`): la cámara pasa por cada punto justo a su hora
         aim       el objeto al que mira siempre, o «»; `focus_on`: el que sale nítido, o «» = lo que mira la cámara
         look      la exposición y el tono de la toma (`render3d.shots`)
+      recorrido lo que se mueve un objeto o cambia una luz, por puntos (`cinematics.anim`)
         punto     {id, t, view, focal, fstop, focus}: `t` desde que empieza el plano; lo demás, como en una toma
 
 Los tiempos son fracciones exactas, como en `video.model` (sus mismas funciones); en el archivo, texto. Lo que no se conoce se conserva."""
@@ -115,6 +116,8 @@ def normalize(d: dict) -> dict:
     out["scene"] = sc
     ids, targets = set(), {n["id"] for n in sc["nodes"]}
     out["shots"] = [s for x in (d.get("shots") if isinstance(d.get("shots"), list) else []) if (s := _shot(x, ids, targets))]
+    import cinematics.anim as A
+    out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]})
     return out
 
 

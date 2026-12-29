@@ -8,6 +8,7 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 
+import cinematics.anim as A
 import cinematics.camera as C
 import cinematics.model as M
 import theme as T
@@ -103,15 +104,35 @@ class Stage(SceneViewer):
         cam.radius = max(cam.radius, float(np.linalg.norm(hi - lo) / 2))
         cam.pan(r.center().x() - w / 2, r.center().y() - h / 2, h)
 
-    # ------------------------------------------------------------- elegir: siempre lo de arriba del todo
+    # ------------------------------------------------------------- elegir: el objeto entero; otro toque en él, una de sus partes
     def select(self, nodes=(), faces=()) -> None:
-        up, out = {n["id"]: n["parent"] for n in (self.sc or {"nodes": []})["nodes"]}, []
-        for i in nodes:
-            while up.get(i):
-                i = up[i]
-            if i not in out and SC.node(self.sc, i) is not None and SC.node(self.sc, i).get("role") != "backdrop":
-                out.append(i)
-        super().select(out, ())
+        have = {n["id"] for n in (self.sc or {"nodes": []})["nodes"] if n.get("role") != "backdrop"}
+        super().select([i for i in dict.fromkeys(nodes) if i in have], ())
+
+    def _click(self, x: float, y: float, add: bool) -> None:
+        hit = self.pick(x, y)
+        way = self.way_to(hit["node"]) if hit else []
+        now = self.nodes[0] if len(self.nodes) == 1 else ""
+        if not way:
+            new = self.nodes if add else []
+        elif add:
+            new = [i for i in self.nodes if i != way[0]] + ([way[0]] if way[0] not in self.nodes else [])
+        else:
+            new = [way[(way.index(now) + 1) % len(way)] if now in way else way[0]]
+        if new != self.nodes:
+            self.select(new)
+        self.picked.emit(hit)
+
+    def way_to(self, nid: str) -> list[str]:
+        """De fuera adentro: el objeto entero y las partes que llevan hasta esa, sin los grupos que no cambian nada."""
+        by, way = {n["id"]: n for n in self.sc["nodes"]}, []
+        while nid in by:
+            way.insert(0, nid)
+            nid = by[nid]["parent"]
+        if way and by[way[0]].get("role") == "backdrop":
+            return []
+        full = {i: frozenset(k for k in SC.children(self.sc, [i]) if by[k]["mesh"]) for i in way}
+        return [i for k, i in enumerate(way) if not k or full[i] != full[way[k - 1]]]
 
     def _sync(self) -> None:
         dirty = self._sel_dirty
@@ -125,21 +146,24 @@ class Stage(SceneViewer):
         q, s = self.inset(), self.view.now()
         if q is not None and s is not None:
             k = w / max(1, self.width())
-            out.append((SH.camera(s), tuple(round(v * k) for v in (q.x(), q.y(), q.width(), q.height())), self._own(s)))
+            out.append((SH.camera(s), tuple(round(v * k) for v in (q.x(), q.y(), q.width(), q.height())), {**self._own(s), "tint": False}))
         return out
 
     @staticmethod
     def _own(s: dict) -> dict:
         return {"exposure": s["exposure"], "tone": s["tone"] if s["tone"] == "filmic" else "neutral"}
 
-    def frame_image(self, s: dict, w: int, h: int) -> QImage:
-        """Una toma como imagen, tal como se ve en el visor (sin las muestras de RENDER)."""
+    def frame_image(self, s: dict, w: int, h: int, sc: dict | None = None) -> QImage:
+        """Una toma como imagen, tal como se ve en el visor (sin las muestras de RENDER). `sc` = la escena a otra hora."""
         if not self.r.ok or self.sc is None:
             return QImage()
         self.makeCurrent()
         try:
             self._sync()
             held, self.r.selected = self.r.selected, set()
+            if sc is not None:
+                self.r.set_scene(sc)
+                self._dirty = True
             try:
                 return RG.render_to_image(lambda fbo: self.r.draw([(SH.camera(s), (0, 0, w, h), self._own(s))], w, h, fbo), w, h)
             finally:
@@ -185,8 +209,30 @@ class Stage(SceneViewer):
             p.drawPath(line)
             p.setPen(QPen(tone, 2.4, Qt.DashLine, Qt.RoundCap))
             p.drawPath(line)
+        self._trail(p, cam, w, h)
         self._pyramid(p, cam, w, h, tone)
         self._cameras(p)
+
+    def _trail(self, p, cam, w, h) -> None:
+        """Por dónde pasa el objeto elegido, con un rombo en cada punto."""
+        tr = A.track(self.view.doc, self.nodes[0]) if len(self.nodes) == 1 else None
+        way = None if tr is None else A.path(self.view.doc, self.view.sc, tr)
+        if way is None:
+            return
+        q, ok = GZ.project(cam, w, h, way)
+        if not ok.all():
+            return
+        p.setBrush(Qt.NoBrush)
+        for c, wide in ((QColor(0, 0, 0, 120), 4), (QColor(T.WHITE), 2)):
+            p.setPen(QPen(c, wide, Qt.DotLine, Qt.RoundCap))
+            p.drawPolyline([QPointF(*map(float, v)) for v in q])
+        c0 = way[0] - tr["keys"][0]["at"]
+        q, ok = GZ.project(cam, w, h, [c0 + k["at"] for k in tr["keys"]])
+        p.setPen(QPen(QColor(T.CHROME), 1.6))
+        p.setBrush(QColor(T.WHITE))
+        for v in q:
+            x, y = map(float, v)
+            p.drawPolygon([QPointF(x, y - 6), QPointF(x + 6, y), QPointF(x, y + 6), QPointF(x - 6, y)])
 
     def _pyramid(self, p, cam, w, h, tone) -> None:
         """Desde dónde mira ahora la cámara y cuánto coge."""
@@ -285,9 +331,9 @@ class Stage(SceneViewer):
         p.setPen(QColor(T.TEXT_STRONG))
         p.drawText(q, Qt.AlignCenter, text)
 
-    def thumb(self, s: dict, w: int, h: int) -> QPixmap | None:
+    def thumb(self, s: dict, w: int, h: int, sc: dict | None = None) -> QPixmap | None:
         k = self.devicePixelRatioF()
-        im = self.frame_image(s, max(16, round(w * k)), max(9, round(h * k)))
+        im = self.frame_image(s, max(16, round(w * k)), max(9, round(h * k)), sc)
         if im.isNull():
             return None
         pm = QPixmap.fromImage(im)

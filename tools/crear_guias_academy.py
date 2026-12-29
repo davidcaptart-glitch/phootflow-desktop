@@ -1966,7 +1966,7 @@ Un rótulo se lee mejor si está quieto al menos dos segundos. Haz que entre y s
          envs=["cinematics", "render"], categories=["fotografia.producto"], level="inicial", minutes=8,
          techniques=["cámara", "animación 3D", "vídeo de producto"], programs=["Blender", "Cinema 4D", "KeyShot"],
          actions=["cinematics.bring.scene", "cinematics.camera.around", "cinematics.camera.in", "cinematics.shot.add", "cinematics.view.through",
-                  "cinematics.camera.key", "cinematics.panel.lights", "cinematics.file.export"],
+                  "cinematics.camera.key", "cinematics.panel.anim", "cinematics.anim.turn", "cinematics.panel.lights", "cinematics.light.on", "cinematics.file.export"],
          summary="De una escena de Render a un vídeo corto con varios planos de cámara.",
          result="Un MP4 con tus planos, y el rodaje guardado para cambiarlo cuando quieras.",
          body_md="""## Antes de empezar
@@ -1992,10 +1992,16 @@ va de un sitio al otro. Cada sitio es un rombo en la línea de tiempo: se arrast
 Desde fuera, busca un buen sitio y pulsa **Planos** y **Plano nuevo desde lo que se ve** (N). Arrastra los planos en la línea de tiempo para
 cambiar el orden, o su borde para que duren más.
 
-## 5. La luz
-**Luces** enciende, apaga y cambia la fuerza y el color de cada una. **Entorno** cambia el fondo.
+## 5. Que algo se mueva
+Toca un objeto y pulsa **Movimiento**: **Girar**, **Desplazar**, **Subir** o **Aparecer** duran lo que el plano. Otro toque en lo mismo coge
+solo una de sus partes, como el tapón de un frasco. Aparece una fila con su nombre en la línea de tiempo, con sus rombos. Con el cursor en
+otra hora, colócalo donde quieras y se pone otro punto solo.
 
-## 6. Míralo y guárdalo
+## 6. La luz
+**Luces** cambia la fuerza y el color de cada una, y con **Encender aquí** o **Apagar aquí** lo hace a la hora del cursor. **Entorno** cambia
+el fondo.
+
+## 7. Míralo y guárdalo
 **Vista previa** lo enseña entero por la cámara. Con **Exportar** eliges **Borrador**, para verlo pronto, o **Normal**, y te dice cuánto tardará.
 Puedes seguir trabajando mientras se hace. Si cierras a medias, al volver te ofrece seguir donde estaba.
 

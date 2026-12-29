@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 from fractions import Fraction as F
 
+import cinematics.anim as A
 import cinematics.camera as C
 import cinematics.model as M
 from ai_core.jobs import CANCELLED, DONE, FAILED
@@ -29,7 +30,8 @@ def times(doc: dict, sid: str = "") -> list[F]:
 def takes(doc: dict, sc: dict, ts):
     """(escena, toma) en cada uno de esos instantes, sin fondo transparente: un vídeo no lo guarda."""
     for t in ts:
-        yield sc, {**C.at(doc, t, sc), "transparent": False, "region": None}
+        now = A.pose(doc, sc, t)
+        yield now, {**C.at(doc, t, now), "transparent": False, "region": None}
 
 
 def _film(run: Q.Run) -> str:
@@ -60,6 +62,13 @@ class FilmQueue(Q.Queue):
         XV.note_exports([path], STORE.path_of(self.cfg, pid), "cinematics")
 
 
+def _as_it_is(doc: dict, now: dict) -> dict:
+    """Los objetos y las luces, donde están en ese instante."""
+    at, lit = {n["id"]: n["matrix"] for n in now["nodes"]}, {li["id"]: li for li in now["lights"]}
+    return {"nodes": [{**n, "matrix": M.clone(at[n["id"]])} if n["id"] in at else n for n in doc["scene"]["nodes"]],
+            "lights": [{**li, **{k: lit[li["id"]][k] for k in ("on", "ev") if k in lit.get(li["id"], {})}} for li in doc["scene"]["lights"]]}
+
+
 class Export:
     """Un trabajo de la cola con los mandos que espera la ventana (`video.room.Room.run_job`)."""
     noted = True                                                    # la cola ya lo apunta en Library, y pasa por la versión gratuita
@@ -74,7 +83,9 @@ class Export:
                              "path": "", "done": False, "error": ""}
             else:
                 sc, _n = SD.resolve(doc["scene"], STORE.blobs(queue.cfg, doc["id"]))
-                self.task = Q.task(C.at(doc, t, sc), folder, quality, fmt, name)
+                now = A.pose(doc, sc, t)
+                self.task = Q.task(C.at(doc, t, now), folder, quality, fmt, name)
+                self.doc = {**doc, "scene": {**doc["scene"], **_as_it_is(doc, now)}, "tracks": []}      # la foto es de ese momento
 
     def start(self) -> "Export":
         self.job = self.q.resume(self.resume) if self.resume else self.q.add(M.to_json(self.doc), [self.task])

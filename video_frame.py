@@ -237,7 +237,7 @@ class MotionDeck(VideoDeck):
 class CinemaDeck(VideoDeck):
     """CINEMATICS (3D Design), con la misma forma; su visor va por debajo de los grupos."""
     env, rest = "cinematics", "Lo demás de Cinematics"
-    icons = {"select": "elegir_2d", "move": "mover_3d", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
+    icons = {"select": "elegir_2d", "move": "mover_3d", "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
              "format": "formato", "more": "mas"}
     words = ()
     overflow = ("env", "lights", "format", "preview", "move")
