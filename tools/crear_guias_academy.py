@@ -2274,6 +2274,10 @@ Lo que hace que un metal se lea es el salto de claro a oscuro. Si todo el objeto
 
 Deja marcado **Metálico**. A medias no existe ningún metal.
 
+## 4. Que se refleje en el suelo
+En **Exposición** sube **Reflejo en el suelo**: la pieza se ve también debajo, como sobre un cristal. **Difuminado** lo deja
+nítido o suave. Sobre fondo negro, con poco basta.
+
 ## Consejo
 Para joyas, empieza por **Joyería sobre arena**: ya trae los destellos puestos.
 """),

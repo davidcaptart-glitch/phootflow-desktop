@@ -231,6 +231,9 @@ def situations(w: FormsWalk) -> list:
 
     def chosen():
         vw = w.viewer()
+        if w.front() is v.asm:                                           # la pieza elegida, con lo que se puede hacer con ella
+            v.asm.select([v.asm.doc["copies"][1]["id"]])
+            return
         x, y = vw.width() // 2, vw.height() // 2
         for dx, dy in ((0, 0), (0, 40), (60, 0), (-60, 20), (0, -40), (120, 40)):
             QTest.mouseClick(vw, Qt.LeftButton, Qt.NoModifier, QPoint(x + dx, y + dy))

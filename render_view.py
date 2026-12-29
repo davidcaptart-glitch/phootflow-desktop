@@ -14,7 +14,8 @@ import shutil
 import time
 
 import numpy as np
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import flow_history as FH
@@ -1462,7 +1463,7 @@ class RenderView(QWidget):
 
     def open_file(self, path: str) -> None:
         if os.path.exists(path):
-            os.startfile(path)  # noqa: S606 — lo que ha hecho el propio usuario, con su programa
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))       # con su programa, en Windows y en Mac
 
     # Exportar del carril
     def export_current(self) -> None:
