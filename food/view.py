@@ -268,14 +268,24 @@ class Choice(QFrame):
         v.addWidget(self.pic, 1)
         v.addWidget(self.title)
         v.addWidget(self.sub)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(title)
         self.set_on(False)
 
     def set_on(self, on: bool) -> None:
         self.on = on
-        self.setStyleSheet(f"QFrame#wsCard {{ border: 2px solid {T.WARN if on else T.LINE}; border-radius: 8px; }}")
+        self.setAccessibleDescription("Elegido" if on else "")
+        self.setStyleSheet(f"QFrame#wsCard {{ border: 2px solid {T.WARN if on else T.LINE}; border-radius: 8px; }}"
+                           f"QFrame#wsCard:focus {{ border-color: {T.TEXT_STRONG}; }}")
 
     def mousePressEvent(self, _e):
         self.clicked.emit(self.key)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.clicked.emit(self.key)
+        else:
+            super().keyPressEvent(e)
 
 
 class Row(QFrame):

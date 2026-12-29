@@ -28,6 +28,41 @@ class TestWindow(_Base):
         v.resize(1366, 768)
         return v
 
+    def test_tarjetas_con_raton_y_teclado(self):
+        """Lo que no es un botón: niveles, fondos, recortes, círculos y la línea de antes y después."""
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        v = self._view()
+        v.add_photos([self.photo])
+        v.show()
+        plan = lambda: v.photo()["plan"]                      # noqa: E731
+        for step, cards, read in (("amount", v.levels, lambda: plan()["level"]),
+                                  ("background", v.bgs, lambda: plan()["bg"]["kind"]),
+                                  ("crops", v.crop_cards, lambda: v.crop_sel)):
+            v.show_step(step)
+            for k, c in cards.items():
+                QTest.mouseClick(c, Qt.LeftButton)
+                self.assertEqual((read(), c.on), (k, True), step)
+            first = next(iter(cards))
+            QTest.keyClick(cards[first], Qt.Key_Space)
+            self.assertEqual(read(), first)
+            self.assertTrue(cards[first].accessibleName())
+        v.show_step("overview")
+        QApplication.processEvents()
+        at = v.compare.split
+        QTest.mousePress(v.compare, Qt.LeftButton, Qt.NoModifier, QPoint(v.compare.width() // 3, v.compare.height() // 2))
+        self.assertNotEqual(v.compare.split, at)
+        v.show_step("clean")
+        QApplication.processEvents()
+        sp, r = v.spot_view, v.spot_view._rect()
+        s, n = next(x for x in sp.spots if not x["keep"]), len(sp.spots)
+        QTest.mouseClick(sp, Qt.LeftButton, Qt.NoModifier, QPoint(int(r.x() + s["u"] * r.width()), int(r.y() + s["v"] * r.height())))
+        self.assertTrue(any(x["keep"] for x in sp.spots))
+        QTest.mouseClick(sp, Qt.LeftButton, Qt.NoModifier, QPoint(int(r.x() + 3), int(r.y() + 3)))
+        self.assertEqual(len(sp.spots), n + 1)
+        v.shutdown()
+
     def test_six_screens(self):
         v = self._view()
         p2 = S.make(os.path.join(self.tmp, "Patatas.jpg"), dark=1.0, cast=(0, 0, 0))
