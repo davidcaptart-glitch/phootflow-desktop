@@ -97,7 +97,9 @@ def clean(plans) -> list[dict]:
 
 
 def plans(doc: dict) -> list[dict]:
-    doc["plans"] = clean(doc.get("plans"))
+    ps = clean(doc.get("plans"))
+    if ps != doc.get("plans"):          # si ya estaban bien, los mismos: quien está cambiando uno no se queda con una copia vieja
+        doc["plans"] = ps
     return doc["plans"]
 
 

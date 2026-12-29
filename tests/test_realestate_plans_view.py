@@ -197,12 +197,15 @@ class Window(unittest.TestCase):
         from unittest import mock
 
         from PySide6.QtWidgets import QInputDialog
+        pg.canvas.sel = ""
+        pg.b_edit.setEnabled(False)
+        pg.b_del.setEnabled(False)
         pg.rooms.itemClicked.emit(pg.rooms.item(0))
         self.assertTrue(pg.b_edit.isEnabled() and pg.b_del.isEnabled())
         with mock.patch.object(pg, "_ask_room", lambda _n: ("Comedor", pg.plan()["rooms"][0]["room"])), \
                 mock.patch.object(QInputDialog, "getText", lambda *_a, **_k: ("31,5", True)):
             pg.b_edit.click()
-        self.assertEqual((pg.plan()["rooms"][0]["name"], pg.plan()["rooms"][0]["area_m2"]), ("Comedor", 31.5))
+        self.assertEqual((pg.plan()["rooms"][0]["name"], pg.plan()["rooms"][0]["area_m2"]), ("Comedor", 31.5), msgs)
         pg.b_del.click()
         self.assertEqual(pg.plan()["rooms"], [])
         v.undo()

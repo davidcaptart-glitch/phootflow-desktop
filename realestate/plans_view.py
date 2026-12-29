@@ -504,7 +504,9 @@ class PlansPage:
         if r is None:
             return self.view._info("Elige antes una estancia (clic en el plano o en la lista).")
         name, room = self._ask_room(r["name"])
-        if name is None:
+        p = self.plan()                                         # con la ventana abierta el plano se ha podido rehacer
+        r = PL.room(p, rid) if p else None
+        if name is None or r is None:
             return
         r["name"], r["room"] = name, room
         cur = "" if r["area_source"] == PL.SCALE_SRC or r["area_m2"] is None else coma(r["area_m2"])
@@ -515,6 +517,7 @@ class PlansPage:
                 if v.strip():
                     src, ok2 = QInputDialog.getText(self.page, "De dónde sale", "¿De dónde sale esa medida?",
                                                     text="medida con láser")
+                    p = self.plan()
                     if ok2:
                         PL.set_area(p, rid, v.strip().replace(",", "."), src)
                 else:
@@ -553,6 +556,8 @@ class PlansPage:
 
     def _pick_row(self, it: QListWidgetItem) -> None:
         self.canvas.sel = it.data(Qt.UserRole)
+        self.b_edit.setEnabled(True)
+        self.b_del.setEnabled(True)
         self.canvas.update()
 
     def save_plan(self) -> None:
