@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHB
 
 import engine as E
 import events_pick as P
+import shell_inside as IN
 import theme as T
 from events_pick_ui import (MiniDelegate, PickBase, Pic, button, card, clear, fmt, framed, label, notice, pick_color, scroll, segments, title)
 from textos import claro
@@ -724,6 +725,8 @@ class PickView(PickBase):
         g.setSpacing(10)
         self.checks = {}
         cols, size = (3, QSize(268, 158)) if framed() and self.window().width() < 1400 else (4, QSize(210, 124))
+        if cols == 3 and IN.mode_of(self) == "touch":            # la barra de desplazamiento es más ancha
+            size = QSize(256, 151)
         for i, k in enumerate(shown):
             f, fv = card(9, 6)
             pic = Pic(self.thumb(k), size)

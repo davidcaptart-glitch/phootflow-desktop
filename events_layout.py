@@ -36,6 +36,7 @@ import theme as T
 ACCENT, VIOLET = T.ACCENT, T.VIOLET
 GRAPHICS_C, FLOW_C = T.VIOLET_LIGHT, T.either("#2EC4D6", "TECH")
 OK_C, DROP_C = T.OK, T.DANGER
+ON_PHOTO = T.load_theme(T.NIGHT)["colors"]          # los signos sobre una foto van sobre un cuadro oscuro, también de día
 
 QSS = f"""
 QFrame#evCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
@@ -151,7 +152,11 @@ class _Track(QWidget):
         self.setCursor(Qt.PointingHandCursor)
 
     def _x(self, f: float) -> float:
-        return 8 + f * (self.width() - 16)
+        return self._pad() + f * (self.width() - 2 * self._pad())
+
+    def _pad(self) -> int:
+        """Medio tirador: en los extremos no se corta."""
+        return 16 if self.s.mc and self.height() > 30 else 8
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -177,7 +182,7 @@ class _Track(QWidget):
         p.drawEllipse(QPointF(self._x(self.s.frac()), 8), 7, 7)
 
     def _set(self, e):
-        f = (e.position().x() - 8) / max(1, self.width() - 16)
+        f = (e.position().x() - self._pad()) / max(1, self.width() - 2 * self._pad())
         self.s.set_value(self.s.lo + min(1, max(0, f)) * (self.s.hi - self.s.lo), emit=True)
 
     def mousePressEvent(self, e):
@@ -280,7 +285,8 @@ class StripDelegate(QStyledItemDelegate):
                 c = QColor(OK_C if ph.keep else DROP_C)          # lleno, lo has decidido tú; apagado, lo propone el análisis
                 p.fillRect(b, c if ph.reviewed else QColor(5, 7, 15, 150))
                 if not ph.reviewed:
-                    c.setAlpha(150)
+                    c = QColor(ON_PHOTO["OK" if ph.keep else "DANGER_TEXT"])
+                    c.setAlpha(T.either(150, 230))
                 p.setPen(QPen(QColor(5, 7, 15) if ph.reviewed else c, 2.6 if ph.reviewed else 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 x, y = b.center().x(), b.center().y()
                 if ph.keep:
