@@ -205,7 +205,8 @@ def press(shots: Shots, v, page: str) -> None:
     tame(shots)
     if getattr(v.frame.pages.currentWidget(), "lends", lambda: False)():      # son las herramientas de Vector: se pulsan en lo suyo
         return
-    for b in [b for b in v.findChildren(QAbstractButton) if b.isVisible() and b.isEnabled()]:
+    top = getattr(getattr(v, "mc", None), "top", None)                      # sin segunda barra, los trabajos van en un grupo junto al nombre
+    for b in [b for w in (top, v) if w is not None for b in w.findChildren(QAbstractButton) if b.isVisible() and b.isEnabled()]:
         if time.time() > shots.end:
             print("SIN TIEMPO en", page, flush=True)
             return
