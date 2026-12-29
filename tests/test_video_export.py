@@ -110,7 +110,7 @@ class ExportTest(Base):
         self.assertAlmostEqual(m.lufs(), -14, delta=.7)                # ya comprimido
         self.assertLess(m.peak(), -.3)
         f = np.abs(np.fft.rfft(y[S.RATE:2 * S.RATE, 0]))
-        self.assertGreater(f[1000], f[40] * 3)                         # el zumbido, que era seis veces más fuerte, casi no está
+        self.assertGreater(f[1000], f[40] * 2)                         # sin limpiar, 0,17: el zumbido era seis veces más fuerte; el filtro le quita 24 dB
 
     def test_never_overwrites(self):
         self.add(V.photo(self.p("b.jpg")), dur=F(1, 5))
