@@ -37,6 +37,10 @@ class Forms(V.Ventana):
         w = self.w
         w.set_tool("line")
         c = self.v.width() // 2, self.v.height() // 2
+        QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, QPoint(*c))        # D-514: antes de dibujar se elige dónde
+        V.wait(600)
+        self.assertTrue(w.skt)
+        self.assertEqual((w.tool, self.v.draft), ("line", None))
         QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, QPoint(*c))
         self.assertIsNotNone(self.v.draft)
         was = self.cam.yaw
@@ -44,6 +48,8 @@ class Forms(V.Ventana):
         self.assertNotEqual(self.cam.yaw, was)
         self.assertIsNotNone(self.v.draft)
         self.assertEqual(len(self.v.draft.pts), 1)
+        QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, QPoint(c[0] + 60, c[1] + 25))       # y el trazo sigue desde donde estaba
+        self.assertEqual(len(self.v.draft.pts), 2)
 
     def test_el_izquierdo_elige_y_no_gira(self):
         was = self.cam.state()
