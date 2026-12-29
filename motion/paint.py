@@ -11,7 +11,7 @@ from collections import OrderedDict
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 
 import motion.model as M
 import motion.moves as MV
@@ -186,18 +186,20 @@ class Painter:
             p.translate(-x, -y)
             VR.paint_node(p, c["content"])
         else:
+            if c.get("cut"):                            # lo que se salía de su hoja (motion.link)
+                p.setClipPath(_cut_path(c))
             import graphics_engine as G
             G.paint_element(p, c["content"], self.photos, img_px=k, max_img=4096)
         p.end()
-        return _Shot((c["w"], c["h"], c["content"]), img, -pad, -pad, k)
+        return _Shot((c["w"], c["h"], c["content"], c.get("cut")), img, -pad, -pad, k)
 
     def _shot(self, c: dict, need: float, base: float) -> _Shot:
         """La capa pintada a `need` px por unidad o algo más. `base` = el tamaño del proyecto en esta imagen."""
         n = math.ceil(math.log(max(need, 1e-6) / base, STEP) - 1e-6)
         key = (c["id"], round(base, 6), n)
         got = self._shots.get(key)
-        sig = (c["w"], c["h"], c["content"])
-        if got is None or (got.sig[2] is not sig[2] and got.sig != sig) or got.sig[:2] != sig[:2]:
+        sig = (c["w"], c["h"], c["content"], c.get("cut"))
+        if got is None or (got.sig[2] is not sig[2] and got.sig != sig) or got.sig[:2] != sig[:2] or got.sig[3] != sig[3]:
             got = self._draw(c, base * STEP ** n)
             self._shots[key] = got
             total = sum(s.img.sizeInBytes() for s in self._shots.values())
@@ -314,6 +316,8 @@ class Painter:
         p.save()
         p.scale(shot.k, shot.k)
         p.translate(-shot.x, -shot.y)
+        if c.get("cut"):
+            p.setClipPath(_cut_path(c))
         p.setBrush(Qt.NoBrush)
         for lines, col, width in shot.lines:
             p.setPen(QPen(col, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -349,6 +353,13 @@ class Painter:
             if not c["parent"]:
                 return True
             c = M.find(doc, c["parent"])
+
+
+def _cut_path(c: dict) -> QPainterPath:
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(x, y) for x, y in c["cut"]]))
+    path.closeSubpath()
+    return path
 
 
 def _qt_color(c: str) -> str:

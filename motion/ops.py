@@ -219,7 +219,10 @@ def set_content(doc: dict, lid: str, **values) -> None:
     if el["type"] == "text" and not {"w", "h"} & set(values):
         import motion.paint as P
         P.fit_text(el, doc["w"] * 0.9)
+    w, h = c["w"], c["h"]
     c["w"], c["h"] = max(0.01, float(el["w"])), max(0.01, float(el["h"]))
+    if c.get("cut"):                                   # el borde de su hoja no se mueve
+        c["cut"] = [[x + (c["w"] - w) / 2, y + (c["h"] - h) / 2] for x, y in c["cut"]]
     el["w"], el["h"] = c["w"], c["h"]
 
 

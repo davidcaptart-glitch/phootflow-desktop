@@ -6,6 +6,7 @@
              node   `content` = un nodo de Vector y `box` [x, y, w, h] = el trozo que se enseña: lo pinta el de Vector
              group  las capas con `parent` = su id se mueven con él
       base   {pos: [x, y], size: 1.0, rot: 0.0, op: 1.0}: el centro de la capa, en px del grupo o del proyecto
+      cut    cuatro puntos de la capa: fuera de ellos no se enseña. `link` y `piece`: lo traído de otro módulo (`motion.link`)
       keys   {pos|size|rot|op: [{t, v, ease}]}: puntos; `t` desde que empieza la capa, `ease` = la curva hasta el siguiente
       moves  {in|loop|out: movimiento} (`motion.moves`), encima de los puntos
 
@@ -119,6 +120,9 @@ def _layer(c) -> dict | None:
         out["box"] = [_num(v, 0.0, -1e6, 1e6) for v in b] if isinstance(b, list) and len(b) == 4 \
             else [0.0, 0.0, out["w"], out["h"]]
         out["box"][2:] = [max(0.01, v) for v in out["box"][2:]]
+    cut = c.get("cut")      # cuatro puntos: el trozo de la capa que se enseña
+    if cut is not None and not (isinstance(cut, list) and len(cut) == 4 and all(isinstance(q, list) and len(q) == 2 for q in cut)):
+        out.pop("cut")
     base = c.get("base") if isinstance(c.get("base"), dict) else {}
     out["base"] = dict(base, **{p: clean_value(p, base.get(p, BASE[p])) for p in PROPS})
     keys = c.get("keys") if isinstance(c.get("keys"), dict) else {}

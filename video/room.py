@@ -228,10 +228,14 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.l_notice = QLabel()
         self.b_notice = B.FrameButton("")
         self.b_notice.clicked.connect(lambda _=False: self._notice_do())
+        self.b_later = B.FrameButton("Ahora no")
+        self.b_later.clicked.connect(lambda _=False: self._notice_later())
+        self.b_later.hide()
         h.addWidget(self.l_notice, 1)
+        h.addWidget(self.b_later)
         h.addWidget(self.b_notice)
         self.notice.setFixedHeight(46)
-        self._notice_do = lambda: None
+        self._notice_do = self._notice_later = lambda: None
         self.start = QWidget(self)
         v = QVBoxLayout(self.start)
         v.setSpacing(10)
@@ -326,7 +330,12 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if self.mc is not None:
             return self.mc.free
         right = self.width() - GAP - (self.panel.width() + 14 if self.panel.isVisibleTo(self) else 0)
-        return QRect(GAP, TOP, right - GAP, self.line.y() - TOP - 14)
+        left = GAP + self.lay_side(QRect(GAP, TOP, right - GAP, self.line.y() - TOP - 14))
+        return QRect(left, TOP, right - left, self.line.y() - TOP - 14)
+
+    def lay_side(self, r: QRect) -> int:
+        """La columna de la izquierda, si el módulo tiene, dentro de `r`; devuelve lo que ocupa de ancho."""
+        return 0
 
     def lay_picture(self, r: QRect) -> None:
         """El vídeo (o el inicio), en su hueco."""
@@ -403,7 +412,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     def _notices(self) -> None:
         self._show_notice(*(self._said or ("", "", None)))
 
-    def _show_notice(self, text: str, word: str = "", do=None, alert: bool = False) -> None:
+    def _show_notice(self, text: str, word: str = "", do=None, alert: bool = False, later=None) -> None:
+        """`later` = lo que hace «Ahora no», si se puede dejar para luego."""
+        self._notice_later = later or (lambda: None)
         if (text, word) == self._told and self.notice.isVisibleTo(self) == bool(text):
             self._notice_do = do or (lambda: None)
             return
@@ -411,6 +422,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.l_notice.setText(text)
         self.l_notice.setStyleSheet(f"color: {T.DANGER_TEXT}; font-weight: 600;" if alert else "")
         self.b_notice.set_text(word)
+        self.b_later.setVisible(bool(later))
         self._notice_do = do or (lambda: None)
         self.notice.setVisible(bool(text))
         if text:

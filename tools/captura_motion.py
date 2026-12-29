@@ -57,10 +57,52 @@ def main(out: str) -> None:
     wait(200)
     v.mc.press("move")
     shot("2_portatil")
+    brought(sh, v, wait, shot)
     f.set_on(False)
     sh.s.remove("shell")
     sys.stdout.flush()
     os._exit(0)          # solo es una captura: sin cerrar el programa entero
+
+
+def brought(sh, v, wait, shot) -> None:
+    """Un logo de Vector y un cartel de Graphics, enlazados; el logo cambia en Vector."""
+    import tempfile
+
+    import graphics_engine as G
+    import shell_open as SO
+    import vector_model as VM
+    from tests.test_motion_link import logo, poster
+
+    def rest():
+        wait(100)
+        while v.work is not None or v.jobs or v.reading is not None:
+            wait(20)
+    home = tempfile.mkdtemp()
+    art = logo()
+    path = VM.save(art, os.path.join(home, "Logo.pfvector"))
+    v.new_doc()
+    v.bring([G.save(poster(), home), path])
+    rest()
+    v.show_page("move")
+    sh.resize(1920, 1080)
+    wait(300)
+    v.player.seek(F(2))
+    art["root"]["children"][0]["children"][1]["children"][0]["style"]["fill"] = "#FF7A5C"
+    VM.save(art, path)
+    v.look()
+    rest()
+    shot("3_traido")
+    sh.resize(1366, 768)
+    wait(200)
+    shot("3_traido_portatil")
+    key = next(k for k in v.side.cards if k[0].endswith(".pfvector"))
+    v.edit_link(key)
+    wait(400)
+    print("en Vector:", sh.env, "· vuelta:", (SO.trip(sh) or {}).get("label"))
+    shot("3_en_vector")
+    SO.go_back(sh)
+    wait(300)
+    print("de vuelta:", sh.env)
 
 
 if __name__ == "__main__":

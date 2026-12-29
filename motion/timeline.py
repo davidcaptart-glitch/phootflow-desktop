@@ -11,6 +11,8 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QToolTip, QWidget
 
 import icons as IC
+import motion.brought as BR
+import motion.link as L
 import motion.model as M
 import motion.moves as MV
 import motion.ops as O
@@ -238,6 +240,9 @@ class Lanes(QWidget):
             m = QPointF(x + 7, y + h / 2)
             pts = ((-4, -2), (0, 2.5), (4, -2)) if c["id"] in self.opened else ((-2, -4), (2.5, 0), (-2, 4))
             p.drawPolyline(QPolygonF([m + QPointF(*q) for q in pts]))
+            if (c.get("link") or {}).get("kind") in L.KINDS:       # de qué módulo viene
+                p.drawPixmap(QPointF(x + 17, y + (h - 16) / 2), BR.icon(c["link"], 16, c["hidden"]))
+                x += 16
         else:
             sign = SHAPE.get(c["content"].get("shape"), "rect") if _kind(c) == "shape" else {"text": "text", "image": "image"}.get(_kind(c), "vector")
             p.drawPixmap(QPointF(x, y + (h - 16) / 2), IC.pixmap(sign, 16, B.ink_of(self.tone) if not c["hidden"] else T.MUTED))

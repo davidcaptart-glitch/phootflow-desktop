@@ -70,7 +70,7 @@ class VideoDeck(FT.Deck):
 
     def _transport(self) -> list:
         v = self.view
-        return [v.b_back, v.b_play, v.b_next, v.b_full, v.b_notice, *v.starters]
+        return [v.b_back, v.b_play, v.b_next, v.b_full, v.b_notice, v.b_later, *v.starters]
 
     # ------------------------------------------------------------ las tareas
     def value(self, key: str) -> str:
@@ -179,7 +179,8 @@ class VideoDeck(FT.Deck):
                 self.panel.setGeometry(p.x(), p.y(), p.width(), max(140, min(line.y() - GAP - d["top"], self.need_h(p.width()))))
             if x1 - x0 - p.width() - 14 >= 260:            # en uno muy estrecho, el panel va encima
                 left, right = (p.right() + 15, x1) if side == "left" else (x0, p.x() - 14)
-        self.free = QRect(left, d["top"], max(80, right - left), max(60, line.y() - GAP - d["top"])).translated(-off)
+        free = QRect(left, d["top"], max(80, right - left), max(60, line.y() - GAP - d["top"])).translated(-off)
+        self.free = free.adjusted(v.lay_side(free) if show else 0, 0, 0, 0)
         for b in self._transport():
             b.set_mode(self.fc.mode or "mouse")
         v.line.setGeometry(line.translated(-off))

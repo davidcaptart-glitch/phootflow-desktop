@@ -33,7 +33,20 @@ Pruebas: `tests/test_motion_engine.py`.
 
 Pruebas: `tests/test_motion_view.py`. Capturas: `python tools/captura_motion.py <carpeta>`.
 
+## Traer de Vector y Graphics (pieza 3, hecha)
+
+- `link` (sin ventanas): `read` hace piezas de un `.pfvector`, un SVG o un diseño de Graphics; `add` las pone como un grupo con `link`, y cada capa
+  lleva `piece` = cómo estaba en el original. Lo que solo se ve bien junto (recortes, fusiones, máscaras) o pasa de 60 piezas viene entero.
+- El original no se toca. `look` mira si ha cambiado (en un hilo; al abrir, al volver a la pantalla o al programa) y `refresh` lo trae solo cuando la
+  persona lo pide: cambia lo que cambió allí, los movimientos y los puntos se quedan, y un texto cambiado aquí también. Un paso de Ctrl+Z.
+- El papel de un dibujo de Vector viene como capa «Fondo» escondida; el de un diseño de Graphics, a la vista.
+- Pinturas y fotos dentro de un dibujo de Vector entran como PNG en `motion/traido`. Las fotos de un diseño de Graphics siguen siendo su archivo.
+- `brought.Brought`: la columna «Traído». Si no cabe, lo mismo está en el botón derecho de la capa y en el aviso de arriba.
+- «Editar en Vector» o «en Graphics» va por `Shell.open_in`, con vuelta.
+
+Pruebas: `tests/test_motion_link.py`.
+
 ## Después
 
-3 traer de Vector y Graphics, enlazado y por capas · 4 llevar al Editor, exportar, Library, historial, Ctrl+K y Academy.
+4 llevar al Editor, exportar, Library, historial, Ctrl+K y Academy.
 Más adelante: gráficos de datos, máscaras, composiciones dentro de otras y paquetes de rótulos. Los personajes son de Cinematics.

@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter, QPainterPath,
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QColorDialog, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu,
                                QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout)
 
+import motion.link as L
 import motion.model as M
 import motion.moves as MV
 import motion.ops as O
@@ -19,13 +20,14 @@ import motion.paint as P
 import shell_inside as IN
 import theme as T
 from motion.curve import Curve
-from motion.player import Photos, Player
+from motion.brought import WIDTH, Brought
+from motion.player import Photos, Player, Work
 from motion.stage import Stage
 from motion.store import STORE
 from motion.timeline import Lanes, clock
 from video.room import TONE, Room
 
-TASKS = [("add", "Añadir", "Fotos y dibujos de tu equipo (Ctrl+I)"), ("text", "Texto", "Escribir un texto donde está el cursor (T)"),
+TASKS = [("add", "Añadir", "Fotos, dibujos de Vector y diseños de Graphics (Ctrl+I)"), ("text", "Texto", "Escribir un texto donde está el cursor (T)"),
          ("shape", "Forma", "Un rectángulo, un círculo, una estrella o una línea"), None,
          ("move", "Movimiento", "Cómo entra, qué hace mientras está y cómo sale"), ("keys", "Puntos", "Posición, tamaño, giro y opacidad, y dónde cambian"),
          ("ease", "Curva", "Cómo se va de un punto al siguiente"), ("time", "Duración", "Cuándo empieza lo elegido y cuánto dura"), None,
@@ -140,12 +142,16 @@ class MotionView(Room):
         self._im, self._im_of = None, None
         self.ready: dict = {}                          # foto → ancho/alto, o None si no se puede leer
         self.reading, self._then = None, None
+        self.jobs, self.work = [], None                # lo que se lee aparte: [(encargo, qué hacer con ello, si se dice)]
+        self.found: dict = {}                          # (original, hoja) → cómo está ahora (`motion.link.look`)
+        self.later: set = set()                        # cambios que se han dejado para luego
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
         self.player = Player(lambda: self.ed.doc, self)
         self.player.moved.connect(self._at)
         self.player.state.connect(self._playing)
         QApplication.instance().aboutToQuit.connect(self.shutdown)
+        QApplication.instance().applicationStateChanged.connect(self._back)
         self.save_soon = QTimer(self, singleShot=True, interval=2000)
         self.save_soon.timeout.connect(self._autosave)
         self.stage = Stage(self, TONE)
@@ -153,9 +159,11 @@ class MotionView(Room):
         self.tl.seeked.connect(self.player.seek)
         self.tl.picked.connect(self._picked)
         self._groups()
+        self.side = Brought(self)
         self._pages()
         self._keys()
         self._changed(first=True)
+        self.look()
         self.setFocus()
 
     # ------------------------------------------------------------- lo abierto
@@ -181,12 +189,13 @@ class MotionView(Room):
 
     # ------------------------------------------------------------- montar
     def _begin(self, v) -> None:
-        self.b_start = self._begin_text(v, "Empieza tu animación", "Escribe un título, pon una forma o suelta aquí una foto. El fondo es transparente.",
+        self.b_start = self._begin_text(v, "Empieza tu animación", "Escribe un título, pon una forma o suelta aquí una foto o un dibujo. El fondo es transparente.",
                                         "Añadir un texto", lambda: self.press("text"))
         h = QHBoxLayout()
         h.addStretch(1)
         self.starters = [self._frame_button(self.shape_menu_at, "Una forma", "", "Rectángulo, círculo, triángulo, estrella o línea", arrow=True),
-                         self._frame_button(lambda: self.press("add"), "Una foto", "", "Una foto o un PNG de tu equipo")]
+                         self._frame_button(self.photos, "Una foto", "", "Una foto o un PNG de tu equipo"),
+                         self._frame_button(self.add_menu_at, "De Vector o Graphics", "", "Un logo, un dibujo o un cartel: llega por capas y sigue enlazado", arrow=True)]
         for b in self.starters:
             h.addWidget(b)
         h.addStretch(1)
@@ -359,7 +368,7 @@ class MotionView(Room):
 
     def put_keys(self, w) -> None:
         self._put_keys(w, {"Delete": self.remove, "Backspace": self.remove, "Ctrl+D": self.duplicate, "Ctrl+G": self.group, "Ctrl+Shift+G": self.ungroup,
-                           "Ctrl+I": lambda: self.press("add"), "T": lambda: self.press("text"), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo, "Ctrl+Shift+Z": self.redo,
+                           "Ctrl+I": self.from_disk, "T": lambda: self.press("text"), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo, "Ctrl+Shift+Z": self.redo,
                            "Ctrl+E": self.export, "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4), "Ctrl+-": lambda: self.tl.zoom(1 / 1.4),
                            "Ctrl+0": self.tl.fit, "Esc": self._esc})
 
@@ -428,6 +437,7 @@ class MotionView(Room):
         self._im = None
         if then:
             then()
+        self.side.sync()
         self._notices()
         self._ask()
         self._read()
@@ -455,12 +465,23 @@ class MotionView(Room):
             if self.tl.fitted:
                 self.tl.fit()
             self._read()
+            if any(k not in self.found for k in L.linked(self.doc)):
+                self.look()
         if self.player.t > self.player.last():
             self.player.seek(self.player.last())
         self._sync()
         if self.ed._base is None:
             self.resizeEvent()
         self._at(self.player.t)
+
+    def lay_side(self, r) -> int:
+        """«Traído», si hay algo enlazado y sitio. Si no cabe, lo mismo está en el botón derecho de su capa."""
+        on = r.width() >= 860 and r.height() >= 240 and bool(self.side.cards)
+        self.side.setVisible(on)
+        if not on:
+            return 0
+        self.side.setGeometry(r.x(), r.y(), WIDTH, min(r.height(), self.side.wanted()))
+        return WIDTH + 14
 
     def _picked(self) -> None:
         kind = self._kind()
@@ -502,6 +523,7 @@ class MotionView(Room):
             b.setEnabled(self.has())
         if self.open_page:
             self._fill()
+        self.side.sync()
         self._notices()
         self._ask()
         self.tl.update()
@@ -647,8 +669,14 @@ class MotionView(Room):
         lost = [p for p in self._photos().values() if p in self.ready and self.ready[p] is None]
         if self.reading is not None:
             self._show_notice("Leyendo las fotos…", "Esconder", lambda: self.notice.hide())
+        elif self.work is not None and self.work.told:
+            self._show_notice(self.work.told, "Esconder", lambda: self.notice.hide())
         elif self._said:
             self._show_notice(*self._said)
+        elif (old := self._old_links()):
+            names = [M.layer_name(gs[0]) for gs in old.values()]
+            self._show_notice(f"«{names[0]}» ha cambiado en su original." if len(old) == 1 else f"{len(old)} originales han cambiado.", "Actualizar", lambda: self.update_links(list(old)),
+                              later=lambda: self._not_now(old))
         elif lost:
             self._show_notice(f"⚠  No se encuentra «{os.path.basename(lost[0])}»." if len(lost) == 1 else f"⚠  No se encuentran {len(lost)} fotos.", "Buscar…", self.relink)
         else:
@@ -665,7 +693,7 @@ class MotionView(Room):
     # ------------------------------------------------------------- tareas
     def menu_of(self, key: str):
         """Las tareas que son un menú, y quién lo llena."""
-        return {"bg": self.fill_bg, "shape": None if self._kind() == "shape" else self.fill_shape}.get(key)
+        return {"add": self.fill_add, "bg": self.fill_bg, "shape": None if self._kind() == "shape" else self.fill_shape}.get(key)
 
     def show_page(self, key: str) -> None:
         self.open_page = key
@@ -686,10 +714,6 @@ class MotionView(Room):
             m = QMenu(self)
             fill(m)
             m.exec(self.bt[key].mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
-        elif key == "add":
-            import engine as E
-            exts = " ".join("*" + e for e in sorted({*E.IMG_EXT, *E.RAW_EXT}))
-            self.bring(QFileDialog.getOpenFileNames(self, "Añadir fotos", "", f"Fotos ({exts})")[0])
         elif key == "text" and self._kind() != "text":
             self.new_text()
         else:
@@ -740,9 +764,13 @@ class MotionView(Room):
     def bring(self, paths) -> None:
         """Fotos del equipo, una capa por cada una. Se enlazan: el archivo no se copia ni se cambia."""
         import engine as E
+        paths = list(paths)
+        links = [p for p in paths if L.kind_of(p)]
         ok = [p for p in paths if os.path.splitext(p)[1].lower() in (*E.IMG_EXT, *E.RAW_EXT)]
-        if len(ok) < len(paths):
-            self.say("Por ahora, fotos y PNG. Los dibujos de Vector y los diseños de Graphics llegan en el siguiente paso.")
+        if len(ok) + len(links) < len(paths):
+            self.say("Aquí entran fotos, dibujos de Vector o SVG y diseños de Graphics.")
+        for p in links:
+            self.bring_link(p)
         if ok and self.reading is None:
             for p in ok:
                 if self.ready.get(p, 0) is None:
@@ -761,6 +789,204 @@ class MotionView(Room):
         bad = [os.path.basename(p) for p in paths if p not in good]
         if bad:
             self.say(f"No se puede leer «{bad[0]}»." if len(bad) == 1 else f"No se pueden leer {len(bad)} fotos.")
+
+    # ------------------------------------------------------------- lo enlazado (motion.link)
+    def photos(self) -> None:
+        import engine as E
+        exts = " ".join("*" + e for e in sorted({*E.IMG_EXT, *E.RAW_EXT}))
+        self.bring(QFileDialog.getOpenFileNames(self, "Añadir fotos", "", f"Fotos ({exts})")[0])
+
+    def from_disk(self) -> None:
+        import engine as E
+        exts = " ".join("*" + e for e in sorted({*E.IMG_EXT, *E.RAW_EXT, *L.EXTS}))
+        self.bring(QFileDialog.getOpenFileNames(self, "Añadir", "", f"Fotos, dibujos y diseños ({exts})")[0])
+
+    def fill_add(self, m: QMenu) -> None:
+        m.addAction("Una foto…", self.photos)
+        for title, rows, folder, ext in ((("Un dibujo de Vector"), *self._made("vector"), "Dibujos (*.pfvector *.svg)"), ("Un diseño de Graphics", *self._made("graphics"), "Diseños (*.json)")):
+            s = m.addMenu(title)
+            for name, path in rows:
+                s.addAction(name.replace("&", "&&"), lambda p=path: self.bring([p]))
+            if rows:
+                s.addSeparator()
+            s.addAction("Buscar en el equipo…", lambda f=folder, e=ext, t=title: self.bring([p for p in [QFileDialog.getOpenFileName(self, t, f, e)[0]] if p]))
+        m.addSeparator()
+        m.addAction("Cualquier archivo…\tCtrl+I", self.from_disk)
+
+    def _made(self, kind: str) -> tuple[list, str]:
+        """([(nombre, ruta)] de los últimos, su carpeta)."""
+        if kind == "vector":
+            import vector_model as VM
+            folder, ext = VM.docs_dir(self.cfg), VM.EXT
+        else:
+            import graphics_engine as G
+            folder, ext = G.designs_dir(self.cfg), ".json"
+        try:
+            found = sorted(((e.stat().st_mtime, e.path) for e in os.scandir(folder) if e.is_file() and e.name.lower().endswith(ext)), reverse=True)
+        except OSError:
+            return [], folder
+        rows = []
+        for _t, p in found[:24]:
+            name = os.path.splitext(os.path.basename(p))[0]
+            if kind == "graphics":
+                from fashion_design import design_name
+                if name in ("marca", "calcos"):        # no son diseños
+                    continue
+                name = design_name(p)
+            rows.append((name, p))
+        return rows[:12], folder
+
+    def add_menu_at(self) -> None:
+        m = QMenu(self)
+        self.fill_add(m)
+        b = self.starters[2]
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()))
+
+    def _job(self, fn, then, told: str = "") -> None:
+        """Hace `fn` en un hilo, uno detrás de otro; `then(lo que da)` en la ventana, si sigue abierto lo mismo."""
+        self.jobs.append((fn, then, told, self.doc["id"]))
+        self._next_job()
+
+    def _next_job(self) -> None:
+        if self.work is not None or not self.jobs or self.gone:
+            return
+        fn, then, told, of = self.jobs.pop(0)
+        self.work = Work(fn, self)
+        self.work.told = told
+        self.work.finished.connect(lambda w=self.work: self._job_done(w, then, of))
+        self.work.start()
+        self._notices()
+
+    def _job_done(self, w, then, of) -> None:
+        if self.gone:
+            return
+        if self.ed._base is not None:                  # a mitad de un arrastre: al soltar
+            QTimer.singleShot(150, lambda: self._job_done(w, then, of))
+            return
+        self.work = None
+        w.deleteLater()
+        if of == self.doc["id"]:
+            if w.error:
+                self.say(w.error)
+            else:
+                then(w.out)
+        self._notices()
+        self._next_job()
+
+    def bring_link(self, path: str) -> None:
+        """Un dibujo o un diseño: por capas y enlazado, donde está el cursor."""
+        name = os.path.basename(path)
+        many = self._try(lambda: L.sheets(path))
+        if not many:
+            return
+        sheet = ""
+        if len(many) > 1:
+            names = [f"{i + 1} · {n}" for i, (_k, n) in enumerate(many)]
+            got, ok = QInputDialog.getItem(self, "¿Cuál traes?", f"«{name}» tiene {len(many)}:", names, 0, False)
+            if not ok:
+                return
+            sheet = many[names.index(got)][0]
+        self._job(lambda: L.read(path, sheet, self.cfg), self._linked, f"Leyendo «{name}»…")
+
+    def _linked(self, src) -> None:
+        L.note(src)
+        self.found[src.orig, src.sheet] = src.sig
+        if self._put(f"Traer «{src.name}»", L.add, src) and src.whole:
+            self.say(f"«{src.name}» tiene más de {L.MAX_PIECES} piezas: ha llegado de una. Para moverlas por separado, agrúpalas antes en Vector.")
+
+    def link_state(self, link: dict) -> str:
+        return L.state(link, self.found.get((link["orig"], str(link.get("sheet") or "")), ""))
+
+    def look(self) -> None:
+        """Mira si los originales han cambiado (en un hilo; sin releer los que siguen igual)."""
+        keys = list(L.linked(self.doc))
+        if keys and not any(j[2] == "" for j in self.jobs):
+            cfg = self.cfg
+            self._job(lambda: {k: L.look(*k, cfg) for k in keys}, self._looked)
+
+    def _looked(self, now: dict) -> None:
+        if any(self.found.get(k) != v for k, v in now.items()):
+            self.found.update(now)
+            self._sync()
+            self.resizeEvent()
+
+    def _back(self, state) -> None:
+        if state == Qt.ApplicationActive and self.isVisible() and not self.gone:
+            self.look()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.look()
+
+    def _old_links(self) -> dict:
+        """Los que han cambiado y no se han dejado para luego."""
+        return {k: gs for k, gs in L.linked(self.doc).items() if self.link_state(gs[0]["link"]) == "changed" and (k, self.found[k]) not in self.later}
+
+    def _not_now(self, old: dict) -> None:
+        self.later |= {(k, self.found[k]) for k in old}
+        self._notices()
+
+    def link_do(self, key: tuple, state: str) -> None:
+        self.update_links([key]) if state == "changed" else self.find_link(key)
+
+    def update_links(self, keys: list) -> None:
+        for k in keys:
+            self._job(lambda k=k: L.read(*k, self.cfg), lambda src, k=k: self._updated(k, src), f"Leyendo «{os.path.basename(k[0])}»…")
+
+    def find_link(self, key: tuple) -> None:
+        """El original está en otro sitio: se busca, y se trae como esté ahora."""
+        name = os.path.basename(key[0])
+        ext = os.path.splitext(name)[1]
+        p = QFileDialog.getOpenFileName(self, f"¿Dónde está «{name}»?", os.path.dirname(key[0]), f"*{ext}")[0]
+        if p:
+            self._job(lambda: L.read(p, key[1], self.cfg), lambda src: self._updated(key, src), f"Leyendo «{os.path.basename(p)}»…")
+
+    def _updated(self, key: tuple, src) -> None:
+        gs = L.linked(self.doc).get(key)
+        if not gs:
+            return
+        L.note(src)
+        self.found[src.orig, src.sheet] = src.sig
+        self.player.stop()
+        rep = self.act(f"Actualizar «{M.layer_name(gs[0])}»", L.refresh, [g["id"] for g in gs], src)
+        if rep:
+            self.say(L.told(M.layer_name(gs[0]), rep))
+
+    def choose_link(self, key: tuple) -> None:
+        ids = [g["id"] for g in L.linked(self.doc).get(key, ())]
+        if ids:
+            self.tl.choose(ids[:1])
+
+    def _shell(self):
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "open_in"):
+            w = w.parentWidget()
+        return w or next((x for x in QApplication.topLevelWidgets() if hasattr(x, "open_in") and hasattr(x, "env_btn")), None)
+
+    def edit_link(self, key: tuple) -> None:
+        """Abre el original en su módulo; al volver, se mira si ha cambiado."""
+        shell, env = self._shell(), L.KINDS[L.kind_of(key[0])][1]
+        if shell is None or not os.path.isfile(key[0]):
+            self.say("Para eso hay que abrir Motion dentro de PhootFlow." if shell is None else f"No se encuentra «{os.path.basename(key[0])}».")
+            return
+        self.save_now()
+        shell.open_in(env, key[0], "motion", True)
+
+    def fill_link(self, m: QMenu, key: tuple) -> None:
+        gs = L.linked(self.doc)[key]
+        state, kind = self.link_state(gs[0]["link"]), gs[0]["link"]["kind"]
+        if state in ("missing", "broken"):
+            m.addAction("Buscar el original…", lambda: self.find_link(key))
+        else:
+            m.addAction("Actualizar desde el original", lambda: self.update_links([key])).setEnabled(state == "changed")
+        if kind != "svg":
+            m.addAction(f"Editar en {kind.capitalize()}", lambda: self.edit_link(key)).setEnabled(state != "missing")
+        m.addAction("Quitar el enlace", lambda: self.act("Quitar el enlace", L.unlink, [g["id"] for g in gs]))
+
+    def link_menu(self, key: tuple, at) -> None:
+        m = QMenu(self)
+        self.fill_link(m, key)
+        m.exec(at)
 
     # ------------------------------------------------------------- movimiento
     def _moment(self, k: str) -> None:
@@ -879,12 +1105,14 @@ class MotionView(Room):
     def ungroup(self) -> None:
         c = self.one()
         if c and c["kind"] == "group":
-            ids = [x["id"] for x in M.children(self.doc, c["id"])]
+            ids, tied = [x["id"] for x in M.children(self.doc, c["id"])], bool(c.get("link"))
             kept = self.act("Soltar el grupo", O.ungroup, c["id"], self.player.t)
             if kept is not None:
                 self.tl.choose(ids)
                 if not kept:
                     self.say("El grupo se movía entero: al soltarlo, ese movimiento se ha quitado. Ctrl+Z lo devuelve.")
+                elif tied:
+                    self.say("Sus capas quedan sueltas y ya no avisan si cambia el original. Ctrl+Z las vuelve a juntar.")
 
     def raise_layer(self, by: int) -> None:
         c = self.one()
@@ -900,6 +1128,10 @@ class MotionView(Room):
 
     def fill_layer(self, m: QMenu) -> None:
         cs, c = self.chosen(), self.one()
+        key = next((k for k, gs in L.linked(self.doc).items() if c in gs), None)
+        if key:
+            self.fill_link(m, key)
+            m.addSeparator()
         if c:
             m.addAction("Cambiar el nombre…", lambda: self.rename_layer(c["id"]))
         m.addAction("Duplicar\tCtrl+D", self.duplicate)
@@ -951,8 +1183,10 @@ class MotionView(Room):
         self.player.t, self.tl.sel, self.tl.key, self.tl.opened, self._im = F(0), [], None, set(), None
         self.tl.fitted = True
         self.painter.forget()
+        self.later = set()
         self.show_page("")
         self._changed(first=True)
+        self.look()
         self.renamed.emit()
 
     def open_path(self, path: str) -> bool:
@@ -980,11 +1214,13 @@ class MotionView(Room):
 
     # ------------------------------------------------------------- soltar y cerrar
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        from library.link import MIME
+        if e.mimeData().hasUrls() or e.mimeData().hasFormat(MIME):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        self.bring([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+        from vector_canvas import dropped_paths
+        self.bring(dropped_paths(e.mimeData()))
         e.acceptProposedAction()
 
     def save_now(self) -> bool:
@@ -1000,6 +1236,9 @@ class MotionView(Room):
         self.save_now()
         self.save_soon.stop()
         self.full_screen(False)
+        self.jobs.clear()
+        if self.work is not None:
+            self.work.wait()
         if self.reading is not None:
             self.reading.over = True
             self.reading.wait()

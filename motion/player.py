@@ -61,6 +61,24 @@ class Player(QObject):
             self.stop()
 
 
+class Work(QThread):
+    """Un encargo aparte (leer un dibujo). `out` = lo que da, o `error` = por qué no, dicho para la persona."""
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        QTH.stop_at_exit(self)
+        self.fn, self.out, self.error = fn, None, ""
+
+    def run(self) -> None:
+        try:
+            self.out = self.fn()
+        except M.VideoError as e:
+            self.error = str(e)
+        except Exception as e:  # noqa: BLE001 - un dibujo raro no cierra el programa
+            import errores
+            errores.report(e, accion="motion.traer")
+            self.error = "No se ha podido leer. Ábrelo en su módulo para ver qué le pasa."
+
+
 class Photos(QThread):
     """Lee fotos para el pintor, una detrás de otra. `read` = [(ruta, ancho/alto o None si no se puede)]."""
     def __init__(self, cache, paths, parent=None):
