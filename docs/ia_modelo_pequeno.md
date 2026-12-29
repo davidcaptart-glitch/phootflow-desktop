@@ -257,3 +257,50 @@ para la noche que viene.
 - `graphics.page.add` entra en el paso de rellenar del modelo pequeño: no lo tenía.
 - Si `finish` dice que falta un dato, el profesor lo añade.
 - Pasos para lanzarlo y qué nota decide: `kaggle_29-12.md` de las notas de coordinación. Parte de la v6.
+
+## 9 · Tanda v9 de Kaggle (29-12) y lo que falla todavía
+
+- Kaggle, versión 389877115: 200 min, 614 ejemplos, 77 vueltas. Nota de los 120 apartados 0,7994 → 0,8356; los 40
+  de siempre 0,83 → 0,8383. Se queda (`kept`), pero **la diferencia no es clara**: 0,036 con un margen del 95 % de
+  0,040 (19 encargos mejoran, 4 empeoran).
+- `lora-v9-2026-12-29-f16.gguf` en `%APPDATA%\PhootFlow\ia\kaggle\modelo\`: 42 485 440 bytes, GGUF v3, 256 tensores,
+  SHA-256 `f6a9efa2…c81089ef` (en `lora-v9.sha.txt`). Distinto de la v6 (`mejor-lora-f16.gguf`, que sigue ahí) y de
+  la v8. Apuntado en el registro con `ciclo_ia.py apuntar`.
+
+**Fallos de los 120 apartados, después (39 fallos):** 16 eligen otra plantilla en `templates.slots`, 6 miran otra
+plantilla o crean el documento antes que el profesor, 5 cambian la plantilla o el fondo en `doc.new`, 5 ponen el
+relleno en otro orden de huecos, 2 ocultan un texto en vez de cambiar la letra, 2 comprueban en vez de acabar y **1**
+falla en las medidas de `add_text` (antes de la v9 eran 12: lo de las medidas ya está casi resuelto).
+
+**Por qué falla la plantilla:** el profesor no elige con una regla. Mira hasta tres plantillas **al azar** entre las
+de la medida pedida (`teacher._start`: `rng.shuffle`). Los 1 090 encargos de entrenamiento llevan 8 671 llamadas a
+`templates.slots` y 1 603 a `doc.new` con una plantilla que el modelo no puede adivinar. No es que aprenda mal: no hay
+nada que aprender.
+
+**Propuesta 1, el corrector (sin cambiarlo antes de medir con el de siempre):** dar por buena en `templates.slots`
+una plantilla que existe y es de la medida pedida (o cualquiera, si la medida no tiene). Con los fallos de la v9: 13
+de los 16 pasan; la nota sube 0,043 **antes y después por igual** (0,7994 → 0,843; 0,8356 → 0,879), así que no
+cambia qué versión gana, pero quita ruido y la comparación tendría más opciones de salir clara. Para «mirar otra /
+crear ya» y la plantilla de `doc.new` haría falta mirar la conversación (qué plantillas ya vio y si tenían fotos): se
+puede, pero lo dejaría para después de la propuesta 2.
+
+**Propuesta 2, los ejemplos:** que el profesor elija con una regla que el modelo ve: las plantillas de la medida en
+el orden de la lista (o la que más se parece a la petición por grupo y nombre) y la primera sin fotos. Entonces sí
+hay que **rehacer los ejemplos que nombran plantillas** (todos los de Graphics: son de código, se rehacen en el PC sin
+GPU) y el apartado con la misma regla. La nota de la próxima tanda no se compara con las de antes, pero el cuaderno
+mide antes y después sobre el mismo apartado, así que la decisión de quedarse sigue valiendo. Ninguna plantilla que
+nombran los ejemplos ha desaparecido ni ha cambiado de medida.
+
+**Las 197 plantillas:** en este árbol `graphics.templates.list` da 56 (los ejemplos viejos, 48; los del 29-12, 56).
+Si llegan a 197, la lista sola pasaría de ≈7 200 a ≈25 000 caracteres y ningún encargo cabría. Antes de que lleguen,
+`templates.list` debería admitir la medida y devolver solo las suyas.
+
+**Subir el largo:** no se puede en lo gratuito. La prueba del 25-12 ya lo midió: en las dos T4 cabe hasta 4 864, y
+6 144 no (pico 11,6 GB de 14,6 a 4 864). Lo que compensa es acortar los encargos: la respuesta de
+`templates.list` es el 56 % de los caracteres de la conversación (mediana 7 184 de 13 085; 2 879 son la lista de
+medidas). Con solo las plantillas de la medida y sin la lista de medidas, casi todos cabrían enteros en 4 864.
+Esto cambia una herramienta: se haría después del examen de la v9 y entraría en los ejemplos rehechos.
+
+**Esta noche:** `noche_29-30.ps1` en las notas de coordinación (carpeta `kaggle`): comprueba la huella de la v9,
+pasa el examen de Graphics (≈65 min; pasa con más de 21/46, de 19 a 23 es lo mismo) y luego la práctica de 7 h
+(≈150 encargos). `-SinExamen` = solo la práctica.
