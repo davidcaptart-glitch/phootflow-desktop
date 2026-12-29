@@ -288,7 +288,25 @@ def product(_sh, v, cfg, tmp) -> None:
     reopen(v, "product", cfg)
 
 
-CE.MAKE.update({"portrait": portrait, "celebration": celebration, "sports": sports, "nightlife": nightlife, "real-estate": realestate, "product": product})
+def live(_sh, v, _cfg, tmp) -> None:
+    import tools.directo_de_muestra as DM
+    DM.start(v, os.path.join(tmp, "Trabajos"))
+
+
+def _close_live(v) -> None:
+    v.open_close()
+    idle(lambda: v.close_page.plan is not None and v.close_page.job is None)
+
+
+def _wait_review(v) -> None:
+    v.frame.go("review")
+    CP.pump(1.5)
+
+
+CE.MORE[("live", "review")] = (("Cerrar el evento", "Lo que se va a hacer, antes de aceptar", _close_live),
+                               ("Recibir de la cámara", "De la cámara o del móvil, por la wifi", lambda v: v.open_receive()))
+CE.PAGE[("live", "review")] = _wait_review
+CE.MAKE.update({"live": live, "portrait": portrait, "celebration": celebration, "sports": sports, "nightlife": nightlife, "real-estate": realestate, "product": product})
 
 
 def _retouch(v) -> None:

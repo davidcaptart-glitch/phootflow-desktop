@@ -1,6 +1,6 @@
 """Pulsa de verdad todo lo que hay en un espacio, dentro de la ventana de PhootFlow y con un trabajo ya hecho, y lo apunta.
 
-    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife [1366x768] [aceptar] [solo=<apartado>]
+    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|live [1366x768] [aceptar] [solo=<apartado>]
 
 El trabajo sale del recorrido de pruebas de cada espacio (fotos dibujadas, Drive simulado). En cada apartado se pulsa cada botón, casilla, lista
 desplegable y entrada de menú. Sin «aceptar», todo diálogo que se abre se cancela, y entonces el trabajo no puede cambiar. Con «aceptar» se
@@ -327,9 +327,15 @@ class Walk:
                 if not row["undo"] and self.v.doc is not None:
                     a, b = json.loads(before), json.loads(self.doc())
                     row["differs"] = [k for k in {*a, *b} if a.get(k) != b.get(k)]
-        if after != before and self.v.doc is not None and self.v.doc.get("id") != self.pid:
+        if self.space == "live":
+            if self.v.s is None:                               # se ha parado el evento: se sigue
+                self.v._ask = lambda *_a: True
+                self.v.resume_event(self.event)
+                del self.v._ask
+                pump(.3)
+        elif after != before and self.v.doc is not None and self.v.doc.get("id") != self.pid:
             row.pop("undo", None)                              # es otro trabajo: no hay nada que deshacer
-        if self.v.doc is None or self.v.doc.get("id") != self.pid:
+        if self.space != "live" and (self.v.doc is None or self.v.doc.get("id") != self.pid):
             self.reopen_doc()
         self.go(self.page)
         self.now = None
@@ -351,7 +357,10 @@ class Walk:
 
     def go(self, key: str) -> None:
         if self.v.frame.current() != key:
-            self.v.frame.go(key)
+            if self.space == "live" and key in ("close", "receive"):
+                (self.v.open_close if key == "close" else self.v.open_receive)()
+            else:
+                self.v.frame.go(key)
             pump(.08)
             self.idle()
 
@@ -426,7 +435,7 @@ class Walk:
     def run(self) -> None:
         import app as A
         A.make_app()                                           # antes de nada: si no, sin el fondo ni los botones en español
-        cfg, drive = seed(self.space)
+        cfg, drive = (tempfile.mkdtemp(), None) if self.space == "live" else seed(self.space)
         import entitlements as EN
         import settings_link as SL
         SL.notices = lambda *a, **k: []
@@ -447,6 +456,8 @@ class Walk:
         self.v = sh.stack.currentWidget()
         if drive is not None:
             self.v.drive_factory = lambda: drive
+        if self.space == "live":                              # no es un documento: es un evento que sigue llegando
+            return self.live()
         import importlib
         self.store = importlib.import_module(self.space + ".store").STORE
         self.pid = max(self.store.list_projects(cfg), key=lambda x: str(x.get("modified", "")))["id"]
@@ -456,6 +467,23 @@ class Walk:
         self.base = json.dumps(self.v.doc)
         if self.v.doc is None:
             raise SystemExit("no se ha abierto el trabajo")
+        self.all_pages()
+
+    def live(self) -> None:
+        import tools.directo_de_muestra as DM
+        self.pid = self.base = None
+        self.root = tempfile.mkdtemp()
+        DM.start(self.v, self.root)
+        self.event = dict(self.v.info, folder=self.v.folder)
+        self.all_pages()
+        for key, op in (("close", self.v.open_close), ("receive", self.v.open_receive)):
+            if not ONLY or key == ONLY:
+                op()
+                DM.wait(lambda: key != "close" or self.v.close_page.plan is not None and self.v.close_page.job is None)
+                self.page_walk(key)
+                self.save()
+
+    def all_pages(self) -> None:
         self.done_all = {}
         fr = self.v.frame
         for key in [k for k in fr.keys() if not fr.is_locked(k) and (not ONLY or k == ONLY)]:
