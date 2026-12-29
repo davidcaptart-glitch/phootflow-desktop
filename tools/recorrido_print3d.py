@@ -106,6 +106,7 @@ class Stage(RS.Stage):
         self.f.set_environment("PF-3D")
         self.sh.switch(ENV)
         self.v = self.sh._ws_views()[ENV]
+        self.sh._rights_timer.stop()                                     # la licencia de la prueba dura menos que el recorrido
         self.opened = []
         self.v._start = self.opened.append
         self.v.qs.setValue("print3d/resin_seen", True)
@@ -156,7 +157,7 @@ class Paces(Walk):
         im = self.st.sh.grab().toImage()
         im = im.convertToFormat(im.Format.Format_RGB32).scaled(W // 2, H // 2)
         doc = json.dumps([v.doc, [x.all() for x in (v.printers, v.materials)], v.cards.card, v.cards.drafts], sort_keys=True, default=str)
-        return {"figura": hashlib.md5(doc.encode()).hexdigest(), "herramienta": str((v.frame.current(), v.review.at, v.saving.where, v.plate.mode, v.cur, v.tray)),
+        return {"figura": hashlib.md5(doc.encode()).hexdigest(), "herramienta": str((len(self.st.opened), v.frame.current(), v.review.at, v.saving.where, v.plate.mode, v.cur, v.tray)),
                 "vista": str((c.yaw, c.pitch, c.dist, list(c.target))),
                 "dibujo": np.frombuffer(im.constBits(), np.uint8).reshape(im.height(), im.width(), 4)[..., :3].astype(np.int16).copy()}
 

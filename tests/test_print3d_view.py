@@ -249,6 +249,20 @@ class Saving(Case):
 
 
 class Tray(Case):
+    def test_without_pieces_there_is_nothing_left_of_the_old_ones(self):
+        self.machine(HILO)
+        self.bring("Caja")
+        for key in ("review", "save", "tray", "result"):
+            self.v.frame.go(key)
+            self.idle()
+            self.v.remove()
+            self.idle()
+            self.assertEqual(self.v.frame.current(), "pieces", key)
+            self.assertFalse(self.v.stage.isVisibleTo(self.v), key)
+            self.v.undo()
+            self.idle()
+            self.assertEqual(len(self.v.doc["pieces"]), 1, key)
+
     def test_place_move_lock_and_open(self):
         self.machine()
         self.bring("Caja", "Tapa", size=(20, 15, 10))
@@ -266,6 +280,14 @@ class Tray(Case):
         self.assertAlmostEqual(self.v.doc["trays"][0][0]["x"], was + 7, places=2)
         self.v.plate.place()
         self.assertTrue(any(o["locked"] and abs(o["x"] - was - 7) < 0.01 for o in self.v.doc["trays"][0]))
+        texts, menu = [], V.QMenu
+        V.QMenu = type("Menu", (menu,), {"exec": lambda m, *_a: texts.extend(a.text() for a in m.actions())})
+        try:
+            self.v.export_current()                                      # «Exportar» del marco
+        finally:
+            V.QMenu = menu
+        self.assertEqual(texts[0], "Abrir en mi programa…")
+        self.assertTrue(any("3MF" in t for t in texts) and any("STL" in t for t in texts), texts)
         self.v.open_in_program()
         self.idle()
         self.v.open_in_program()                                         # otra vez: nunca encima de la de antes

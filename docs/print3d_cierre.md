@@ -28,7 +28,14 @@ Las pruebas están en `tests/test_print3d_recorrido.py`.
 | **Revisar un anillo tardaba unos dos minutos** | Añadir un anillo de 90 000 triángulos | 17 segundos, con los mismos avisos |
 | Nada avisaba de que la pieza original había cambiado | Cambiar en FORMS una pieza ya añadida | «El original ha cambiado». La de aquí no se toca |
 | Si no cabía, no se decía qué hacer | Una pieza de 300 mm en una cama de 130 | Propone otra postura, hacerla más pequeña o traerla en trozos |
+| **«Exportar», arriba a la derecha, daba error** y no hacía nada | Pulsarlo en Impresión 3D | Menú con todo lo que se puede sacar: abrir en tu programa, 3MF, STL y, con resina, las capas |
+| Con cinco trabajos, un tercio de la pantalla de inicio quedaba vacío | Tener cinco trabajos | Los trabajos llenan el ancho |
 | Guardar una versión o preparar el archivo con el disco lleno fallaba sin decirlo | Disco lleno | Lo dice |
+
+## Cada botón, pulsado
+
+`tools/recorrido_print3d.py` pulsa cada control de cada pantalla con la ventana real (sin enseñarla), con resina y con filamento, vacío y sin
+piezas; `tools/capturas_print3d.py` hace las capturas.
 
 ## Lo que falta
 

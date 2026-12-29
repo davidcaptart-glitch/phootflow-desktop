@@ -16,7 +16,7 @@ import time
 from collections import OrderedDict
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QFileDialog, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QProgressBar, QHBoxLayout,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -105,7 +105,8 @@ class Print3DView(QWidget):
         self.strip = fr.strip("Piezas", add=self.add_menu, add_tip="Añadir piezas", empty="Aún no hay piezas.\nPulsa + o suelta aquí un archivo STL o 3MF.")
         self.strip.picked.connect(self.pick)
         self.strip.menuAsked.connect(self._strip_menu)
-        self.props = fr.props("", 300)
+        self.props = fr.props("Datos", 300)
+        self.props.title.setText("")                           # cada página pone el suyo; «Datos» es para la pestaña plegada
         for key, page in (("pieces", self.pieces), ("review", self.review), ("save", self.saving), ("tray", self.plate), ("result", self.result)):
             self.props.page_card(key, page.side)
         self.works = (self.pieces, self.review, self.saving, self.plate, self.result)
@@ -904,6 +905,8 @@ class Print3DView(QWidget):
         self.b_machine.setToolTip("Material: " + mt["name"] if mt else "Impresora y material")
         has = bool(d and d["pieces"])
         self.frame.set_enabled("pieces", d is not None)
+        if d is not None and not has and self.frame.current() in ("review", "save", "tray", "result"):
+            self.frame.go("pieces")
         for k in ("review", "save", "tray", "result"):
             self.frame.set_enabled(k, has)
         if d and has and J.piece(d, self.cur) is None:
@@ -950,6 +953,9 @@ class Print3DView(QWidget):
             self.air.soon.start()
             return
         page = {"pieces": self.pieces, "review": self.review, "save": self.saving, "tray": self.plate, "result": self.result}.get(key)
+        if page is not None and page is not self.pieces and self.doc is not None and not self.doc["pieces"]:
+            self.frame.go("pieces")                            # se ha quitado la última: nada de lo de antes a la vista
+            return
         if page is not None and self.doc is not None:
             page.refresh()
         self.air.soon.start()
@@ -1035,6 +1041,25 @@ class Print3DView(QWidget):
             path = path if path.lower().endswith(ext) else path + ext
             self.qs.setValue("print3d/out", os.path.dirname(path))
             self.export(path)
+
+    def export_current(self) -> None:
+        """«Exportar» del marco: todo lo que se puede sacar de la bandeja que se ve."""
+        if self.doc is None or not self.doc["pieces"]:
+            self._info("Añade antes una pieza: lo que se exporta es la bandeja con tus piezas.")
+            return
+        if self.tray >= len(self.doc["trays"]) or not self.doc["trays"][self.tray]:
+            self.frame.go("tray")                              # las coloca, y ahí mismo están los botones de guardar
+            return
+        m = QMenu(self)
+        m.addAction(I.icon("open", 16), "Abrir en mi programa…", self.open_in_program)
+        m.addAction("Guardar la bandeja en 3MF…", lambda: self.save_as(".3mf"))
+        m.addAction("Guardar la bandeja en STL…", lambda: self.save_as(".stl"))
+        if self.printer().get("kind") == "resin":
+            from . import raster as RA
+            lack = RA.missing(self.printer())
+            m.addAction("Guardar las capas como imágenes…" if not lack else "Capas como imágenes: falta un dato…", self.save_layers if not lack else lambda: self.frame.go("result"))
+        m.exec(QCursor.pos())
+        m.deleteLater()
 
     def open_in_program(self) -> None:
         """Guarda el 3MF en la carpeta del trabajo y lo abre con el programa que Windows tenga para esos archivos."""

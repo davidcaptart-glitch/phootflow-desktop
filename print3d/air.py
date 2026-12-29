@@ -153,6 +153,7 @@ class Air(QObject):
                 p.low.setVisible(p is page and p.has_low())
         if page is not None:
             page.fit_tools(room)
+            page.wrap(room)
             if page.has_low():
                 page.fit_low(room - 30)
         for key, on in (("tools", page is not None and page.has_tools()), ("low", page is not None and page.has_low()), ("busy", not v.foot.isHidden())):

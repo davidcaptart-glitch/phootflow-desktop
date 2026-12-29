@@ -49,6 +49,7 @@ def run(s: Shots) -> None:
     s.screen("piezas", "Ver cada pieza, su medida y cuántas copias", lambda: go("pieces"), True)
     s.window("anadir_piezas", "Traer piezas de un archivo, de FORMS o de SCULPT", v.add_menu)
     s.window("menu_de_una_pieza", "Lo que se puede hacer con una pieza", lambda: v._strip_menu(v.cur, v.mapToGlobal(v.rect().center())))
+    s.window("menu_exportar", "Todo lo que se puede sacar de la bandeja", lambda: under(st.f.b_export, v.export_current))
     s.window("menu_de_la_impresora", "Elegir impresora y material, y sus fichas", lambda: (v._machine_menu(), CS.Menu.on(v.m_machine, v.frame.mapToGlobal(CS.QPoint(560, 8)))))
     v.pick(ids["Gancho de pared"])
     s.screen("revisar", "Qué puede fallar en la pieza, y dónde", lambda: go("review"), True)
@@ -88,6 +89,16 @@ def ask_item(parent, title, say, items, now):
     d.setTextValue(items[now])
     d.exec()
     return items[now], False
+
+
+def under(button, fn) -> None:
+    """El menú, bajo el botón que lo abre, sin mover el ratón de nadie."""
+    from print3d import view as V
+    was, V.QCursor = V.QCursor, type("Q", (), {"pos": staticmethod(lambda: button.mapToGlobal(button.rect().bottomLeft()))})
+    try:
+        fn()
+    finally:
+        V.QCursor = was
 
 
 def bad(st) -> None:

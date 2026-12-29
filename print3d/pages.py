@@ -75,7 +75,41 @@ class Base(QWidget):
         for w in widgets:
             h.addStretch(1) if w is None else h.addWidget(w)
         self.tools_lay.addLayout(h)
+        self.bars = [h]
         return h
+
+    def wrap(self, room: int) -> None:
+        """Con poco sitio (el panel de Colaboración abierto en un portátil), los botones pasan a la fila de abajo en vez de aplastarse."""
+        bars = getattr(self, "bars", None)
+        if not bars:
+            return
+        ws = [it.widget() for h in bars for it in (h.itemAt(i) for i in range(h.count())) if it.widget() is not None]
+        rows, at = [[]], 0
+        for w in ws:
+            wide = 0 if w.isHidden() else w.sizeHint().width() + 6
+            if rows[-1] and at + wide > room - 24:
+                rows.append([])
+                at = 0
+            rows[-1].append(w)
+            at += wide
+        if len(rows) == len(bars) and (len(rows) == 1 or [len(r) for r in rows] == [sum(h.itemAt(i).widget() is not None for i in range(h.count())) for h in bars]):
+            return
+        while len(bars) < len(rows):
+            h = QHBoxLayout()
+            h.setSpacing(6)
+            self.tools_lay.insertLayout(len(bars), h)
+            bars.append(h)
+        for h in bars:
+            while h.count():
+                h.takeAt(0)
+        for h, r in zip(bars, rows):
+            for w in r:
+                h.addWidget(w)
+            h.addStretch(1)
+        for h in bars[len(rows):]:
+            self.tools_lay.removeItem(h)
+            h.deleteLater()
+        del bars[len(rows):]
 
     # con el marco nuevo (`air.Air`)
     def has_tools(self) -> bool:
@@ -95,6 +129,12 @@ class Base(QWidget):
                 w.setText(getattr(w, text))
             if sum(w.sizeHint().width() + self.foot.spacing() for w in cells) <= room:
                 break
+        for w in cells:
+            w.show()
+        for w in cells[-2:0:-1]:                               # y si ni así, primero y último: cuánto gasta y si algo choca
+            if sum(c.sizeHint().width() + self.foot.spacing() for c in cells if not c.isHidden()) <= room:
+                break
+            w.hide()
 
     def fit_tools(self, room: int) -> None:
         """Lo que cabe para las herramientas."""
@@ -200,6 +240,8 @@ class PiecesPage(StagePage):
             if self.pic.pixmap().isNull():
                 from .home import step_picture
                 self.pic.setPixmap(step_picture(2))
+            self.empty.ensurePolished()
+            self.empty.setMinimumHeight(self.empty.heightForWidth(self.empty.width()))      # entera, también con la letra grande
             self.side.fill(VK.note("Aquí verás los datos de la pieza elegida.", "muted"))
             return
         st = self.take()
