@@ -44,6 +44,11 @@ class TestContainer(Base):
         self.fails("not_sldprt", sldprt.xt_streams, b"")
         self.fails("old_file", sldprt.xt_streams, sldprt.OLE + b"\0" * 600)
 
+    def test_an_old_file_says_what_to_do(self):
+        text = str(CadError("old_file"))
+        self.assertIn("versión más reciente", text)
+        self.assertIn("STEP", text)
+
     def test_a_bomb_stops_at_the_limit(self):
         bomb = M.record(b"\0" * 3_000_000)
         with mock.patch.object(sldprt, "MAX_STREAM", 1_000_000):

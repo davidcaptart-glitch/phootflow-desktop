@@ -39,7 +39,7 @@ class Program:
 PROGRAMS = {p.id: p for p in (
     Program("solidworks", "SolidWorks", (".sldprt",), (".sldasm",), read=Ability(True, ("2018", "archivos con Parasolid 28, 29, 30, 32 y 35"), (
         "Solo piezas: los ensamblajes no se abren.",
-        "Los archivos guardados con el formato antiguo no se abren.",
+        "Las piezas guardadas con una versión antigua no se abren: hay que guardarlas con una más reciente o exportarlas a STEP.",
         "Hay redondeos de radio variable y algún cruce de superficies que aún no se saben leer: esas piezas se rechazan.",
         "Si hay varias configuraciones, salen todas numeradas: no se sabe su nombre ni cuál es la activa.",
         "Con otras versiones está sin probar."))),
