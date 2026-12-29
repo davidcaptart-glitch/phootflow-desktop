@@ -1900,6 +1900,8 @@ class RealEstateView(QWidget):
 
     def _refresh_actions(self) -> None:
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+        if "plans" in self.extra:
+            self.extra["plans"].b_undo.setEnabled(self.b_undo.isEnabled())
         self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
 
     def _refresh_panel(self) -> None:

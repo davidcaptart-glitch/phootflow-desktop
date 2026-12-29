@@ -161,6 +161,7 @@ class Window(unittest.TestCase):
         v.show_section("plans")
         pg = v.extra["plans"]
         self.assertEqual(pg.b_main.text(), "Abrir el plano…")
+        self.assertFalse(pg.b_undo.isEnabled(), "aún no hay nada que deshacer")
         pg.open_file(png)
         self.assertEqual(pg.page.h1.text(), "Poner el plano a escala")
         pg._primary()
@@ -208,6 +209,7 @@ class Window(unittest.TestCase):
         self.assertEqual((pg.plan()["rooms"][0]["name"], pg.plan()["rooms"][0]["area_m2"]), ("Comedor", 31.5), msgs)
         pg.b_del.click()
         self.assertEqual(pg.plan()["rooms"], [])
+        self.assertTrue(pg.b_undo.isEnabled())
         v.undo()
         v.undo()
         self.assertEqual(pg.plan()["rooms"][0]["area_m2"], 48.0)
