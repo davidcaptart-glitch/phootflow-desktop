@@ -2327,13 +2327,14 @@ class VectorView(QWidget):
             it = QTreeWidgetItem([n.get("name") or VM.TYPE_NAMES.get(n["type"], ""), "", ""])
             it.setData(0, Qt.UserRole, n["id"])
             it.setFlags(it.flags() | Qt.ItemIsEditable)
+            on = getattr(self, "vx_tone", "") or None                     # en el marco nuevo, una capa desplegada no va en magenta
             it.setIcon(0, I.icon("layers" if n.get("layer") else {"group": "group", "rect": "rect",
                                                                     "ellipse": "ellipse", "polygon": "polygon",
                                                                     "line": "line", "path": "pen",
-                                                                    "image": "image", "text": "text"}.get(n["type"], "info"), 14))
-            it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14))
+                                                                    "image": "image", "text": "text"}.get(n["type"], "info"), 14, on=on))
+            it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14, on=on))
             it.setIcon(2, I.icon("lock" if n.get("locked") else "unlock", 14,
-                                 VC.ACTIVE if n.get("locked") else T.FAINT))
+                                 VC.ACTIVE if n.get("locked") else T.FAINT, on=on))
             it.setToolTip(1, "Mostrar / ocultar")
             it.setToolTip(2, "Bloquear / desbloquear")
             if n.get("layer"):

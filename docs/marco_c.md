@@ -178,3 +178,13 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Su panel no lleva «Fijar»: no se cierra al tocar el vídeo ni la línea de tiempo.
 - «Hacer un vídeo con esta sesión…» en Más de Events y en Ctrl+K.
 - Sin hacer: abrir un `.pfvideo` desde el Explorador o Library, la tira del Historial y su tarjeta en Inicio.
+
+## VECTOR (trozo 11)
+
+- `vector_frame.VectorDeck`. Selector Dibujo · Técnico: va con la capa elegida, y al elegir una parte se pasa a una capa de esa clase si la hay.
+- Encima de las tareas, la fila de la que está abierta (`ROWS`). Si no cabe, primero se quitan las teclas y luego lo último pasa a «···». Abrir una tarea no mueve el dibujo.
+- Técnico sin capa técnica: al coger la primera herramienta se crea; lo primero que se dibuja y la capa quedan en un solo Ctrl+Z, y si no se dibuja, se quita.
+- Panel: Capas (lista, lo elegido, las opciones de la herramienta y las ayudas), Color (color, trazo, degradado, muestras y efectos), Contornos y los paneles acoplados de siempre (`PAGES`): Ventana › y las teclas los abren ahí. El modo Exportar abre «Exportar por lotes».
+- Las reglas van por dentro de los grupos; sin reglas, el lienzo llega a los bordes. Encajar deja la mesa en el hueco libre (`VectorCanvas.pad`, a cero sin el marco).
+- El verde de lo activo pasa al color del módulo solo con el marco puesto.
+- No sale en la barra y sigue en Más: Objeto (fusión, máscaras y el resto), alinear, reglas de perspectiva, importar, PDF o AI, convertir en vector y Comprobar marca.

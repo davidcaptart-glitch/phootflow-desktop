@@ -249,6 +249,7 @@ class VectorCanvas(QWidget):
         self.tablet_in = DQ.TabletInput(None)
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
+        self.pad = (0, 0, 0, 0)  # lo que tapan los mandos del marco (izquierda, arriba, derecha, abajo): encajar deja la mesa en el hueco
         self.rotation = 0.0  # giro de la vista en grados (solo la vista: el documento no cambia)
         self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
         self.polygon_sides, self.polygon_star = 6, 0.0
@@ -405,10 +406,15 @@ class VectorCanvas(QWidget):
         if not box:
             return
         w, h = max(1.0, box[2] - box[0]), max(1.0, box[3] - box[1])
-        z = min((self.width() - 2 * margin) / w, (self.height() - 2 * margin) / h)
+        l, t, r, b = self.pad
+        W, H = self.width() - l - r, self.height() - t - b
+        if any(self.pad):
+            W, H = max(40, W), max(40, H)
+        margin = min(margin, W / 8, H / 8) if any(self.pad) else margin
+        z = min((W - 2 * margin) / w, (H - 2 * margin) / h)
         self.zoom = max(0.02, min(64.0, z))
         cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-        self.pan = [self.width() / 2 - cx * self.zoom, self.height() / 2 - cy * self.zoom]
+        self.pan = [l + W / 2 - cx * self.zoom, t + H / 2 - cy * self.zoom]
         self.update()
         self._view_moved()
 
@@ -1192,7 +1198,7 @@ class VectorCanvas(QWidget):
         p.setFont(f)
         w = p.fontMetrics().horizontalAdvance(text) + 20
         top = (RULER if self.view_opt("rulers") else 0) + 8
-        r = QRectF(self.width() - w - 10, top, w, 22)
+        r = QRectF(self.width() - self.pad[2] - w - 10, top, w, 22)
         blue = QColor(VTE.screen_ink())
         fill = QColor(blue)
         fill.setAlpha(36)
