@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, sign, verify } from "node:crypto";
 import { MINIMA_DOS_PASOS, manejar } from "../servidor_licencias/functions/licencias/logica.ts";
+import { uso } from "../servidor_licencias/functions/licencias/derechos.ts";
 import { manejar as admin } from "../servidor_licencias/functions/admin/logica.ts";
 
 const PG = process.env.PF_PG_CONTENEDOR;
@@ -63,6 +64,44 @@ test("P1: con los dos pasos pendientes, un programa antiguo recibe «actualizar�
   const nueva = await pedir(deps, { accion: "cuenta", huella: hex(), producto: "escritorio", dos_pasos: 1 },
     "Bearer " + jwtDe(U, S));
   assert.deepEqual(nueva, { status: 403, body: { error: "segundo_factor", paso: "codigo" } });
+});
+
+// El token lleva `uso` (D-274) de verdad, sin base: la versión gratuita del programa (también la 1.01.0) lo lee de
+// ahí. Con la regla de un entorno apagada (sin la 022), `uso` es exactamente el de siempre, sin claves nuevas.
+test("el token lleva `uso`: de pago, gratuita y con la regla apagada igual que siempre", async () => {
+  const cat = {
+    productos: { "PF-PHO": { codigo: "PF-PHO", categoria: "principal" },
+      "PF-ALL": { codigo: "PF-ALL", categoria: "principal" } },
+    composiciones: { c1: { id: "c1", producto: "PF-PHO", version: 1,
+      derechos: ["environment.events.access", "environment.studio.access", "environment.edits.access"] },
+      c2: { id: "c2", producto: "PF-ALL", version: 1, derechos: ["environment.events.access"] } },
+    compatibles: {},
+  };
+  const token = async (contratos) => {
+    const deps = { ...sinBase,
+      rpc: async (fn) => ({ data: null, error: { code: fn === "licencia.prueba_aqui" ? "PGRST202" : "X", message: "" } }),
+      licencia: async () => ({ data: { id: "L1", clave: "PF-UNO", estado: "activa", titular: "t", producto: "escritorio",
+        dias_offline: 7, caduca: null, max_equipos: 2 }, error: null }),
+      equipos: async () => ({ data: [], error: null }), equipoInsertar: async () => {},
+      contrataciones: async () => ({ data: contratos, error: null }), concesiones: async () => ({ data: [], error: null }),
+      catalogo: async () => cat,
+      firmar: async (t) => sign(null, Buffer.from(t), privateKey).toString("base64url") };
+    const r = await pedir(deps, { clave: "PF-UNO", huella: hex(), nombre: "PC", version: "1.01.0",
+      producto: "escritorio" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return leer(r.body.token);
+  };
+  const pago = await token([{ id: "k1", producto: "PF-PHO", composicion_id: "c1", estado: "activa", inicio: null,
+    fin_periodo: null, gracia_hasta: null }]);
+  assert.equal(pago.v, 2);
+  const esperado = uso({ derechos: pago.derechos, productos: pago.productos });
+  assert.deepEqual(pago.uso, esperado);
+  assert.deepEqual([pago.uso.gratuita, pago.uso.entornos.events, pago.uso.entornos.graphics], [false, "completo", "gratuita"]);
+  assert.ok(pago.uso.limites && Object.keys(pago.uso.limites).length > 0);
+  for (const k of ["regla", "estado", "gratuito", "tiene", "turnos"]) assert.equal(k in pago.uso, false, k);
+  const gratis = await token([]);
+  assert.equal(gratis.uso.gratuita, true);
+  assert.deepEqual(gratis.uso, uso({ derechos: {} }));
 });
 
 // ------------------------------------------------------------------------------- con la base

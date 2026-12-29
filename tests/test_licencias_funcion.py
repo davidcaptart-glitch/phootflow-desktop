@@ -24,7 +24,7 @@ class LicenciasFuncion(unittest.TestCase):
     def test_sin_base(self):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 2", r.stdout)
+        self.assertIn("pass 3", r.stdout)
 
     @unittest.skipIf(available(), available())
     def test_con_base(self):

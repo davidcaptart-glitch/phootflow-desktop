@@ -438,8 +438,15 @@ class UsoGratuita(unittest.TestCase):
             self.assertEqual(got, D.uso(r))
 
     def test_el_token_lo_lleva(self):
-        self.assertIn("uso: uso(r)", leer(os.path.join(ROOT, "servidor_licencias", "functions", "licencias",
-                                                       "logica.ts")))
+        """Mira el token que firma la función (sin base), no el texto del código."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sin Node")
+        p = subprocess.run([node, "--test", "--test-name-pattern=el token lleva",
+                            os.path.join(ROOT, "tests", "licencias_funcion.test.mjs")], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout[-3000:] + p.stderr[-2000:])
+        self.assertIn("pass 1", p.stdout)
 
 _TODO = {g: None for g in D.ENV_GRANTS}
 _DES = {D.env_grant("graphics"): None, D.env_grant("vector"): None, D.AI_VECTORIZATION: None}
