@@ -18,7 +18,6 @@ def main(out: str) -> None:
     import medir_motion as MM
     import motion.ops as O
     from tests.shell_frame_case import FrameCase
-    from tests.test_motion_view import hooked
 
     def wait(ms):
         end = time.time() + ms / 1000
@@ -29,8 +28,6 @@ def main(out: str) -> None:
     def shot(name):
         wait(250)
         sh.grab().save(os.path.join(out, name + ".png"))
-    for h in hooked():
-        h.start()
     FrameCase.setUpClass()
     sh, f = FrameCase.sh, FrameCase.f
     sh.switch("motion")

@@ -287,31 +287,17 @@ class View(unittest.TestCase):
         self.assertEqual(STORE.load(self.cfg, v.doc["id"])["w"], 1080)
 
 
-def hooked():
-    """MOTION, con sus mandos en el marco (lo que falta en `shell_frame_tasks` mientras no esté)."""
-    import shell_frame_tasks as FT
-    import video_frame as VF
-    old = FT._makers
-    envs = FT.ENVS if "motion" in FT.ENVS else (*FT.ENVS, "motion")
-    was = FT._mounted
-    return [mock.patch.object(FT, "ENVS", envs), mock.patch.object(FT, "_makers", lambda: dict(old(), motion=VF.MotionDeck)),
-            mock.patch.object(FT, "_mounted", lambda env, v: env == "motion" or was(env, v))]
-
-
 class Frame(FrameCase):
     @classmethod
     def setUpClass(cls):
         cls.env = mock.patch.dict(os.environ, {VS.ENV_VAR: "1"})
-        cls.hooks = [cls.env, *hooked()]
-        for h in cls.hooks:
-            h.start()
+        cls.env.start()
         super().setUpClass()
 
     @classmethod
     def tearDownClass(cls):
         super().tearDownClass()
-        for h in cls.hooks:
-            h.stop()
+        cls.env.stop()
         VS.turn(False)
 
     def test_in_the_frame(self):
