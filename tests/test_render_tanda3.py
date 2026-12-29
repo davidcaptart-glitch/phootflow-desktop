@@ -334,6 +334,26 @@ class Acabados(Base):
 
 
 class Web(Base):
+    def test_la_version_gratuita_no_se_salta_el_limite(self):
+        """El PSD y las fotos sueltas del giro no pasan por `free_export.finish`: se piden ya a su tamaño."""
+        from unittest import mock
+
+        import free_export as FE
+        v, got = self.v, []
+        v.open_path(self.path)
+        v.edit_shot(size=[3000, 4000])
+        full = mock.Mock(id="x")
+        with mock.patch("free_export_ui.ask", return_value=True), mock.patch.object(v.queue, "add", side_effect=lambda _d, t: got.append(t[0]["shot"]["size"]) or full):
+            for limited in (False, True):
+                p = FE.Policy("render", True, 2048) if limited else FE.Policy("render")
+                with mock.patch.object(FE, "policy", return_value=p):
+                    for o in ({"kind": "image", "format": "psd"}, {"kind": "turntable", "photos": 36}):
+                        v.set_output(**o)
+                        self.assertTrue(v.render())
+        v.job_id = ""
+        self.assertEqual([list(x) for x in got], [[3000, 4000]] * 2 + [[1536, 2048]] * 2)
+        self.assertEqual(list(v.shot()["size"]), [3000, 4000])                                  # la cámara no cambia
+
     def test_la_pagina_lo_lleva_todo_dentro(self):
         from render3d import webturn as WT
         t = WT.page([b"a", b"b", b"c"], 'Taza <"roja">', "#112233")

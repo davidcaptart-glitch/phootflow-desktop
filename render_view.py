@@ -1307,6 +1307,12 @@ class RenderView(QWidget):
         if all_finishes:
             tasks = [{**copy.deepcopy(t), "name": f"{t['name']} · {Q.plain(f['name'])}", "finish": f["id"], **({"title": f"{t['title']} · {f['name']}"} if t.get("title") else {})}
                      for f in self.doc["finishes"] for t in tasks]
+        import free_export as FE
+        most = FE.policy("render").max_px    # el PSD y las fotos del giro no pasan por `FE.finish`: salen ya a su tamaño
+        for t in tasks:
+            if most and max(t["shot"]["size"]) > most and (t["format"] == "psd" or t["kind"] == "turntable"):
+                k = most / max(t["shot"]["size"])
+                t["shot"]["size"] = [max(1, round(x * k)) for x in t["shot"]["size"]]
         self.save_now()
         try:
             self.job_id = self.queue.add(self.doc, tasks).id
