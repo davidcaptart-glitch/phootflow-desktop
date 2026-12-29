@@ -64,10 +64,13 @@ class Tools(unittest.TestCase):
             if a.ai:
                 self.assertNotIn(a.effect, ("disk", "external"), a.id)     # ni guardar, ni exportar, ni enviar
         self.assertFalse(any(("delete" in a.id or "export" in a.id) for a in R.actions("vector") if a.ai))
-        self.assertEqual(len([a for a in R.actions("vector") if not a.ai]), 175)    # lo de la ventana: al añadir una, mira su efecto y su deshacer
+        self.assertEqual(len([a for a in R.actions("vector") if not a.ai]), 176)    # lo de la ventana: al añadir una, mira su efecto y su deshacer
         for a in R.actions("vector"):
             if a.id.startswith(("vector.warp.", "vector.weave.", "vector.pattern.", "vector.view.grid_")):
                 self.assertEqual((a.effect, a.undo, a.ai), ("document", "history", False), a.id)
+        for k in ("file.place_graphics", "file.place_flow", "file.save_dxf", "tech.to_forms"):      # escriben en otro sitio: solo la persona
+            a = R.get("vector." + k)
+            self.assertEqual((a.effect, a.ai), ("disk", False), a.id)
 
     def test_units_in_mm(self):
         d = ok(self.h, "vector.doc.new", width=250, height=300, unit="mm", background="none")["document"]
