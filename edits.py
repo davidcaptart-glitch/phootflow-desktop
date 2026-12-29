@@ -2498,12 +2498,17 @@ class EditsView(QWidget):
         for sp in (wsp, hsp):
             sp.setRange(16, 20000)
             sp.setSuffix(" px")
+        import shell_inside_old as OLD
         color = {"v": self.prefs.get("canvas_color", "#ffffff")}
         bcol = _btn("", "ghost", "Color de fondo del lienzo")
 
         def paint_btn():
             bcol.setText(color["v"])
-            bcol.setStyleSheet(f"QPushButton {{ border-left: 18px solid {color['v']}; }}")
+            if OLD.frame_of(self) is None:
+                return bcol.setStyleSheet(f"QPushButton {{ border-left: 18px solid {color['v']}; }}")
+            pm = QPixmap(18, 18)                                  # con el marco nuevo, una muestra dentro del botón: el borde grueso se salía de la esquina
+            pm.fill(QColor(color["v"]))
+            bcol.setIcon(QIcon(pm))
 
         def pick():
             c = QColorDialog.getColor(QColor(color["v"]), dlg, "Color del lienzo")
