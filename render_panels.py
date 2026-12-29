@@ -1178,6 +1178,9 @@ class Ui(QObject):
 
     def _p_materials(self, lay) -> None:
         v = self.v
+        self.m_photo = button("Con tus fotos…", v.photo_material,
+                              "Una foto tuya de una tela, una madera… o las imágenes de una textura (color, relieve, rugosidad): eligiendo una, vienen las demás")
+        lay.addWidget(flow(self.m_photo))
         self.m_chips = QWidget()
         FlowLayout(self.m_chips, 6)
         lay.addWidget(self.m_chips)
@@ -1209,12 +1212,16 @@ class Ui(QObject):
         self.m_rough = Num("Rugosidad", 0, 1, lambda x: v.edit_material(roughness=x), 0.05, 2, tip="0 es un espejo; 1, mate del todo")
         self.m_metal = check("Metálico", lambda on: v.edit_material(metallic=1.0 if on else 0.0))
         self.m_coat = Num("Barniz", 0, 1, lambda x: v.edit_material(clearcoat=x), 0.1, 2)
-        self.m_glass = Num("Transparente", 0, 1, lambda x: v.edit_material(transmission=x), 0.1, 2, tip="Deja pasar la luz, como el cristal")
+        self.m_glass = Num("Cristal", 0, 1, lambda x: v.edit_material(transmission=x), 0.1, 2, tip="Deja pasar la luz, como el cristal")
         self.m_glow = Num("Brilla", 0, 50, lambda x: v.edit_material(emissive_strength=x), 1, 1, tip="Da luz propia")
         for w in (self.m_rough, self.m_metal, self.m_coat, self.m_glass, self.m_glow):
             g.addWidget(w)
         self.m_scale = Num("Dibujo", 5, 2000, self._zoom, 10, 0, " %", tip="Tamaño del dibujo; al 100 %, el real", log=True)
         self.m_rot = Num("Giro", -180, 180, lambda x: self._place(rotation=x), 5, 0, "°")
+        self.m_wide = Num("Mide", 0.1, 100000, self._wide, 5, 1, " mm", False, tip="El ancho de tu foto en la realidad: así el dibujo sale a su tamaño")
+        self.m_bump = Num("Relieve", 0, 400, lambda x: v.edit_material(normal_scale=x / 100), 10, 0, " %")
+        g.addWidget(self.m_wide)
+        g.addWidget(self.m_bump)
         g.addWidget(self.m_scale)
         g.addWidget(self.m_rot)
         g.addWidget(flow(button("Duplicar y cambiar", v.split_material, "La pieza elegida pasa a tener el suyo"),
@@ -1225,6 +1232,12 @@ class Ui(QObject):
         m = self.v.doc["materials"].get(self.v.mat_id)
         if m:
             self._place(**({"zoom": x / 100} if m["tex"]["map"] == "real" else {"scale": [100 / x, 100 / x]}))
+
+    def _wide(self, mm: float) -> None:
+        m = self.v.doc["materials"].get(self.v.mat_id)
+        if m:
+            w, h = m["tex"]["size"]
+            self._place(size=[mm, h * mm / w])
 
     def _place(self, **kw) -> None:
         m = self.v.doc["materials"].get(self.v.mat_id)
@@ -1602,9 +1615,14 @@ class Ui(QObject):
         glow = QColor(m.get("emissive") or "#000000").lightness() > 0
         self.m_glow.setVisible(glow)
         self.m_glow.set(m["emissive_strength"])
-        for w in (self.m_scale, self.m_rot):
-            w.setVisible(bool(m["maps"]))
+        mine = bool(m.get("photo")) and m["tex"]["map"] == "real"                  # de tu foto manda lo que mide
+        self.m_scale.setVisible(bool(m["maps"]) and not mine)
+        self.m_rot.setVisible(bool(m["maps"]))
         t = m["tex"]
+        self.m_wide.setVisible(mine)
+        self.m_wide.set(t["size"][0])
+        self.m_bump.setVisible(bool(m.get("photo")) and "normal" in m["maps"])
+        self.m_bump.set(m["normal_scale"] * 100)
         self.m_scale.set(100 * t.get("zoom", 1.0) if t["map"] == "real" else 100 / abs(t["scale"][0]))
         self.m_rot.set(m["tex"]["rotation"])
 

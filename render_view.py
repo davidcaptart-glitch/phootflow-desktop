@@ -27,6 +27,7 @@ from render3d import link as LNK
 from render3d import materials as MT
 from render3d import model_import as MI
 from render3d import motion as MO
+from render3d import photo_maps as PM
 from render3d import plate as PL
 from render3d import queue as Q
 from render3d import scene as SC
@@ -1010,6 +1011,34 @@ class RenderView(QWidget):
         if self.mat_id in self.doc["materials"]:
             MT.edit(self.doc, self.mat_id, **kw)
             self.commit(tr("Cambiar el material"), key="mat" + self.mat_id + "".join(kw))
+
+    def photo_material(self) -> None:
+        """«Con tus fotos…»: un material nuevo para la pieza elegida."""
+        if self.item[0] != "node":
+            self.ui.say(tr("Elige antes la pieza que va a llevar ese material"))
+            return
+        got = self._open_paths(tr("Una foto, o las imágenes de una textura"), "Imágenes (" + " ".join(f"*.{e}" for e in PM.EXTS) + ")")
+        if got:
+            self.set_photo_material(got)
+
+    def set_photo_material(self, paths: list[str]) -> bool:
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            mid, files = PM.add(self.doc, self.blobs, paths)
+        except (OSError, ValueError) as e:
+            self._warn(claro(e))
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        before = SD.used_materials(self.doc)
+        MT.assign(self.doc, [self.item[1]], mid)
+        SD.prune(self.doc, before)
+        self.mat_id, self.brush = mid, ""
+        self.commit(tr("Material con tus fotos: ") + self.doc["materials"][mid]["name"])
+        self.ui.say(tr("De una foto suelta: se repite sin juntas, con el relieve sacado de ella") if set(files) == {"base"} else
+                    tr("Trae: ") + ", ".join(tr(PM.NAMES[k]).lower() for k in PM.NAMES if k in files), 6000)
+        self.changed.emit()
+        return True
 
     def split_material(self) -> None:
         """«Duplicar y cambiar»: la pieza elegida pasa a tener el suyo; las demás siguen con el de antes."""

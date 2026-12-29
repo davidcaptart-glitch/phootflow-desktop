@@ -1,6 +1,7 @@
-"""RENDER, tanda 2 de las fichas 3D: a qué piezas da cada luz, tu foto detrás y la sombra suelta."""
+"""RENDER, tanda 2 de las fichas 3D: a qué piezas da cada luz, tu foto detrás, la sombra suelta y materiales con tus fotos."""
 import io
 import os
+import tempfile
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -12,7 +13,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 from render3d import lights as LT  # noqa: E402
+from render3d import materials as MT  # noqa: E402
 from render3d import pbr  # noqa: E402
+from render3d import photo_maps as PH  # noqa: E402
 from render3d import plate as PL  # noqa: E402
 from render3d import scene as SC  # noqa: E402
 from render3d import scene_doc as SD  # noqa: E402
@@ -207,7 +210,84 @@ class Colocar(unittest.TestCase):
         self.assertEqual(SH.clean({"plate": {"tex": "x", "zoom": 0.1, "x": 9}})["plate"], {"tex": "x", "zoom": 1.0, "x": 1.0, "y": 0.0})
 
 
+def cloth(w=300, h=200) -> np.ndarray:
+    """Una tela de rayas con la luz de un lado."""
+    y, x = np.mgrid[0:h, 0:w]
+    a = 0.5 + 0.2 * np.sin(x / 7) * np.cos(y / 5) + 0.25 * (x / w - 0.5)
+    return np.uint8(np.clip(np.dstack([a, a * 0.7, a * 0.4]), 0, 1) * 255)
+
+
+class ConTusFotos(unittest.TestCase):
+    def test_what_each_file_is(self):
+        for name, want in (("Madera_Color.jpg", ("base", "madera")), ("red_metal_diff_2k.png", ("base", "red metal")), ("Wood051_2K_NormalGL.png", ("normal", "wood051 2k")),
+                           ("teja-roughness.png", ("rough", "teja")), ("suelo_ambient_occlusion.png", ("occlusion", "suelo")), ("BaldosaBaseColor.jpg", ("base", "baldosa")),
+                           ("mi foto.jpg", ("", "")), ("color.jpg", ("", "")), ("DSC0123.JPG", ("", ""))):
+            self.assertEqual(PH.role(name), want, name)
+
+    def test_one_brings_the_rest_of_its_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("Muro_color.jpg", "Muro_rough.png", "Muro_NormalDX.png", "Muro_NormalGL.png", "Muro_leeme.txt", "Otro_color.jpg", "suelta.jpg"):
+                with open(os.path.join(d, n), "wb") as f:
+                    f.write(b"x")
+            got = {k: os.path.basename(p) for k, p in PH.gather([os.path.join(d, "Muro_color.jpg")]).items()}
+            self.assertEqual(got, {"base": "Muro_color.jpg", "rough": "Muro_rough.png", "normal": "Muro_NormalGL.png"})
+            self.assertEqual(list(PH.gather([os.path.join(d, "suelta.jpg")])), ["base"])
+
+    def test_it_repeats_without_a_seam(self):
+        a = np.float32(cloth()) / 255
+        b = PH.seamless(a)
+        seam = lambda q: np.abs(q[:, 0] - q[:, -1]).mean() / np.abs(np.diff(q, axis=1)).mean()  # noqa: E731
+        self.assertGreater(seam(a), 2.5)
+        self.assertLess(seam(b), 1.6)
+        self.assertLess(abs(float(a.mean() - b.mean())), 0.02)
+
+    def test_relief_goes_the_right_way(self):
+        y, x = np.mgrid[0:256, 0:256]
+        h = np.float32(np.exp(-((x - 128) ** 2 + (y - 128) ** 2) / 60))
+        n = PH.relief(h) * 2 - 1
+        self.assertGreater(n[128, 136, 0], 0.1)                                   # la ladera de la derecha mira a la derecha
+        self.assertLess(n[128, 120, 0], -0.1)
+        self.assertGreater(n[120, 128, 1], 0.1)                                   # y la de arriba, arriba
+        self.assertTrue(np.allclose(np.linalg.norm(n, axis=2), 1, atol=1e-3))
+
+    def test_a_whole_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            flat_ = lambda *c: Image.fromarray(np.full((20, 40, len(c)) if len(c) > 1 else (20, 40), c if len(c) > 1 else c[0], np.uint8))  # noqa: E731
+            flat_(200, 100, 50).save(os.path.join(d, "x_color.png"))
+            flat_(128, 200, 220).save(os.path.join(d, "x_normal_dx.png"))
+            flat_(64).save(os.path.join(d, "x_gloss.png"))
+            flat_(255).save(os.path.join(d, "x_metal.png"))
+            out = PH.make(PH.gather([os.path.join(d, "x_color.png")]))
+            px = {k: np.asarray(Image.open(io.BytesIO(v[0])).convert("RGB"))[10, 20].tolist() for k, v in out.items()}
+            self.assertEqual(px["orm"], [255, 191, 255])                          # brillo = rugosidad al revés
+            self.assertEqual(px["normal"], [128, 55, 220])                        # DirectX: el verde, al revés
+            self.assertLess(np.abs(np.array(px["base"]) - (200, 100, 50)).max(), 4)
+
+
 class Ventana(Base):
+    def test_a_material_from_a_photo(self):
+        v = self.v
+        v.import_file(self.path)
+        p = os.path.join(self.cfg, "Mi_tela.jpg")
+        Image.fromarray(cloth()).save(p)
+        v.select("light", "")
+        v._open_paths = lambda *_a: [p]
+        v.photo_material()
+        self.assertFalse([m for m in v.doc["materials"].values() if m.get("photo")])          # hay que decir a qué pieza
+        ball_ = self.node("Bola")
+        v.select("node", ball_)
+        v.photo_material()
+        m = v.doc["materials"][MT.of(v.doc, ball_)]
+        self.assertEqual((m["name"], set(m["maps"]), m["tex"]["map"]), ("Mi tela", {"base", "normal"}, "real"))
+        self.assertEqual([round(x) for x in m["tex"]["size"]], [100, 67])
+        v.ui.show_tab("materials")
+        v.ui._wide(300)
+        self.assertEqual([round(x) for x in v.doc["materials"][v.mat_id]["tex"]["size"]], [300, 200])
+        self.assertFalse(v.ui.m_wide.isHidden())
+        v.undo()
+        v.undo()
+        self.assertFalse(v.doc["materials"][MT.of(v.doc, ball_)].get("photo"))
+
     def test_a_photo_behind(self):
         v = self.v
         v.import_file(self.path)

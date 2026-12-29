@@ -90,7 +90,7 @@ def handlers(v) -> dict:
         "edit.duplicate": chosen(v.duplicate_item, ("light", "shot"), "Se duplican las luces y las cámaras: elige antes una en el árbol"),
         "edit.delete": chosen(v.delete_item, ("light", "shot", "node"), "Elige antes en el árbol qué quieres quitar"),
         "scene.camera": v.add_camera, "scene.gobo": v.gobo_dialog, "scene.hdri": v.photo_dialog, "scene.plate": v.plate_dialog, "scene.backdrop": v.add_backdrop, "scene.gradient": v.toggle_gradient,
-        "material.library": lambda: ui.show_tab("materials"), "material.apply": lambda: v.set_tool("paint"),
+        "material.library": lambda: ui.show_tab("materials"), "material.photos": v.photo_material, "material.apply": lambda: v.set_tool("paint"),
         "material.dropper": lambda: v.set_tool("dropper"),
         "view.live": lambda: ui.set_live(not v.viewer.live), "view.camera": lambda: v.look_through(not v.through),
         "view.focus": lambda: v.set_tool("focus"), "view.shine": lambda: v.set_tool("shine"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),

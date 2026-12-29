@@ -48,6 +48,7 @@ ACTIONS = [
     _doc("scene.gradient", "Fondo degradado", keywords="color detrás estudio transición"),
     # Materiales
     _a("material.library", "Biblioteca de materiales", ("Shift+M",), kind="panel", keywords="metal plastico tela madera"),
+    _doc("material.photos", "Material con tus fotos…", keywords="textura imagen tela madera relieve rugosidad normal pbr"),
     _a("material.apply", "Pintar material con un clic", ("B",), kind="tool", keywords="aplicar pieza"),
     _a("material.dropper", "Copiar el material de otra pieza", ("I",), kind="tool", keywords="cuentagotas"),
     # Vista
