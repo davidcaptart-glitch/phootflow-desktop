@@ -1111,12 +1111,18 @@ class Ui(QObject):
         self.m_glow = Num("Brilla", 0, 50, lambda x: v.edit_material(emissive_strength=x), 1, 1, tip="Da luz propia")
         for w in (self.m_rough, self.m_metal, self.m_coat, self.m_glass, self.m_glow):
             g.addWidget(w)
-        self.m_scale = Num("Dibujo", 5, 2000, lambda x: self._place(scale=[x / 100, x / 100]), 10, 0, " %", tip="Tamaño del dibujo; al 100 %, el real", log=True)
+        self.m_scale = Num("Dibujo", 5, 2000, self._zoom, 10, 0, " %", tip="Tamaño del dibujo; al 100 %, el real", log=True)
         self.m_rot = Num("Giro", -180, 180, lambda x: self._place(rotation=x), 5, 0, "°")
         g.addWidget(self.m_scale)
         g.addWidget(self.m_rot)
         g.addWidget(flow(button("Duplicar y cambiar", v.split_material, "La pieza elegida pasa a tener el suyo"),
                          button("Guardar en mis materiales", v.save_material)))
+
+    def _zoom(self, x: float) -> None:
+        """Lo grande que se ve el dibujo: en mm sobre la pieza, o las veces que se repite."""
+        m = self.v.doc["materials"].get(self.v.mat_id)
+        if m:
+            self._place(**({"zoom": x / 100} if m["tex"]["map"] == "real" else {"scale": [100 / x, 100 / x]}))
 
     def _place(self, **kw) -> None:
         m = self.v.doc["materials"].get(self.v.mat_id)
@@ -1446,7 +1452,8 @@ class Ui(QObject):
         self.m_glow.set(m["emissive_strength"])
         for w in (self.m_scale, self.m_rot):
             w.setVisible(bool(m["maps"]))
-        self.m_scale.set(m["tex"]["scale"][0] * 100)
+        t = m["tex"]
+        self.m_scale.set(100 * t.get("zoom", 1.0) if t["map"] == "real" else 100 / abs(t["scale"][0]))
         self.m_rot.set(m["tex"]["rotation"])
 
     def camera_values(self) -> None:

@@ -292,6 +292,27 @@ class Halo(unittest.TestCase):
 
 @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
 class Ventana(Base):
+    def test_how_big_a_real_size_drawing_is(self):
+        """«Dibujo» en un material a su tamaño real: al doble, la mitad de repeticiones. Lo guardado antes se ve igual."""
+        v = self.load()
+        v.select("node", next(n["id"] for n in v.doc["nodes"] if n["mesh"]))
+        v.use_material("pf.wood")
+        tex = lambda: v.doc["materials"][v.mat_id]["tex"]                              # noqa: E731
+        was = SC.tex_matrix(tex())
+        self.assertNotIn("zoom", tex())
+        np.testing.assert_allclose(SC.tex_matrix({**tex(), "scale": [4.0, 4.0]}), was)
+        v.ui._zoom(200)
+        np.testing.assert_allclose(SC.tex_matrix(tex()), was / 2)
+        v.ui._s_material()
+        self.assertEqual(round(v.ui.m_scale.value()), 200)
+        self.assertEqual(SD.normalize(v.doc)["materials"][v.mat_id]["tex"]["zoom"], 2.0)
+        v._name = lambda *a: "Mi madera"
+        v.save_material()
+        mine = next(m for m in v.lib.all() if m["mine"])
+        self.assertEqual(v.lib.load(mine["id"])[0]["tex"]["zoom"], 2.0)
+        v.undo()
+        np.testing.assert_allclose(SC.tex_matrix(tex()), was)
+
     def test_the_halo_in_the_panel(self):
         v = self.load()
         v.ui.show_tab("camera")

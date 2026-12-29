@@ -21,6 +21,17 @@ seguir; un trabajo que falla no para los demás.
 
 Un vídeo entre dos cámaras de 2 s en Normal, a 1920 × 1080, tardó 59 s con el equipo ocupado. Es el tamaño más grande del vídeo.
 
+## Añadido el 29/12 (tanda 1 de las fichas 3D)
+
+- **Fondo degradado**, hacia arriba o desde el centro, con tus dos colores.
+- **Brillo donde toques**: tocas la pieza y la luz elegida se coloca para que su reflejo caiga ahí.
+- **Sombra de tu imagen**: un logotipo o una ventana propios delante de un sol o de un foco. La imagen se copia en la escena.
+- **Halo** alrededor de lo que brilla más que el blanco, en «Exposición». Lo pinta el motor de Studio (`night_fx`).
+- **«Dibujo» en los materiales a tamaño real no hacía nada**: ahora agranda o encoge la veta. En los demás iba al revés (más era más
+  pequeño) y ya dice el tamaño. Las escenas guardadas se ven igual.
+
+Con todo lo nuevo apagado, 27 imágenes de referencia salen iguales al píxel.
+
 ## Lo que falta
 
 - **Seguir un vídeo a medias lo empieza de cero.** Las imágenes ya hechas sí se conservan.

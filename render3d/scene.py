@@ -34,6 +34,7 @@ MATERIAL = {"name": "Material", "color": "#C8C8C8", "opacity": 1.0, "metallic": 
             "normal_scale": 1.0, "maps": {}, "tex": {}}
 # Cómo se coloca la textura. `real`: en mm sobre la pieza, esté como esté hecha la malla (`size` = lo que mide una
 # repetición). `uv`: con las UV de la malla (`scale` = cuántas veces se repite). Giro en grados; `offset`, en repeticiones.
+# `zoom`, solo si se toca: cuántas veces más grande que el real se ve un dibujo en mm.
 # Dos claves más, solo si hacen falta: `detail` = otra colocación (con las UV) para el relieve y la oclusión, y así el punto
 # de una tela se repite debajo de un estampado que no; `inside` = «#RRGGBB» de la cara de dentro de una tela.
 TEX = {"map": "uv", "scale": [1.0, 1.0], "size": [100.0, 100.0], "rotation": 0.0, "offset": [0.0, 0.0]}
@@ -112,6 +113,8 @@ def placement(t=None) -> dict:
     t["map"] = "real" if t["map"] == "real" else "uv"
     t["size"] = [min(1e6, max(0.01, v)) for v in _vec(t["size"], TEX["size"], 2)]
     t["scale"] = [v if abs(v) > 1e-6 else 1.0 for v in _vec(t["scale"], TEX["scale"], 2)]
+    if "zoom" in t:
+        t["zoom"] = min(1e3, max(1e-3, _num(t["zoom"], 1.0)))
     t["offset"], t["rotation"] = _vec(t["offset"], TEX["offset"], 2), _num(t["rotation"], 0.0) % 360.0
     return t
 
@@ -120,7 +123,7 @@ def tex_matrix(t: dict) -> np.ndarray:
     """2×2: de las UV de la malla (o de los mm de la pieza) a las de la textura; luego se suma `offset`."""
     a = math.radians(t["rotation"])
     r = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])       # el convenio de KHR_texture_transform
-    return np.diag([1 / v for v in t["size"]]) @ r if t["map"] == "real" else r @ np.diag(t["scale"])
+    return np.diag([1 / (v * t.get("zoom", 1.0)) for v in t["size"]]) @ r if t["map"] == "real" else r @ np.diag(t["scale"])
 
 
 def light(type: str = "sun", **kw) -> dict:
