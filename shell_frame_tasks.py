@@ -1066,6 +1066,11 @@ def here(fc):
     return next((d for d in decks(fc.shell) if d.alone() and d.showing()), None)
 
 
+def undoer(fc):
+    """De quién son «Deshacer» y «Rehacer»: del módulo que se ve o, si un espacio pinta con las herramientas de otro, del espacio."""
+    return here(fc) or next((d for d in decks(fc.shell) if d.alone() and getattr(d, "undoes", lambda: False)()), None)
+
+
 def groups(fc) -> list:
     return [g for d in decks(fc.shell) if d.view.window() is fc.shell for g in (*d.extra, d.panel, d.bar)]
 

@@ -189,6 +189,10 @@ class SpaceDeck(FT.Deck):
             return w.lends()
         return isinstance(w, BorrowBand) and w.view is not None
 
+    def undoes(self) -> bool:
+        """Con las herramientas prestadas a la vista, deshacer sigue abajo si el espacio sabe llevarlo al dibujo (ILUSTRACIÓN)."""
+        return self.sid in SLIM and hasattr(self.fr.pages.currentWidget(), "lends")
+
     def showing(self) -> bool:
         return super().showing() and not self.lent()
 

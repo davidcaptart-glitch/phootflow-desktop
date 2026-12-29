@@ -59,7 +59,7 @@ def _array(im: QImage) -> np.ndarray:
 class Shots:
     def __init__(self, dest: str, space: str, title: str):
         self.dest, self.space, self.title, self.n, self.rows, self.seen, self.where = dest, space, title, 0, [], set(), ""
-        self.end = time.time() + 330
+        self.end = time.time() + 900
         self.state, self.last = "cerrada", None
 
     def grab(self) -> QPixmap:
@@ -203,6 +203,8 @@ def tame(shots: Shots) -> None:
 def press(shots: Shots, v, page: str) -> None:
     """Los botones de la página: cada menú y cada ventana que abran."""
     tame(shots)
+    if getattr(v.frame.pages.currentWidget(), "lends", lambda: False)():      # son las herramientas de Vector: se pulsan en lo suyo
+        return
     for b in [b for b in v.findChildren(QAbstractButton) if b.isVisible() and b.isEnabled()]:
         if time.time() > shots.end:
             print("SIN TIEMPO en", page, flush=True)
@@ -243,7 +245,7 @@ def main() -> None:
     dest, space = ARGS[0], ARGS[1]
     only = next((a.split(",") for a in ARGS[2:] if a not in ("noche", "dia", "gl") and not re.fullmatch(r"\d+x\d+", a)), None)
     os.makedirs(dest, exist_ok=True)
-    faulthandler.dump_traceback_later(420, exit=True)
+    faulthandler.dump_traceback_later(1000, exit=True)
     base = os.environ.get("PUBLIC") or tempfile.gettempdir()      # una ruta sin el nombre de nadie: alguna página la enseña
     tmp = tempfile.mkdtemp(prefix="PhootFlow-", dir=base)
     try:

@@ -446,6 +446,29 @@ def _ink(v) -> None:
 
 MAKE = {"illustration": illustration, "dtf": dtf, "brand": brand, "signage": signage, "engraving": engraving, "tattoo": tattoo, "jewelry": jewelry}
 
+def _body(step: str):
+    """El modelo 3D, con el cuerpo ya puesto y sus tarjetas pintadas."""
+    def go(v):
+        import time
+
+        from PySide6.QtWidgets import QApplication
+        m = v.p_model
+        m.go(step)
+        end, calm = time.time() + 90, 0
+        while m.painter is not None and m.painter.ok and time.time() < end and calm < 60:
+            QApplication.processEvents()
+            time.sleep(.02)
+            busy = not m.ready or m._queue or m._asked or m._want or m.rough.isActive() or m.fine.isActive()
+            calm = 0 if busy else calm + 1
+    return go
+
+
+def _with_tools(v) -> None:
+    v.paint.view.canvas.set_rotation(0)
+    v.paint.view.canvas.fit_artboard(0)
+    v.paint.b_more.click()
+
+
 
 def _painted(v) -> None:
     """Espera a que las maquetas estén pintadas."""
@@ -475,7 +498,9 @@ def _brand_check(v) -> None:
     v.run_check()
 
 
-MORE = {("signage", "vehicle"): (("Vehículo, medir", "Poner las medidas reales del vehículo", _sub("measure")),),
+MORE = {("illustration", "model"): (("Modelo 3D, la luz", "Elegir de dónde viene la luz", _body("light")), ("Modelo 3D, el calco", "El modelo debajo del dibujo", _body("trace"))),
+        ("illustration", "paint"): (("Pintar, con las herramientas", "Las herramientas de Vector sobre el mismo dibujo", _with_tools),),
+        ("signage", "vehicle"): (("Vehículo, medir", "Poner las medidas reales del vehículo", _sub("measure")),),
         ("signage", "design"): (("Diseño, una cara en Graphics", "Editar un lado del vehículo con las herramientas de Graphics", _sign_face),),
         ("signage", "look3d"): (("Vista 3D, mover", "Ajustar el dibujo sobre el vehículo", _sub("move3d")), ("Vista 3D, enseñar", "Las propuestas para el cliente", _sign_offer), ("Vista 3D, proponer al cliente", "A quién se le manda y qué verá", _sign_send)),
         ("jewelry", "deliver"): (("Varias tallas a la vez", "La misma joya en varias tallas y qué cambia", lambda v: v.show_sizes(56.0)),
@@ -484,7 +509,8 @@ MORE = {("signage", "vehicle"): (("Vehículo, medir", "Poner las medidas reales 
         ("brand", "mockups"): (("Mockups, una pieza", "Cambiar el objeto, el logotipo y los colores", lambda v: (v.mockups.open_piece(v.mockups.items[1]["id"]), _painted(v))),
                                ("Mockups, la lámina", "Varias piezas juntas para enseñarlas", lambda v: (v.mockups.setCurrentIndex(0), v.mockups.open_sheet())),
                                ("Mockups, comparar", "Las maquetas de antes y las de ahora", _brand_compare))}
-PAGE = {("signage", "look3d"): _sign_3d, ("signage", "production"): _sub("production"), ("signage", "vehicle"): lambda v: v.show_section("vehicle"),
+MORE.update(TATTOO)
+PAGE = {("illustration", "model"): _body("pose"), ("signage", "look3d"): _sign_3d, ("signage", "production"): _sub("production"), ("signage", "vehicle"): lambda v: v.show_section("vehicle"),
         ("tattoo", "body_mapping"): _tattoo_3d, **{("jewelry", k): _ring_ready for k in ("design", "stones", "check", "cost")}, ("jewelry", "photos"): _ring_sheets, ("jewelry", "deliver"): _ring_sheets,
         ("brand", "mockups"): _painted, ("brand", "consistency"): _brand_check, ("dtf", "designs"): _dtf_design(0), ("dtf", "prep"): _dtf_design(2), ("dtf", "white"): _dtf_design(0), ("dtf", "cut"): _dtf_cut,
         ("dtf", "preflight"): lambda v: v.preflight.run()}

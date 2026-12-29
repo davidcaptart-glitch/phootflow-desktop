@@ -89,6 +89,47 @@ class Spaces(FrameCase):
                 self.assertFalse(fr.header.isHidden())
                 self.assertEqual(was, [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)])
 
+    def test_ilustracion_pinta_sin_la_barra_de_vector(self):
+        """«Pintar»: los pasos de Ilustración y las capas; la barra de Vector, solo al pedir sus herramientas. Y todo vuelve."""
+        self.on()
+        v = self.enter("illustration")
+        v.choose("exploradora")
+        v.start()
+        v.frame.go("paint")
+        pump(20)
+        p, d = v.paint, v.paint.view.mc
+        self.assertTrue(v.mc.bar.isVisible() and d.panel.isVisible() and p.b_layers.isChecked())
+        self.assertFalse(d.bar.isVisible() or d.row.isVisible() or d.sel.isVisible())
+        p.b_layers.click()
+        pump(6)
+        self.assertFalse(d.panel.isVisible())
+        p.b_more.click()
+        pump(12)
+        self.assertTrue(d.bar.isVisible() and self.f.b_undo.isVisible())                 # deshacer sigue a la vista
+        self.assertFalse(v.mc.bar.isVisible())
+        p.b_more.click()
+        pump(12)
+        self.assertTrue(v.mc.bar.isVisible() and not d.bar.isVisible())
+        v.frame.go("panel")
+        pump(12)
+        self.sh.switch("vector")
+        pump(12)
+        self.assertFalse(self.sh.vector.vx_quiet)
+        self.assertTrue(self.sh.vector.mc.bar.isVisible())
+
+    def test_cambiar_el_nombre_sigue_en_un_menu_que_se_rehace(self):
+        self.on()
+        v = self.enter("illustration")
+        v.choose("exploradora")
+        v.start()
+        for _ in range(3):
+            v.menu.aboutToShow.emit()
+            a = [x for x in v.menu.actions() if x.text().startswith("Cambiar el nombre")]
+            self.assertEqual([x.isEnabled() for x in a], [True])
+        with mock.patch("space_frame.SpaceDeck._rename") as r:
+            a[0].trigger()
+        self.assertEqual(r.call_count, 1)
+
     def test_celebration_has_its_selector_and_real_values(self):
         import celebration.model as CM
         v = self.enter("celebration")
