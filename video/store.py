@@ -2,8 +2,11 @@
 
     %APPDATA%\\PhootFlow\\video\\proyectos\\<id>\\proyecto.pfvideo      versiones\\<id>\\…      papelera\\…
 
-Dentro solo va el montaje: las fotos y los vídeos siguen donde estaban."""
+Dentro solo va el montaje: las fotos y los vídeos siguen donde estaban. Lo único que se guarda aquí es la voz que se graba, en `proyectos\\<id>\\voz`:
+va con el proyecto al duplicarlo, a la papelera y al recuperarlo."""
 from __future__ import annotations
+
+import os
 
 import video.model as M
 from workspaces.project_store import ProjectStore
@@ -11,6 +14,25 @@ from workspaces.project_store import ProjectStore
 
 class _Store(ProjectStore):
     """En memoria los tiempos son fracciones; en el archivo, texto."""
+
+    def voice_dir(self, cfg: str, pid: str) -> str:
+        return os.path.join(self.project_dir(cfg, pid), "voz")
+
+    def _own(self, cfg: str, doc: dict) -> dict:
+        """Lo grabado aquí se busca en la carpeta de este proyecto, esté donde esté."""
+        for m in doc["media"].values():
+            if m.get("own"):
+                p = os.path.join(self.voice_dir(cfg, doc["id"]), os.path.basename(str(m["own"])))
+                if os.path.isfile(p) or not os.path.isfile(m["path"]):
+                    m["path"] = p
+        return doc
+
+    def load(self, cfg: str, pid: str) -> dict:
+        return self._own(cfg, super().load(cfg, pid))
+
+    def recovery(self, cfg: str, pid: str) -> dict | None:
+        d = super().recovery(cfg, pid)
+        return d and self._own(cfg, d)
 
     def save(self, cfg: str, doc: dict, version: bool = True) -> str:
         j = M.to_json(doc)
@@ -25,7 +47,7 @@ class _Store(ProjectStore):
         return super().snapshot(cfg, M.to_json(doc), label, min_gap)
 
     def duplicate(self, cfg: str, doc: dict, name=None, clean=None) -> dict:
-        return super().duplicate(cfg, M.to_json(doc), name, clean)
+        return self._own(cfg, super().duplicate(cfg, M.to_json(doc), name, clean))
 
 
 STORE = _Store("video", M.EXT, M.normalize, M.new_project_id, summary=M.list_summary)

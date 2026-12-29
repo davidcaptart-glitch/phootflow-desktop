@@ -5,7 +5,10 @@
     pista = {id, kind: video|title|audio, magnetic, volume, mute, clips: [trozo]}
     trozo = {id, start, dur, …}   en vídeo: media, in, volume, fade_in, fade_out, color, frame, trans
                                   en título: text, style, fade_in, fade_out
-                                  en sonido: media, in, volume, fade_in, fade_out, role
+                                  en sonido: media, in, volume, fade_in, fade_out, role, takes (otras tomas de la misma voz)
+    en vídeo y sonido, además: points [[segundo del archivo, 0…2]] (volumen dibujado), clean (limpieza, `sound_core.clean`), even (igualado con los demás)
+    pista de sonido o vídeo: pan −1…1, solo, name        doc["final"] = {"target": «» | social | voice | tv}
+    ficha con `own` = grabada aquí: vive en la carpeta del proyecto, `voz/<own>`
 
 - **Los tiempos son segundos exactos**: en memoria `Fraction`, en el archivo texto («7/25»). Nunca decimales, que se van
   sumando y descuadran la imagen y el sonido. En la línea de tiempo todo cae en una imagen (`snap`).
@@ -30,6 +33,7 @@ FPS = ("24", "25", "30000/1001", "30", "50", "60000/1001", "60")
 KINDS = ("video", "title", "audio")
 TRANS = ("dissolve", "black")              # paso suave · por negro
 ROLES = ("music", "voice", "ambient")
+TARGETS = ("social", "voice", "tv")        # el nivel final (`video.sound.TARGETS`); sin él, tal como está
 COLOR_KEYS = ("light", "temp", "contrast", "sat")      # −100…100
 PHOTO_DUR = F(4)
 TITLE_DUR = F(3)
@@ -144,6 +148,25 @@ def clean_frame(v) -> dict:
                 fit=v.get("fit") if v.get("fit") in ("fill", "whole") else "fill")
 
 
+def clean_points(v) -> list:
+    """Los puntos del volumen, en orden y sin repetir instante."""
+    out = {}
+    for x in v if isinstance(v, (list, tuple)) else ():
+        try:
+            out[max(F(0), T(x[0]))] = _num(x[1], 1.0, 0, MAX_VOLUME)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, KeyError):
+            pass
+    return [[k, out[k]] for k in sorted(out)]
+
+
+def _takes(v, media: dict) -> list:
+    out = []
+    for x in v if isinstance(v, (list, tuple)) else ():
+        if isinstance(x, dict) and x.get("media") in media and x["media"] not in [o["media"] for o in out]:
+            out.append(dict(x, lead=_time(x.get("lead", 0), 0)))
+    return out
+
+
 def _clip(c: dict, kind: str, media: dict) -> dict | None:
     """El trozo con sus tiempos en fracciones; None si no se entiende (sin duración o sin su archivo)."""
     if not isinstance(c, dict):
@@ -163,6 +186,13 @@ def _clip(c: dict, kind: str, media: dict) -> dict | None:
         return out
     out["in"] = pos
     out["volume"] = _num(c.get("volume"), 1.0, 0, MAX_VOLUME)
+    from sound_core.clean import tidy
+    for k, v in (("points", clean_points(c.get("points"))), ("clean", tidy(c.get("clean"))), ("takes", _takes(c.get("takes"), media)),
+                 ("even", _num(c.get("even"), 1.0, .05, 20))):
+        if v and v != 1.0:
+            out[k] = v
+        else:
+            out.pop(k, None)
     if kind == "audio":
         out["role"] = c.get("role") if c.get("role") in ROLES else "music"
         return out
@@ -214,12 +244,23 @@ def normalize(d: dict) -> dict:
             clips.append(n)
         tracks.append(dict(t, id=str(t.get("id") or new_id("t")), volume=_num(t.get("volume"), 1.0, 0, MAX_VOLUME),
                            mute=bool(t.get("mute")), clips=clips))
+        n = tracks[-1]
+        for k, v in (("pan", _num(t.get("pan"), 0.0, -1, 1)), ("solo", bool(t.get("solo")))):
+            if v:
+                n[k] = v
+            else:
+                n.pop(k, None)
     if not any(t["kind"] == "video" for t in tracks):
         tracks.insert(0, new_track("video", magnetic=True))
     for k in ("title", "audio"):
         if not any(t["kind"] == k for t in tracks):
             tracks.append(new_track(k))
     out["tracks"] = tracks
+    fin = d.get("final")
+    if isinstance(fin, dict) and fin.get("target") in TARGETS:
+        out["final"] = dict(fin)
+    else:
+        out.pop("final", None)
     if aside:
         out["set_aside"] = aside
     relayout(out)

@@ -71,8 +71,12 @@ def run(job: dict) -> None:
     for i, m in enumerate(need):
         _say(stage="Preparando el sonido", progress=0.0)
         SQ.decode(m["path"], job["cfg"], progress=lambda k, i=i: _say(stage="Preparando el sonido", progress=0.1 * (i + k) / len(need)))
+    for m, how in S.to_clean(doc):
+        S.make_clean(job["cfg"], m["path"], how, lambda k: _say(stage="Limpiando el sonido", progress=0.1))
     base = 0.1 if need else 0.0
     mix, painter = S.Mixer.cached(job["cfg"]), P.Painter(strict=True)
+    lvl = S.settle(mix, doc, tell=lambda k: _say(stage="Ajustando el volumen", progress=base)) if need else None
+    gain = lvl["gain"] if lvl else None
 
     af = QAudioFormat()
     af.setSampleRate(S.RATE)
@@ -143,7 +147,7 @@ def run(job: dict) -> None:
                 return
             if st["buf"] is None:
                 k = min(BLOCK, total - st["a"])
-                st["buf"] = (QAudioBuffer(QByteArray(mix.render(doc, st["a"], k).tobytes()), af, st["a"] * 1_000_000 // S.RATE)
+                st["buf"] = (QAudioBuffer(QByteArray(mix.render(doc, st["a"], k, gain).tobytes()), af, st["a"] * 1_000_000 // S.RATE)
                              if k > 0 else QAudioBuffer())
             if ai.sendAudioBuffer(st["buf"]):
                 st["buf"] = None

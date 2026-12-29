@@ -88,8 +88,9 @@ def add_clip(doc: dict, media: str, index: int | None = None, dur=None, pos=F(0)
 
 
 def _place_free(doc: dict, kind: str, c: dict, prefer: dict | None = None) -> None:
-    """Pone el trozo en una pista de ese tipo donde no pise a otro; si no hay, en una nueva."""
-    opts = ([prefer] if prefer else []) + [t for t in M.tracks(doc, kind) if t is not prefer]
+    """Pone el trozo en una pista de ese tipo donde no pise a otro; si no hay, en una nueva. La voz, la música y los sonidos no se mezclan en una
+    misma pista: así cada una tiene su volumen."""
+    opts = ([prefer] if prefer else []) + [t for t in M.tracks(doc, kind) if t is not prefer and all(o.get("role") == c.get("role") for o in t["clips"] if o is not c)]
     for t in opts:
         if all(c is o or M.end(c) <= o["start"] or M.end(o) <= c["start"] for o in t["clips"]):
             break
@@ -310,6 +311,202 @@ def set_volume(doc: dict, cid: str, v: float) -> None:
     if "volume" not in c:
         raise VideoError("Un título no suena.")
     c["volume"] = min(M.MAX_VOLUME, max(0.0, float(v)))
+
+
+def _sounding(doc: dict, cid: str) -> dict:
+    c = M.find(doc, cid)[2]
+    m = doc["media"].get(c.get("media"))
+    if m is None or m["kind"] == "photo":
+        raise VideoError("Eso no tiene sonido.")
+    return c
+
+
+def set_role(doc: dict, cid: str, role: str) -> None:
+    """Qué es: voz, música o un sonido. Va a una pista de los suyos."""
+    t, _i, c = M.find(doc, cid)
+    if t["kind"] != "audio" or role not in M.ROLES:
+        raise VideoError("Eso es el sonido de un vídeo.")
+    if c["role"] != role:
+        c["role"] = role
+        c.pop("voice", None)
+        if len(t["clips"]) > 1:
+            t["clips"] = [o for o in t["clips"] if o is not c]
+            _place_free(doc, "audio", c)
+
+
+# el volumen dibujado: puntos en segundos **del archivo**, así partir, acortar o mover no los descoloca
+def set_point(doc: dict, cid: str, t, v: float, old=None) -> None:
+    """Un punto en el segundo `t` del archivo; con `old`, el que estaba ahí pasa a ser este, sin saltar a los de al lado."""
+    c = _sounding(doc, cid)
+    pts = [p for p in c.get("points") or []]
+    t = max(F(0), T(t))
+    if old is not None:
+        i = next((n for n, p in enumerate(pts) if p[0] == T(old)), None)
+        if i is None:
+            raise VideoError("Ese punto ya no está.")
+        gap = F(1, 100)
+        t = max(t, pts[i - 1][0] + gap) if i else t
+        t = min(t, pts[i + 1][0] - gap) if i + 1 < len(pts) else t
+        pts.pop(i)
+    c["points"] = M.clean_points([p for p in pts if p[0] != t] + [[t, v]])
+
+
+def drop_point(doc: dict, cid: str, t) -> None:
+    c = _sounding(doc, cid)
+    c["points"] = [p for p in c.get("points") or [] if p[0] != T(t)]
+    if not c["points"]:
+        c.pop("points")
+
+
+def clear_points(doc: dict, cid: str) -> None:
+    _sounding(doc, cid).pop("points", None)
+
+
+def set_clean(doc: dict, ids: list[str], **values) -> None:
+    """La limpieza de esos trozos (`sound_core.clean`). Solo es un ajuste: el archivo no se toca, y a cero vuelve a sonar como estaba."""
+    from sound_core.clean import tidy
+    for cid in ids:
+        c = _sounding(doc, cid)
+        how = tidy(dict(c.get("clean") or {}, **values))
+        if how:
+            c["clean"] = how
+        else:
+            c.pop("clean", None)
+
+
+def set_even(doc: dict, gains: dict) -> None:
+    """`{trozo: cuánto}`: lo que sube o baja cada uno para sonar como los demás. 1 = como estaba."""
+    for cid, g in gains.items():
+        c = _sounding(doc, cid)
+        if abs(g - 1) < .005:
+            c.pop("even", None)
+        else:
+            c["even"] = min(20.0, max(.05, float(g)))
+
+
+def set_final(doc: dict, target: str) -> None:
+    """El nivel del vídeo que se saca; «» = tal como está."""
+    if target:
+        if target not in M.TARGETS:
+            raise VideoError("Ese nivel no existe.")
+        doc["final"] = {"target": target}
+    else:
+        doc.pop("final", None)
+
+
+# ------------------------------------------------------------------ pistas
+def track(doc: dict, tid: str) -> dict:
+    t = next((t for t in doc["tracks"] if t["id"] == tid), None)
+    if t is None:
+        raise VideoError("Esa pista ya no está en el vídeo.")
+    return t
+
+
+def set_track(doc: dict, tid: str, volume=None, pan=None, mute=None, solo=None, name=None) -> None:
+    t = track(doc, tid)
+    if t["kind"] == "title":
+        raise VideoError("Los títulos no suenan.")
+    if volume is not None:
+        t["volume"] = min(M.MAX_VOLUME, max(0.0, float(volume)))
+    if pan is not None:
+        t["pan"] = min(1.0, max(-1.0, float(pan)))
+    if mute is not None:
+        t["mute"] = bool(mute)
+    if solo is not None:
+        t["solo"] = bool(solo)
+    if name is not None:
+        t["name"] = str(name).strip()
+    for k in ("pan", "solo", "name"):
+        if k in t and not t[k]:
+            t.pop(k)
+
+
+def track_names(doc: dict) -> dict:
+    """El nombre de cada pista que suena: el que se le ha puesto, o lo que lleva."""
+    out, seen = {}, {}
+    for t in doc["tracks"]:
+        if t["kind"] == "title":
+            continue
+        role = t["clips"][0].get("role") if t["clips"] else ""
+        n = t.get("name") or ("Vídeo" if t["kind"] == "video" else {"voice": "Voz", "music": "Música", "ambient": "Sonidos"}.get(role, "Sonido"))
+        seen[n] = seen.get(n, 0) + 1
+        out[t["id"]] = n if seen[n] == 1 else f"{n} {seen[n]}"
+    return out
+
+
+def to_track(doc: dict, cid: str, tid: str) -> None:
+    """Un sonido, a otra pista de sonido. Si ahí pisa a otro, se queda donde estaba."""
+    t, _i, c = M.find(doc, cid)
+    to = track(doc, tid)
+    if t["kind"] != "audio" or to["kind"] != "audio":
+        raise VideoError("Un sonido solo va en una pista de sonido.")
+    if to is t:
+        return
+    if any(c["start"] < M.end(o) and o["start"] < M.end(c) for o in to["clips"]):
+        raise VideoError("En esa pista ya hay otro sonido ahí.")
+    t["clips"] = [o for o in t["clips"] if o is not c]
+    to["clips"].append(c)
+    M.relayout(doc)
+
+
+# ------------------------------------------------------------------ voz grabada
+def add_take(doc: dict, media: str, t0, lead=F(0), clip: str = "") -> dict:
+    """Una grabación nueva. `t0` = dónde estaba el vídeo al empezar y `lead` = el segundo de la grabación en que se oía ese momento (lo que tarda en
+    arrancar el sonido). Con `clip`, es otra toma de esa voz: entra elegida y las demás se guardan."""
+    m = doc["media"][media]
+    if clip:
+        c = _sounding(doc, clip)
+        c.setdefault("takes", [{"media": c["media"], "lead": F(0)}])
+        now = next(x for x in c["takes"] if x["media"] == c["media"])
+        # el instante de esta toma, contado como el de la que hay puesta
+        c["takes"].append({"media": media, "lead": now["lead"] + T(lead) - (c["in"] + T(t0) - c["start"])})
+        use_take(doc, clip, media)
+        return c
+    start = M.snap(doc, t0)
+    pos = T(lead) + start - T(t0)
+    if pos < 0:
+        k = M.snap(doc, -pos + M.frame_dur(doc) / 2)
+        start, pos = start + k, pos + k
+    d = _whole(doc, m["duration"] - pos)
+    if m["duration"] - pos < M.frame_dur(doc):
+        raise VideoError("La grabación es demasiado corta.")
+    c = dict(_base(doc, media, d, start, pos), role="voice", takes=[{"media": media, "lead": F(0)}])
+    _place_free(doc, "audio", c)
+    return c
+
+
+def use_take(doc: dict, cid: str, media: str) -> None:
+    """Se queda con esa toma, en el mismo sitio. Si el trozo no se había acortado, dura lo que dure la toma."""
+    tr, _i, c = M.find(doc, cid)
+    by = {x["media"]: x for x in c.get("takes") or []}
+    if media not in by or c["media"] not in by:
+        raise VideoError("Esa toma ya no está.")
+    if media == c["media"]:
+        return
+    fr, old, new = M.frame_dur(doc), doc["media"][c["media"]], doc["media"][media]
+    whole = old["duration"] - c["in"] - c["dur"] < 2 * fr
+    pos = c["in"] - by[c["media"]]["lead"] + by[media]["lead"]
+    if pos < 0:                                    # esta empezó más tarde
+        k = M.snap(doc, -pos + fr / 2)
+        c["start"], c["dur"], pos = c["start"] + k, c["dur"] - k, pos + k
+    left = new["duration"] - pos
+    if left < fr or not whole and c["dur"] < fr:
+        raise VideoError("Esa toma no llega hasta aquí.")
+    c.update(media=media, dur=_whole(doc, left) if whole else min(c["dur"], _whole(doc, left)))
+    c["in"] = pos
+    for k in ("fade_in", "fade_out"):
+        c[k] = min(c[k], c["dur"])
+    c.pop("points", None)                           # eran de la otra
+    c.pop("even", None)
+    _apart(doc, tr, c)
+
+
+def drop_take(doc: dict, cid: str, media: str) -> None:
+    """Fuera de la lista; el archivo sigue en la carpeta del proyecto."""
+    c = M.find(doc, cid)[2]
+    if media == c["media"]:
+        raise VideoError("Es la toma que está puesta: elige antes otra.")
+    c["takes"] = [x for x in c.get("takes") or [] if x["media"] != media]
 
 
 def set_voice(doc: dict, cid: str, on: bool) -> None:
