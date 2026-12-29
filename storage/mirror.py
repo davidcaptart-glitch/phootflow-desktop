@@ -72,7 +72,7 @@ class Area:
             return False
         if parts[0] in self.exclude and len(parts) > 1:
             return False
-        if PV.is_face_data(rel) or low[-1] in ("personas.json",):
+        if PV.is_face_data(rel) or PV.is_body_data(os.path.join(self.local, rel)) or low[-1] in ("personas.json",):
             return False
         if "(de la nube, " in low[-1] or "(conflicto, " in low[-1]:   # las dos de un conflicto: hasta elegir, aparte
             return False

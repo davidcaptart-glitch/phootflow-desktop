@@ -137,7 +137,7 @@ def _save_now(cfg: str, items: list[tuple]) -> str | None:
         else:
             todo.append((path, module, project, base))
     for path, module, project, base in todo:
-        if not os.path.isfile(path) or PV.is_face_data(path):
+        if not os.path.isfile(path) or PV.is_face_data(path) or PV.is_body_data(path):
             continue
         cat = _category(st, path)
         if project_reason(path, cat):

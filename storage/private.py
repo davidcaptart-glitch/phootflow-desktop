@@ -6,10 +6,14 @@
   contiene). Con el interruptor (`storage.setup.set_personal_cloud`) se quedan solo en el equipo.
 - Los datos de caras (`is_face_data`: carpetas «caras», `personas.json`, `conocidas.json`) no salen nunca, ni a la
   nube ni al disco externo; al recuperar una copia se vuelven a calcular.
+- El cuerpo de una persona (`is_body_data`: escaneos de rostro, antebrazo y TATTOO, la ficha de piel de cada cliente y los cuerpos guardados)
+  tampoco sale: ni nube, ni carpeta sincronizada, ni disco, ni enlace, aunque vaya cifrado (D-305, D-533). El proyecto sí viaja, sin él.
+  `keep_here` es la última puerta: la llaman los proveedores y Drive justo antes de escribir.
 """
 from __future__ import annotations
 
 import os
+import re
 
 PRIVATE = "Privado"
 ROOT = "PhootFlow"
@@ -21,6 +25,21 @@ FACES_WHY = "Son datos de caras: no salen de este equipo; se vuelven a calcular 
 def is_face_data(path: str) -> bool:
     parts = [x.lower() for x in path.replace("\\", "/").split("/") if x]
     return bool(parts) and (parts[-1] in FACE_FILES or any(x in FACE_DIRS for x in parts[:-1]))
+
+
+BODY_WHY = "Es el cuerpo de una persona: se queda en este equipo"
+_BODY = re.compile(r"(?:^|/)(?:\.piel/|escaneo_trabajo/|escaneos/privado/|tattoo/(?:proyectos|papelera)/[^/]+/privado/"
+                   r"|cuerpos/(?:quitados/)?c[0-9a-f]{12}\.json(?:\.tmp)?$|[^/]+\.sellado(?:\.tmp)?$|clave\.bin(?:\.tmp)?$)")
+
+
+def is_body_data(path: str) -> bool:
+    """Vale con la ruta de aquí, la relativa a su proyecto y la de la nube."""
+    return bool(_BODY.search((path or "").replace("\\", "/").lower()))
+
+
+def keep_here(path: str) -> None:
+    if is_body_data(path):
+        raise PrivateFolder(BODY_WHY)
 
 
 def project_for(module: str) -> str:
@@ -39,7 +58,7 @@ def extra_files(project_file: str) -> list[str]:
     out = []
     for r, dirs, files in os.walk(d):
         dirs[:] = [x for x in dirs if x.lower() not in FACE_DIRS and not x.startswith(".")]
-        out += [os.path.join(r, f) for f in files if not is_face_data(os.path.join(r, f))]
+        out += [os.path.join(r, f) for f in files if not is_face_data(os.path.join(r, f)) and not is_body_data(os.path.join(r, f))]
     return sorted(out)
 
 

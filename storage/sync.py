@@ -195,6 +195,8 @@ def blocked_reason(path: str) -> str | None:
     from storage import private as PV
     if PV.is_face_data(path):
         return PV.FACES_WHY
+    if PV.is_body_data(path):
+        return PV.BODY_WHY
     parts = [x.lower() for x in path.replace("\\", "/").split("/")]
     if any(x in SKIP_DIRS for x in parts[:-1]):
         return "Está en «Descartadas»: los descartes no se suben"

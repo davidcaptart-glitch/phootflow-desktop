@@ -5,6 +5,7 @@ import os
 import shutil
 import stat as _stat
 
+from storage import private as PV
 from storage.registry import content_hash
 from .base import Account, Conflict, Entry, NotFound, PathError, Quota, StorageProvider, clean_path, join
 
@@ -113,6 +114,7 @@ class LocalProvider(StorageProvider):
     def write_from(self, local_path: str, path: str, overwrite: bool = False, progress=None) -> Entry:
         """Copia `local_path` a `path` (conserva la fecha). Escribe en «.part» y cambia el nombre al final: un
         corte a medias nunca deja un archivo roto con el nombre bueno."""
+        PV.keep_here(local_path)
         dst = self.abs(path)
         if not os.path.isfile(local_path):
             raise NotFound(f"No existe {local_path}")

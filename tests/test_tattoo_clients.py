@@ -249,9 +249,7 @@ class Privado(Base):
                 a = AT.read(p, self.cfg)
                 self.assertFalse(a.can_send, p)
                 self.assertFalse(a.payload)
-                for it in MS.plan(self.cfg, [MS.Item(p, n, source=p)])["ok"]:                # elegido a mano: solo saldría algo ilegible
-                    with open(it.path, "rb") as f:
-                        self.assertFalse(WHO.encode() in f.read())
+                self.assertEqual(MS.plan(self.cfg, [MS.Item(p, n, source=p)])["ok"], [])      # ni elegido a mano
 
     def test_no_way_out_knows_this_module(self):
         """Nada de lo que manda cosas fuera lo importa. Si un día hace falta, que sea a sabiendas."""

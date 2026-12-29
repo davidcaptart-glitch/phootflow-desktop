@@ -184,6 +184,9 @@ class Storage(QObject):
         self.b_restore = U.button("Recuperar una copia…")
         self.b_restore.clicked.connect(self.restore_dialog)
         self.r_state = g.add("Copiado", "", self.b_restore, key="backup_state")
+        self.b_scans = U.button("Comprobar mi nube")
+        self.b_scans.clicked.connect(self.check_scans)
+        self.r_scans = g.add("Escaneos de personas", SCANS_DESC, self.b_scans, key="backup_scans")
         self.b_conf = U.button("Ver en Library")
         self.b_conf.clicked.connect(self.open_conflicts)
         self.r_conf = g.add("Conflictos", "", self.b_conf, key="conflicts")
@@ -264,6 +267,8 @@ class Storage(QObject):
         if tag == "state" and not isinstance(res, Exception):
             st, n = res
             self.r_state.desc.setText(state_text(st))
+            self.r_scans.desc.setText(scans_text(st["scans"]))
+            self.b_scans.setEnabled(any(a["kind"] == "cloud" for a in st["accounts"]))
             self.r_state.desc.show()
             self.r_conf.desc.setText("Ninguno" if not n else f"{n} archivo{'s' if n != 1 else ''} con dos versiones "
                                      "distintas: tú eliges cuál se queda, en Library")
@@ -277,6 +282,14 @@ class Storage(QObject):
             self.rows["originals"].desc.show()
         elif tag == "cloud_est":
             self._cloud_answer(res)
+        elif tag == "scans":
+            self._scans_answer(res)
+        elif tag == "scans_gone":
+            from textos import claro
+            self.b_scans.setEnabled(True)
+            self.s._info("Escaneos de personas", f"No se han podido quitar todos: {claro(res)}\n\nVuelve a comprobarlo." if isinstance(res, Exception) else
+                         "Ya están en la papelera. Vacíala para que no quede nada: la de Google Drive, o la de este equipo si tu nube es una "
+                         "carpeta sincronizada.")
         elif tag == "drive":
             self.b_drive.setEnabled(True)
             looking, self._looking = getattr(self, "_looking", False), False
@@ -497,6 +510,29 @@ class Storage(QObject):
             return BS.restore(SC.provider_for(SC.load(self.cfg_dir), acc), prefix, dest)
         self.run("restore", go)
 
+    def check_scans(self) -> None:
+        from storage import backup_state as BS
+        self.b_scans.setEnabled(False)
+        self.run("scans", lambda: BS.scans_sent(self.cfg_dir))
+
+    def _scans_answer(self, res) -> None:
+        from storage import backup_state as BS
+        self.b_scans.setEnabled(True)
+        if isinstance(res, Exception):
+            from textos import claro
+            self.s._info("Escaneos de personas", f"No se ha podido mirar en tu nube: {claro(res)}\n\nNo sabemos si hay alguno. Prueba otra vez con conexión.")
+            return
+        n = sum(len(v) for v in res.values())
+        if not n:
+            self.s._info("Escaneos de personas", "En la carpeta de PhootFlow de tu nube no hay ningún escaneo de personas.")
+            return
+        many = n != 1
+        if self.s._ask("Escaneos de personas", f"Una versión anterior subió {n} archivo{'s' if many else ''} de escaneos de personas a tu nube. "
+                       f"Va{'n' if many else ''} cifrado{'s' if many else ''}: solo se abre{'n' if many else ''} en el equipo donde se "
+                       "hicieron.\n\nLos de este equipo no se tocan. ¿Mandarlos a la papelera?"):
+            self.b_scans.setEnabled(False)
+            self.run("scans_gone", lambda: BS.scans_remove(self.cfg_dir, res))
+
     def review_entry(self) -> None:
         """Los siete pasos de la entrada otra vez, con lo que ya está puesto."""
         sh = getattr(self.s, "shell", None)
@@ -516,6 +552,17 @@ class Storage(QObject):
                     scr.cloud.set_filter("conflict")
         except Exception:  # noqa: BLE001
             pass
+
+
+SCANS_DESC = "No salen de este equipo: ni a la nube, ni a un disco, ni en un enlace."
+
+
+def scans_text(s: dict) -> str:
+    n, k = s["scans"], s["projects"]
+    if not n:
+        return SCANS_DESC
+    return (f"{SCANS_DESC} Tienes {n} en {k} proyecto{'s' if k != 1 else ''} de TATTOO: en tu nube o en otro equipo "
+            f"{'esos proyectos se abren' if k != 1 else 'ese proyecto se abre'} sin {'ellos' if n != 1 else 'él'}.")
 
 
 def state_text(st: dict) -> str:

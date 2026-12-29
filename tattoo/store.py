@@ -266,6 +266,8 @@ def _own_paint(doc: dict, folder: str, made: list) -> None:
 
 
 SEALED, KEYFILE = ".sellado", "clave.bin"
+ELSEWHERE = ("El escaneo no está en este equipo. Los escaneos de personas no salen del equipo donde se guardan. "
+             "Tus diseños sí están aquí; para verlos puestos, abre el proyecto en aquel equipo.")
 
 
 def _key(folder: str, make: bool = False) -> bytes:
@@ -296,6 +298,8 @@ def readable(path: str):
     from scan import crypt as X
     from scan import store as ST
     from tattoo import placement as PL
+    if not os.path.isfile(path):
+        raise PL.SurfaceError(ELSEWHERE)
     with open(path, "rb") as f:
         b = f.read()
     try:

@@ -17,6 +17,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 
+from storage import private as PV
 from storage import sync as SY
 
 
@@ -65,7 +66,6 @@ def state(cfg_dir: str, roots=None) -> dict:
               for r in rows if r["state"] == "failed"]
     projects_on = any(SH.backs_up(SC.resolve(cfg, c)) for c in SH.PROJECT_CATEGORIES)
     from storage import home as HM
-    from storage import private as PV
     from storage import setup as SU
     to_disk = any(d.get("spaces", True) for d in EX.disks(cfg))
     cloud = SU.personal_cloud(cfg) and projects_on
@@ -83,7 +83,7 @@ def state(cfg_dir: str, roots=None) -> dict:
                           else "Aún no hay copia en la nube elegida")})
     return {"accounts": accounts, "pending": sum(a["pending"] for a in accounts), "failed": failed,
             "local_only": [p for p in personal if not p["cloud"]], "personal": personal,
-            "faces_kept": faces,
+            "faces_kept": faces, "scans": scans_here(cfg_dir),
             "originals": {"cloud": ORIG.enabled(cfg), "account": ORIG.account(cfg) if ORIG.enabled(cfg) else None},
             "projects": projects_on, "checked": time.time()}
 
@@ -105,6 +105,85 @@ def _walk_remote(provider, prefix: str):
                 stack.append(e.path)
             else:
                 yield e
+
+
+# ------------------------------------------------------------------ los escaneos de personas (D-305, D-533)
+def scans_here(cfg_dir: str) -> dict:
+    """{"scans", "projects"} de TATTOO con el escaneo de una persona. El proyecto se copia; el escaneo no."""
+    n, projects = 0, 0
+    d = os.path.join(cfg_dir, "tattoo", "proyectos")
+    for pid in os.listdir(d) if os.path.isdir(d) else ():
+        p = os.path.join(d, pid, "privado")
+        k = sum(x.endswith(".sellado") for x in os.listdir(p)) if os.path.isdir(p) else 0
+        n, projects = n + k, projects + bool(k)
+    return {"scans": n, "projects": projects}
+
+
+def scans_sent(cfg_dir: str, provider=None) -> dict[str, list[str]]:
+    """{cuenta: [rutas]} de lo que subiera una versión anterior de PhootFlow (hasta el 29/12/2026 la copia de todo el trabajo los llevaba,
+    cifrados). Solo mira nombres, no baja nada. Si una carpeta no se puede leer, lanza: nunca dice «no hay» sin haber mirado."""
+    from storage import config as SC
+    from storage import external as EX
+    from storage import mirror as MR
+    cfg = SC.load(cfg_dir)
+    out = {}
+    for a in cfg.get("accounts", []):
+        if a.get("provider") == EX.KIND:
+            continue
+        prov = provider or SC.provider_for(cfg, a["id"])
+        tops = {MR.root_of(cfg), MR.ROOT}
+        todo = {x.remote for x in MR.areas(cfg_dir, cfg) if x.key in ("tattoo", "work:tattoo")}
+        todo |= {f"{t}/{s}" for t in tops for s in ("tattoo", f"{MR.WORK}/tattoo", MR.TRASH)}
+        seen, got = set(), []
+        todo = [p for p in sorted(todo) if prov.stat(p) is not None]
+        while todo:
+            p = todo.pop()
+            if p in seen:
+                continue
+            seen.add(p)
+            for e in prov.list(p):
+                if e.is_dir:
+                    todo.append(e.path)
+                elif PV.is_body_data(e.path):
+                    got.append(e.path)
+        if got:
+            out[a["id"]] = sorted(got)
+    return out
+
+
+def scans_remove(cfg_dir: str, found: dict[str, list[str]], provider=None) -> int:
+    """A la papelera de esa nube, solo lo que sigue siendo de una persona. Lo de este equipo no se toca; y si «Liberar espacio» dejó la única
+    copia en la nube, antes vuelve aquí y se comprueba."""
+    from storage import config as SC
+    cfg, n, only = SC.load(cfg_dir), 0, _only_there(cfg_dir)
+    for aid, paths in found.items():
+        prov = provider or SC.provider_for(cfg, aid)
+        for p in paths:
+            if PV.is_body_data(p):
+                here = only.get(p)
+                if here and not os.path.exists(here):
+                    os.makedirs(os.path.dirname(here), exist_ok=True)
+                    prov.read_to(p, here + ".tmp")
+                    if SY.md5_of(here + ".tmp") != prov.md5(p):
+                        os.remove(here + ".tmp")
+                        raise OSError("Un escaneo no ha vuelto bien: se queda en la nube")
+                    os.replace(here + ".tmp", here)
+                prov.trash(p)
+                n += 1
+    return n
+
+
+def _only_there(cfg_dir: str) -> dict[str, str]:
+    p = os.path.join(cfg_dir, "almacenamiento", "espejo.db")
+    if not os.path.exists(p):
+        return {}
+    db = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    try:
+        return dict(db.execute("select remote, local from freed").fetchall())
+    except sqlite3.DatabaseError as e:
+        raise OSError("No se ha podido comprobar qué copia es la única") from e
+    finally:
+        db.close()
 
 
 def versions_size(provider, prefix: str = "") -> dict:

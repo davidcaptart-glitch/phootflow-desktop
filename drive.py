@@ -17,6 +17,7 @@ import urllib.request
 
 import net
 import webbrowser
+from storage import private as PV
 from storage.secrets import SecretFile
 
 API = "https://www.googleapis.com/drive/v3"
@@ -235,6 +236,7 @@ class Drive:
 
     def upload(self, path: str, parent: str, progress=None) -> str:
         """Subida reanudable por trozos (sirve para ZIP de varios GB)."""
+        PV.keep_here(path)
         size = os.path.getsize(path)
         mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
         _, hd = self._call("POST", f"{UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id",
@@ -258,7 +260,6 @@ class Drive:
     def share_link(self, file_id: str, role: str = "reader") -> str:
         """Enlace «cualquiera con el enlace»: `reader` puede ver; `commenter` además comentar (con su cuenta de
         Google). Es lo que usan las galerías y revisiones de Flow. Nunca la carpeta privada (D-436)."""
-        from storage import private as PV
         PV.guard(self, file_id)
         self._call("POST", f"{API}/files/{file_id}/permissions?supportsAllDrives=true",
                    {"role": role, "type": "anyone"})
@@ -281,7 +282,6 @@ class Drive:
         """Comparte con una persona por su correo (permiso type=user). Google le envía un correo de aviso salvo
         `notify=False`. Devuelve el id del permiso, para quitarlo después solo a ella (`unshare_user`). Nunca la
         carpeta privada (D-436)."""
-        from storage import private as PV
         PV.guard(self, file_id)
         args = {"supportsAllDrives": "true", "fields": "id", "sendNotificationEmail": "true" if notify else "false"}
         if notify and message:
@@ -314,6 +314,7 @@ class Drive:
 
     def upload_tagged(self, path: str, parent: str, props: dict, name: str | None = None) -> str:
         """Sube un archivo pequeño con `appProperties` (para reconocerlo si se corta antes de apuntarlo)."""
+        PV.keep_here(path)
         mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
         meta = {"name": name or os.path.basename(path), "parents": [parent], "appProperties": props}
         with open(path, "rb") as f:
@@ -335,6 +336,7 @@ class Drive:
 
     def update_content(self, file_id: str, path: str) -> str:
         """Sustituye el contenido de un archivo ya subido (mismo ID, mismo enlace y mismos comentarios)."""
+        PV.keep_here(path)
         mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
         with open(path, "rb") as f:
             data = f.read()

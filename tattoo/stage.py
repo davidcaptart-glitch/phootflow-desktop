@@ -42,7 +42,7 @@ def read_model(path: str, units: str | None = None) -> tuple[dict, dict]:
         if os.path.getsize(path) > MAX_BYTES:
             raise SurfaceError("Ese modelo pesa demasiado para probar tatuajes en él.")
     except OSError as e:
-        raise SurfaceError("No se encuentra el archivo del modelo.") from e
+        raise SurfaceError(TS.ELSEWHERE if path.endswith(TS.SEALED) else "No se encuentra el archivo del modelo.") from e
     with TS.readable(path) as p:                                                             # un escaneo va cifrado
         m, sc = M3.read(p, want_scene=True)
     if m["error"] or sc is None:

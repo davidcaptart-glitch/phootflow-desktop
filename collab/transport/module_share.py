@@ -26,6 +26,8 @@ import shutil
 import threading
 from dataclasses import dataclass
 
+from storage import private as PV
+
 import temporales
 
 MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
@@ -73,6 +75,7 @@ def library_block(cat, a: dict) -> str:
     return ""
 
 
+BODY = PV.BODY_WHY + "."
 COPY_OF = "Es una copia idéntica de un archivo que no puede salir: "
 _SHA: dict = {}
 _SHA_LOCK = threading.Lock()
@@ -138,6 +141,8 @@ class LeaveCheck:
 
     def why(self, path: str = "", aid: str = "") -> str:
         """'' = puede salir; si no, el motivo."""
+        if PV.is_body_data(path):
+            return BODY
         if self.errors:
             return UNREAD
         a = (self.cat.asset(aid) if aid else None) or (self.cat.by_path(path) if path else None)
@@ -191,6 +196,9 @@ def plan(cfg: str, items, own: str = "") -> dict:
             src = it.source or it.path
             if not it.path or not os.path.isfile(it.path):
                 out.append((it.name, "No se encuentra el archivo."))
+                continue
+            if PV.is_body_data(src) or PV.is_body_data(it.path):
+                block(it, BODY, True)
                 continue
             if RM.is_ref_only(src, cfg, refs) or RM.is_ref_only(it.path, cfg, refs):
                 block(it, "Es «Solo referencia»: no se comparte.")
@@ -384,10 +392,10 @@ def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str
                 os.makedirs(os.path.dirname(up), exist_ok=True)
                 shutil.copyfile(it.path, up)
             elif it.video:
-                from protection import video as PV
+                from protection import video as PVID
                 base = os.path.splitext(_safe_name(it.name))[0] + ".mp4"
                 up = os.path.join(tmp, f"{n:03d}", base)
-                PV.render(it.path, prof, up, fields={"studio": title, "project": title})
+                PVID.render(it.path, prof, up, fields={"studio": title, "project": title})
             else:
                 v = RN.render(it.path, prof, cache, fields={"studio": studio or title, "project": title})
                 stats["views"].append(v["path"])

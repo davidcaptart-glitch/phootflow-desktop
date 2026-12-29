@@ -22,6 +22,7 @@ import threading
 import time
 import uuid
 
+from storage import private as PV
 from storage import sync as SY
 from storage.providers.base import Account, Conflict, Entry, NotFound, ProviderError
 from storage.providers.local import LocalProvider
@@ -153,6 +154,7 @@ class ExternalProvider(LocalProvider):
     def write_from(self, local_path: str, path: str, overwrite: bool = False, progress=None) -> Entry:
         """Como el de este equipo, pero la copia a medias se compara por huella con el original antes de darle su
         nombre: si no coincide, no queda nada con el nombre bueno."""
+        PV.keep_here(local_path)
         dst = self.abs(path)
         if not os.path.isfile(local_path):
             raise NotFound(f"No existe {local_path}")

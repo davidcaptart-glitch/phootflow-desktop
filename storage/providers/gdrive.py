@@ -16,6 +16,8 @@ import hashlib
 import os
 import posixpath
 
+from storage import private as PV
+
 from .base import Account, Conflict, Entry, NotFound, Quota, StorageProvider, clean_path, join
 
 FOLDER = "application/vnd.google-apps.folder"
@@ -137,6 +139,7 @@ class GoogleDriveProvider(StorageProvider):
         return self.stat(path)
 
     def write_from(self, local_path: str, path: str, overwrite: bool = False, progress=None) -> Entry:
+        PV.keep_here(local_path)
         p = clean_path(path)
         if not p:
             raise Conflict(path, "No se puede escribir sobre la carpeta raíz")
