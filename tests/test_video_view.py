@@ -400,7 +400,7 @@ class Screen(unittest.TestCase):
             self.pump(lambda: v.job is None, 60)
         self.assertTrue(os.path.getsize(out))
         self.assertIn("Guardado: sale.mp4", v.l_notice.text())
-        note.assert_called_once_with([out], module="video")
+        note.assert_called_once_with([out], derived_from=self.v.path, module="video")
 
 
 if __name__ == "__main__":
