@@ -128,6 +128,20 @@ Examen de Graphics (46 encargos), el 4B con `mejor-lora`, código de 6f7176b, 29
   - medida o soporte equivocado en 4;
   - se rinde sin diseño por llamadas mal hechas en 2;
   - 10 parados.
+- **LoRA v8 con gramática** (tercera pasada, mismo código):
+
+  | | v8 | mejor (v6) |
+  |---|---|---|
+  | utilizables | 19 | 21 |
+  | terminados | 38 | 36 |
+  | llamadas mal hechas | 246 | 308 |
+  | encargos limpios | 7 | 5 |
+  | pasos por encargo | 12,3 | 15,5 |
+  | tiempo total | 3 147 s | 3 996 s |
+
+  14 valen con las dos LoRA, 5 solo con v8 y 7 solo con la mejor. 19 contra 21 es ruido con 46 encargos.
+  v8 se equivoca menos y es más rápida, pero no da más encargos que valgan. Se queda `mejor-lora`; v8 sigue guardada
+  aparte.
 - **Decisión pendiente:** dejar la gramática encendida. Cuesta un 31 % más de tiempo, no quita utilizables y deja
   encargos más limpios, que es lo que sirve para la práctica de noche (§6). Para medir de verdad hacen falta más
   pasadas; las que hay no lo deciden.
