@@ -18,7 +18,7 @@ from forms import threads as TH
 tr = SL.tr
 
 HANDS = (("right", "Derecha (la normal)"), ("left", "Izquierda"))
-HEADS = (("", "Sin hueco para la cabeza"), ("bore", "Cajeado"), ("sink", "Avellanado"), ("nut", "Hueco de tuerca"), ("bearing", "Alojamiento de rodamiento"))
+HEADS = (("", "Sin hueco"), ("bore", "Cajeado"), ("sink", "Avellanado"), ("nut", "Hueco de tuerca"), ("bearing", "Alojamiento de rodamiento"))
 
 
 def _seg(ui, items, now, done, name: str) -> None:

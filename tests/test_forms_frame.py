@@ -330,6 +330,13 @@ class Forms(FrameCase):
         self.idle()
         self.assertEqual((a.tab, d.task, d.row.isVisible()), ("unir", "a_join", True))
         self.shot("4_ensamblaje")
+        d.press("a_clash")
+        for _ in range(100):
+            self.idle(100)
+            if a.hits is not None:
+                break
+        left = sum(not x["accepted"] for x in a.hits["pairs"])
+        self.assertEqual(d.value("a_clash"), str(left))                    # los choques, no las claves del resultado
         d.press("a_list")
         self.idle(200)
         self.assertEqual((a.tool, d.bleed()), ("list", False))

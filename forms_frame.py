@@ -15,7 +15,10 @@ from PySide6.QtWidgets import QAbstractButton, QCheckBox, QHBoxLayout, QLabel, Q
 import fold_panel as FP
 import forms_assembly_panels as FAP
 import forms_colors_ui as CUI
+import forms_combine_card as CC
+import forms_gem_card as GC
 import forms_inplace_view as FIV
+import forms_move_card as MC
 import forms_panels as FPN
 import forms_prefs as FPR
 import forms_sketch_start as SKN
@@ -73,6 +76,7 @@ ROW_ICON.update({(True, k): n for k, n in {
     "tangent": "r_tangente", "equal": "r_igual", "midpoint": "r_medio", "concentric": "r_concentrica", "symmetric": "r_simetrica", "fixed": "r_fija"}.items()})
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
+GO = (*SW.WAYS, "helper", "text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS)               # las que llevan su botón en la tarjeta
 CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
 NEED = "Aún no es de chapa: con «Pestaña», toca una arista de una pieza plana y se dobla. O trae un STEP plegado"
 
@@ -430,8 +434,11 @@ class FormsDeck(FT.Deck):
 
             def options():
                 fill()
-                if v_tool(ui) in SW.WAYS:                                 # su botón ya está en la tarjeta: uno por panel
+                if v_tool(ui) in GO:                                      # su botón ya está en la tarjeta: uno por panel
                     ui.apply_btn.hide()
+                if v_tool(ui) == "hole":                                  # el diámetro y el fondo también: aquí, solo la pista
+                    for w in qt_gc.widgets(lay)[1:]:
+                        w.hide()
                 self._wrap(lay)
             self.put(ui, "options", options)
             main, props = ui.apply_btn, ui._fill_props
@@ -710,7 +717,7 @@ class FormsDeck(FT.Deck):
             if key == "a_join":
                 return str(len(a.doc["joints"]))
             if key == "a_clash":
-                return "" if a.hits is None else str(len(a.hits))
+                return "" if a.hits is None or a.stale_hits else str(sum(not x["accepted"] for x in a.hits["pairs"]))      # los que quedan por mirar
         return ""
 
     def short(self, key: str, value: str) -> str:
