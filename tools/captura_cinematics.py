@@ -93,7 +93,7 @@ def gearbox(cfg: str) -> dict:
         (small, big), _j = s.change("Engranajes", lambda d: GA.add_pair(cfg, d, s.folder, {**GP.fresh("spur"), "z2": 48}))
         x = next(c for c in s.doc["copies"] if c["id"] == big)["m"][3]
         names = {}
-        for name, color, b, z in (("Palanca", "#d8a13a", (x - 9, -9, 109, 18, 8), 26.0), ("Tope", "#6a7284", (x + 45, -88, 14, 14, 52), -12.0), ("Base", "#3f4656", (-40, -100, 250, 200, 8), -20.0)):
+        for name, color, b, z in (("Palanca", "#d8a13a", (x - 9, -9, 109, 18, 8), 26.0), ("Tope", "#c8553d", (x + 45, -88, 14, 14, 52), -12.0), ("Base", "#3f4656", (-40, -100, 250, 200, 8), -20.0)):
             names[name] = piece(name, color, *b, z=z)
         s.join("fixed", {"copy": big}, {"copy": names["Palanca"]})
         s.join("fixed", {"copy": names["Base"]}, {"copy": names["Tope"]})
@@ -204,7 +204,9 @@ def main(out: str, video: bool, mech: bool = False) -> None:
         v.bring_row(next(r for r in BR.rows(v.cfg, "part") if r["name"] == "Reductor"))
         while v.work is not None or v.jobs:
             wait(20)
+        import cinematics.anim as AN
         import cinematics.mech as ME
+        import cinematics.model as M
         shot("5_llega")
         nid = next(n for n, d in ME.movable(v.doc) if "20" in d["name"])
         v.stage.select([nid])
@@ -221,6 +223,27 @@ def main(out: str, video: bool, mech: bool = False) -> None:
         shot("6_choques")
         sh.resize(1366, 768)
         shot("5_portatil")
+        if video:                                      # el mecanismo en marcha, y se para justo antes de chocar
+            sh.resize(1920, 1080)
+            sid = v.doc["shots"][0]["id"]
+            k = v.doc["shots"][0]["keys"][0]
+            print("cámara", {n: k[n] for n in M.LENS}, flush=True)
+            v.act("Cámara", lambda d: d["shots"][0]["keys"][0]["view"].update(yaw=-14.0, pitch=33.0, dist=k["view"]["dist"] * 1.02))      # más alta: se ven las ruedas
+            v.act("Duración", O.set_dur, sid, F(5))
+            v.act("Motor", AN.remove, nid)
+            v.act("Motor", AN.set_motor, nid, 0, 5, 30, -1)
+            while v.clash is None:
+                wait(50)
+            print("choques", [(h["names"], float(h["t0"])) for h in v.clash["hits"]], flush=True)
+            v.stop_at_clash(v.clash["hits"][0])
+            v.player.seek(F(2))
+            v.set_part("mech")
+            shot("6_parado_antes")
+            t = time.time()
+            v.export_to(os.path.join(out, "mecanismo_se_para.mp4"), "normal")
+            while v.job is not None:
+                wait(100)
+            print("video", round(time.time() - t, 1), "s", flush=True)
         sys.stdout.flush()
         os._exit(0)
     v.show_page("export")
