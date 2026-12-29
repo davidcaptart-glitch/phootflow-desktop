@@ -273,13 +273,15 @@ class IllustrationView(QWidget):
         side.addWidget(c, 1)
         self.d_pic = PicCard("", size=(240, 176))
         self.d_pic.setEnabled(False)
+        self.d_pic.setMinimumHeight(96)                            # en pantallas bajas cede sitio a los botones
+        self.d_pic.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.d_pic.setMaximumHeight(176)
         self.d_name, self.d_text = _lab("", "h1"), _lab("", "muted")
         for x in (self.d_pic, self.d_name, self.d_text):
             d.addWidget(x)
         self.d_colors_t = _head("Sus colores")
         d.addWidget(self.d_colors_t)
-        self.d_colors = QHBoxLayout()
-        self.d_colors.setSpacing(4)
+        self.d_colors = UI.FlowLayout(spacing=4)                    # con el dedo los botones crecen: saltan de fila en vez de cortar la columna
         d.addLayout(self.d_colors)
         self.b_look = VK.button("Pelo, ropa y lo que lleva", "ghost", "sliders", "Se cambia por piezas")
         self.look_menu = QMenu(self.b_look)
@@ -416,7 +418,6 @@ class IllustrationView(QWidget):
             b.setAccessibleName(n)
             b.clicked.connect(lambda _=False, k=k, n=n: self._color(k, n))
             self.d_colors.addWidget(b)
-        self.d_colors.addStretch(1)
         for w in (self.d_colors_t, self.b_look, self.d_with, self.c_whole, self.c_guide, self.c_model):
             w.setVisible(c is not None)
         self.d_back.setVisible(comic)

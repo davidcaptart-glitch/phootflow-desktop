@@ -593,6 +593,7 @@ class ModelPage(QWidget):
         for i, (k, (n, sub, _y, _p)) in enumerate(TR.LIGHTS.items()):
             c = self.lights[k] = PicCard(n, None, sub, (260, 200))
             c.setSizePolicy(c.sizePolicy().horizontalPolicy(), c.sizePolicy().Policy.Expanding)
+            c.setMinimumHeight(140)                                 # a 768 px de alto caben las cuatro sin agrandar la ventana
             c.clicked.connect(lambda _=False, k=k: (self._set({"light": list(TR.LIGHTS[k][2:])}, f"Luz {TR.LIGHTS[k][0].lower()}"), self._commit()))
             g.addWidget(c, i // 2, i % 2)
         w.mid.addLayout(g, 1)

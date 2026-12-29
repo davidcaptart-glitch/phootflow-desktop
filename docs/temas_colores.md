@@ -59,7 +59,7 @@ Dos valores de día: el **relleno** (lo elegido) no cambia; el **tono** escribe 
 | Video | video | `#4FB0FF` | `#0B62B8` | 5,9 · 4,9 | 8,5 |
 | Video | motion | `#4FB0FF` | `#0B62B8` | 5,9 · 4,9 | 8,5 |
 | Music | compose | `#3ADBC8` | `#157167` | 5,7 · 4,7 | 11,5 |
-| Music | voice | `#9BE9DF` | `#197368` | 5,5 · 4,6 | 14,3 |
+| Music | voice | `#9BE9DF` | `#07443F` | 10,7 · 8,9 | 14,3 |
 | Music | dj | `#41C3E6` | `#126E87` | 5,7 · 4,7 | 9,6 |
 
 ## Nombres que faltan en `theme.py`
@@ -79,4 +79,4 @@ La P: su parte blanca pasa a `TEXT_STRONG`; la magenta no cambia.
 - Sobre `BG` (el gris de la foto) se escribe con `TEXT_STRONG`, `TEXT`, `TEXT_SOFT`, `ICON` o `MUTED` (4,6).
 - `LINE` y `BORDER` son adorno: nunca el único borde de algo que se pulsa.
 - El tono de un módulo sale del oscuro de su degradado aprobado (`brand_icons.BY_ENV`), oscurecido hasta 4,85 sobre un panel que tapa una foto negra.
-- Compose y Voice comparten casi el mismo tono de día: los distinguen su relleno y su logotipo.
+- El tono de Voice (`#07443F`) es más profundo que el de Compose (`#157167`) a propósito: con la regla general salían casi iguales (ΔE 0,8; ahora, 14,8). No se calcula: se escribe a mano.
