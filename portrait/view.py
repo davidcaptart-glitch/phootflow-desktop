@@ -283,7 +283,7 @@ class SchemeDiagram(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         side = min(w, h) * 0.42
-        cx, cy = w / 2, h / 2 - 6
+        cx, cy = w / 2, min(h / 2 - 6, h - 1.05 * side - 32)      # «cámara», debajo de la cámara, entera
         at = lambda x, y: QPointF(cx + x * side, cy + y * side)  # noqa: E731
         p.setPen(QPen(QColor(theme.LINE), 1))
         p.setBrush(QColor(theme.SURFACE_3))
@@ -2525,7 +2525,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             ("Aceptar las elegidas", "ghost", "check", lambda: self.accept_assistant(),
              "Las marcadas en la lista (o todas si no hay ninguna marcada)"),
             ("No volver a sugerir", "ghost", "x", self.dismiss_assistant, "Se puede deshacer con Ctrl+Z"),
-            ("Deshacer", "ghost", "undo", self.undo_assistant, "")))
+            ("Deshacer", "ghost", "undo", self.undo_assistant, "Deshace lo último que has aceptado o descartado aquí")))
         self.b_undo_a = row.itemAt(2).widget()
         VK.needs(self.a_list, row.itemAt(0).widget(), row.itemAt(1).widget(), when=lambda: self.a_list.count() > 0,
                  tip="No hay sugerencias en la lista")

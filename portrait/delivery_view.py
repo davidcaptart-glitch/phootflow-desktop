@@ -240,6 +240,7 @@ class DeliveryMixin:
             if not p["ok"]:
                 cb.setChecked(False)
             cb.setEnabled(p["ok"])
+            cb.setToolTip("" if p["ok"] else p["why"])
             why.setText(p["size"] if p["ok"] else p["why"])
         e = self._d_last()
         up = live.get("delivery")

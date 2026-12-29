@@ -250,7 +250,7 @@ def analyze_face(img: np.ndarray, pts: np.ndarray) -> dict:
     elif cl["count"]:
         m = cl["main"]
         pos = "en el centro" if m.get("centered") else f"a las {m['clock']}"
-        ex.append(f"{cl['count']} reflejo(s) por ojo; el principal {pos}, de forma {SHAPES[m['shape']][0]} "
+        ex.append(f"{cl['count']} reflejo{'' if cl['count'] == 1 else 's'} por ojo; el principal {pos}, de forma {SHAPES[m['shape']][0]} "
                   f"({cl['modifier']}).")
     else:
         ex.append("No hay reflejos en los ojos: la mirada puede verse apagada.")
