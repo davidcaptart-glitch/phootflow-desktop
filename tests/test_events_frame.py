@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -26,6 +27,8 @@ def tree(m) -> dict:
     out = {}
     for w in m._ev_root.parentWidget().findChildren(QWidget):
         p = w.parentWidget()
+        if w.objectName().startswith("qt_scrollarea_"):
+            continue                                       # las barras de desplazamiento las pone y las quita Qt al medir
         if p is m.ev_histo.parentWidget() and isinstance(w, QLabel) and w.objectName() == "evNone" or w.objectName() in ("evUse", "evNone"):
             continue                                       # «También está en» se rehace con cada repaso
         lay = FP.find_layout(w)
@@ -43,11 +46,17 @@ def settle(m) -> None:
 
 
 def wait_page(v, page: str) -> bool:
-    for _ in range(200):
-        if v.page == page:
-            return True
+    return until(lambda: v.page == page)
+
+
+def until(ok, ms: int = 20000) -> bool:
+    """Espera a que pase algo, no un rato fijo: con el equipo cargado, lo mismo tarda más."""
+    end = time.monotonic() + ms / 1000
+    while not ok():
+        if time.monotonic() > end:
+            return False
         QTest.qWait(20)
-    return False
+    return True
 
 
 class Events(FrameCase):
@@ -243,20 +252,20 @@ class Events(FrameCase):
         pb = m.people_bar
         pb.hide()                                                     # otra prueba pudo dejarla a la vista
         QTest.qWait(400)
+        self.assertTrue(until(lambda: not d.soon.isActive()))
         low = m.ev_strip.height()
         pb.show()
-        QTest.qWait(400)
+        self.assertTrue(until(lambda: m.ev_strip.height() - low >= pb.scroll.height() > 0 and not d.soon.isActive()))
         full = m.ev_strip.height()
         self.assertGreaterEqual(full - low, pb.scroll.height())
         self.assertGreaterEqual(pb.height(), pb.scroll.height())
         self.assertGreater(m.grid.height(), 60)                       # y las fotos siguen enteras
         pb.b_fold.setChecked(False)
-        QTest.qWait(400)
-        self.assertLess(m.ev_strip.height(), full - 40)
+        self.assertTrue(until(lambda: m.ev_strip.height() < full - 40))
         pb.b_fold.setChecked(True)
         pb.hide()
+        self.assertTrue(until(lambda: m.ev_strip.height() == low and not d.soon.isActive()), (m.ev_strip.height(), low))
         QTest.qWait(400)
-        self.assertEqual(m.ev_strip.height(), low)
         self.assertLessEqual(d.strip.geometry().bottom(), self.f.low_right.y())
         self.assertFalse(d.soon.isActive())                           # y se queda quieta: no se recoloca sin parar
 
