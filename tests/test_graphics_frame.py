@@ -175,7 +175,7 @@ class Graphics(FrameCase):
         d, v = self.deck(), self.v
         for part, _w, tasks in d.parts:
             d.choose(part)
-            pump()
+            QTest.qWait(150)                                            # con el equipo cargado, los grupos de abajo tardan en colocarse
             self.assertEqual({k for k, b in d.bt.items() if b.isVisible()}, {"select", *tasks, "pages", "layers", "more"})
         d.open("versions")                                              # abrir una tarea lleva el selector con ella
         self.assertEqual((d.part, d.is_on("versions")), ("adapt", True))

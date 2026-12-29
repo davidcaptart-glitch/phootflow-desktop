@@ -60,6 +60,11 @@ class TestGraphicsLayout(unittest.TestCase):
         self.assertEqual(v.gl_left.width(), 290)
         self.assertFalse(v.gl_right.isVisible())        # Propiedades y Capas: en Ventana
         self.assertTrue(v.gl_bottom.isVisible())
+        self.assertTrue(v.gl_pagebar.isAncestorOf(v.page_strip))
+        self.assertFalse(v.gl_pagebar.isVisible())          # la tira y «+ Añadir una página», con «Páginas»
+        v.gl_pages.click()
+        self.assertTrue(v.gl_pagebar.isVisible() and v.page_strip.isVisible())
+        v.gl_pages.click()
         self.assertFalse(v.gl_pagebar.isVisible())
         self.assertRegex(v.gl_pages.text(), r"^Páginas \d+ / \d+$")
 

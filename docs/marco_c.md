@@ -167,4 +167,5 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - La página se encaja en el hueco libre (`fit_page`); si la has ampliado tú, no se mueve. El inicio de Graphics no lleva mandos.
 - «Equipo», «Llevar a una prenda…», Retícula, Pantalla completa, Atajos e Información de la capa, en Más. Imán, en Vista. «Vista avanzada» sigue en el menú Archivo de la P, sin sitio propio.
 - Lo que Graphics abre por su cuenta (`GL.select`, `toggle_right`, `show_pages`) abre la tarea que le toca.
-- Sin arreglar, con el marco apagado: «+ Añadir una página» está siempre a la vista, porque `v.gl_pagebar` apunta a la tira de versiones (`mid.itemAt(1)`, de antes de que entraran las bandas).
+- Arreglado también con el marco apagado: «+ Añadir una página» sale con «Páginas», no siempre (`v.gl_pagebar` apuntaba a la tira de versiones).
+- Entornos: con la licencia gratuita, elegir otro pasa antes por `entorno_gratuito_ui.pick` (`Frame._pick_env`); con las demás no cambia nada.

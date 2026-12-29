@@ -92,7 +92,7 @@ class GraphicsDeck(FT.Deck):
         self._undo.append(lambda: self._old_panels(v, was))              # lo último: los paneles, como estaban
         row = v.gl_left.parentWidget().layout()
         rail = next(it.layout().itemAt(0).widget() for it in (row.itemAt(i) for i in range(row.count())) if it.layout() is not None)
-        bar = v.page_strip.parentWidget()                                 # «Añadir una página»: `gl_pagebar` es en realidad la tira de versiones
+        bar = v.page_strip.parentWidget()
         for w in (rail, v.gl_left, v.gl_right, v.gl_bottom, bar, v.tools_col, v.hint_bar, v.gl_pagebtns, v.gl_hint):
             self.hide_for_now(w)
         self.put(v.gl_left, "setVisible", self._left)

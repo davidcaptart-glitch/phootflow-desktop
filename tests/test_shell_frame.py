@@ -202,6 +202,21 @@ class Window(FrameCase):
             f.bar.academy.click()
             self.assertEqual(got, [1])
 
+    def test_the_free_licence_is_asked_first(self):
+        import entorno_gratuito_ui as EGU
+        f, asked, keep = self.on(), [], EGU.pick
+        self.addCleanup(setattr, EGU, "pick", keep)
+        was = f.environment()
+        other = next(c for c in ("PF-CRV", "PF-PHO") if c != was)
+        EGU.pick = lambda _sh, code, done: asked.append((code, done)) or True      # pregunta: lo lleva él
+        f._pick_env(other)
+        self.assertEqual(([c for c, _d in asked], f.environment()), ([other], was))
+        asked[0][1]()                                                    # concedido
+        self.assertEqual(f.environment(), other)
+        EGU.pick = lambda *_a: False                                     # no hay nada que preguntar
+        f._pick_env("PF-FSH")
+        self.assertEqual(f.environment(), "PF-FSH")
+
     def test_environment_filters_without_closing(self):
         s, f = self.sh, self.on()
         s.switch("graphics")

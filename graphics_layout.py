@@ -187,7 +187,7 @@ def install(view, shell=None) -> None:
     v.gl_right = h.itemAt(5).widget()
     v.gl_right.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
     # abajo: tira de páginas solo al pedirla y la barra inferior
-    v.gl_pagebar = mid.itemAt(1).widget()
+    v.gl_pagebar = v.page_strip.parentWidget()                                # con «+ Añadir una página»
     mid.addWidget(_build_bottom(v))
     _build_floating(v)
     _wire(v)

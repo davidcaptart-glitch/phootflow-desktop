@@ -1501,6 +1501,11 @@ class Frame(QObject):
         v.addStretch(1)
 
     def _pick_env(self, code: str) -> None:
+        import entorno_gratuito_ui as EGU
+        if not EGU.pick(self.shell, code, lambda: (self.set_environment(code), self.close_pop())):      # con el gratuito, elegir otro pregunta antes
+            self._env_picked(code)
+
+    def _env_picked(self, code: str) -> None:
         self.set_environment(code)
         if self.bar.isVisible() and self.pinned():
             self.close_pop()
