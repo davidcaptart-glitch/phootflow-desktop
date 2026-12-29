@@ -92,6 +92,8 @@ class Timeline(QWidget):
             y += size[t["kind"]] + GAP
         return out
 
+    beside = property(lambda self: self.big)          # en Sonido, el panel va a su lado
+
     def wanted_height(self) -> int:
         size = BIG if self.big else ROW
         return int(RULER + sum(size[t["kind"]] + GAP for t in self._tracks()) - GAP + 6)

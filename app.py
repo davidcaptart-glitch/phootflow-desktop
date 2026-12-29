@@ -3459,7 +3459,7 @@ class Shell(QMainWindow):
         import video_shell as VS         # VIDEO: apagado de fábrica; apagado, ninguna lista lo nombra
         VS.start(self.s)
         if VS.on():
-            self.LAZY_VIEWS = (*self.LAZY_VIEWS, VS.ENV)
+            self.LAZY_VIEWS = (*self.LAZY_VIEWS, *VS.ENVS)
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -3765,6 +3765,7 @@ class Shell(QMainWindow):
     forms = property(lambda self: self.view(ENV_FORMS), lambda self, v: self._set_view(ENV_FORMS, v))
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
     video = property(lambda self: self.view("video"), lambda self, v: self._set_view("video", v))   # solo encendido (video_shell)
+    motion = property(lambda self: self.view("motion"), lambda self, v: self._set_view("motion", v))
 
     def _set_view(self, env: str, v) -> None:
         self.__dict__.setdefault("_made_views", {})[env] = v
@@ -3944,9 +3945,9 @@ class Shell(QMainWindow):
         elif env == ENV_SCULPT:
             import sculpt_view  # «Estudio de escultura» (SCULPT A)
             v = sculpt_view.SculptView(CFG_DIR, shell=self)
-        elif env == "video":
+        elif env in ("video", "motion"):
             import video_shell as VS
-            return VS.build(CFG_DIR, self.stack)
+            return VS.build(CFG_DIR, self.stack, env)
         else:
             raise KeyError(env)
         self.stack.addWidget(v)
@@ -3990,8 +3991,8 @@ class Shell(QMainWindow):
             self.forms.save_now()
         if self.env == ENV_SCULPT and env != ENV_SCULPT:
             self.sculpt.save_now()
-        if self.env == VS.ENV and env != VS.ENV:
-            self.video.save_now()
+        if VS.has(self.env) and env != self.env:
+            self.view(self.env).save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -4283,9 +4284,10 @@ class Shell(QMainWindow):
         self.events.open_review(min(i + 1, len(photos) - 1) if use else i)
 
     def closeEvent(self, e):
-        if (v := self.made("video")) is not None and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
-            e.ignore()
-            return
+        for env in ("video", "motion"):
+            if (v := self.made(env)) is not None and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
+                e.ignore()
+                return
         self.events.closeEvent(e)
         if e.isAccepted():
             self.return_views()

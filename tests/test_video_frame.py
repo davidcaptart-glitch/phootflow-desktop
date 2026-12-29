@@ -77,7 +77,7 @@ class Video(FrameCase):
     def test_its_own_environment(self):
         d, f = self.deck(), self.f
         self.assertEqual((f.environment(), f.color("video").lower()), ("PF-VID", "#4fb0ff"))
-        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video"])
+        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion"])
         f.open_pop("env")
         self.assertTrue(f.env_rows["PF-VID"].isEnabled())
         self.assertNotIn("Video", f.env_rows)                            # ya no es «Próximamente»
@@ -121,7 +121,7 @@ class Video(FrameCase):
         f._edit("redo")
         self.assertEqual(len(v.doc["tracks"][0]["clips"]), n + 1)
         f._edit("undo")
-        with mock.patch("video.view.QInputDialog.getText", return_value=("Boda", True)):
+        with mock.patch("video.room.QInputDialog.getText", return_value=("Boda", True)):
             v.rename()
         self.assertEqual(f.doc("video"), "Boda")
         with mock.patch.object(v, "export") as out:

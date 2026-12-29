@@ -1,7 +1,7 @@
-"""VIDEO en el marco nuevo (dirección C, D-493): sus tareas abajo, su panel a la derecha y la línea de tiempo encima de las tareas.
+"""Los módulos del entorno Video (VIDEO, MOTION) en el marco nuevo (dirección C, D-493): sus tareas abajo, su panel a la derecha y la línea de tiempo encima de las tareas.
 
-La vista (`video.view.VideoView`) ya nació con esta forma: aquí solo se cambian sus grupos por los del marco. El nombre, Exportar y deshacer los pone
-el marco; las tareas son las de `video.view.TASKS` y cada una hace `view.press(clave)`; el panel enseña las mismas páginas (`view.stack`)."""
+La vista (`video.room.Room`) ya nació con esta forma: aquí solo se cambian sus grupos por los del marco. El nombre, Exportar y deshacer los pone
+el marco; las tareas son sus `TASKS` y cada una hace `view.press(clave)`; el panel enseña las mismas páginas (`view.stack`)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect
@@ -15,14 +15,12 @@ GAP = 12
 
 
 class VideoDeck(FT.Deck):
-    env = "video"
+    env, rest = "video", "Lo demás de Video"
     overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level")
 
     def __init__(self, fc, view):
-        from video.view import PANELS, PARTS, SAMPLES, TASKS
-        self.parts = PARTS
-        self.names = PANELS
-        self.specs = tuple(t and (t[0], tr(t[1]), tr(t[2]), SAMPLES.get(t[0], ()), None) for t in TASKS) + (None, ("more", tr("Más"), tr("Lo demás de Video"), (), None))
+        self.parts, self.names = view.PARTS, view.PANELS
+        self.specs = tuple(t and (t[0], tr(t[1]), tr(t[2]), view.SAMPLES.get(t[0], ()), None) for t in view.TASKS) + (None, ("more", tr("Más"), tr(self.rest), (), None))
         self._own = QVBoxLayout()                          # la vista se coloca sola: no tiene distribución que apartar
         self.free, self._menu = QRect(), None
         super().__init__(fc, view)
@@ -35,7 +33,8 @@ class VideoDeck(FT.Deck):
         self._undo.append(lambda: (v.setMinimumSize(low), v.resizeEvent()))
         v.setMinimumSize(320, 300)
         for g in (v.left, v.right, v.low, v.bar, v.panel, v.pick):
-            self.hide_for_now(g)
+            if g is not None:
+                self.hide_for_now(g)
         self.panel.pin.hide()                              # el de Video no se cierra al tocar el vídeo ni la línea de tiempo
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -71,7 +70,7 @@ class VideoDeck(FT.Deck):
 
     def _transport(self) -> list:
         v = self.view
-        return [v.b_back, v.b_play, v.b_next, v.b_full, v.b_notice, v.b_session, v.b_library]
+        return [v.b_back, v.b_play, v.b_next, v.b_full, v.b_notice, *v.starters]
 
     # ------------------------------------------------------------ las tareas
     def value(self, key: str) -> str:
@@ -86,10 +85,11 @@ class VideoDeck(FT.Deck):
             m = QMenu(self.bt["more"])
             self.fill_more(m)
             self._pop(m, self.bt["more"])
-        elif key == "format":
-            m = QMenu(self.bt["format"])
-            v.fill_format(m)
-            self._pop(m, self.bt["format"] if self.bt["format"].isVisible() else self.bt["more"])
+        elif v.menu_of(key):
+            if v.bt[key].isEnabled():
+                m = QMenu(self.bt[key])
+                v.menu_of(key)(m)
+                self._pop(m, self.bt[key] if self.bt[key].isVisible() else self.bt["more"])
         else:
             v.press(key)
 
@@ -172,7 +172,7 @@ class VideoDeck(FT.Deck):
         left, right = x0, x1
         if show and self.at and self.has_panel():
             p = self.panel.geometry()
-            if v.tl.big and side != "left" and x1 - x0 - p.width() >= 560:      # Sonido: el panel, a todo lo alto, y la línea de tiempo a su lado
+            if v.tl.beside and side != "left" and x1 - x0 - p.width() >= 560:      # el panel, a todo lo alto, y la línea de tiempo a su lado
                 self.panel.setGeometry(p.x(), p.y(), p.width(), max(140, min(line.bottom() + 1 - d["top"], self.need_h(p.width()))))
                 line.setRight(p.x() - 14)
             else:
@@ -212,3 +212,13 @@ class VideoDeck(FT.Deck):
 
     def paint(self, tone: str) -> None:
         self.panel.setStyleSheet(self.view._css() + FT.css(tone, self.fc.mode))
+
+
+class MotionDeck(VideoDeck):
+    env, rest = "motion", "Lo demás de Motion"
+    overflow = ("ease", "time", "bg", "shape", "keys", "text")
+
+    def paint(self, tone: str) -> None:
+        import shell_inside as IN
+        super().paint(tone)
+        IN.dress(self.view.stack, "motion", "PF-VID", self.fc.mode or "mouse")

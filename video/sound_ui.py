@@ -165,7 +165,7 @@ class Strip(QFrame):
     """Una pista en «Pistas»: nombre, nivel, volumen y panorama."""
 
     def __init__(self, pages, tid: str):
-        from video.view import Row
+        from video.room import Row
         super().__init__()
         v = pages.v
         self.tid = tid
@@ -440,7 +440,7 @@ class Pages:
 
     # ------------------------------------------------------------- limpiar
     def _clean(self, lay, sec) -> None:
-        from video.view import Row
+        from video.room import Row
         v = self.v
         self.b_fix = B.WordButton("Arreglar la voz", "", "", "Quita ruido y graves, iguala y aclara, de una vez", wide=True)
         _tone(self.b_fix, v.tone())

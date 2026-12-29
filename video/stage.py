@@ -257,7 +257,7 @@ class Full(QWidget):
     def __init__(self, view, keys):
         super().__init__(None)
         self.v = view
-        self.setWindowTitle("PhootFlow · Video")
+        self.setWindowTitle("PhootFlow")
         self.setStyleSheet("background: #000000;")
         self.setMouseTracking(True)
         self.quiet = QTimer(self)
@@ -274,12 +274,11 @@ class Full(QWidget):
         self.update()
 
     def picture(self) -> QRectF:
-        fw, fh = M.FORMATS[self.v.doc["format"]]
+        fw, fh = self.v.shape()
         k = min(self.width() / fw, self.height() / fh)
         return QRectF((self.width() - fw * k) / 2, (self.height() - fh * k) / 2, fw * k, fh * k)
 
     def paintEvent(self, _e):
-        from video.timeline import clock
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#000000"))
         if self.v.im is not None:
@@ -288,7 +287,7 @@ class Full(QWidget):
         if self.busy:
             p.setRenderHint(QPainter.Antialiasing)
             p.setFont(T.ui_font(T.UI_TEXT, 15, 600))
-            text = f"{clock(self.v.player.t, True)} / {clock(M.duration(self.v.doc), True)}   ·   Espacio: ver o parar   ·   Esc: volver"
+            text = f"{self.v.l_time.text()}   ·   Espacio: ver o parar   ·   Esc: volver"
             w = p.fontMetrics().horizontalAdvance(text) + 36
             r = QRectF((self.width() - w) / 2, self.height() - 70, w, 42)
             c = QColor(T.SURFACE)

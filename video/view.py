@@ -10,14 +10,12 @@ from __future__ import annotations
 import os
 from fractions import Fraction as F
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPlainTextEdit,
-                               QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
-import shell_buttons as B
 import shell_frame as SF
-import shell_frame_tasks as FT
 import theme as T
 import video.export as X
 import video.light as LI
@@ -30,13 +28,12 @@ from video.player import Copies, Player, Renderer, Sounds
 import video_actions as VA
 import video.sound_ui as SU
 import video.voice as VO
-from video.stage import Full, Stage
+from video.stage import Stage
+from video.room import TONE, Room, Row, _secs
 from video.store import STORE
 from video.timeline import Timeline, clock
 
 KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"
-TONE = "#4FB0FF"               # Video, azules (D-503)
-GAP, TOP = SF.EDGE_GAP, 76
 FMT = {"16:9": "Horizontal", "9:16": "Vertical", "1:1": "Cuadrado"}
 TASKS = [("add", "Añadir", "Fotos y vídeos de tu equipo (Ctrl+I)"), ("music", "Música", "Una canción o un sonido de tu equipo"),
          ("text", "Texto", "Escribir un título donde está el cursor"), None,
@@ -59,103 +56,10 @@ def wanted(settings) -> bool:
     return SF._bool(v) if v else SF._bool(settings.value(KEY))
 
 
-def _tone(b) -> None:
-    b._color = TONE
-    if hasattr(b, "_ink"):
-        b._ink = B.ink_of(TONE)
-
-
-def _step_icon(way: int) -> QPixmap:
-    """Una imagen atrás (-1) o adelante (1): triángulo y raya."""
-    pm = QPixmap(38, 38)
-    pm.setDevicePixelRatio(2)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.translate(9.5, 9.5)
-    p.scale(way, 1)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(T.TEXT_STRONG))
-    p.drawPolygon([QPointF(-4, -5.5), QPointF(4, 0), QPointF(-4, 5.5)])
-    p.drawRect(-7, -5, 2, 11)
-    p.end()
-    return pm
-
-
-class Row(QWidget):
-    """Un mando: nombre, cifra y barra. `live` mientras se mueve y `done` al soltar; doble clic, a su valor de partida."""
-    live, done = Signal(int), Signal()
-
-    def __init__(self, name: str, lo: int, hi: int, start: int = 0, unit=lambda v: f"{v:+d}" if v else "0"):
-        super().__init__()
-        self.start, self.unit = start, unit
-        v = QVBoxLayout(self)
-        v.setContentsMargins(0, 2, 6, 2)
-        v.setSpacing(0)
-        h = QHBoxLayout()
-        self.num = QLabel()
-        self.num.setObjectName("vNum")
-        h.addWidget(QLabel(name), 1)
-        h.addWidget(self.num)
-        v.addLayout(h)
-        self.bar = QSlider(Qt.Horizontal)
-        self.bar.setRange(lo, hi)
-        self.bar.setAccessibleName(name)
-        self.bar.setMinimumHeight(22)
-        self.bar.valueChanged.connect(self._moved)
-        self.bar.sliderReleased.connect(self.done)
-        self.bar.installEventFilter(self)
-        v.addWidget(self.bar)
-        self.quiet = False
-        self.set(start)
-
-    def set(self, x: int) -> None:
-        self.quiet = True
-        self.bar.setValue(int(x))
-        self.num.setText(self.unit(self.bar.value()))
-        self.quiet = False
-
-    def _moved(self, x: int) -> None:
-        self.num.setText(self.unit(x))
-        if not self.quiet:
-            self.live.emit(x)
-            if not self.bar.isSliderDown():
-                self.done.emit()
-
-    def eventFilter(self, _w, e):
-        if e.type() == e.Type.MouseButtonDblClick:
-            self.bar.setSliderDown(False)
-            self.bar.setValue(self.start)
-            return True
-        if e.type() == e.Type.ShortcutOverride and e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End):
-            e.accept()                                # con el mando enfocado, las flechas son suyas
-            return True
-        if e.type() == e.Type.Wheel:                  # la rueda desplaza, no cambia valores sin querer
-            e.ignore()
-            return True
-        return False
-
-
-class _Page(QWidget):
-    """Una página del panel: pide alto solo si es la que se ve."""
-
-    def __init__(self, stack):
-        super().__init__()
-        self.of = stack
-
-    def heightForWidth(self, w: int) -> int:
-        return super().heightForWidth(w) if self.of.currentWidget() is self else 0
-
-
-def _secs(v: int) -> str:
-    return f"{v / 10:.1f} s".replace(".", ",")
-
-
-class VideoView(QWidget):
-    closed = Signal()
-    renamed = Signal()                    # otro vídeo abierto, u otro nombre
-    mc = None                             # los mandos del marco (`video_frame.VideoDeck`), cuando los pone el programa
-    marco_flota = False
+class VideoView(Room):
+    TASKS, PARTS, SAMPLES, PANELS, STORE, EDITOR, M = TASKS, PARTS, SAMPLES, PANELS, STORE, O.Editor, M
+    HEAD = ("El vídeo abierto: cambiarle el nombre, otro nuevo o los de antes", "Guardar el vídeo en MP4 (Ctrl+E)")
+    WHAT, TITLE, NAMING = "el vídeo", "Vídeo", "Nombre del vídeo"
 
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
@@ -200,197 +104,49 @@ class VideoView(QWidget):
         self.setFocus()
         VA.attach(self)
 
-    @staticmethod
-    def tone() -> str:
-        return TONE
+    def has(self) -> bool:
+        return M.frames(self.doc) > 0
+
+    def shape(self) -> tuple[int, int]:
+        return M.FORMATS[self.doc["format"]]
 
     def lost_paths(self) -> set:
         return {m["path"] for m in self.lost}
 
-    @property
-    def doc(self) -> dict:
-        return self.ed.doc
-
     # ------------------------------------------------------------- montar
     def _css(self) -> str:
-        text = T.ui_css(T.UI_TEXT)
-        return FT.css(TONE) + SU.css(TONE) + f"""
-QWidget#videoView {{ background: {T.BG}; }}
-QLabel {{ {text} color: {T.TEXT_STRONG}; font-size: 15px; background: transparent; }}
-QLabel#vSoft {{ color: {T.TEXT_SOFT}; font-size: 14px; }}
-QLabel#vClock {{ font-size: 15px; font-weight: 600; }}
-QWidget#mcPanel QLabel#vNum {{ font-weight: 600; }}
-QWidget#mcPanel QLabel#vSec {{ {T.ui_css(T.UI_TITLE)} color: {T.TEXT_SOFT}; padding-top: 10px; }}
-QWidget#mcPanel QComboBox {{ min-height: 32px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; padding: 0 10px; color: {T.TEXT_STRONG}; }}
-QComboBox QAbstractItemView {{ background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; selection-background-color: {T.SURFACE_4}; }}
-QPlainTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 6px; }}
-QPlainTextEdit:focus {{ border-color: {TONE}; }}
-QSlider::groove:horizontal {{ height: 4px; background: {T.EDGE}; border-radius: 2px; }}
-QSlider::sub-page:horizontal {{ background: {TONE}; border-radius: 2px; }}
-QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.WHITE}; }}
-QSlider:focus {{ border: 1px solid {T.EDGE_HOVER}; border-radius: 6px; }}
-QMenu {{ {text} font-size: 14px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE_HOVER}; }}
-QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURFACE_4}; }} QMenu::item:disabled {{ color: {T.MUTED}; }}
-"""
-
-    def _group(self, name: str, *buttons) -> SF.Group:
-        g = SF.Group(self, name)
-        h = QHBoxLayout(g)
-        h.setContentsMargins(6, 0, 6, 0)
-        h.setSpacing(2)
-        for b in buttons:
-            h.addWidget(b)
-        g.setFixedHeight(46)
-        return g
-
-    def _frame_button(self, fn, *a, **k) -> B.FrameButton:
-        b = B.FrameButton(*a, **k)
-        _tone(b)
-        b.clicked.connect(lambda _=False: fn())
-        return b
+        return super()._css() + SU.css(TONE)
 
     def _groups(self) -> None:
-        self.b_name = self._frame_button(self._name_menu, "", "", "El vídeo abierto: cambiarle el nombre, otro nuevo o los de antes", arrow=True, weight=600)
-        self.b_export = self._frame_button(self.export, "Exportar", "export", "Guardar el vídeo en MP4 (Ctrl+E)", primary=True)
-        self.left = self._group("Vídeo abierto", self.b_name)
-        self.right = self._group("Exportar", self.b_export)
-        self.b_undo = self._frame_button(self.undo, "", "undo", "Deshacer (Ctrl+Z)")
-        self.b_redo = self._frame_button(self.redo, "", "redo", "Rehacer (Ctrl+Y)")
-        self.low = self._group("Deshacer", self.b_undo, self.b_redo)
         self.stage = Stage(self, TONE)
-        self.b_play = self._frame_button(self.player.toggle, "", "play", "Ver o parar (Espacio)", name="Ver")
-        self.b_back = self._frame_button(lambda: self.step(-1), "", _step_icon(-1), "Una imagen atrás (←)")
-        self.b_next = self._frame_button(lambda: self.step(1), "", _step_icon(1), "Una imagen adelante (→)")
-        self.b_full = self._frame_button(self.full_screen, "", "expand", "Ver a pantalla completa (F)")
-        self.l_time = QLabel()
-        self.l_time.setObjectName("vClock")
-        self.line = SF.Group(self, "Línea de tiempo")
-        self.line.cut = 14
-        v = QVBoxLayout(self.line)
-        v.setContentsMargins(5, 5, 5, 5)
         self.tl = Timeline(self, TONE)
         self.tl.seeked.connect(self.player.seek)
         self.tl.picked.connect(lambda _id: self._sync())
         self.tl.dropped.connect(lambda ps, t: self.bring(ps, t))
-        head = QHBoxLayout()                           # los mandos de ver, en el centro
-        head.setContentsMargins(10, 0, 0, 0)
-        head.setSpacing(2)
-        side = QWidget()
-        q = QHBoxLayout(side)
-        q.setContentsMargins(0, 0, 0, 0)
-        self.l_busy = QLabel()
-        self.l_busy.setObjectName("vSoft")
-        q.addStretch(1)
-        q.addWidget(self.l_busy)
-        q.addWidget(self.b_full)
-        head.addWidget(self.l_time, 1)
-        for b in (self.b_back, self.b_play, self.b_next):
-            head.addWidget(b)
-        head.addWidget(side, 1)
-        v.setSpacing(2)
-        v.addLayout(head)
-        v.addWidget(self.tl, 1)
-        self.bar = SF.Group(self, "Tareas")
-        self.bar.cut, self.bar.square = 18, True
-        h = QHBoxLayout(self.bar)
-        h.setContentsMargins(6, 6, 7, 7)
-        h.setSpacing(0)
-        self.bt: dict[str, FT.Task] = {}
-        for s in TASKS:
-            if s is None:
-                h.addWidget(SF._line(True, 30))
-                continue
-            b = self.bt[s[0]] = FT.Task(s[1], "", None, s[2], samples=[(s[1], x) for x in SAMPLES.get(s[0], ())])
-            _tone(b)
-            b.setAccessibleName(s[1])
-            b.clicked.connect(lambda _=False, k=s[0]: self.press(k))
-            h.addWidget(b)
-        self.pick = SF.Group(self, "Parte de la barra de tareas")
-        self.pick.cut, self.pick.square = 14, True
-        h = QHBoxLayout(self.pick)
-        h.setContentsMargins(5, 0, 5, 0)
-        h.setSpacing(0)
-        self.picks = {}
-        for k, word, _t in PARTS:
-            b = self.picks[k] = B.WordButton(word)
-            _tone(b)
-            b.clicked.connect(lambda _=False, k=k: self.set_part(k))
-            h.addWidget(b)
-        self.notice = SF.Group(self, "Aviso")
-        h = QHBoxLayout(self.notice)
-        h.setContentsMargins(16, 0, 6, 0)
-        h.setSpacing(10)
-        self.l_notice = QLabel()
-        self.b_notice = B.FrameButton("")
-        self.b_notice.clicked.connect(lambda _=False: self._notice_do())
-        h.addWidget(self.l_notice, 1)
-        h.addWidget(self.b_notice)
-        self.notice.setFixedHeight(46)
-        self._notice_do = lambda: None
-        self.start = QWidget(self)
-        v = QVBoxLayout(self.start)
-        v.setSpacing(10)
-        a, b = QLabel("Empieza tu vídeo"), QLabel("Trae fotos y vídeos, o suéltalos aquí. No se copian ni se cambian.")
-        a.setStyleSheet(f"{T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600;")
-        b.setObjectName("vSoft")
-        self.b_start = B.WordButton("Añadir fotos y vídeos")
-        _tone(self.b_start)
-        self.b_start.set_on(True)
-        self.b_start.clicked.connect(lambda _=False: self.press("add"))
-        v.addStretch(1)
-        for w in (a, b, self.b_start):
-            v.addWidget(w, 0, Qt.AlignHCenter)
+        super()._groups()
+
+    def _begin(self, v) -> None:
+        self.b_start = self._begin_text(v, "Empieza tu vídeo", "Trae fotos y vídeos, o suéltalos aquí. No se copian ni se cambian.", "Añadir fotos y vídeos",
+                                        lambda: self.press("add"))
         h = QHBoxLayout()
         h.addStretch(1)
         self.b_session = self._frame_button(self.session_menu, "Desde una sesión de Events", "", "Eliges fotos y vídeos de una sesión y sale montado", arrow=True)
         self.b_library = self._frame_button(self.make_from_library, "Desde Library", "", "Eliges fotos y vídeos de Library y sale montado")
         h.addWidget(self.b_session)
         h.addWidget(self.b_library)
+        self.starters = [self.b_session, self.b_library]
         h.addStretch(1)
         v.addLayout(h)
-        v.addStretch(1)
-        for g in (self.left, self.right, self.low, self.line, self.bar, self.pick):
-            g.show()
 
     def _pages(self) -> None:
-        self.panel = SF.Group(self, "Ajustes")
-        self.panel.cut = 18
-        self.panel.setObjectName("mcPanel")
-        v = QVBoxLayout(self.panel)
-        v.setContentsMargins(15, 11, 9, 16)
-        h = QHBoxLayout()
-        self.p_title = QLabel()
-        self.p_title.setObjectName("mcPTitle")
-        shut = QPushButton("×")
-        shut.setObjectName("mcSmall")
-        shut.setAccessibleName("Cerrar el panel")
-        shut.clicked.connect(lambda: self.show_page(""))
-        h.addWidget(self.p_title, 1)
-        h.addWidget(shut)
-        v.addLayout(h)
-        self.stack = QStackedWidget()
-        v.addWidget(self.stack, 1)
-        self.rows: dict[str, Row] = {}
-        self.page: dict[str, QWidget] = {}
-
-        def page(key):
-            w = self.page[key] = _Page(self.stack)
-            lay = QVBoxLayout(w)
-            lay.setContentsMargins(0, 4, 0, 0)
-            lay.setSpacing(6)
-            self.stack.addWidget(w)
-            return lay
+        self._panel()
+        page, sec = self._page, self._section
 
         def row(lay, key, name, lo, hi, start, label, fn, **kw):
             r = self.rows[key] = Row(name, lo, hi, start, **kw)
             r.live.connect(lambda x: self._try(lambda: self.ed.preview(fn, self.tl.sel, x)))
             r.done.connect(lambda: self.ed.settle(label))
             lay.addWidget(r)
-
-        def sec(lay, text):
-            q = QLabel(text)
-            q.setObjectName("vSec")
-            lay.addWidget(q)
 
         def pct(v):
             return f"{v} %"
@@ -510,13 +266,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                               "Ctrl+Shift+Z": self.redo, "Ctrl+E": self.export, "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4),
                               "Ctrl+-": lambda: self.tl.zoom(1 / 1.4), "Ctrl+0": self.tl.fit, "Esc": self._esc})
 
-    @staticmethod
-    def _put_keys(w, keys: dict) -> None:
-        for k, fn in keys.items():
-            s = QShortcut(QKeySequence(k), w)
-            s.setContext(Qt.WidgetWithChildrenShortcut)
-            s.activated.connect(fn)
-
     def _play_keys(self, w) -> None:
         self._put_keys(w, {"Space": self._space, "Left": lambda: self.step(-1), "Right": lambda: self.step(1), "Home": lambda: self.player.seek(0),
                            "End": lambda: self.player.seek(M.duration(self.doc)), "F": self.full_screen})
@@ -534,62 +283,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.player.toggle()
 
     # ------------------------------------------------------------- colocar
-    def canvas(self) -> QRect:
-        """Lo que queda para el vídeo: nunca debajo de un grupo."""
-        if self.mc is not None:
-            return self.mc.free
-        right = self.width() - GAP - (self.panel.width() + 14 if self.panel.isVisibleTo(self) else 0)
-        return QRect(GAP, TOP, right - GAP, self.line.y() - TOP - 14)
-
-    def lay_picture(self, r: QRect) -> None:
-        """El vídeo (o el inicio), en su hueco."""
-        self.start.setGeometry(r)
-        moved = self.stage.geometry() != r
-        self.stage.setGeometry(r)
-        self.stage.setVisible(M.frames(self.doc) > 0)
-        if moved:
-            self._ask()
-
-    def resizeEvent(self, _e=None):
-        if self.mc is not None:
-            self.mc.place()
-            self.update()
-            return
-        w, h = self.width(), self.height()
-        for g in (self.left, self.right, self.low, self.bar, self.notice, self.pick):
-            g.layout().activate()
-        pw = self.pick.layout().sizeHint().width()
-        self.pick.setGeometry((w - pw) // 2, GAP, pw, 46)
-        self.left.setGeometry(GAP, GAP, self.left.layout().sizeHint().width(), 46)
-        rw = self.right.layout().sizeHint().width()
-        self.right.setGeometry(w - GAP - rw, GAP, rw, 46)
-        low = self.low.layout().sizeHint().width()
-        self.low.setGeometry(GAP, h - GAP - 46, low, 46)
-        bw = self.bar.layout().sizeHint().width()
-        a, b = GAP + low + 12, w - GAP
-        up = 0 if b - a >= bw else 52                  # estrecha: las tareas, encima de deshacer
-        x = max(a, min((w - bw) // 2, b - bw)) if not up else max(4, (w - bw) // 2)
-        self.bar.setGeometry(x, h - GAP - 68 - up, bw, 68)
-        th = min(self.tl.wanted_height(), max(96, h * 2 // 5 if self.tl.big else h // 3)) + 46
-        tall = self.tl.big and bool(self.open_page)    # Sonido: el panel, a todo lo alto, y la línea de tiempo a su lado
-        self.line.setGeometry(GAP, self.bar.y() - 14 - th, w - 2 * GAP - (314 if tall else 0), th)
-        self.panel.setGeometry(w - GAP - 300, TOP, 300, max(120, (self.line.geometry().bottom() + 1 if tall else self.line.y() - 14) - TOP))
-        self._place_notice()
-        self.start.setGeometry(self.canvas())
-        self.stage.setGeometry(self.canvas())
-        self.stage.setVisible(M.frames(self.doc) > 0)
-        self._ask()
-        self.update()
-
-    def picture(self) -> QRect:
-        """Dónde se ve el vídeo, en px de la ventana."""
-        r = self.stage.picture().toRect()
-        return r.translated(self.stage.pos())
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(T.BG))
-        p.end()
 
     # ------------------------------------------------------------- imagen, hora y sonido
     def _ask(self, light: bool = True) -> None:
@@ -629,26 +322,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if not on:
             self._ask()
         self.stage.update()
-
-    def step(self, n: int) -> None:
-        self.player.stop()
-        self.player.seek(self.player.t + n * M.frame_dur(self.doc))
-
-    def full_screen(self, on: bool | None = None) -> None:
-        on = self.full is None if on is None else on
-        if on and self.full is None and M.frames(self.doc):
-            self.full = Full(self, self._play_keys)
-            self.full.setGeometry(self.screen().geometry())
-            self.full.showFullScreen()
-            self.full.activateWindow()
-            self.full.setFocus()
-        elif not on and self.full is not None:
-            self.full.close()
-
-    def _full_gone(self, w) -> None:
-        self.full = None
-        w.deleteLater()
-        self._ask()
 
     def _heard(self) -> None:
         self.player.refresh_sound()
@@ -880,41 +553,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             word, do = "Buscar…", self.relink
         elif self._said:
             text, word, do = self._said
-        if (text, word) == self._told and self.notice.isVisibleTo(self) == bool(text):
-            self._notice_do = do or (lambda: None)
-            return
-        self._told = (text, word)
-        self.l_notice.setText(text)
-        self.l_notice.setStyleSheet(f"color: {T.DANGER_TEXT}; font-weight: 600;" if mic else "")
-        self.b_notice.set_text(word)
-        self._notice_do = do or (lambda: None)
-        self.notice.setVisible(bool(text))
-        if text:
-            self.notice.layout().activate()
-            self._place_notice()
-            self.notice.raise_()
-
-    def _place_notice(self) -> None:
-        """Arriba, entre los dos grupos, para no tapar el vídeo; si no cabe, debajo."""
-        if self.mc is not None:
-            return self.mc.place_notice()
-        w, a, b = self.notice.layout().sizeHint().width(), self.pick.geometry().right() + 13, self.right.x() - 12
-        if b - a >= w:
-            self.notice.setGeometry(b - w, GAP, w, 46)
-        else:
-            w = min(w, self.width() - 2 * GAP)
-            self.notice.setGeometry((self.width() - w) // 2, TOP, w, 46)
-
-    _said, _told = None, None
-
-    def say(self, text: str, word: str = "Cerrar", do=None) -> None:
-        def go():
-            self._said = None
-            self._notices()
-            if do:
-                do()
-        self._said = (text, word, go)
-        self._notices()
+        self._show_notice(text, word, do, alert=bool(mic))
 
     # ------------------------------------------------------------- mandos
     def picked(self) -> tuple[str, dict | None]:
@@ -924,29 +563,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         except M.VideoError:
             return "", None
 
-    def _try(self, fn):
-        try:
-            return fn()
-        except M.VideoError as e:
-            self.ed.drop()
-            self.say(str(e))
-            return None
-
-    def act(self, label: str, fn, *a, **k):
-        out = self._try(lambda: self.ed.do(label, fn, *a, **k))
-        self._sync()
-        return out
-
     # el historial de abajo (`video_actions.RecipeHistory`)
     im_of, want_thumb, job_from = None, False, ""
-    hist = property(lambda self: self.ed.history)
-
-    def undo(self) -> None:
-        if not self.tl.cancel_drag() and not self.stage.cancel_drag():
-            self.ed.undo()
-
-    def redo(self) -> None:
-        self.ed.redo()
 
     def _esc(self) -> None:
         if self.sound.voice.state != VO.CLOSED:
@@ -1176,6 +794,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         b = self.bt["format"]
         m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
 
+    def menu_of(self, key: str):
+        return self.fill_format if key == "format" else None
+
     def fill_format(self, m: QMenu) -> None:
         for f, name in FMT.items():
             a = m.addAction(f"{name} · {f}", lambda f=f: self.act("Formato", O.set_format, f))
@@ -1194,24 +815,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self._try(go)
 
     # ------------------------------------------------------------- guardar y abrir
-    def _autosave(self) -> None:
-        if self.ed.history.dirty():
-            try:
-                STORE.autosave(self.cfg, self.doc)
-            except OSError:
-                self.say("⚠  No se puede guardar el vídeo: comprueba el espacio del disco.")
-
-    def save(self) -> bool:
-        if not self.ed.history.dirty():
-            return True
-        try:
-            STORE.save(self.cfg, self.doc)
-        except OSError:
-            self.say("⚠  No se puede guardar el vídeo: comprueba el espacio del disco.")
-            return False
-        self.save_soon.stop()
-        self.ed.history.mark_saved()
-        return True
 
     def put_back(self, doc: dict) -> None:
         """El mismo vídeo en otro momento de su historial: Ctrl+Z empieza de nuevo desde ahí."""
@@ -1235,16 +838,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._changed(first=True)
         self.tl.fit()
         self.renamed.emit()
-
-    def new_doc(self) -> None:
-        if self.save():
-            self.open_doc(M.new_project())
-
-    @property
-    def path(self) -> str:
-        """El archivo del vídeo abierto; "" si aún no se ha guardado."""
-        p = STORE.path_of(self.cfg, self.doc["id"])
-        return p if os.path.isfile(p) else ""
 
     @property
     def fresh(self) -> bool:
@@ -1270,19 +863,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.say(f"No se ha podido abrir «{os.path.basename(path)}»: el archivo no se puede leer.")
             return False
 
-    def open_project(self, pid: str) -> bool:
-        ok = self.save()
-        if ok:
-            doc = STORE.recover(self.cfg, pid, STORE.load(self.cfg, pid), lambda: QMessageBox.question(
-                self, "Vídeo", "PhootFlow se cerró sin guardar los últimos cambios de este vídeo. ¿Los recuperas?") == QMessageBox.Yes)
-            self.open_doc(doc)
-        return ok
-
-    def _name_menu(self) -> None:
-        m = QMenu(self)
-        self.fill_name(m)
-        m.exec(self.b_name.mapToGlobal(self.b_name.rect().bottomLeft()))
-
     def fill_name(self, m: QMenu) -> None:
         """Lo del vídeo entero: su nombre, otro nuevo o los de antes."""
         m.addAction("Cambiar el nombre…", self.rename)
@@ -1294,13 +874,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             m.addSeparator()
             for r in old:
                 m.addAction(r["name"].replace("&", "&&"), lambda r=r: self.open_project(r["id"]))
-
-    def rename(self) -> None:
-        name, ok = QInputDialog.getText(self, "Nombre del vídeo", "Nombre:", text=self.doc["name"])
-        if ok and name.strip():
-            self.act("Cambiar el nombre", lambda d: d.update(name=name.strip()))
-            self.renamed.emit()
-            self.resizeEvent()
 
     # ------------------------------------------------------------- exportar
     def export(self) -> None:
@@ -1367,10 +940,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.bring([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
         e.acceptProposedAction()
 
-    def mousePressEvent(self, e):
-        self.setFocus()
-        super().mousePressEvent(e)
-
     def save_now(self) -> bool:
         """Al dejar el módulo o soltarlo: suelta el micrófono, para de verse y se guarda."""
         self.sound.voice.close()
@@ -1382,17 +951,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         if self.job is not None and QMessageBox.question(self, "Vídeo", "Se está guardando un vídeo. ¿Lo cancelas y cierras?") != QMessageBox.Yes:
             return False
         return self.save_now()
-
-    def closeEvent(self, e):
-        if self.gone:
-            e.accept()
-        elif self.may_close():
-            self.shutdown()
-            e.accept()
-        else:
-            e.ignore()
-
-    gone = False
 
     def shutdown(self) -> None:
         if self.gone:
