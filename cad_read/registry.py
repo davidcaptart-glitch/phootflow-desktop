@@ -1,8 +1,9 @@
-"""Qué sabe hacer PhootFlow con los archivos de cada programa de CAD (D-519): **leer** y **escribir**, por separado.
+"""Qué sabe hacer PhootFlow con los archivos de cada programa de CAD (D-519) y con los formatos neutros (D-521): **leer** y
+**escribir**, por separado.
 
 Es la única lista. Todo lo que lee o escribe pasa por `require(programa, qué)`, que lanza `CadError` si no se puede. `turn` enciende
-y apaga; lo que no existe (`MISSING`) no se puede encender, tampoco cambiando a mano el archivo de ajustes. Hoy ninguno escribe: no
-hay escritor, y uno nuevo necesita pruebas, revisión legal y el sí de David antes de cambiar su línea aquí.
+y apaga; lo que no existe (`MISSING`) no se puede encender, tampoco cambiando a mano el archivo de ajustes. Hoy no se escribe el
+formato de ningún programa: no hay escritor, y uno nuevo necesita pruebas, revisión legal y el sí de David antes de cambiar su línea aquí.
 """
 from __future__ import annotations
 
@@ -48,6 +49,17 @@ PROGRAMS = {p.id: p for p in (
     Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",)),
 )}
 
+NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de un programa
+    Program("step", "STEP", (".step", ".stp"), (), read=Ability(True), write=Ability(True)),
+    Program("iges", "IGES", (".igs", ".iges"), (), read=Ability(True), write=Ability(True)),
+    Program("stl", "STL", (".stl",), (), write=Ability(True, limits=(
+        "Son triángulos: las curvas quedan aproximadas, con la precisión que se elija, y el archivo no dice que está en milímetros.",))),
+    Program("parasolid", "Parasolid", (".x_t", ".x_b"), (), read=Ability(True, limits=(
+        "Solo piezas sueltas: los conjuntos no se abren.",
+        "Los de versiones muy antiguas y los escritos para una sola clase de ordenador no se abren."))),
+)}
+KNOWN = PROGRAMS | NEUTRAL
+
 _off: set[tuple[str, str]] = set()
 _file = ""
 
@@ -58,15 +70,15 @@ def extension(path: str) -> str:
 
 
 def of(path: str) -> list[Program]:
-    """Los programas que usan esa extensión: `.prt` es de NX y de Creo."""
+    """De quién es esa extensión: `.prt` es de NX y de Creo."""
     ext = extension(path)
-    return [p for p in PROGRAMS.values() if ext in p.parts + p.assemblies]
+    return [p for p in KNOWN.values() if ext in p.parts + p.assemblies]
 
 
 def _ability(program: str, what: str) -> Ability:
-    if program not in PROGRAMS or what not in (READ, WRITE):
+    if program not in KNOWN or what not in (READ, WRITE):
         raise CadError("unknown_program", f"{program} · {what}")
-    return getattr(PROGRAMS[program], what)
+    return getattr(KNOWN[program], what)
 
 
 def state(program: str, what: str) -> str:
@@ -79,14 +91,14 @@ def require(program: str, what: str) -> Program:
     """La puerta: por aquí pasa todo antes de leer o escribir un archivo de otro programa."""
     now = state(program, what)
     if now != ON:
-        name = PROGRAMS[program].name
+        name = KNOWN[program].name
         raise CadError({(READ, OFF): "read_off", (READ, MISSING): "no_reader", (WRITE, OFF): "write_off", (WRITE, MISSING): "no_writer"}[what, now], name)
-    return PROGRAMS[program]
+    return KNOWN[program]
 
 
 def turn(program: str, what: str, on: bool) -> None:
     if not _ability(program, what).exists:
-        raise CadError("no_reader" if what == READ else "no_writer", PROGRAMS[program].name)
+        raise CadError("no_reader" if what == READ else "no_writer", KNOWN[program].name)
     (_off.discard if on else _off.add)((program, what))
     if _file:
         tmp = _file + ".part"
@@ -103,13 +115,13 @@ def load(cfg_dir: str) -> None:
     try:
         with open(_file, encoding="utf-8") as f:
             rows = json.load(f)["off"]
-        _off.update((p, w) for p, w in rows if p in PROGRAMS and w in (READ, WRITE))
+        _off.update((p, w) for p, w in rows if p in KNOWN and w in (READ, WRITE))
     except (OSError, ValueError, KeyError, TypeError):
         _off.clear()
 
 
-def table() -> list[dict]:
-    """Para enseñarlo: un programa por fila, con sus dos estados."""
+def table(which: dict = PROGRAMS) -> list[dict]:
+    """Para enseñarlo: un programa (o un formato, con `NEUTRAL`) por fila, con sus dos estados."""
     return [{"id": p.id, "name": p.name, "parts": p.parts, "assemblies": p.assemblies,
              **{w: {"state": state(p.id, w), "tested": getattr(p, w).tested, "limits": getattr(p, w).limits} for w in (READ, WRITE)}}
-            for p in PROGRAMS.values()]
+            for p in which.values()]

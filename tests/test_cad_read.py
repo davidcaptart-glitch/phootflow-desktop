@@ -88,6 +88,36 @@ class TestXt(Base):
         self.assertEqual(xt.what(M.box().data("(deltas) ")), "deltas")
 
 
+class TestLooseText(Base):
+    def same(self, a, b):
+        self.assertEqual({i: (n.kind, dict(n)) for i, n in a.nodes.items()}, {i: (n.kind, dict(n)) for i, n in b.nodes.items()})
+
+    def test_text_says_the_same_as_binary(self):
+        for x in (M.box(), M.cylinder()):
+            for width in (80, 33):
+                self.same(xt.read(M.text(x, width=width)), xt.read(x.data(what="")))
+        self.same(xt.read(M.text(M.box(), schema=b"SCH_1300000_13006", header=False)), xt.read(M.box().data(what="")))
+
+    def test_values_that_are_not_there(self):
+        r = xt.TextReader(b"? 1.5 ?? 2 ?TF-3 a\\nb")
+        self.assertEqual((r._real(), r._real(), r._vector(3), r._take(""), r._take("")), (xt.NULL, 1.5, (xt.NULL,) * 3, -32764, 2))
+        self.assertEqual((r._vector(3), r._flag(), r._flag(), r._take("")), ((xt.NULL,) * 3, True, False, -3))
+        r.escapes = True
+        self.assertEqual(r._text(3), "a\nb")
+
+    def test_damaged_text_never_breaks_the_program(self):
+        good = M.text(M.box())
+        for k in range(0, len(good) - 6, 97):
+            for bad in (good[:k], good[:k] + b"#" + good[k + 1:], good[:k] + good[k + 7:]):
+                try:
+                    brep.solids(xt.read(bad))
+                except CadError:
+                    pass
+        for bad in (b"", b"**ABC", b"B\0\0", b"T9999999 x", b"PS"):
+            with self.assertRaises(CadError):
+                xt.read(bad)
+
+
 class TestGeometry(Base):
     def test_a_spline_goes_through_its_points(self):
         t = np.linspace(0, 3, 40)

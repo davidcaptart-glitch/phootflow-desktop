@@ -23,10 +23,7 @@ SECONDS, MB = 120.0, 4000
 def read_configs(path: str) -> list[list[dict]]:
     """Los sólidos de la pieza, en neutro, por configuración; las configuraciones idénticas, una vez. Pasa por el registro."""
     registry.require("solidworks", registry.READ)
-    if os.path.getsize(path) > sldprt.MAX_FILE:
-        raise CadError("too_big")
-    with open(path, "rb") as f:
-        streams = sldprt.xt_streams(f.read())
+    streams = sldprt.xt_streams(_bytes(path))
     files = [xt.read(z) for z in streams if xt.what(z) != "deltas"]
     if not files:
         raise CadError("no_shape")
@@ -38,6 +35,25 @@ def read_configs(path: str) -> list[list[dict]]:
     if not once:
         raise CadError("no_solid")
     return [[seam.sew(s) for s in q] for q in once.values()]
+
+
+def _bytes(path: str) -> bytes:
+    if os.path.getsize(path) > sldprt.MAX_FILE:
+        raise CadError("too_big")
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def read_parasolid(path: str) -> list[dict]:
+    """Los sólidos de un `.x_t` o un `.x_b`, en neutro."""
+    registry.require("parasolid", registry.READ)
+    f = xt.read(_bytes(path))
+    if any(n.kind in ("ASSEMBLY", "INSTANCE") for n in f.nodes.values()):
+        raise CadError("assembly", os.path.basename(path))
+    got = brep.solids(f)
+    if not got:
+        raise CadError("no_solid")
+    return [seam.sew(s) for s in got]
 
 
 def read_part(path: str) -> list[dict]:

@@ -1,4 +1,4 @@
-"""Leer un flujo Parasolid XT binario neutro: cabecera, esquema incrustado y nodos.
+"""Leer un flujo Parasolid XT, binario neutro o de texto: cabecera, esquema incrustado y nodos.
 
 Formato: «Parasolid XT Format Reference» (UGS). Todo en big-endian. La primera vez que sale un tipo de nodo, el archivo
 dice en qué se diferencia del esquema de partida (`xt_schema.BASE`): así se leen versiones más nuevas que la referencia.
@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import struct
 
-from .errors import CadError
+from .errors import CadError, untrusted
 from .xt_schema import BASE
 
 MAX_NODES = 3_000_000
@@ -69,6 +69,9 @@ class Reader:
         self.p += n
         return s.decode("latin-1")
 
+    def _flag(self) -> int:
+        return self._take(">B")
+
     def _index(self) -> int:
         r = self._take(">h")
         if r < 0:
@@ -80,6 +83,9 @@ class Reader:
         if self.b[:4] != b"PS\0\0":
             raise CadError("unknown", "no es XT binario neutro")
         self.p = 4
+        return self._head()
+
+    def _head(self) -> tuple[str, str, str]:
         made = self._text(self._take(">h"))
         schema = self._text(self._take(">i"))
         m = re.fullmatch(r"SCH_(\d+)_(\d+)(?:_(\d+))?", schema)
@@ -100,7 +106,7 @@ class Reader:
         name = self._text(self._take(">B"))
         cls, n = self._take(">h"), self._index()
         kind = "p" if cls else self._text(self._take(">B"))
-        sent = self._take(">B") if n == 1 else 1
+        sent = self._flag() if n == 1 else 1
         if kind != "p" and kind not in _WIDTH or not 0 <= n <= 4096:
             raise CadError("damaged", "un campo del esquema")
         return name, kind, (-1 if n == 1 else n), bool(sent)
@@ -188,10 +194,111 @@ class Reader:
         return File(version, schema, what, nodes)
 
 
+class TextReader(Reader):
+    """El mismo flujo escrito como texto: cada número acaba en un espacio; las letras y los sí o no, sin él. «?» = sin valor."""
+
+    def __init__(self, b: bytes):
+        # los cambios de línea no cuentan, ni los espacios que se añadan al final de cada una
+        super().__init__(b"".join(q.rstrip(b" ") for q in b.replace(b"\r", b"\n").split(b"\n")))
+        self.escapes = False
+
+    def _word(self) -> bytes:
+        if self.b[self.p:self.p + 1] == b"?":              # va suelto: detrás puede venir otra cosa sin espacio
+            self.p += 1 + (self.b[self.p + 1:self.p + 2] == b" ")
+            return b"?"
+        end = self.b.find(b" ", self.p)
+        if end < 0 or end - self.p > 40:
+            if len(self.b) - self.p > 40:
+                raise CadError("damaged", "un número ilegible")
+            end = len(self.b)                              # el último número del archivo puede no llevar espacio
+        s, self.p = self.b[self.p:end], end + 1
+        if not s:
+            raise CadError("damaged", "se acaba antes de tiempo")
+        return s
+
+    def _take(self, fmt: str) -> int:
+        s = self._word()
+        return -32764 if s == b"?" else int(s)
+
+    def _index(self) -> int:
+        return self._take("")
+
+    def _flag(self) -> int:
+        c = self._text(1)
+        if c not in "TF":
+            raise CadError("damaged", "un sí o no ilegible")
+        return c == "T"
+
+    def _text(self, n: int) -> str:
+        if not self.escapes:
+            return super()._text(n)
+        out = []
+        for _ in range(n):
+            c = super()._text(1)
+            if c == "\\":
+                c = {"0": "\0", "n": "\n", "r": "\r"}.get(c := super()._text(1), c)
+            out.append(c)
+        return "".join(out)
+
+    def header(self) -> tuple[str, str, str]:
+        if self.b[:1] != b"T":
+            raise CadError("unknown", "no es XT de texto")
+        self.p, self.escapes = 1, False
+        got = self._head()
+        self.escapes = int((re.match(r"\d+", got[0]) or ["0"])[0]) >= 1201000       # desde la 12.1
+        return got
+
+    def _real(self) -> float:
+        s = self._word()
+        return NULL if s == b"?" else float(s)
+
+    def _values(self, kind: str, n: int):
+        if kind == "c":
+            return "".join(self._text(4096 if n - k > 4096 else n - k) for k in range(0, n, 4096))
+        if n > len(self.b) - self.p:
+            raise CadError("damaged", "lista más larga que el archivo")
+        if kind == "l":
+            return [self._flag() for _ in range(n)]
+        if kind == "f":
+            return [self._real() for _ in range(n)]
+        k = _REALS.get(kind, 0)
+        if k == 2:
+            return [(self._real(), self._real()) for _ in range(n)]
+        if k:
+            return [self._vector(k) for _ in range(n)]
+        return [self._take("") for _ in range(n)]
+
+    def _vector(self, k: int) -> tuple:
+        if self.b[self.p:self.p + 1] == b"?":              # si falta uno, faltan todos y se escribe una sola vez
+            self._word()
+            return (NULL,) * k
+        return tuple(self._real() for _ in range(k))
+
+
+END = b"**END_OF_HEADER"
+
+
+def _reader(b: bytes) -> Reader:
+    """El lector que toca, saltando la cabecera legible de los archivos sueltos."""
+    if b[:2] == b"**":
+        at = b.find(END, 0, 1 << 20)
+        line = b.find(b"\n", at) if at >= 0 else -1
+        if line < 0:
+            raise CadError("damaged", "la cabecera no acaba")
+        b = b[line + 1:]
+    if b[:4] == b"PS\0\0":
+        return Reader(b)
+    if b[:1] == b"T":
+        return TextReader(b)
+    raise CadError("unknown", "XT escrito para una sola clase de ordenador" if b[:1] == b"B" else "no es XT")
+
+
+@untrusted
 def read(b: bytes) -> File:
-    return Reader(b).read()
+    return _reader(b).read()
 
 
+@untrusted
 def what(b: bytes) -> str:
     """Qué trae un flujo («part», «partition» o «deltas»), sin leerlo entero."""
-    return Reader(b).header()[2]
+    return _reader(b).header()[2]

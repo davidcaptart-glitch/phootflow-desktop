@@ -85,7 +85,19 @@ class TestRegistry(Base):
     def test_extensions(self):
         self.assertEqual([p.id for p in R.of("Pieza.PRT.12")], ["nx", "creo"])
         self.assertEqual([p.id for p in R.of("a.SLDPRT")], ["solidworks"])
-        self.assertEqual(R.of("a.step"), [])
+        self.assertEqual([[p.id for p in R.of("a" + e)] for e in (".step", ".IGS", ".stl", ".x_t", ".X_B")], [["step"], ["iges"], ["stl"], ["parasolid"], ["parasolid"]])
+
+    def test_neutral_formats_have_their_own_two_switches(self):
+        got = {r["id"]: (r["read"]["state"], r["write"]["state"]) for r in R.table(R.NEUTRAL)}
+        self.assertEqual(got, {"step": (R.ON, R.ON), "iges": (R.ON, R.ON), "stl": (R.MISSING, R.ON), "parasolid": (R.ON, R.MISSING)})
+        R.turn("stl", R.WRITE, False)
+        R.turn("parasolid", R.READ, False)
+        self.fails("write_off", C.convert, self.file("a.sldprt", M.box().data()), self.to("a.stl"), "stl")
+        self.fails("read_off", solid.read_parasolid, self.to("a.x_t"))
+        self.fails("no_writer", R.turn, "parasolid", R.WRITE, True)
+        self.fails("no_writer", C.convert, self.to("a.sldprt"), self.to("b.x_t"), "parasolid")
+        self.fails("no_writer", C.convert, self.to("a.sldprt"), self.to("b.x_b"), "step")
+        self.fails("no_reader", C.convert, self.to("a.stl"), self.to("b.step"))
 
 
 class TestNobodyWritesNative(Base):
@@ -159,6 +171,33 @@ class TestConvert(Base):
             self.assertRegex(f.read(), r"SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.")
         with open(src, "rb") as f:
             self.assertEqual(f.read(), before)
+
+    def test_loose_parasolid_text_and_binary(self):
+        for name, data in (("a.x_t", M.text(M.cylinder())), ("b.X_B", M.cylinder().data(what=""))):
+            with open(self.to(name), "wb") as f:
+                f.write(data)
+            r = C.convert(self.to(name), self.to(name[0] + ".step"))
+            self.assertAlmostEqual(r["volume"], 500 * math.pi, delta=1e-3)
+
+    def test_stl_is_triangles_with_a_chosen_precision(self):
+        src, got = self.file("c.sldprt", M.cylinder().data()), {}
+        for q in C.QUALITY:
+            r = got[q] = C.convert(src, self.to(q + ".stl"), "stl", quality=q)
+            self.assertTrue(any("triángulos" in s for s in r["lost"]) and any("milímetros" in s for s in r["lost"]))
+            self.assertEqual(os.path.getsize(self.to(q + ".stl")), 84 + 50 * r["tris"])
+        self.assertLess(got["draft"]["tris"], got["normal"]["tris"])
+        self.assertLess(got["normal"]["tris"], got["fine"]["tris"])
+        self.assertGreater(got["draft"]["difference"]["volume"], got["fine"]["difference"]["volume"])
+        self.fails("bad_quality", C.convert, src, self.to("x.stl"), "stl", quality="otra")
+
+    def test_from_step_to_the_others(self):
+        C.convert(self.file("c.sldprt", M.cylinder().data()), self.to("c.step"))
+        for name, fmt in (("d.igs", "iges"), ("d.stl", "stl")):
+            self.assertAlmostEqual(C.convert(self.to("c.step"), self.to(name), fmt)["volume"], 500 * math.pi, delta=1e-2)
+        C.convert(self.to("d.igs"), self.to("e.step"))
+        with open(self.to("mal.step"), "w") as f:
+            f.write("esto no es un STEP")
+        self.fails("engine", C.convert, self.to("mal.step"), self.to("f.step"))
 
     def test_how_far_apart_two_shapes_are(self):
         p = self.file("a.sldprt", M.box().data())

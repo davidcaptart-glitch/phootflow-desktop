@@ -28,7 +28,12 @@ def main() -> int:
         if data.get("apart"):
             out["apart"] = apart(*data["apart"])
         elif data.get("path"):
-            out["solids"] = other(data["path"])
+            shapes = _shapes(data["path"])
+            out["solids"] = [measure(q) for q in shapes]
+            for i, (q, info) in enumerate(zip(shapes, out["solids"])):
+                info["ok"] = info["valid"] and info["open"] == 0 and info["volume"] > 0
+                if data.get("save") and info["ok"]:
+                    BRepTools.Write_s(q, os.path.join(folder, f"{i}.brep"))
         else:
             out["solids"] = []
             for i, s in enumerate(data["solids"]):
@@ -384,12 +389,8 @@ def _onto(p, shape) -> float:
     return best
 
 
-def other(path: str) -> list:
-    """Los sólidos de un STEP o un IGES, medidos igual: para comparar."""
-    return [measure(q) for q in _shapes(path)]
-
-
 def _shapes(path: str) -> list:
+    """Los sólidos de un STEP o un IGES."""
     if path.lower().endswith((".stp", ".step")):
         from OCP.STEPControl import STEPControl_Reader as R
     else:

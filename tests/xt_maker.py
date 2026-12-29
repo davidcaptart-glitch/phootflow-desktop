@@ -57,6 +57,44 @@ class Xt:
         return b"".join(out) + struct.pack(">hh", 1, 1)
 
 
+def text(x: "Xt", schema=b"SCH_2800209_28002_13006", width=80, header=True) -> bytes:
+    """La misma pieza escrita como texto (`.x_t`), partida en líneas de 80."""
+    made = b": TRANSMIT FILE created by modeller version 2800209"
+    out = [b"T%d " % len(made), made, b"%d " % len(schema), schema, b"200 " if schema.count(b"_") == 3 else b"", b"0 "]
+
+    def num(v):
+        return b"? " if v == NULL else b"%d " % v if isinstance(v, int) else repr(float(v)).encode() + b" "
+    seen = set()
+    for i, (name, got) in enumerate(x.nodes, 1):
+        t = CODE[name]
+        fields = BASE[t][1]
+        out.append(b"%d " % t + (b"" if t in seen or schema.count(b"_") < 3 else b"255 "))
+        seen.add(t)
+        if fields[-1][2] < 0:
+            out.append(b"%d " % len(got[fields[-1][0]]))
+        out.append(b"%d " % i)
+        for f, kind, n in fields:
+            zero = {"c": "+", "f": NULL}.get(kind, [0.0] * 3 if kind in "vh" else 0)
+            v = got.get(f, [zero] * max(n, 0) if n else zero)
+            for one in v if n else [v]:
+                if kind == "c":
+                    out.append(one.encode())
+                elif kind == "l":
+                    out.append(b"T" if one else b"F")
+                elif isinstance(one, (list, tuple)):
+                    out.append(b"".join(num(float(q)) for q in one))
+                else:
+                    out.append(num(one))
+    b, lines = b"".join(out) + b"1 0 ", []
+    while b:                                    # un espacio nunca se queda al final de la línea: pasa a la siguiente
+        cut = b[:width]
+        k = len(cut.rstrip(b" ")) if len(b) > width else len(cut)
+        lines.append(b[:k])
+        b = b[k:]
+    head = b"**ABC**\n**PART1;FORMAT=text;GUISE=transmit;\n**PART2;SCH=X;USFLD_SIZE=0;\n**PART3;\n**END_OF_HEADER****\n" if header else b""
+    return head + b"\r\n".join(lines) + b"\r\n"
+
+
 def solid(points, curves, edges, faces):
     """`edges` = [(curva, principio, fin)], con (None, None) si da la vuelta; `faces` = [(superficie, sentido, [[(arista, ahead)…]…])]."""
     x = Xt()

@@ -1,6 +1,7 @@
-"""Conversor CAD (D-519; sin Qt): entra el archivo de otro programa y sale STEP o IGES, en milímetros.
+"""Conversor CAD (D-519, D-521; sin Qt): entra el archivo de otro programa, Parasolid, STEP o IGES y sale STEP, IGES o STL, en milímetros.
 
     convert("soporte.sldprt", "soporte.step", "step") → informe {source, path, format, unit, solids, volume, area, box, lost, …}
+    convert(…, "stl", quality="fine")      STL son triángulos: la precisión se elige entre `QUALITY`
     convert_many([…], carpeta, "iges") → {done: [informe…], failed: [{source, code, why}…]}
 
 Escribe con lo que ya tiene FORMS (`forms.out`), en su proceso. Lo escrito se vuelve a leer y se compara sólido a sólido con lo
@@ -22,28 +23,34 @@ from . import registry as R
 from . import solid
 from .errors import CadError
 
-FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges")}
+FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges"), "stl": (".stl",)}
+QUALITY = {"draft": (0.1, 20.0), "normal": (0.02, 8.0), "fine": (0.005, 4.0)}      # lo que un triángulo se separa de la curva: mm y grados
 LOST = ("operaciones con las que se hizo", "cotas, tolerancias y notas", "colores y materiales", "nombres y propiedades")
 REL, SIZE = 1e-5, 0.01                           # diferencia admitida: volumen y área (proporción) y medidas (mm)
 
 
-def convert(source: str, target: str, format: str = "step", config: int | None = None, engine=None, progress=None, cancel=None) -> dict:
+def convert(source: str, target: str, format: str = "step", config: int | None = None, engine=None, progress=None, cancel=None,
+            quality: str = "normal") -> dict:
     """`config` (desde 1) elige la configuración si el archivo trae varias formas distintas; sin decirla, se pregunta con un error."""
     _target(target, format)
+    if quality not in QUALITY:
+        raise CadError("bad_quality", str(quality))
     _free(target)
     groups = _read(source)
     if config is None and len(groups) > 1:
         raise CadError("configs", str(len(groups)))
     if config is not None and not 1 <= config <= len(groups):
         raise CadError("no_config", f"{config} de {len(groups)}")
-    return _make(source, groups[(config or 1) - 1], target, format, engine, progress, cancel) | {"config": config or 1, "configs": len(groups)}
+    return _make(source, groups[(config or 1) - 1], target, format, engine, progress, cancel, quality) | {"config": config or 1, "configs": len(groups)}
 
 
-def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None) -> dict:
+def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None, quality: str = "normal") -> dict:
     """Uno detrás de otro; que uno falle no para a los demás. Un archivo con varias configuraciones da uno por cada una."""
     done, failed = [], []
     if format not in FORMATS:
         _target("x" + str(format), format)
+    if quality not in QUALITY:
+        raise CadError("bad_quality", str(quality))
     if not os.path.isdir(folder):
         raise CadError("no_folder", folder)
     engine = FE.Engine()
@@ -63,7 +70,7 @@ def convert_many(sources: list[str], folder: str, format: str = "step", progress
             for k, got in enumerate(groups, 1):
                 name = stem if len(groups) == 1 else f"{stem} (configuración {k} de {len(groups)})"
                 try:
-                    done.append(_make(source, got, _unused(folder, name, FORMATS[format][0]), format, engine, None, cancel) | {"config": k, "configs": len(groups)})
+                    done.append(_make(source, got, _unused(folder, name, FORMATS[format][0]), format, engine, None, cancel, quality) | {"config": k, "configs": len(groups)})
                 except CadError as e:
                     failed.append({"source": source, "config": k, "code": e.code, "why": str(e)})
     finally:
@@ -72,11 +79,11 @@ def convert_many(sources: list[str], folder: str, format: str = "step", progress
 
 
 def _target(path: str, format: str) -> None:
-    """Lo que se puede escribir. Un formato de otro programa va a la puerta del registro, que hoy los rechaza todos."""
-    named = [R.PROGRAMS[format]] if format in R.PROGRAMS else R.of("x." + str(format).lstrip("."))
+    """Lo que se puede escribir. Todo va a la puerta del registro, que hoy rechaza los formatos de otros programas."""
+    named = [R.KNOWN[format]] if format in R.KNOWN else R.of("x." + str(format).lstrip("."))
     for p in named + R.of(path):
         R.require(p.id, R.WRITE)
-    if format not in FORMATS or named or R.of(path):
+    if format not in FORMATS:
         raise CadError("bad_format", str(format))
     if R.extension(path) not in FORMATS[format]:
         raise CadError("bad_format", f"{os.path.basename(path)} · {format.upper()}")
@@ -98,7 +105,7 @@ def _unused(folder: str, name: str, ext: str) -> str:
 
 
 def _read(source: str) -> list[list[dict]]:
-    """Las piezas neutras del archivo, por configuración."""
+    """Lo que trae el archivo, por configuración: piezas neutras, o la ruta si es STEP o IGES y lo abre el propio motor."""
     programs = R.of(source)
     if not programs:
         raise CadError("bad_source", os.path.basename(source))
@@ -111,19 +118,24 @@ def _read(source: str) -> list[list[dict]]:
     if R.extension(source) in p.assemblies:
         raise CadError("assembly", os.path.basename(source))
     try:
+        if p.id == "parasolid":
+            return [solid.read_parasolid(source)]
+        if p.id in R.NEUTRAL:
+            open(source, "rb").close()
+            return [source]
         return solid.read_configs(source)
     except OSError as e:
         raise CadError("no_file", e.strerror or "") from None
 
 
-def _make(source: str, neutral: list[dict], target: str, format: str, engine, progress, cancel) -> dict:
+def _make(source: str, neutral: list[dict] | str, target: str, format: str, engine, progress, cancel, quality: str) -> dict:
     work = temporales.carpeta("pf_cad_")
     own = engine or FE.Engine()
     try:
-        r = solid.build(neutral, work)
+        r = _open(neutral, work) if isinstance(neutral, str) else solid.build(neutral, work)
         bad = [i for i, s in enumerate(r["solids"], 1) if not s["ok"]]
         if bad:
-            raise CadError("not_sound", f"{len(bad)} de {len(neutral)}")
+            raise CadError("not_sound", f"{len(bad)} de {len(r['solids'])}")
         name = os.path.splitext(os.path.basename(source))[0]
         doc = D.new_form(name)
         for s in r["solids"]:
@@ -132,13 +144,22 @@ def _make(source: str, neutral: list[dict], target: str, format: str, engine, pr
                 raise CadError("not_sound", "al pasarla al motor")
             IM.bring(D.first(doc), got, 0, work, op="new")
         made = os.path.join(work, "salida" + R.extension(target))
-        out.save(own, out.tree(doc, work), made, progress=progress, cancel=cancel)
-        back = solid.run({"path": made}, work)["solids"]
-        off = compare(r["solids"], back)
+        fine, angle = QUALITY[quality]
+        said = out.save(own, out.tree(doc, work), made, fine, angle, progress=progress, cancel=cancel)
+        lost, extra = list(LOST), {}
+        if format == "stl":                     # `out` ya lo ha vuelto a leer: cerrado, con sus medidas y su volumen
+            back = r["solids"]
+            real = sum(s["volume"] for s in back)
+            off = {"volume": abs(said["back"] / real - 1), "area": None, "size": fine}
+            extra = {"quality": quality, "deviation": fine, "angle": angle, "tris": said["tris"]}
+            lost += ["las curvas exactas: son triángulos", "la unidad: STL no dice que está en milímetros"]
+        else:
+            back = solid.run({"path": made}, work)["solids"]
+            off = compare(r["solids"], back)
         _deliver(made, target, format)
         return {"source": source, "path": os.path.abspath(target), "format": format, "unit": "mm", "solids": len(back),
                 "volume": sum(s["volume"] for s in r["solids"]), "area": sum(s["area"] for s in r["solids"]),
-                "box": _box(r["solids"]), "difference": off, "approx": max(s["approx"] for s in r["solids"]), "lost": list(LOST),
+                "box": _box(r["solids"]), "difference": off, "approx": max(s.get("approx", 0.0) for s in r["solids"]), "lost": lost, **extra,
                 "bytes": os.path.getsize(target)}
     except FE.EngineError as e:
         raise CadError("cancelled" if e.code == "cancelled" else "engine", str(e)) from e
@@ -148,6 +169,18 @@ def _make(source: str, neutral: list[dict], target: str, format: str, engine, pr
         if engine is None:
             own.close()
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _open(path: str, work: str) -> dict:
+    """Los sólidos de un STEP o un IGES."""
+    r = solid.run({"path": path, "save": True}, work)
+    if not r["solids"]:
+        raise CadError("no_solid")
+    for i, s in enumerate(r["solids"]):
+        if s["ok"]:                             # `run` reutiliza la carpeta: con otro nombre no se pisa
+            s["path"] = os.path.join(work, f"entrada-{i}.brep")
+            os.replace(os.path.join(work, f"{i}.brep"), s["path"])
+    return r
 
 
 def _box(solids: list[dict]) -> list[float]:
