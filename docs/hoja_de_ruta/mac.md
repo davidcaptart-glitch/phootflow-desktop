@@ -21,8 +21,46 @@ de 671 módulos de pruebas. Ninguno se cae ni se queda colgado.
 No son fallos del Mac: los 20 módulos `forms.occt_*` (van en el motor de FORMS aparte, tampoco se importan sueltos en Windows; falta
 montar ese motor para Mac) y `graphics_templates` (importado solo falla igual en Windows).
 
-**Antes que nada, y ninguna prueba lo señala:** fuera de Windows `storage/secrets.py` guarda **sin cifrar** la sesión de la cuenta, el
-permiso de Drive y las claves (`protect` devuelve lo mismo que recibe). Ninguna versión de Mac sale sin pasarlo al Llavero.
+**Antes que nada, y ninguna prueba lo señalaba:** fuera de Windows `storage/secrets.py` guardaba **sin cifrar** la sesión de la cuenta, el
+permiso de Drive y las claves. Ya no (ver abajo), pero ninguna versión de Mac sale sin probar el Llavero en uno.
+
+## Preparado en el código el 29/12 (sin probar en ningún Mac)
+
+Nada de esto se ha visto funcionar en uno. Las cuentas de arriba son de antes: hay que repetir la pasada, y para eso el código tiene que
+estar en `main`. En Windows todo hace lo mismo que hacía.
+
+**Un solo sitio, `sistema.py`** (sin Qt): abrir un archivo o una carpeta, enseñarlo en el Finder, que el equipo no se duerma, cuánto hace
+que nadie lo toca, memoria, animaciones reducidas, si un proceso sigue vivo, bloquear un archivo, y las carpetas de letras, de perfiles de
+color, de cámara y de lente y del Adobe DNG Converter. `tests/test_sistema.py` falla si un archivo nuevo llama a Windows por su cuenta.
+
+| Qué | En Mac | Cómo se ha comprobado aquí |
+|---|---|---|
+| Sesión, permiso de Drive y claves (`storage/secrets.py`) | AES-256 con una clave guardada en el Llavero. Si el Llavero no la da, no se guarda: nunca en claro | El cifrado, sí. El Llavero, no |
+| Fotos del móvil y escaneos privados (`scan/crypt.py`) | `cryptography`, mismo formato que en Windows | Lo cifrado con uno se abre con el otro, en los dos sentidos |
+| Puente de la IA (`ai_system/pipes_unix.py`) | Zócalo local, solo de esa cuenta, un cliente cada vez | Funciona en Linux; en Mac cambia cómo se pregunta de quién es la conexión |
+| Papelera (`trash.py`) | La del Mac, por Qt | No |
+| Datos y cachés (`storage/home.py`) | `~/Library/Application Support/PhootFlow` y `~/Library/Caches/PhootFlow`. Antes caían en `~/PhootFlow`, la carpeta de tu trabajo | Las rutas, sí |
+| Nubes instaladas (`storage/providers/synced.py`) | Se buscan en `~/Library/CloudStorage` | Con carpetas inventadas |
+| Letras (Edits, marca de agua), instalar una letra | Las carpetas de letras del Mac | Las rutas, sí |
+| Renovar la sesión con dos ventanas abiertas | Bloqueo del archivo (antes, ninguno) | La función, sí |
+
+**Lo nuevo de estos días.** Video ya venía preparado (letras, icono del Dock, permiso del micrófono): falta ver si el Mac guarda el MP4.
+Cinematics, el lector CAD y `manifold3d` no usan nada propio de Windows. El conversor CAD hace los sólidos con el motor de Forms, que en Mac no hay.
+
+**Con aviso, sin equivalente todavía**
+
+- Leer un PDF como imagen (planos de Real Estate): lo dice y pide guardarlo como imagen.
+- Leer solos los textos de un cartel plano: se marcan a mano.
+
+**Falta**
+
+- El motor de Forms para Mac, y que mientras tanto lo diga antes de descargar nada (pedido a la sesión de Forms).
+- Sculpt (memoria libre), Impresión 3D y Render (abrir un archivo): una línea cada uno, pedido a sus sesiones.
+- La huella del equipo de la licencia (`license.py`): en Mac usa la dirección de red, que puede cambiar. No se ha tocado: es de licencias.
+- Autoactualización, instalador, firma y asociar los archivos `.phootflow` y los del Visor.
+- La tarjeta gráfica en las cuentas propias (`gpu.py`): sin ella se usa el procesador. Ratón 3D: no va.
+- `live/integrity.py` no sabe en Mac si otro programa tiene la foto abierta; queda lo demás que comprueba.
+- Muchos textos dicen «Windows» («Papelera de Windows», «con su programa de Windows»).
 
 ## Lo que esto no dice
 
