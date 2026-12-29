@@ -28,6 +28,9 @@ SIZES = {                         # tarea: palabra, valor, alto y margen, según
     "mouse": {"word": 19, "value": 14, "h": 54, "pad": 12},
     "pen": {"word": 19, "value": 14, "h": 54, "pad": 12},
     "touch": {"word": 21, "value": 16, "h": 78, "pad": 16},
+    "pick": {"word": 19, "value": 14, "h": 36, "pad": 22},       # el selector de arriba (D-505): ratón, lápiz y dedo
+    "pick_pen": {"word": 19, "value": 14, "h": 36, "pad": 22},
+    "pick_touch": {"word": 21, "value": 16, "h": 52, "pad": 26},
     "small": {"word": 16, "value": 13, "h": 54, "pad": 8},      # portátil o panel estrecho
 }
 FRAME = {                         # marco: letra, alto, margen (el de Exportar aparte) y dibujo

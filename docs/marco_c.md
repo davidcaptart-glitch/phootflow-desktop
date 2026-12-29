@@ -80,6 +80,10 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   cuentagotas, ver y activar la máscara, arriba de Máscaras; estrellas y marcas, en la tira «Fotos», bajo la foto elegida; el navegador sale solo al ampliar; la banda
   «Volver a…», en una píldora arriba que Tab no esconde; el zoom, en Vista; lo demás, en «Más». La lista propia de historial de Studio no sale: es la común.
 - El panel suelto se cierra al tocar la foto, menos en Máscaras, Recortar y Referencias, o con el pincel o el cuentagotas en la mano: se trabaja sobre ella.
+- Selector de arriba (D-505): `Deck.parts` = (clave, palabra, tareas). Solo sale si el módulo tiene más de `MANY` (10) tareas; lo que no está en ninguna parte se ve siempre. Studio:
+  «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover, Antes y Más. Va centrado a la altura del marco y, si no cabe,
+  pegado encima de las tareas. Una tecla de otra parte lo cambia sola (`Deck.open`); se recuerda por módulo (`marco/<módulo>/part`); Tab lo esconde, F6 y Ctrl+K llegan.
+  Con un panel abierto, al cambiar de parte se abre el último de esa parte; Recortar nunca se enciende solo.
 - Al mover un regulador, el panel se queda en ese renglón con una máscara (`Deck.lone`): esconder el panel de verdad cortaría el arrastre.
 - Al recortar, la foto se mete entre los mandos para poder coger las esquinas.
 - `tests/test_studio_frame.py` repasa mando a mando que todo sigue y que al apagar cada widget vuelve a su sitio.

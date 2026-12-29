@@ -19,11 +19,11 @@ TASKS = [("photos", "Fotos", "Las fotos de la carpeta, con su filtro y sus estre
          ("color", "Color", "LUT, blanco y negro, color selectivo, HSL y gradación", ("Matiz −88",)),
          ("effects", "Efectos", "Viñeta, grano, flash, película y desenfoque del fondo", ("Viñeta −15",)),
          ("detail", "Detalle", "Nitidez y ruido", ("Nitidez 88",)),
+         ("crop", "Recortar", "Recortar, enderezar, lente y geometría (R)", ("Original",)),
          ("masks", "Máscaras", "Ajustar solo una zona", ("8",)),
+         ("brush", "Pincel", "Pincel de máscara (B): pinta la zona de la máscara elegida", ("888 px",)),
          ("ai", "IA", "Mejorar con IA y versión ilustrada", ("100 %",)), None,
          ("move", "Mover", "Mano: mover la foto ampliada. La rueda acerca y aleja", ("Encajar",)),
-         ("crop", "Recortar", "Recortar, enderezar, lente y geometría (R)", ("Original",)),
-         ("brush", "Pincel", "Pincel de máscara (B): pinta la zona de la máscara elegida", ("888 px",)), None,
          ("before", "Antes", "Ver el antes (\\) o compararlo en la ventanilla (Y)", ()),
          ("more", "Más", "Lo demás de Studio", ())]
 PAGES = {"presets": "Presets", "light": "Luz", "color": "Color", "effects": "Efectos", "detail": "Detalle", "masks": "Máscaras", "ai": "IA",
@@ -40,15 +40,17 @@ def mc(view):
 
 class StudioDeck(FT.Deck):
     env = "studio"
-    overflow = ("ai", "brush", "move", "detail", "effects", "crop", "presets", "masks", "before", "color", "photos")
-    touch_off = ("photos", "move", "crop", "brush", "presets")
+    specs = TASKS
+    parts = (("develop", "Revelar", ("presets", "light", "color", "effects", "detail")), ("retouch", "Retocar", ("crop", "masks", "brush", "ai")))
+    overflow = ("move", "ai", "detail", "presets", "effects", "brush", "masks", "crop", "color")
 
     # ------------------------------------------------------------ montar
     def build(self) -> None:
         v = self.view
-        self.back = ""                 # lo que había abierto antes de Recortar
+        self.back = self.back_part = ""                 # lo que había abierto antes de Recortar
         self.film_on = self.preset = False
         self.presets: dict[str, str] = {}
+        self.mine: dict[str, str] = {}                  # el último panel de cada parte
         self.last: dict[tuple, str] = {}
         specs = [t and (t[0], tr(t[1]), tr(t[2]), t[3], self.before_menu if t[0] == "before" else None) for t in TASKS]
         self.add_tasks(specs)
@@ -407,6 +409,14 @@ class StudioDeck(FT.Deck):
             SL.select_group(v, key)
         self.sync()
 
+    def choose(self, part: str) -> None:
+        """Con el panel abierto, pasa a lo último de esa parte; Recortar nunca se enciende solo."""
+        if part != self.part and self.at and self.part_of(self.at):
+            self.mine[self.part] = self.at
+            key = self.mine.get(part, "")
+            self.press(key if key and key != "crop" else {"develop": "light", "retouch": "masks"}[part])
+        super().choose(part)
+
     def tool(self, key: str) -> None:
         SL.set_tool(self.view, None if self.view.st_tool == key else key)
         self.sync()
@@ -415,9 +425,10 @@ class StudioDeck(FT.Deck):
         """Studio ha pasado a otro grupo (una tecla, el recorte, una máscara…): el panel va con él."""
         if key == "crop":
             if self.at != "crop":
-                self.back = self.at
+                self.back, self.back_part = self.at, self.part
             self.open("crop")
         elif self.at == "crop" and not self._pressing(key):
+            self.set_part(self.back_part)
             self.open(self.back) if self.back else self.close()
         else:
             self.open(key)

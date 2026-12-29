@@ -212,6 +212,7 @@ class Group(QFrame):
     def __init__(self, parent, name: str = ""):
         super().__init__(parent)
         self.cut = CUT                                    # 18 en los paneles
+        self.square = False                               # esquinas rectas: las tareas y su selector
         self.setAccessibleName(name)
         self.shade = Shade(parent)
         self.shade.hide()
@@ -224,7 +225,8 @@ class Group(QFrame):
         c.setAlpha(ALPHA)
         p.setBrush(c)
         p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
-        p.drawPath(B.frame_path(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), RADIUS, self.cut))
+        r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        p.drawPath(B.cut_path(r, self.cut) if self.square else B.frame_path(r, RADIUS, self.cut))
         p.end()
 
     def _shade(self):
@@ -1040,7 +1042,7 @@ class Frame(QObject):
             return []
         names = {c: e["nombre"] for c, e in environments().items()}
         return [("star", tr("Entorno: {n}").format(n=n), "entorno espacio cambiar modulos barra ver profesion",
-                 lambda c=c: self.set_environment(c)) for c, n in names.items()]
+                 lambda c=c: self.set_environment(c)) for c, n in names.items()] + FT.palette(self)
 
     def floats(self) -> bool:
         """¿La vista a la vista reparte ya sus mandos para este marco y puede ocupar toda la ventana?"""

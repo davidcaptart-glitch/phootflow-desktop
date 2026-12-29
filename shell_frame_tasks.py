@@ -17,6 +17,7 @@ import theme as T
 from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 
 tr = SL.tr
+MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
 DASH = "–"
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
@@ -168,7 +169,7 @@ class Deck(QObject):
     """Lo que un módulo enseña en el marco: `specs` (las tareas), `value(clave)`, `press(clave)`, `page(clave)` y `overflow` (qué pasa a «Más»)."""
     env = ""
     overflow: tuple = ()
-    touch_off: tuple = ()             # con el dedo van siempre a «Más»
+    parts: tuple = ()                 # (clave, palabra, tareas): el selector de arriba (D-505); lo que no está en ninguna sale siempre
 
     def __init__(self, fc, view):
         super().__init__(view)
@@ -180,7 +181,7 @@ class Deck(QObject):
         self.tone = ""
         self.host = view
         self.bar = Group(view, tr("Tareas"))
-        self.bar.cut = 18
+        self.bar.cut, self.bar.square = 18, True
         self.lay = None
         self.bt: dict[str, Task] = {}
         self.order: list = []          # claves y None (la raya)
@@ -200,10 +201,76 @@ class Deck(QObject):
             old = list(folds)
             folds[:] = [self]
             self._undo.append(lambda: folds.__setitem__(slice(None), old))
+        self.part, self.sel, self.picks = "", None, {}
+        if self.parts and sum(1 for s in self.specs if s) > MANY:
+            self._selector()
         self.build()
         for g in (self.bar, self.panel):
             import assistant_ui as AU
             g.setProperty(AU.AVOID, True)
+
+    # ------------------------------------------------------------ el selector de arriba (D-505)
+    def _selector(self) -> None:
+        g = self.sel = Group(self.view, tr("Parte de la barra de tareas"))
+        h = QHBoxLayout(g)
+        g.cut, g.square = 14, True
+        h.setContentsMargins(5, 0, 5, 0)
+        h.setSpacing(0)
+        for k, word, tasks in self.parts:
+            b = self.picks[k] = B.WordButton(tr(word), "", self.env, " · ".join(tr(s[1]) for s in self.specs if s and s[0] in tasks))
+            b.clicked.connect(lambda _=False, k=k: self.choose(k))
+            h.addWidget(b)
+        self.extra.append(g)
+        self.part = str(self.fc.shell.s.value(self._key("part"), "") or "")
+        if self.part not in self.picks:
+            self.part = self.parts[0][0]
+
+    def part_of(self, key: str) -> str:
+        return next((k for k, _w, tasks in self.parts if key in tasks), "") if self.sel is not None else ""
+
+    def set_part(self, part: str) -> None:
+        if part and part != self.part:
+            self.part = part
+            self.fc.shell.s.setValue(self._key("part"), part)
+
+    def choose(self, part: str) -> None:
+        """Lo elige la persona: cambia la barra."""
+        self.set_part(part)
+        self.sync()
+
+    def away(self) -> list[str]:
+        """Las tareas de las otras partes."""
+        return [t for k, _w, tasks in self.parts if k != self.part for t in tasks] if self.sel is not None else []
+
+    def _place_sel(self, d: dict) -> int:
+        """Arriba y centrado, a la altura del marco; si no cabe, encima de las tareas. Devuelve lo que sube el suelo."""
+        g, fc = self.sel, self.fc
+        if g is None:
+            return 0
+        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(fc.mode, "pick")
+        for b in self.picks.values():
+            b.set_mode(cls)
+        g.setFixedHeight(fc.d["group"])
+        g.layout().invalidate()
+        w, r = g.layout().sizeHint().width(), d["r"]
+        if self.host is self.view:
+            y, a, b = r.top() + 6, r.left() + EDGE_GAP, r.right() + 1 - EDGE_GAP
+            if self.at and self.pen_side() != "left":
+                b -= self.width_of(self.at) + 12
+            elif self.at:
+                a += self.width_of(self.at) + self.bar.width() + 24
+            mid = (a + b) // 2
+        else:
+            y, a, b, mid = fc.left.y(), fc.left.geometry().right() + 13, fc.right.x() - 12, self.host.width() // 2
+            if not fc.notice.isHidden():
+                a = fc.notice.geometry().right() + 13
+        if b - a >= w and not (self.host is self.view and r.width() < 2 * PANEL_W + w):
+            g.setGeometry(max(a, min(mid - w // 2, b - w)), y, w, g.height())
+            return 0
+        x = self.bar.x() + (self.bar.width() - w) // 2 if not self.pen_side() else (d["left"] + r.right() + 1 - EDGE_GAP - w) // 2
+        y = (self.bar.y() if not self.pen_side() else d["floor"]) - g.height() - 6
+        g.setGeometry(max(r.left() + 4, x), y, w, g.height())
+        return g.height() + 6
 
     # ------------------------------------------------------------ lo prestado
     def take(self, w: QWidget) -> QWidget:
@@ -273,7 +340,8 @@ class Deck(QObject):
         key = (vertical, cls, tuple(out))
         if getattr(self, "_shape", None) == key:
             return
-        self._shape, self.hidden = key, list(out)
+        self._shape, away = key, self.away()
+        self.hidden = [k for k in out if k not in away]
         if self.lay is not None:
             while self.lay.count():
                 self.lay.takeAt(0)
@@ -333,7 +401,7 @@ class Deck(QObject):
 
     def fit(self, room: int, vertical: bool) -> None:
         mode = self.fc.mode or "mouse"
-        base = list(self.touch_off) if mode == "touch" else []
+        base = self.away()
         for cls in SIZE_CLASS[mode]:
             if self._need(vertical, cls, base) <= room:
                 return self._arrange(vertical, cls, base)
@@ -424,6 +492,9 @@ class Deck(QObject):
                 self.bar.setGeometry(x, d["bottom"] - z.height(), min(z.width(), max(60, r.right() + 1 - EDGE_GAP - x)), z.height())
                 floor = d["bottom"] - z.height() - 8
             d["floor"] = min(floor, r.bottom() + 1)
+            up = self._place_sel(d)
+            self._up = up
+            d["floor"] -= up
             if self.at:
                 w = min(self.width_of(self.at), r.width() - 2 * EDGE_GAP)
                 self.panel.setFixedWidth(w)
@@ -439,6 +510,8 @@ class Deck(QObject):
                 elif show and side:
                     m[0 if side == "left" else 2] = self.bar.width() + EDGE_GAP + 8
             self.lay_extra(d, show, m)
+        if self.sel is not None:
+            self.sel.setVisible(show)
         if self.view.layout().contentsMargins() != _margins(m):
             self.view.layout().setContentsMargins(*m)
         self.bar.setVisible(show)
@@ -461,7 +534,7 @@ class Deck(QObject):
 
     def low_need(self) -> int:
         """Lo que las tareas bajan más que los grupos del marco (para la tira del Historial y Colaboración)."""
-        return 0 if self.pen_side() or not self.showing() else self.bar.height() + 2 * EDGE_GAP - 8
+        return 0 if self.pen_side() or not self.showing() else self.bar.height() + 2 * EDGE_GAP - 8 + getattr(self, "_up", 0)
 
     # ------------------------------------------------------------ el panel
     def _key(self, what: str) -> str:
@@ -478,6 +551,7 @@ class Deck(QObject):
 
     def open(self, key: str) -> None:
         self.at = key
+        self.set_part(self.part_of(key))                  # una tecla o el propio módulo: el selector va con la tarea
         self.panel.title.setText(self.title(key))
         self.panel.setAccessibleName(self.title(key))
         self.sync()
@@ -541,6 +615,10 @@ class Deck(QObject):
             self.tone = (tone, self.fc.mode)
             self.panel.setStyleSheet(css(tone, self.fc.mode))
             self.paint(tone)
+        for k, b in self.picks.items():
+            b.set_key(self.env, self.fc.shade(self.env))
+            b.set_on(k == self.part)
+            b.setAccessibleName(tr("{p}, elegida").format(p=b.word()) if k == self.part else b.word())
         for k, b in self.bt.items():
             b.set_key(self.env, self.fc.shade(self.env))
             b.set_on(self.is_on(k))
@@ -588,6 +666,15 @@ def here(fc):
 
 def groups(fc) -> list:
     return [g for d in decks(fc.shell) if d.view.window() is fc.shell for g in (*d.extra, d.panel, d.bar)]
+
+
+def palette(fc) -> list[tuple]:
+    """Ctrl+K: las partes del módulo que se ve."""
+    import shell_bars as SB
+    d = here(fc)
+    if d is None or d.sel is None:
+        return []
+    return [("sliders", f"{SB.NAMES[d.env]}: {b.word()}", "parte selector tareas barra " + b.toolTip(), lambda k=k: d.choose(k)) for k, b in d.picks.items()]
 
 
 def drop(shell) -> None:

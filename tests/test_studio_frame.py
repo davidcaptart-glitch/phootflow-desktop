@@ -57,7 +57,7 @@ class Studio(FrameCase):
 
     def setUp(self):
         super().setUp()
-        for k in ("open", "pin", "film"):
+        for k in ("open", "pin", "film", "part"):
             self.sh.s.remove("marco/studio/" + k)
         self.sh.switch("studio")
         self.v.set_compare("off")
@@ -207,6 +207,42 @@ class Studio(FrameCase):
         self.assertTrue(not d.solo and d.panel.mask().isEmpty() and f.left.isVisible() and d.bar.isVisible())
         self.assertNotEqual(self.v.cur.settings["contrast"], 0)
 
+    # ------------------------------------------------------------ el selector de arriba (D-505)
+    def test_the_selector_shares_out_the_bar(self):
+        d, f = self.deck(), self.f
+        shown = lambda: {k for k, b in d.bt.items() if b.isVisible()}      # noqa: E731
+        always = {"photos", "move", "before", "more"}
+        d.picks["develop"].click()
+        pump()
+        self.assertEqual(shown(), always | {"presets", "light", "color", "effects", "detail"})
+        d.picks["retouch"].click()
+        pump()
+        self.assertEqual((shown(), d.at, self.v.crop_mode), (always | {"crop", "masks", "brush", "ai"}, "masks", False))
+        self.assertEqual(self.sh.s.value("marco/studio/part"), "retouch")
+        parts = [t for _k, _w, ts in d.parts for t in ts]
+        self.assertEqual((len(parts), set(parts) | always), (len(set(parts)), set(d.bt)))        # cada tarea, en una sola parte
+        self.assertFalse(any(d.sel.geometry().intersects(g.geometry()) for g in (f.left, f.right, d.panel, d.bar)))
+        self.assertIn(d.sel, f.groups())
+        next(e for e in f._palette() if e[1] == "Studio: Revelar")[3]()
+        pump()
+        self.assertEqual((d.part, d.at), ("develop", "light"))
+        self.v.b_crop.toggle()                                             # la tecla R desde Revelar
+        pump()
+        self.assertEqual((d.part, d.bt["crop"].isVisible()), ("retouch", True))
+        self.v.b_crop.toggle()
+        pump()
+        self.assertEqual((d.part, d.at), ("develop", "light"))
+        f.tuck(True)
+        self.assertFalse(d.sel.isVisible())
+        f.tuck(False)
+
+    def test_without_room_the_selector_sits_on_the_bar(self):
+        d = self.deck()
+        self.sh.tabs.view_buttons["split"].click()
+        pump(12)
+        self.assertTrue(d.sel.isVisible() and d.sel.y() > d.panel.y() and d.sel.geometry().bottom() < d.bar.y())
+        self.assertFalse(d.sel.geometry().intersects(d.panel.geometry()))
+
     # ------------------------------------------------------------ sitios
     def test_tab_hides_and_brings_back(self):
         d = self.deck()
@@ -234,7 +270,9 @@ class Studio(FrameCase):
         self.sh.resize(1366, 740)
         self.sh.menus.input.set_mode("touch", emit=True)
         pump()
-        self.assertTrue(set(SF.StudioDeck.touch_off) <= set(d.hidden))
+        self.sh.resize(1100, 740)
+        pump()
+        self.assertFalse({"photos", "before", "more"} & set(d.hidden) or set(d.hidden) & set(d.away()))
         m = QMenu()
         d.fill_more(m)
         words = [a.text() for a in m.actions()]
