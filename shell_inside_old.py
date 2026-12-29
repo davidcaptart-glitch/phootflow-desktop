@@ -34,7 +34,7 @@ _SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _WHITE = re.compile(r"(?<![-\w])color:\s*(?:white|#fff(?:fff)?|#f5f6fa)", re.I)
 _ACRONYMS = {"ia", "xmp", "zip", "raw", "lut", "jpg", "png", "pdf", "svg", "dxf", "dtf", "3d", "2d", "b/n", "cmyk", "rgb", "icc", "qr", "sku", "html", "hdr", "uv", "insights",
-             "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj"}
+             "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj", "rip", "ppp", "cnc", "grbl", "dcp", "nif"}
 _NAMES = {"events", "studio", "edits", "graphics", "vector", "fashion", "flow", "library", "academy", "forms", "sculpt", "render", "video", "motion", "phootflow",
           "drive", "google", "lightroom", "photoshop"}
 
