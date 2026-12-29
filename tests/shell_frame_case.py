@@ -61,3 +61,6 @@ class FrameCase(unittest.TestCase):
         self.f.set_on(True)
         pump()
         return self.f
+
+    def shown(self):
+        return [k for k, b in self.f.bar.buttons_.items() if not b.isHidden()]

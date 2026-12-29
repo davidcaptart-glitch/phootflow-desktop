@@ -55,7 +55,7 @@ def prepare() -> str:
         json.dump({"screens": [{"name": "una", "x": 0, "y": 0, "width": W, "height": H, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}, f)
     os.chdir(base)                                       # el nombre no admite los dos puntos de «C:»
     os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=pantalla.json"
-    import tests._qt_env as _env  # las letras de Windows)
+    __import__("tests._qt_env")                          # las letras de Windows
     from PySide6 import QtWidgets
 
     class Menu(QtWidgets.QMenu):
