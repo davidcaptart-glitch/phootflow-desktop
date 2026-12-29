@@ -238,8 +238,8 @@ def measure(s) -> dict:
     from OCP.TopoDS import TopoDS
     from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as IndexedMap
     v, a, box = GProp_GProps(), GProp_GProps(), Bnd_Box()
-    BRepGProp.VolumeProperties_s(s, v, 1e-7)
-    BRepGProp.SurfaceProperties_s(s, a, 1e-7)
+    BRepGProp.VolumeProperties_s(s, v)              # sin pedir precisión: el modo que la pide se desvía 2e-5 en superficies de giro
+    BRepGProp.SurfaceProperties_s(s, a)
     BRepBndLib.AddOptimal_s(s, box, False, False)
     bad, table = [], IndexedMap()
     uses: dict = {}

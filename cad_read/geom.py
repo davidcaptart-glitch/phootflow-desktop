@@ -102,31 +102,6 @@ def curve_points(c, t):
     raise ValueError(k)
 
 
-def curve_distance(c, pts):
-    """Cuánto se separan de la curva unos puntos (en una B-spline, de sus muestras: solo orientativo)."""
-    pts = np.atleast_2d(np.asarray(pts, float))
-    k = c["type"]
-    if k == "line":
-        d = pts - np.array(c["p"])
-        return np.linalg.norm(d - (d @ np.array(c["d"]))[:, None] * np.array(c["d"]), axis=1)
-    if k in ("circle", "ellipse"):
-        p, _, x, y = _axes(c)
-        d = pts - p
-        r2 = c.get("r2", c["r"])
-        t = np.arctan2(d @ y / r2, d @ x / c["r"])
-        for _ in range(20 if r2 != c["r"] else 0):
-            q = curve_points(c, t)
-            d1 = -c["r"] * np.sin(t)[:, None] * x + r2 * np.cos(t)[:, None] * y
-            d2 = p - q
-            e = q - pts
-            t = t - np.sum(e * d1, 1) / np.maximum(np.sum(d1 * d1, 1) + np.sum(e * d2, 1), EPS)
-        return np.linalg.norm(curve_points(c, t) - pts, axis=1)
-    f = flat_knots(c)
-    q = curve_points(c, np.linspace(f[c["degree"]], f[-c["degree"] - 1], 2000))
-    return np.array([np.min(np.linalg.norm(q - p, axis=1)) for p in pts])
-
-
-# ----------------------------------------------------------------------------------------------------- superficies
 def surface_points(s, uv):
     uv = np.atleast_2d(np.asarray(uv, float))
     u, v = uv[:, :1], uv[:, 1:2]

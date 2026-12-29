@@ -93,7 +93,8 @@ def solid(points, curves, edges, faces):
     return x
 
 
-def box(a=0.03, b=0.02, c=0.01):
+def box(a=0.03, b=0.02, c=0.01, slit=False):
+    """Con `slit`, la tapa de abajo trae además una línea que sale de una esquina y no separa nada."""
     p = [(x, y, z) for z in (0, c) for x, y in ((0, 0), (a, 0), (a, b), (0, b))]
     pairs = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
     curves = []
@@ -111,6 +112,11 @@ def box(a=0.03, b=0.02, c=0.01):
              (plane(1, (1, 0, 0), (0, 1, 0)), "+", [[(1, T), (10, T), (5, F), (9, F)]]),
              (plane(2, (0, -1, 0), (1, 0, 0)), "-", [[(2, T), (11, T), (6, F), (10, F)]]),        # el plano mira al revés
              (plane(3, (-1, 0, 0), (0, 1, 0)), "+", [[(3, T), (8, T), (7, F), (11, F)]])]
+    if slit:
+        p.append((a / 4, a / 4, 0))
+        pairs.append((0, 8))
+        curves.append(("LINE", {"pvec": p[0], "direction": [0.5 ** 0.5, 0.5 ** 0.5, 0]}))
+        faces[0][2][0].extend([(12, T), (12, F)])
     return solid(p, curves, [(i, *q) for i, q in enumerate(pairs)], faces)
 
 
