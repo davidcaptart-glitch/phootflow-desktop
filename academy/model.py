@@ -160,8 +160,9 @@ def validate(t: dict, categories: dict | None = None, workspaces=None, action_ex
         p.append("sin título")
     if not t.get("summary") and not t.get("body_md") and not t.get("sources"):
         p.append("sin contenido: ni resumen, ni guía, ni fuente")
+    import video_shell
     for e in t.get("envs", []):
-        if e not in D.APP_ENVIRONMENTS and e != SHELL_ENV:
+        if e not in D.APP_ENVIRONMENTS and e != SHELL_ENV and not video_shell.has(e):
             p.append(f"entorno desconocido: {e}")
     if workspaces is not None:
         p += [f"workspace desconocido: {w}" for w in t.get("workspaces", []) if w not in workspaces]

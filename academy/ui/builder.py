@@ -46,7 +46,8 @@ def env_label(env: str) -> str:
 
 def env_choices() -> list[str]:
     """Entornos para un paso: ninguno, los 7, la ventana (shell) y los workspaces que se pueden abrir."""
-    out = ["", *D.APP_ENVIRONMENTS, M.SHELL_ENV]
+    import video_shell
+    out = ["", *D.APP_ENVIRONMENTS, *(r[0] for r in video_shell.rail()), M.SHELL_ENV]
     try:
         import workspaces as W
         out += [f"ws:{w.id}" for w in W.all_workspaces()]

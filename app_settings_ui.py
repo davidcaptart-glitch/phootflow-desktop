@@ -763,11 +763,12 @@ class SettingsScreen(QWidget):
 
     def _build_general(self, p: Page) -> None:
         import shell_welcome as SWL
+        import video_shell as VS
         s = self._s()
         g = p.group("Al abrir")
         cur = SWL.start_value(s.value("start_env") if s.contains("start_env") else None)
         items = [(SWL.WELCOME, "Bienvenida: ¿qué quieres hacer?"), ("", "La última en la que trabajé")] + \
-                [(k, k.capitalize()) for k in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")]
+                [(k, k.capitalize()) for k in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt", *(r[0] for r in VS.rail()))]
         self.w_start = select(items, cur, 250)
         self.w_start.currentIndexChanged.connect(lambda _i: self._s().setValue("start_env", self.w_start.currentData()))
         g.add("Pantalla al abrir PhootFlow", "La bienvenida, la última en la que trabajaste o un módulo concreto",

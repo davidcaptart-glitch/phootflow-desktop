@@ -193,7 +193,8 @@ def _registry_lookup():
 
 
 def _env_ok(env: str) -> bool:
-    return env in D.APP_ENVIRONMENTS or env == M.SHELL_ENV or (env.startswith("ws:") and len(env) > 3)
+    import video_shell
+    return env in D.APP_ENVIRONMENTS or video_shell.has(env) or env == M.SHELL_ENV or (env.startswith("ws:") and len(env) > 3)
 
 
 def validate(r: dict, lookup=None, workspaces=None, tutorials=None) -> list[str]:

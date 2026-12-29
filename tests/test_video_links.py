@@ -2,7 +2,6 @@
 import os
 import shutil
 import tempfile
-import time
 import unittest
 from fractions import Fraction as F
 from pathlib import Path
@@ -75,6 +74,28 @@ class Files(unittest.TestCase):
         self.assertEqual(cat.usage(cat.by_path(self.clip)["ref"])["used_in"], [])
         self.assertIn(mine["id"], cat._private_ids())                                                          # apagado, ni el que ya estaba
         self.assertNotIn(".pfvideo", {**SO.DOC_EXT, **LK.DOC_EXT_ENV})
+
+
+class Guide(unittest.TestCase):
+    def test_guide_only_with_video_and_only_what_exists(self):
+        import re
+        from academy import store as S
+        from actions import registry as R
+        root = Path(__file__).resolve().parent.parent
+        self.addCleanup(VS.turn, False)
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        VS.turn(False)
+        self.assertNotIn("video-primer-video", {t["id"] for t in S.Store(cfg).tutorials()})
+        VS.turn(True)
+        st = S.Store(cfg)
+        t = next(t for t in st.tutorials() if t["id"] == "video-primer-video")
+        self.assertEqual(st.problems(t), [])
+        src = "".join(p.read_text(encoding="utf-8") for p in [*(root / "video").glob("*.py"), root / "history_ui.py", root / "shell_frame.py"])
+        for label in re.findall(r"\*\*([^*]+)\*\*", t["body_md"]):
+            self.assertIn(label, src)
+        for aid, key in (("file.add", "Ctrl+I"), ("edit.split", "S"), ("edit.remove", "Delete"), ("file.export", "Ctrl+E"), ("view.play", "Space")):
+            self.assertIn(key, R.get("video." + aid).keys)
 
 
 class Doors(FrameCase):

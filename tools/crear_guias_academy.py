@@ -1585,6 +1585,52 @@ Render te avisa y decides si traer el cambio.
 ## Consejo
 Forms no calcula si aguanta: eso lo decide quien fabrica la pieza o quien la calcula.
 """),
+    dict(id="video-primer-video", title="Tu primer vídeo",
+         envs=["video"], categories=["fotografia"], level="inicial", minutes=10,
+         techniques=["montaje de vídeo", "títulos", "color"], programs=["CapCut", "Premiere", "DaVinci Resolve"],
+         actions=["video.file.session", "video.file.add", "video.edit.split", "video.panel.clip", "video.panel.step", "video.text.add", "video.file.music",
+                  "video.panel.sound", "video.panel.color", "video.format.tall", "video.file.export"],
+         summary="De unas fotos y unos vídeos a un vídeo con títulos y música, listo para enseñar.",
+         result="Un MP4 en tu equipo, y el montaje guardado para cambiarlo cuando quieras.",
+         body_md="""## Antes de empezar
+Tus fotos y tus vídeos no se copian ni se cambian: el montaje solo apunta a ellos. No los muevas de carpeta mientras trabajas. Si
+los mueves, Video te avisa y los vuelves a enlazar.
+
+## 1. Trae el material
+Pulsa **Añadir fotos y vídeos** (Ctrl+I), o suéltalos en la ventana. Para que salga ya montado, empieza por
+**Desde una sesión de Events** o **Desde Library**: marcas lo que quieras en orden, eliges cuánto dura y la forma, y pulsas
+**Hacer el vídeo**.
+
+## 2. Ordena y corta
+Abajo está la línea de tiempo. Arrastra un trozo para cambiarlo de sitio, o sus bordes para que dure más o menos.
+- **Partir** (S) corta por el cursor.
+- **Quitar** (Supr) saca del vídeo lo elegido. El archivo sigue en tu equipo.
+- **Trozo** tiene la duración y el encuadre. También puedes mover y ampliar la imagen tocándola.
+- **Paso** cambia cómo se pasa del trozo anterior a este: corte, suave o por negro.
+
+Espacio reproduce y para. Las flechas van imagen a imagen, y F lo enseña a pantalla completa.
+
+## 3. Escribe un título
+Pulsa **Texto** y escribe. Arrástralo en la propia imagen y agrándalo por las esquinas.
+
+## 4. Pon música
+Pulsa **Música** y elige una canción que puedas usar. En **Sonido** cambias el volumen de lo elegido. Si alguien habla en un vídeo,
+elige ese trozo y marca **Aquí se habla**: la música baja sola mientras dura.
+
+## 5. Ajusta el color
+Con un trozo elegido, **Color** cambia la luz, la temperatura y el contraste, y tiene varios estilos.
+
+## 6. Elige la forma
+**Formato** cambia entre horizontal, vertical y cuadrado. Cada forma recuerda su encuadre, así que puedes sacar el mismo vídeo en
+las tres.
+
+## 7. Sácalo
+Pulsa **Exportar** (Ctrl+E) y elige dónde guardarlo. Sale en MP4, hasta 1080p. Si ya hay un vídeo con ese nombre, el nuevo se guarda
+con un número al lado.
+
+## Si te equivocas
+Ctrl+Z deshace. En **Historial**, abajo, ves cada paso con su imagen y puedes volver a cualquiera, también otro día.
+"""),
     dict(id="sculpt-dibujo-a-figura", title="Sculpt: de tu dibujo a una figura 3D",
          envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=15,
          techniques=["escultura digital", "modelado 3D", "impresión 3D"], programs=["ZBrush", "Blender", "Nomad Sculpt"],

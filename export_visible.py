@@ -23,7 +23,7 @@ from textos import claro
 
 ENV_LABEL = {"events": "EVENTS", "studio": "STUDIO", "edits": "EDITS", "graphics": "GRAPHICS", "vector": "VECTOR",
              "fashion": "FASHION", "flow": "FLOW", "render": "RENDER", "forms": "FORMS",
-             "sculpt": "SCULPT"}
+             "sculpt": "SCULPT", "video": "VIDEO"}
 
 
 @dataclass

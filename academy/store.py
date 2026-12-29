@@ -122,7 +122,9 @@ class Store:
             d = self._load_dir(os.path.join(self.builtin, "tutoriales"), "incluida")
             d.update(self._load_dir(self.user_tutorials_dir, None))
             self._cache = d
-        return sorted(self._cache.values(), key=lambda t: M.fold(t["title"]))
+        import video_shell
+        rows = [t for t in self._cache.values() if video_shell.on() or t["envs"] != [video_shell.ENV]]      # VIDEO apagado: su guía tampoco se ve
+        return sorted(rows, key=lambda t: M.fold(t["title"]))
 
     def get(self, tid: str) -> dict | None:
         self.tutorials()

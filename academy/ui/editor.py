@@ -18,10 +18,11 @@ import ui as UI
 from academy import model as M
 from academy import sources as SRC
 from academy import store as S
+import video_shell as VS
 from academy.ui.bg import Background
 from academy.ui.library import GUIDE_QSS, LEVEL_NAMES, env_name, workspace_names
 
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt", *(r[0] for r in VS.rail()))
 BLOCKING = ("sin título", "URL no válida", "fuente sin autor")
 
 

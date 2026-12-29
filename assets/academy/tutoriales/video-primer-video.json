@@ -1,0 +1,49 @@
+{
+ "id": "video-primer-video",
+ "schema": 1,
+ "title": "Tu primer vídeo",
+ "summary": "De unas fotos y unos vídeos a un vídeo con títulos y música, listo para enseñar.",
+ "body_md": "## Antes de empezar\nTus fotos y tus vídeos no se copian ni se cambian: el montaje solo apunta a ellos. No los muevas de carpeta mientras trabajas. Si\nlos mueves, Video te avisa y los vuelves a enlazar.\n\n## 1. Trae el material\nPulsa **Añadir fotos y vídeos** (Ctrl+I), o suéltalos en la ventana. Para que salga ya montado, empieza por\n**Desde una sesión de Events** o **Desde Library**: marcas lo que quieras en orden, eliges cuánto dura y la forma, y pulsas\n**Hacer el vídeo**.\n\n## 2. Ordena y corta\nAbajo está la línea de tiempo. Arrastra un trozo para cambiarlo de sitio, o sus bordes para que dure más o menos.\n- **Partir** (S) corta por el cursor.\n- **Quitar** (Supr) saca del vídeo lo elegido. El archivo sigue en tu equipo.\n- **Trozo** tiene la duración y el encuadre. También puedes mover y ampliar la imagen tocándola.\n- **Paso** cambia cómo se pasa del trozo anterior a este: corte, suave o por negro.\n\nEspacio reproduce y para. Las flechas van imagen a imagen, y F lo enseña a pantalla completa.\n\n## 3. Escribe un título\nPulsa **Texto** y escribe. Arrástralo en la propia imagen y agrándalo por las esquinas.\n\n## 4. Pon música\nPulsa **Música** y elige una canción que puedas usar. En **Sonido** cambias el volumen de lo elegido. Si alguien habla en un vídeo,\nelige ese trozo y marca **Aquí se habla**: la música baja sola mientras dura.\n\n## 5. Ajusta el color\nCon un trozo elegido, **Color** cambia la luz, la temperatura y el contraste, y tiene varios estilos.\n\n## 6. Elige la forma\n**Formato** cambia entre horizontal, vertical y cuadrado. Cada forma recuerda su encuadre, así que puedes sacar el mismo vídeo en\nlas tres.\n\n## 7. Sácalo\nPulsa **Exportar** (Ctrl+E) y elige dónde guardarlo. Sale en MP4, hasta 1080p. Si ya hay un vídeo con ese nombre, el nuevo se guarda\ncon un número al lado.\n\n## Si te equivocas\nCtrl+Z deshace. En **Historial**, abajo, ves cada paso con su imagen y puedes volver a cualquiera, también otro día.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Un MP4 en tu equipo, y el montaje guardado para cambiarlo cuando quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia"
+ ],
+ "envs": [
+  "video"
+ ],
+ "workspaces": [],
+ "actions": [
+  "video.file.session",
+  "video.file.add",
+  "video.edit.split",
+  "video.panel.clip",
+  "video.panel.step",
+  "video.text.add",
+  "video.file.music",
+  "video.panel.sound",
+  "video.panel.color",
+  "video.format.tall",
+  "video.file.export"
+ ],
+ "techniques": [
+  "montaje de vídeo",
+  "títulos",
+  "color"
+ ],
+ "programs": [
+  "CapCut",
+  "Premiere",
+  "DaVinci Resolve"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
