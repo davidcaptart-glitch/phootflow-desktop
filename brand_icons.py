@@ -4,6 +4,10 @@ P de arriba a la izquierda). Sin Qt para los SVG; `qicon`/`pixmap` los pintan co
 El logo de PhootFlow es siempre el real (`assets/mark.png`): aquí no se redibuja."""
 from __future__ import annotations
 
+import theme as T
+
+DAY = T.THEME["id"] != T.NIGHT           # sobre claro, la muesca es un corte de verdad: pintada en negro se vería el triángulo
+
 MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 # módulos 3D decididos que aún no se pueden usar: en el carril, gris y «Próximamente» (nunca disponibles ni de inicio).
 # Colores aprobados con las maquetas «Entornos 3D» (variante A: lima, orquídea, amarillo sol); se cambian solo aquí.
@@ -92,6 +96,13 @@ _GLYPH = {
 }
 
 
+def _tile(gid: str) -> str:
+    if DAY:
+        return f'<path d="M13 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V13 Z" fill="url(#{gid})"/>'
+    return (f'<path d="M12 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V12 Z" fill="url(#{gid})"/>'
+            '<path d="M1 13 L13 1 H1 Z" fill="#07090F"/>')
+
+
 def svg(module: str, size: int = 48, muted: bool = False, env: str = "") -> str:
     """SVG del logo de un módulo. `muted` = apagado (módulo no elegido o sin licencia): gris con el pictograma."""
     if module in SPACE_GRADIENT:
@@ -103,8 +114,7 @@ def svg(module: str, size: int = 48, muted: bool = False, env: str = "") -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 48 48">'
             f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{light}"/>'
             f'<stop offset="1" stop-color="{dark}"/></linearGradient></defs>'
-            f'<path d="M12 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V12 Z" fill="url(#{gid})"/>'
-            '<path d="M1 13 L13 1 H1 Z" fill="#07090F"/>'
+            f'{_tile(gid)}'
             '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3">'
             f'{_GLYPH[module]}</g></svg>')
 
@@ -197,7 +207,7 @@ def _space_svg(space: str, size: int, muted: bool) -> str:
             '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" '
             f'transform="translate(23 23) scale(.86) translate(-24 -24)">{_SPACE_GLYPH[space]}</g>'
             '<g transform="translate(30 30) scale(.375)"><rect x="-3" y="-3" width="54" height="54" rx="15" '
-            f'fill="#07090F"/>{inner}</g></svg>')
+            f'fill="{T.SURFACE if DAY else "#07090F"}"/>{inner}</g></svg>')
 
 
 _CACHE: dict = {}

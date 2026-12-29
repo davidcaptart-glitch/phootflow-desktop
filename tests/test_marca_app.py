@@ -1,5 +1,6 @@
 """El logo según el aspecto (D-529): de noche el de siempre, de día el del contorno; y nadie lo pide por su cuenta."""
 import glob
+import json
 import os
 import re
 import subprocess
@@ -23,6 +24,14 @@ class Logo(unittest.TestCase):
             got = names(tema)
             self.assertEqual([os.path.basename(x) for x in got], want)
             self.assertTrue(all(os.path.isfile(x) for x in got))
+
+    def test_the_notch_of_the_icons(self):
+        """La muesca de los logos de módulo y de espacio: de noche, pintada; de día, un corte sin negro."""
+        for tema, black in (("noche", True), ("dia", False)):
+            env = {**os.environ, "PHOOTFLOW_TEMA": tema, "PYTHONUTF8": "1"}
+            code = "import brand_icons as B; print([('07090F' in B.svg(k)) for k in (*B._GLYPH, *B._SPACE_GLYPH)])"
+            out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True).stdout
+            self.assertEqual(set(json.loads(out.lower())), {black}, tema)
 
     def test_only_one_door(self):
         bad = [os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "*.py"))
