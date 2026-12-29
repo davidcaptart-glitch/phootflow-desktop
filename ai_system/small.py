@@ -220,9 +220,20 @@ def shorten(messages: list) -> list:
     return list(reversed(out))
 
 
+# Con el interruptor de las plantillas encendido, rellenar va sin lo que graphics.page.write ya hace (colocar los textos
+# en los huecos y ocultar los de ejemplo): ≈ 1 300 caracteres menos de herramientas en cada encargo, que con ellos no
+# cabían enteros en 4 864 tokens (29-12-2026, §10 de docs/ia_modelo_pequeno.md).
+FILL_BY_SIZE_DROP = ("graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.page.hide_examples")
+
+
 def stage_tools(stage: str, module: str = "graphics") -> tuple:
     st = _BY.get(module, _BY["graphics"])[0]
-    return st.get(stage or BRIEF, st[BRIEF])
+    tools = st.get(stage or BRIEF, st[BRIEF])
+    if module == "graphics" and stage == FILL:
+        import graphics_ai_templates as AT
+        if AT.on():
+            tools = tuple(t for t in tools if t not in FILL_BY_SIZE_DROP)
+    return tools
 
 
 _TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}

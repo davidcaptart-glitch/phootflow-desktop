@@ -86,3 +86,17 @@ class Switch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FillTools(unittest.TestCase):
+    def test_fill_is_shorter_only_when_on(self):
+        was = AT.ON
+        self.addCleanup(AT.set_on, was)
+        AT.set_on(False)
+        self.assertIn("graphics.page.fill", SM.stage_tools(SM.FILL))
+        AT.set_on(True)
+        tools = SM.stage_tools(SM.FILL)
+        self.assertFalse(set(SM.FILL_BY_SIZE_DROP) & set(tools))
+        self.assertIn("graphics.page.write", tools)
+        self.assertIn("graphics.el.add_photo", tools)
+        self.assertEqual(SM.stage_tools(SM.START), SM.STAGES[SM.START])
