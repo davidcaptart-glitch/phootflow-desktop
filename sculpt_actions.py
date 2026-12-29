@@ -59,10 +59,14 @@ def handlers(v) -> dict:
 
 def show_help(v) -> None:
     rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{n}</td></tr>" for n, k in AB.help_rows(["sculpt"]))
-    b = QMessageBox(QMessageBox.NoIcon, "Atajos de SCULPT", "<p>Con un pincel, arrastra sobre la figura. Mayús suaviza y Ctrl hace lo contrario "
+    text = ("<p>Con un pincel, arrastra sobre la figura. Mayús suaviza y Ctrl hace lo contrario "
                     "(hundir, abrir). Fuera de la figura, el izquierdo y el lápiz giran la vista. Alt + rueda cambia el "
-                    "tamaño del pincel. Con un lápiz, la presión es la fuerza.</p><p>" + NV.HELP + f"</p><table>{rows}</table>", QMessageBox.Ok, v)
-    b.open()
+                    "tamaño del pincel. Con un lápiz, la presión es la fuerza.</p><p>" + NV.HELP + f"</p><table>{rows}</table>")
+    import sculpt_windows as SW
+    if SW.fits(v):
+        SW.shortcuts(v, text)
+        return
+    QMessageBox(QMessageBox.NoIcon, "Atajos de SCULPT", text, QMessageBox.Ok, v).open()
 
 
 def _entries(menu, ids) -> list:

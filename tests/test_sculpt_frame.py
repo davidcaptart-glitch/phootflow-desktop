@@ -2,6 +2,7 @@
 import os
 import time
 import unittest
+from unittest import mock
 
 import tests._qt_env  # noqa: F401
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
@@ -231,6 +232,105 @@ class Sculpt(FrameCase):
         pump()
         self.assertEqual(shade.styleSheet(), AU.QSS + AU.EXTRA)
         shade.hide()
+
+    def test_las_ventanas_nuevas_solo_con_el_marco(self):
+        """Abrir, exportar, color y atajos: con el marco, vestidas; apagado, las de siempre."""
+        import sculpt_actions as SA
+        import sculpt_windows as WN
+        import theme as T
+        from sculpt import store as ST
+        v, seen = self.v, []
+
+        def use(cls, act):
+            def go(d):
+                d.show()
+                wait(300)
+                self.assertTrue(d.property("inTone"))
+                self.assertEqual(d.grab().toImage().pixelColor(4, 4).name(), T.SURFACE.lower())      # la hoja entra de verdad
+                seen.append(cls.__name__)
+                return act(d)
+            return mock.patch.object(cls, "exec", go)
+
+        ST.save(v.cfg, v.model)
+        two = ST.duplicate(v.cfg, v.model, "Otra figura")
+        rows = [r for r in ST.listing(v.cfg) if r["id"] != v.model.doc["id"]]
+        self.f.set_on(True)
+        pump()
+
+        def pick(d):
+            end = time.time() + 20
+            it = d.items[two.doc["id"]]
+            while it.icon().pixmap(40).toImage().pixelColor(20, 20).alpha() == 0 and time.time() < end:
+                wait(50)
+            self.assertGreater(it.icon().pixmap(40).toImage().pixelColor(20, 20).alpha(), 0)         # su dibujo ha llegado
+            d.find.setText("no hay")
+            self.assertFalse(d.ok.isEnabled())
+            d.find.setText("OTRA")
+            self.assertTrue(d.ok.isEnabled())
+            d.go()
+            return 1
+        with use(WN.Open, pick), mock.patch.object(v, "open_id") as to:
+            v.open_dialog()
+        to.assert_called_once_with(two.doc["id"])
+        self.assertEqual(len(rows), len(WN.Open(v, rows).items))
+
+        def stl(d):
+            d.pick[".stl"].click()
+            for b in d.pick.values():
+                self.assertGreaterEqual(b.height(), b.layout().totalHeightForWidth(b.width()))       # la frase, entera
+            return 1
+        with use(WN.Export, stl), mock.patch.object(v, "_save_path", return_value="") as path:
+            v.export_dialog()
+        self.assertTrue(path.call_args[0][1].endswith(".stl"))
+        self.assertEqual(path.call_args[0][2], "STL (*.stl)")
+
+        def mix(d):
+            self.assertEqual(d.color, "#C04A32")
+            d.hex.setText("#12")
+            d._typed("#12")
+            self.assertFalse(d.ok.isEnabled())
+            d._typed("#336699")
+            return 1
+        with use(WN.Color, mix):
+            self.assertEqual(v._color("#C04A32"), "#336699")
+        with mock.patch.object(WN.Color, "exec", lambda _d: 0):
+            self.assertEqual(v._color("#C04A32"), "")
+        SA.show_help(v)
+        pump()
+        d = next(x for x in v.findChildren(WN._Window) if x.isVisible())
+        self.assertLessEqual(d.height(), 700)
+        d.close()
+        self.assertEqual(seen, ["Open", "Export", "Color"])
+        self.f.set_on(False)
+        with mock.patch.object(v, "_pick", return_value=-1) as old, mock.patch.object(v, "_color_full", return_value="") as full, \
+                mock.patch.object(v, "_save_path", return_value="") as path:
+            v.open_dialog()
+            v._color("#C04A32")
+            v.export_dialog()
+        old.assert_called_once()
+        full.assert_called_once()
+        self.assertEqual(path.call_args[0][2], "GLB (*.glb);;OBJ (*.obj);;3MF (*.3mf);;STL (*.stl)")
+
+    def test_lo_creado_con_ia_deja_sitio_a_la_barra_de_abajo(self):
+        import numpy as np
+
+        import sculpt_ai_ui as AU
+        from tests.test_sculpt_create import made
+        n = []
+        w = AU.Look(self.v, {"rgba": np.zeros((8, 8, 4), np.uint8)}, made(), "a.png", (("Quedármela", n.clear, True), ("Descartar", n.clear, False)))
+        w.fit()
+        self.assertEqual(w.side.contentsMargins().bottom(), 70)
+        self.assertNotIn(PN.ACCENT.lower(), w.tip.styleSheet().lower())
+        self.f.set_on(False)
+        w.fit()
+        self.assertEqual((w.side.contentsMargins().bottom(), w.tip.styleSheet()), (14, ""))
+        w.done()
+
+    def test_ningun_color_a_mano_en_las_ventanas(self):
+        import re
+        with open("sculpt_windows.py", encoding="utf-8") as f:
+            self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}|\brgba?\(", f.read()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

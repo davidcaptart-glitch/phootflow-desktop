@@ -74,6 +74,13 @@ Medido con otras sesiones trabajando en el mismo equipo. Las partes son una esfe
   cerrados con `sculpt.exact`, solo cambiaría lo que se cruza. También valdría para partir una pieza que no cabe en la impresora.
 - **FORMS**, no para sus sólidos: su motor ya une y resta exacto. Podría servir para mallas traídas de fuera (STL), que ese motor no corta bien.
 
+## Añadido el 29/12 (ventanas interiores)
+
+Solo con el marco nuevo (`sculpt_windows.py`; apagado, las de siempre): «Abrir» enseña cada figura con su dibujo, que sale de `sculpt/picture.py` sin
+tarjeta gráfica y se guarda en `<cfg>/sculpt/miniaturas`; «Exportar» dice para qué es cada formato antes de pedir dónde; el color de una parte se
+elige con el selector de «Pintar», y los atajos tienen barra para bajar (antes medían 2.000 píxeles de alto). Al mirar lo creado con IA, el último
+botón ya no queda debajo de «Atajos». Pruebas en `tests/test_sculpt_frame.py`.
+
 ## Lo que falta
 
 - El canto se ve vivo: cada triángulo recuerda de qué trozo viene (`patch`) y `mesh.parted` da a cada cara su luz en esa arista, también al

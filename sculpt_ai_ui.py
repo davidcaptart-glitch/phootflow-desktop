@@ -269,7 +269,7 @@ class Look(_Cover):
 
     def __init__(self, view, pic: dict, got: dict, file: str, buttons: tuple):
         super().__init__(view, "scLook")
-        self.got, self._made, self._busy = got, {}, False
+        self.got, self._made, self._busy, self._new = got, {}, False, False
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -346,6 +346,7 @@ class Look(_Cover):
             b.setFixedHeight(38 if first else 32)
             v.addWidget(b)
         row.addWidget(side)
+        self.side = v
         for a, b in ((self.front, self.back), (self.back, self.front)):
             a.cameraChanged.connect(lambda _i, a=a, b=b: self._turn(a, b))
 
@@ -378,11 +379,22 @@ class Look(_Cover):
 
     def fit(self) -> None:
         super().fit()
-        self.tip.adjustSize()
+        import sculpt_windows as WN
+        new = WN.fits(self.parent())
+        self.side.setContentsMargins(15, 14, 15, 70 if new else 14)      # con el marco, abajo a la derecha están «Atajos» y «Colaboración»
+        if self._new != new:                                             # una vez: la pieza común la retoca después
+            self._new = new
+            self.tip.setStyleSheet(WN.say_css() if new else "")
+        self.tip.ensurePolished()
+        self.tip.resize(self.tip.fontMetrics().horizontalAdvance(self.tip.text()) + 36, self.tip.sizeHint().height())
         a = self.width() - 330
         left = a * 27 // 107
         self.tip.move(left + (a - left - self.tip.width()) // 2, self.height() - self.tip.height() - 34)
         self.tip.raise_()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        QTimer.singleShot(200, self, self.fit)                           # con su letra ya puesta: si no, la frase de abajo se cortaba
 
     def done(self) -> None:
         self.hide()

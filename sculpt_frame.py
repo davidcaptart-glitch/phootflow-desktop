@@ -530,12 +530,25 @@ class SculptDeck(Stage):
 """)
 
         dress_start(self.ui.empty, "fm", "sculpt", self.env, self.fc.mode or "mouse", tone)
+        import sculpt_windows as WN
+        for w in (self.ui.toast, self.ui.busy, self.ui.news, self.ui.good):                         # lo que flota sobre la figura: los avisos y el avance
+            w.setStyleSheet(WN.say_css() + f"""
+QLabel#fmBody, QLabel#fmHint {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; color: {T.TEXT_STRONG}; }}
+QLabel#fmMagnet {{ color: {T.OK}; font-size: 15px; }}
+QPushButton {{ {T.ui_css(T.UI_TEXT)} min-height: {hit - 2}px; padding: 0 12px; font-size: 14px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
+QPushButton:hover {{ border-color: {T.EDGE_HOVER}; }}
+QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
+QProgressBar#fmProg {{ background: {T.SURFACE_3}; }}
+QProgressBar#fmProg::chunk {{ background: {tone}; border-radius: 3px; }}
+""")
         self.ui.place()
 
     def drop(self) -> None:
         self.ready = False
         self.view.viewer.shade = ""
         dress_start(self.ui.empty, "fm", "sculpt")
+        for w in (self.ui.toast, self.ui.busy, self.ui.news, self.ui.good):
+            w.setStyleSheet("")
         super().drop()
 
     # ------------------------------------------------------------ Más

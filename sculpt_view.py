@@ -67,6 +67,8 @@ class SculptView(QWidget):
     toolChanged = Signal(str)
     docChanged = Signal()
 
+    _last_ext = ".glb"                           # el último formato al exportar
+
     def __init__(self, cfg: str, shell=None, parent=None):
         super().__init__(parent)
         import sculpt_panels as PN
@@ -162,6 +164,13 @@ class SculptView(QWidget):
         return QFileDialog.getSaveFileName(self, title, name, flt)[0]
 
     def _color(self, now: str) -> str:
+        import sculpt_windows as SW
+        if SW.fits(self):
+            d = SW.Color(self, now)
+            return d.color if d.exec() else ""
+        return self._color_full(now)
+
+    def _color_full(self, now: str) -> str:
         c = QColorDialog.getColor(QColor(now), self, tr("Color de la parte"))
         return c.name().upper() if c.isValid() else ""
 
@@ -1540,6 +1549,12 @@ class SculptView(QWidget):
         if not rows:
             self._info(tr("No hay más figuras guardadas."))
             return
+        import sculpt_windows as SW
+        if SW.fits(self):
+            d = SW.Open(self, rows)
+            if d.exec() and d.chosen:
+                self.open_id(d.chosen)
+            return
         i = self._pick(tr("Figura que quieres abrir:"), [f"{k + 1}. {r['name']}" for k, r in enumerate(rows)])
         if i >= 0:
             self.open_id(rows[i]["id"])
@@ -1619,8 +1634,15 @@ class SculptView(QWidget):
         import free_export_ui as FEU
         if FEU.deny(self, "sculpt", FE.PRINT, tr("Exportar la figura en 3D (GLB, OBJ, 3MF, STL)")):
             return                         # versión gratuita (D-281): el 3D es de producción; guardar sigue igual
-        flt = "GLB (*.glb);;OBJ (*.obj);;3MF (*.3mf);;STL (*.stl)"
-        p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ".glb", flt)
+        flt, ext = "GLB (*.glb);;OBJ (*.obj);;3MF (*.3mf);;STL (*.stl)", ".glb"
+        import sculpt_windows as SW
+        if SW.fits(self):
+            d = SW.Export(self, self._last_ext)
+            if not d.exec():
+                return
+            ext = self._last_ext = d.ext
+            flt = f"{ext[1:].upper()} (*{ext})"
+        p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ext, flt)
         if p:
             self.export(p)
 
