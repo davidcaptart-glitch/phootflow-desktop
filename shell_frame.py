@@ -765,8 +765,11 @@ class Frame(QObject):
         self.b_name.clicked.connect(lambda: SRN.clicked(self))          # las letras, cambiarlo; la flecha, tus trabajos
         self.taps = SRN.Taps(self)
         self.b_back = FBK.button(self)                    # «Volver a Motion», con un viaje pendiente
-        for w in (self.b_p, self.sep, self.b_name, self.b_back):
+        self.sep_user = _line(True)                       # D-537: P | tú | el trabajo
+        for w in (self.b_p, self.sep, self.sep_user, self.b_name, self.b_back):
             h.addWidget(w)
+        if getattr(s, "user", None) is not None:
+            s.user.place_left(h, 2)
         FBK.build(self)
         self.right = Group(self.root, tr("Vista, modo y exportar"))
         h = QHBoxLayout(self.right)
@@ -965,6 +968,8 @@ class Frame(QObject):
         FV.drop(s)
         FV.unmascot(s)
         self.close_pop()
+        if getattr(s, "user", None) is not None:
+            s.user.place_back()
         self._tuck_folds(False)
         self.tucked = False
         self._tick.stop()
@@ -1385,10 +1390,16 @@ class Frame(QObject):
         self.right.setGeometry(W - EDGE_GAP - rw, y, rw, self.d["group"])
         for w in (self.sep, self.b_name):
             w.setVisible(not self.tucked)
+        user = getattr(self.shell, "user", None)
+        self.sep_user.setVisible(user is not None and not self.tucked)
+        if user is not None:
+            z = {"touch": 44, "pen": 38}.get(self.mode, 32)
+            user.button.setFixedSize(z + 10, z)
+            user.button.setVisible(not self.tucked)
         name = (self.b_name.property("mcName") or ("", ""))[0]
         noted = self.notice.layout().count() > 0
         back = FBK.fit(self, not wide)
-        room = max(60, min(420, W - rw - 2 * EDGE_GAP - 190 - back - (260 if noted else 0)))
+        room = max(60, min(420, W - rw - 2 * EDGE_GAP - 190 - (0 if user is None else z + 16) - back - (260 if noted else 0)))
         self.b_name.setMinimumWidth(0)
         self.b_name.setMaximumWidth(16777215)
         self.b_name.set_text(name)
@@ -1532,10 +1543,6 @@ class Frame(QObject):
         self.pop_key, key = "", self.pop_key
         if g is None:
             return
-        user = getattr(self.shell, "user", None)
-        if user is not None and g.isAncestorOf(user.button):      # el círculo de la cuenta, a la fila de menús
-            self.shell.menus.layout().addWidget(user.button)
-            user.button.show()
         if key == "name":
             for sig, fn in ((self.works.ctl.changed, self.works._again), (self.works.ctl.pictured, self.works._pictured)):
                 sig.disconnect(fn)
@@ -1614,18 +1621,6 @@ class Frame(QObject):
             g.addWidget(r, i // 2, i % 2)
             self.menu_rows[r.full] = r
         v.addLayout(g)
-        user = getattr(s, "user", None)
-        if user is not None:
-            v.addWidget(_line())
-            h = QHBoxLayout()
-            h.setContentsMargins(8, 0, 0, 0)
-            h.setSpacing(2)
-            h.addWidget(user.button)                      # el de siempre, con su punto de las copias
-            user.button.show()
-            r = self.c_user = Row(user.snap.name or tr("Tu cuenta"))
-            r.clicked.connect(user.toggle)
-            h.addWidget(r, 1)
-            v.addLayout(h)
         v.addStretch(1)
 
     def _space_row(self) -> "Row":

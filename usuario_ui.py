@@ -8,8 +8,8 @@ import threading
 import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton,
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtWidgets import (QAbstractButton, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QMessageBox, QPushButton,
                                QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
@@ -19,20 +19,26 @@ import usuario as U
 LOOK_EVERY = 5.0          # s: mirar solo las fechas de los archivos
 READ_EVERY = 60.0         # s: volver a leerlo todo aunque nada haya cambiado
 DOTS = {U.OK: T.OK, U.WARN: T.WARN, U.OFF: T.MUTED}
-QSS = f"""
-QLabel#usName {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 600; background: transparent; }}
-QLabel#usTitle {{ color: {T.TEXT_STRONG}; font-size: 12.5px; font-weight: 600; background: transparent; }}
-QLabel#usSub {{ color: {T.MUTED}; font-size: 11.5px; background: transparent; }}
+def qss(frame: bool) -> str:
+    """Se lee al abrir el menú (el tema de ese momento). `frame` = con el marco nuevo, su letra y su tamaño."""
+    big, mid, low = (16, 14, 13) if frame else (14, 12.5, 11.5)
+    font = f"QLabel, QPushButton {{ {T.ui_css(T.UI_TEXT)} }}" if frame else ""
+    return font + f"""
+QLabel#usName {{ color: {T.TEXT_STRONG}; font-size: {big}px; font-weight: 600; background: transparent; }}
+QLabel#usTitle {{ color: {T.TEXT_STRONG}; font-size: {mid}px; font-weight: 600; background: transparent; }}
+QLabel#usSub {{ color: {T.MUTED}; font-size: {low}px; background: transparent; }}
 QPushButton#usRow, QPushButton#usItem {{ border: 0; border-radius: 6px; background: transparent; text-align: left; }}
-QPushButton#usItem {{ padding: 6px 10px; color: {T.TEXT}; font-size: 12.5px; }}
+QPushButton#usItem {{ padding: 6px 10px; color: {T.TEXT}; font-size: {mid}px; }}
 QPushButton#usRow:hover, QPushButton#usItem:hover, QPushButton#usRow:focus, QPushButton#usItem:focus
     {{ background: {T.SURFACE_3}; outline: 0; }}
-QLabel#usLink {{ color: {T.ACCENT_HOVER}; font-size: 11.5px; background: transparent; }}
+QLabel#usLink {{ color: {T.TEXT_STRONG}; font-weight: 600; font-size: {low}px; background: transparent; }}
 QFrame#usLine {{ background: {T.LINE}; border: 0; max-height: 1px; min-height: 1px; }}
-QPushButton#usItemMain {{ border: 0; border-radius: 6px; text-align: left; padding: 6px 10px; font-size: 12.5px;
+QPushButton#usItemMain {{ border: 0; border-radius: 6px; text-align: left; padding: 6px 10px; font-size: {mid}px;
     font-weight: 600; color: {T.TEXT_STRONG}; background: {T.SURFACE_2}; }}
 QPushButton#usItemMain:hover, QPushButton#usItemMain:focus {{ background: {T.SURFACE_3}; outline: 0; }}
 """
+
+
 ENTER_QSS = f"""
 QPushButton#userEnter {{ height: 24px; min-height: 24px; padding: 0 12px; border: 1px solid {T.ACCENT};
     border-radius: 6px; background: transparent; color: {T.TEXT_STRONG}; font-size: 12px; font-weight: 600; }}
@@ -40,9 +46,36 @@ QPushButton#userEnter:hover, QPushButton#userEnter:focus {{ background: {T.SURFA
 """
 
 
-def paint_avatar(p: QPainter, r: QRectF, initial: str) -> None:
-    """Círculo con el degradado de la casa y la inicial; sin nombre, una silueta."""
-    p.setRenderHint(QPainter.Antialiasing)
+_pics: dict = {}
+
+
+def picture(cfg_dir: str) -> QPixmap | None:
+    """Su foto o el logo de su estudio (D-537); None = sin imagen. Se vuelve a leer si cambia el archivo."""
+    path = U.image_path(cfg_dir) if cfg_dir else ""
+    if not path:
+        return None
+    try:
+        key = (path, os.stat(path).st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _pics:
+        _pics.clear()
+        _pics[key] = QPixmap(path)
+    return None if _pics[key].isNull() else _pics[key]
+
+
+def paint_avatar(p: QPainter, r: QRectF, initial: str, pm: QPixmap | None = None) -> None:
+    """Su foto o logo en un círculo; sin él, las iniciales sobre el degradado de la casa; sin nombre, una silueta."""
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    if pm is not None:
+        z = round(r.width() * p.device().devicePixelRatioF())
+        b = QBrush(pm.scaled(z, z, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        k = r.width() / z
+        b.setTransform(QTransform().translate(r.x(), r.y()).scale(k, k))
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+        p.setBrush(b)
+        p.drawEllipse(r)
+        return
     p.setPen(Qt.NoPen)
     if initial:
         g = QLinearGradient(r.topLeft(), r.bottomRight())
@@ -51,7 +84,7 @@ def paint_avatar(p: QPainter, r: QRectF, initial: str) -> None:
         p.setBrush(g)
         p.drawEllipse(r)
         f = QFont(p.font())
-        f.setPixelSize(round(r.height() * .48))
+        f.setPixelSize(round(r.height() * (.48 if len(initial) < 2 else .4)))
         f.setWeight(QFont.Bold)
         p.setFont(f)
         p.setPen(QColor("#ffffff"))
@@ -65,14 +98,14 @@ def paint_avatar(p: QPainter, r: QRectF, initial: str) -> None:
 
 
 class Avatar(QWidget):
-    def __init__(self, initial: str, size: int = 38):
+    def __init__(self, initial: str, size: int = 38, pm: QPixmap | None = None):
         super().__init__()
-        self.initial = initial
+        self.initial, self.pm = initial, pm
         self.setFixedSize(size, size)
 
     def paintEvent(self, e):
         p = QPainter(self)
-        paint_avatar(p, QRectF(self.rect()), self.initial)
+        paint_avatar(p, QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.initial, self.pm)
         p.end()
 
 
@@ -83,6 +116,7 @@ class UserButton(QToolButton):
     def __init__(self):
         super().__init__()
         self.setObjectName("userButton")
+        self.cfg = ""                      # de dónde sale su imagen
         self.setFixedSize(self.SIDE, self.SIDE)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
@@ -101,14 +135,16 @@ class UserButton(QToolButton):
 
     def paintEvent(self, e):
         p = QPainter(self)
-        paint_avatar(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.snap.initial)
+        z = self.height()
+        box = QRectF((self.width() - z) / 2, 0, z, z).adjusted(1, 1, -1, -1)          # con aire a los lados, entre sus dos líneas
+        paint_avatar(p, box, self.snap.initial, picture(self.cfg))
         if self.underMouse() or self.hasFocus():
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T.TEXT_STRONG), 1.4))
-            p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+            p.drawEllipse(box)
         p.setPen(QPen(QColor(T.CHROME), 2))
         p.setBrush(QColor(DOTS[self.snap.dot]))
-        p.drawEllipse(QRectF(self.width() - 10, self.height() - 10, 9, 9))
+        p.drawEllipse(QRectF(box.right() - 8, z - 10, 9, 9))
         p.end()
 
 
@@ -223,7 +259,6 @@ class Menu(QFrame):
         self.ctl = ctl
         self.setObjectName("usMenu")
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setStyleSheet(QSS)
         self.setFixedWidth(self.WIDTH)
         self.v = QVBoxLayout(self)
         self.v.setContentsMargins(7, 12, 7, 7)
@@ -235,11 +270,17 @@ class Menu(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(QColor(T.EDGE), 1))
         p.setBrush(QColor(T.SURFACE))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        box = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        if self.ctl.left:                                  # la forma de los paneles del marco nuevo
+            import shell_buttons as B
+            p.drawPath(B.frame_path(box, 14, 18))
+        else:
+            p.drawRoundedRect(box, 10, 10)
         p.end()
 
     def fill(self) -> None:
         s = self.ctl.snap
+        self.setStyleSheet(qss(self.ctl.left))
         keep = next((k for k, b in self.items.items() if b.hasFocus()), "")
         while self.v.count():
             it = self.v.takeAt(0)
@@ -251,13 +292,22 @@ class Menu(QFrame):
         h = QHBoxLayout(head)
         h.setContentsMargins(10, 0, 10, 8)
         h.setSpacing(11)
-        h.addWidget(Avatar(s.initial))
+        h.addWidget(Avatar(s.initial, 60, picture(self.ctl.cfg)), 0, Qt.AlignTop)
         c = QVBoxLayout()
         c.setSpacing(0)
+        c.addStretch(1)
         c.addWidget(_label(s.name or "Tu usuario", "usName", True))
         c.addWidget(_label(s.sub, "usSub", True))
+        c.addStretch(1)
         h.addLayout(c, 1)
         self.v.addWidget(head)
+        b = QPushButton("Cambiar foto o logo…")
+        b.setObjectName("usItemMain")
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda: self.do("picture"))
+        self.v.addWidget(b)
+        self.v.addSpacing(4)
+        self.items["picture"] = b
         for r in s.rows:
             b = RowButton(r)
             b.clicked.connect(lambda _=False, k=r.kind: self.do(k))
@@ -335,9 +385,11 @@ class Ctl(QObject):
         self.snap = U.Snapshot()
         self.closed_at = 0.0
         self.offline = False
+        self.left = False              # el círculo está arriba a la izquierda, entre la P y el nombre (`place_left`)
         self.lock = None               # la clave de este equipo (usuario_clave_ui); sin llave no se ve
         self.account = None            # las pantallas de la cuenta (usuario_cuenta_ui), solo con servidor
         self.button = UserButton()
+        self.button.cfg = cfg_dir
         self.menu = Menu(self)
         self.button.clicked.connect(self.toggle)
         self.enter_btn = QPushButton("Entrar")         # con servidor de cuentas y sin sesión: entrar de un clic
@@ -413,8 +465,54 @@ class Ctl(QObject):
             acc = self.account.entries(self.snap)
             first = [e for e in acc if e[0] == "enter"]          # sin sesión, «Entrar» el primero
             return first + out + [e for e in acc if e[0] != "enter"]
-        return out + [("licence_open", "Licencia…"), ("storage", "Almacenamiento y nube…"),
-                      ("other_pc", "Ya uso PhootFlow en otro equipo…")]
+        return out + [("licence_open", "Licencia y espacios…"), ("storage", "Almacenamiento y nube…"),
+                      ("other_pc", "Ya uso PhootFlow en otro equipo…"), ("settings", "Ajustes")]
+
+    def place_left(self, layout, at: int) -> None:
+        """D-537: el marco nuevo lo pone entre la P y el nombre del trabajo; `place_back` lo devuelve a la fila de menús."""
+        self.left = True
+        layout.insertWidget(at, self.button)
+        self.button.show()
+
+    def place_back(self) -> None:
+        if self.left:
+            self.left = False
+            self.button.setFixedSize(UserButton.SIDE, UserButton.SIDE)
+            self.shell.menus.layout().addWidget(self.button)
+            self.button.show()
+
+    # ---- su foto o su logo
+    def pick_picture(self) -> None:
+        if picture(self.cfg) is not None:
+            m = QMenu(self.shell)
+            m.addAction("Elegir otra imagen…", self._choose_picture)
+            m.addAction("Quitarla y ver mis iniciales" if self.snap.initial else "Quitarla", self._drop_picture)
+            m.exec(self.button.mapToGlobal(QPoint(0, self.button.height() + 14)))
+        else:
+            self._choose_picture()
+
+    def _choose_picture(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self.shell, "Tu foto o el logo de tu estudio", "",
+                                              "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)")
+        if path:
+            self.use_picture(path)
+
+    def use_picture(self, path: str) -> bool:
+        try:
+            U.set_image(self.cfg, path)
+        except Exception:  # noqa: BLE001 - dañada, no es una imagen o no se puede escribir
+            QMessageBox.warning(self.shell, "Tu foto", "No se ha podido usar esa imagen. Prueba con otra en JPG o PNG.")
+            return False
+        self._pictured()
+        return True
+
+    def _drop_picture(self) -> None:
+        U.drop_image(self.cfg)
+        self._pictured()
+
+    def _pictured(self) -> None:
+        self.button.update()
+        self.open_menu()                                   # para que se vea en grande
 
     def toggle(self) -> None:
         if self.menu.isVisible() or time.monotonic() - self.closed_at < .25:   # el mismo clic que lo ha cerrado
@@ -431,7 +529,8 @@ class Ctl(QObject):
 
     def _place(self) -> None:
         b = self.button
-        p = b.mapToGlobal(QPoint(b.width() - self.menu.width(), b.height() + 5))
+        left = self.left and b.window() is self.shell                        # arriba a la izquierda (marco nuevo): se abre hacia la derecha
+        p = b.mapToGlobal(QPoint(0 if left else b.width() - self.menu.width(), b.height() + (14 if left else 5)))
         scr = b.screen().availableGeometry()
         self.menu.move(max(scr.left() + 4, min(p.x(), scr.right() - self.menu.width() - 4)),
                        max(scr.top(), min(p.y(), scr.bottom() - self.menu.height())))
@@ -472,7 +571,9 @@ class Ctl(QObject):
             return self.lock.lock()
         if self.account is not None and self.account.do(key):
             return
-        if key == "copies":
+        if key == "picture":
+            self.pick_picture()
+        elif key == "copies":
             if next((r.link for r in self.snap.rows if r.kind == "copies"), ""):
                 self.see_missing()
             else:

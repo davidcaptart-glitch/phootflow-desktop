@@ -140,6 +140,7 @@ def areas(cfg_dir: str, cfg: dict | None = None) -> list[Area]:
     for d, n in DBS:
         out.append(Area(f"db:{d}", os.path.join(cfg_dir, d, n), PB.join(top, WORK, d, n), "file"))
     out.append(Area("historial:obj", os.path.join(cfg_dir, "historial", "obj"), PB.join(top, WORK, "historial", "obj")))
+    out.append(Area("usuario", os.path.join(cfg_dir, "usuario", "imagen.png"), PB.join(top, WORK, "usuario", "imagen.png"), "file"))      # su foto o logo (D-537)
     out.append(Area("ajustes", os.path.join(cfg_dir, "ajustes.json"), PB.join(top, WORK, "ajustes.json"), "file"))
     orig = ORIG.enabled(cfg)
     for name, path in sessions(cfg).items():

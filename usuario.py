@@ -37,7 +37,60 @@ class Snapshot:
 
     @property
     def initial(self) -> str:
-        return next((c.upper() for c in self.name if c.isalnum()), "")
+        return initials(self.name)
+
+
+SMALL_WORDS = {"de", "del", "la", "las", "los", "el", "y", "e", "i", "da", "do", "dos", "van", "von"}
+
+
+def initials(name: str) -> str:
+    """Nombre y apellido (D-537): «Ana Ribera» y «Ana de la Ribera» → «AR», «Ana María Ribera López» → «AR»; solo el nombre, la suya."""
+    ws = [w for w in name.split() if any(c.isalnum() for c in w)]
+    ws = [w for w in ws if w.lower() not in SMALL_WORDS] or ws
+    pick = ws[:1] + ([ws[2]] if len(ws) >= 4 else ws[1:2])          # con cuatro palabras, dos son el nombre
+    return "".join(next(c for c in w if c.isalnum()).upper() for w in pick)
+
+
+# ------------------------------------------------------------------ su foto o el logo de su estudio (D-537)
+IMAGE = os.path.join("usuario", "imagen.png")        # en la carpeta de datos de cada usuario; con modo Nube, va a la suya
+IMAGE_PX = 512
+
+
+def image_path(cfg_dir: str) -> str:
+    """Su imagen, o "" si no tiene."""
+    p = os.path.join(cfg_dir, IMAGE)
+    return p if os.path.isfile(p) else ""
+
+
+def set_image(cfg_dir: str, src: str) -> str:
+    """Guarda una copia pequeña y sin datos de la toma (el original no se toca). Una foto se recorta al centro; un logo —con
+    transparencia o muy alargado— entra entero. Lanza OSError o ValueError si no es una imagen."""
+    from PIL import Image, ImageOps
+    with Image.open(src) as im:
+        im.draft("RGB", (IMAGE_PX * 2, IMAGE_PX * 2))
+        im = ImageOps.exif_transpose(im)
+        im = im.convert("RGBA")
+    w, h = im.size
+    clear = im.getchannel("A").getextrema()[0] < 250
+    if clear or max(w, h) > 1.9 * min(w, h):
+        edge = im.getpixel((0, 0))
+        back = Image.new("RGBA", (IMAGE_PX, IMAGE_PX), (255, 255, 255, 255) if clear else edge[:3] + (255,))
+        im = ImageOps.contain(im, (round(IMAGE_PX * .72),) * 2 if clear else (round(IMAGE_PX * .9),) * 2, Image.LANCZOS)
+        back.alpha_composite(im, ((IMAGE_PX - im.width) // 2, (IMAGE_PX - im.height) // 2))
+        im = back
+    else:
+        im = ImageOps.fit(im, (IMAGE_PX, IMAGE_PX), Image.LANCZOS, centering=(.5, .4))          # las caras, algo por encima del centro
+    p = os.path.join(cfg_dir, IMAGE)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    im.convert("RGB").save(p + ".tmp", "PNG")
+    os.replace(p + ".tmp", p)
+    return p
+
+
+def drop_image(cfg_dir: str) -> None:
+    p = image_path(cfg_dir)
+    if p:
+        os.remove(p)
 
 
 def day(ts: float, now: float | None = None) -> str:
@@ -245,7 +298,7 @@ def snapshot(cfg_dir: str, name: str = "", offline: bool = False, *, licence=Non
 def signature(cfg_dir: str, session_file: str = "cuenta_sesion.bin") -> tuple:
     """Huella barata (solo fechas) para saber si hay que volver a leer."""
     out = []
-    for n in ("almacenamiento.json", "drive_token.bin", "cuenta.json", session_file, "licencia.json",
+    for n in ("almacenamiento.json", "drive_token.bin", "cuenta.json", session_file, "licencia.json", IMAGE,
               os.path.join("almacenamiento", "cola.db"), os.path.join("almacenamiento", "cola.db-wal")):
         try:
             s = os.stat(os.path.join(cfg_dir, n))

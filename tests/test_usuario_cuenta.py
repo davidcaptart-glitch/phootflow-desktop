@@ -102,7 +102,7 @@ class Menu(Base):
         sh = FakeShell(self.cfg)
         ctl = UU.Ctl(sh, self.cfg)
         self.assertIsNone(UC.install(ctl))
-        self.assertEqual(self.keys(ctl), ["name", "licence_open", "storage", "other_pc"])
+        self.assertEqual(self.keys(ctl), ["name", "licence_open", "storage", "other_pc", "settings"])
         self.assertFalse(LIC._first_dialog(LIC.Estado(False, "sin_licencia", "x")).windowTitle() == "PhootFlow")
 
     def test_sign_in_and_out_from_the_menu(self):

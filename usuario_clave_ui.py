@@ -177,7 +177,7 @@ def _head(name: str, offline: bool) -> QWidget:
     h = QHBoxLayout(w)
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(12)
-    h.addWidget(UU.Avatar(next((c.upper() for c in name if c.isalnum()), ""), 44))
+    h.addWidget(UU.Avatar(U.initials(name), 44))
     h.addWidget(UC._label(name or "PhootFlow", "usBig"), 1)
     return w
 

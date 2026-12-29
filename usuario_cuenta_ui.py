@@ -460,7 +460,7 @@ class Person(QPushButton):
         v = QVBoxLayout(self)
         v.setContentsMargins(10, 16, 10, 12)
         v.setSpacing(3)
-        a = UU.Avatar("+" if key == OTHER else next((c.upper() for c in name if c.isalnum()), ""), 50)
+        a = UU.Avatar("+" if key == OTHER else U.initials(name), 50)
         a.setAttribute(Qt.WA_TransparentForMouseEvents)
         v.addWidget(a, 0, Qt.AlignHCenter)
         v.addSpacing(6)

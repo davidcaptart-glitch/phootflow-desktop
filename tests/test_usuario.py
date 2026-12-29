@@ -65,7 +65,7 @@ class Read(unittest.TestCase):
 
     def test_nothing_connected_reads_nothing_and_creates_nothing(self):
         s = U.snapshot(self.cfg, " ana luz ", licence=lic(), now=NOW)
-        self.assertEqual((s.name, s.initial, s.sub, s.account), ("ana luz", "A", "Usuario de este equipo", U.NO_SERVER))
+        self.assertEqual((s.name, s.initial, s.sub, s.account), ("ana luz", "AL", "Usuario de este equipo", U.NO_SERVER))
         self.assertEqual([r.kind for r in s.rows], ["licence", "cloud"])
         self.assertEqual((s.rows[1].title, s.rows[1].link, s.dot), ("Sin nube", "Conectar ›", U.OFF))
         self.assertEqual(os.listdir(self.cfg), [])
@@ -180,18 +180,18 @@ class Window(unittest.TestCase):
         QTest.mouseClick(u.button, Qt.LeftButton)
         self.pump()
         self.assertTrue(u.menu.isVisible())
-        self.assertEqual(list(u.menu.items), ["licence", "cloud", "copies", "licence_open", "storage", "other_pc"])
+        self.assertEqual(list(u.menu.items), ["picture", "licence", "cloud", "copies", "licence_open", "storage", "other_pc", "settings"])
         for b in u.menu.items.values():
             self.assertGreaterEqual(b.height(), b.sizeHint().height() - 1)
         u.menu.close()
         opened, shown = [], []
         with mock.patch.object(SL, "open_settings", lambda *a: opened.append(a)), \
                 mock.patch.object(LIC, "show_status", lambda *a: shown.append(1)):
-            for k in ("licence", "cloud", "licence_open", "storage", "other_pc"):
+            for k in ("licence", "cloud", "licence_open", "storage", "other_pc", "settings"):
                 u.open_menu()
                 u.menu.items[k].click()
                 self.assertFalse(u.menu.isVisible())
-        self.assertEqual((opened, len(shown)), ([("storage",), ("storage",), ("storage", "other_pc")], 2))
+        self.assertEqual((opened, len(shown)), ([("storage",), ("storage",), ("storage", "other_pc"), ()], 2))
         u.open_menu()
         u.menu.items["copies"].click()
         end = time.monotonic() + 5
@@ -205,7 +205,7 @@ class Window(unittest.TestCase):
         u.closed_at = 0
         u.open_menu()
         QTest.keyClick(u.menu, Qt.Key_Down)
-        self.assertTrue(u.menu.items["licence"].hasFocus() or not QApplication.focusWidget())
+        self.assertTrue(u.menu.items["picture"].hasFocus() or not QApplication.focusWidget())
         QTest.keyClick(u.menu, Qt.Key_Escape)
         self.pump()
         self.assertFalse(u.menu.isVisible())
