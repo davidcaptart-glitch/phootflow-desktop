@@ -108,6 +108,7 @@ QToolButton#mcCombo {{ background: {T.SURFACE_3}; min-height: 36px; font-weight:
 QToolButton#mcCard {{ border-color: {T.EDGE}; border-radius: 11px; background: {T.SURFACE_2}; min-height: 66px; }}
 QToolButton#mcCard[lit="true"], QToolButton#mcCard[lit="true"]:hover {{ background: transparent; border-color: transparent; }}
 QToolButton#mcCard[tall="true"] {{ min-height: 82px; }}
+QToolButton#mcCard[low="true"] {{ min-height: 36px; }}
 QToolButton#mcCard:hover {{ background: {T.SURFACE_3}; }}
 QToolButton#mcChip {{ border: 1px solid {T.EDGE_HOVER}; background: {T.SURFACE_3}; padding: 0 11px;
     min-height: {d['row']}px; }}
@@ -635,6 +636,7 @@ class Frame(QObject):
         self.has_left = False
         self.top = self.low = 0
         self._folds: list = []
+        self.hushed, self._hush = False, []
         self._canvas_tab = self._late = False
         self._tick = QTimer(self)
         self._tick.setInterval(1000)                        # el nombre de la foto cambia sin avisar a nadie
@@ -851,6 +853,7 @@ class Frame(QObject):
 
     def _drop(self) -> None:
         s = self.shell
+        FT.drop(s)
         FV.drop(s)
         FV.unmascot(s)
         self.close_pop()
@@ -1100,8 +1103,22 @@ class Frame(QObject):
         return os.path.basename(f) if f else ""
 
     # ------------------------------------------------------------ poner al día
+    def quiet(self, on: bool) -> None:
+        """Mientras se mueve un ajuste, solo se ve ese ajuste y el trabajo (`shell_frame_tasks.Deck.lone`)."""
+        self.hushed = on
+        if on:
+            a = getattr(self.shell, "assistant", None)
+            self._hush = [w for w in (self.left, self.right, self.bar, self.notice, self.low_left, self.low_right, a) if w is not None and w.isVisible()]
+            for w in self._hush:
+                w.hide()
+        else:
+            for w in self._hush:
+                w.show()
+            self._hush = []
+            self._soon.start()
+
     def refresh(self) -> None:
-        if not self.on or not hasattr(self.shell, "env"):       # aún montándose
+        if not self.on or self.hushed or not hasattr(self.shell, "env"):       # aún montándose
             return
         s = self.shell
         eff = s.menus.input.active
@@ -1154,6 +1171,7 @@ class Frame(QObject):
         self._bottom(not self.tucked)
         FV.sync(self)                                       # las cabeceras de los paneles y las ventanas sueltas
         self.place()
+        FT.sync(self)                                       # las tareas de cada módulo
 
     def _screen(self, _i: int = 0) -> None:
         """Otra pantalla delante: lo que se abre y se va, se va; y si estaba todo escondido, vuelve."""
@@ -1191,13 +1209,16 @@ class Frame(QObject):
 
     # ------------------------------------------------------------ colocar
     def place(self) -> None:
-        if not self.on or not self.mode:
+        if not self.on or not self.mode or self.hushed:
             return
         W, H = self.root.width(), self.root.height()
         band = not self.floats()
         y = (self.d["band"] - self.d["group"]) // 2 if band else EDGE_GAP
         self.top = y + self.d["group"] + 16
         self.low = self.d["group"] + 2 * y                # lo que ocupan los grupos de abajo, con su aire
+        deck = FT.here(self)
+        if deck is not None:
+            self.low = max(self.low, deck.low_need())
         pin = self.pinned() and not self.tucked and W >= PIN_MIN
         cp = self.host.collab_panel if self.host is not None else None
         collab = cp is not None and cp.isVisible() and not self.tucked
@@ -1270,6 +1291,7 @@ class Frame(QObject):
             self.host.fit_floating()
             FV.mascot(self, collab or strip > 0)
             self.host._mascot()
+        FT.place(self)
 
     @staticmethod
     def d_left(pin: bool) -> int:
@@ -1593,6 +1615,18 @@ class Frame(QObject):
             h.addWidget(b, 1)
             self.view_cards[k] = b
         v.addLayout(h)
+        deck = FT.here(self)
+        if deck is not None and hasattr(deck, "zoom"):
+            v.addWidget(_sec(tr("Zoom")))
+            h = QHBoxLayout()
+            h.setSpacing(8)
+            for k, text, tip in (("fit", tr("Encajar"), tr("La foto entera")), ("100", "100 %", tr("Tamaño real")), ("-", "−", tr("Alejar")), ("+", "+", tr("Acercar"))):
+                b = _btn("mcCard", text, "", tip)
+                b.setProperty("low", True)
+                b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                b.clicked.connect(lambda _=False, k=k: deck.zoom(k))
+                h.addWidget(b, 1)
+            v.addLayout(h)
         d = getattr(s, "detach", None)
         if d is not None:
             v.addWidget(_sec(tr("Otras pantallas")))
@@ -1704,7 +1738,7 @@ class Frame(QObject):
             self._folds = []
 
     def groups(self) -> list[Group]:
-        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, *FV.groups(self.shell), self.low_left, self.low_right)
+        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, *FV.groups(self.shell), *FT.groups(self), self.low_left, self.low_right)
                 if g is not None and g.isVisible()]
 
     def next_group(self, d: int) -> None:
@@ -1852,3 +1886,6 @@ def set_on(shell, on: bool) -> None:
     """Enciende o apaga el marco nuevo y lo recuerda."""
     shell.s.setValue(KEY, bool(on))
     shell.frame_c.set_on(bool(on))
+
+
+import shell_frame_tasks as FT  # noqa: E402  (al final: usa los grupos y las medidas de aquí)

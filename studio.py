@@ -178,7 +178,7 @@ class FilmDelegate(QStyledItemDelegate):
         p.setPen(QColor(T.WARN if st.get("flag", 0) >= 0 else T.DANGER))
         p.drawText(foot, Qt.AlignRight | Qt.AlignVCenter, stars)
         if it.settings and it.settings != SE.DEFAULTS:
-            p.setBrush(QColor(T.ACCENT))
+            p.setBrush(QColor(self.view.film.property("mcTone") or T.ACCENT))
             p.setPen(Qt.NoPen)
             p.drawEllipse(QRectF(img.right() - 10, img.y() + 4, 7, 7))  # editada
         if st.get("client"):                     # la eligió el cliente (confirmado en la bandeja): discreto
@@ -190,7 +190,7 @@ class FilmDelegate(QStyledItemDelegate):
             p.drawText(tag, Qt.AlignCenter, "♥")
         if sel:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(T.ACCENT), 2))
+            p.setPen(QPen(QColor(self.view.film.property("mcTone") or T.ACCENT), 2))
             p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 3, 3)
         p.restore()
 
@@ -234,8 +234,11 @@ class Canvas(QWidget):
     def zoom_pixmap(self):
         return self.pm
 
+    pad = (12, 12, 12, 12)       # aire alrededor de la foto: izquierda, arriba, derecha y abajo
+
     def _area(self):
-        return QRectF(self.rect()).adjusted(12, 12, -12, -12)
+        a, b, c, d = self.pad
+        return QRectF(self.rect()).adjusted(a, b, -c, -d)
 
     def wheelEvent(self, e):
         if self.pm is not None:
@@ -2567,7 +2570,7 @@ class StudioView(QWidget):
                 img = self._proofed(img, proof)
             before = None
             if want_before:
-                geo = {k: s.get(k, SE.DEFAULTS[k]) for k in ("angle", "persp_focal") + SE.GEO_KEYS}
+                geo = {k: s.get(k, SE.DEFAULTS.get(k, 0)) for k in ("angle", "persp_focal") + SE.GEO_KEYS}
                 key = (path, lin.shape, SE.source(s), tuple(s.get("crop", (0, 0, 1, 1))), tuple(geo.values()), cropped)
                 before = self._before_cache.get(key)
                 if before is None:
@@ -2831,7 +2834,8 @@ class StudioView(QWidget):
         row = QHBoxLayout()
         self.splash_lbl = QLabel("")
         self.splash_lbl.setTextFormat(Qt.RichText)
-        self.splash_lbl.setObjectName("meta")
+        self.splash_lbl.setWordWrap(True)
+        self.splash_lbl.setObjectName("meta")   # con el texto entero en una línea, cortaba el panel
         self.b_splash_clear = _btn("Quitar colores", "flat", "Vaciar la lista de colores elegidos")
         self.b_splash_clear.clicked.connect(lambda: self._set_hues([], "Color selectivo: quitar colores"))
         row.addWidget(self.splash_lbl, 1)
@@ -2849,6 +2853,9 @@ class StudioView(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("Máscara"))
         self.splash_mask = QComboBox()
+        for cb in (self.splash_mode, self.splash_mask):      # el panel manda en el ancho, no el texto más largo
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(8)
         self.splash_mask.setToolTip("La máscara de la pestaña Máscaras que marca lo que se queda en color "
                                     "(persona, pincel, radial…)")
         self.splash_mask.activated.connect(lambda i: self._set("splash_mask", int(i), True))
@@ -2863,7 +2870,8 @@ class StudioView(QWidget):
             r.changed.connect(self._set)
             self.rows[c[0]] = r
             sec.lay.addWidget(r)
-        self.splash_skin = QCheckBox("Proteger la piel (las caras pasan a B/N aunque elijas rojo o naranja)")
+        self.splash_skin = QCheckBox("Proteger la piel")       # corto: con la frase entera el panel salía cortado por la derecha
+        self.splash_skin.setToolTip("Las caras pasan a B/N aunque elijas rojo o naranja")
         self.splash_skin.toggled.connect(lambda on: self._set("splash_skin", bool(on), True))
         sec.lay.addWidget(self.splash_skin)
         return sec
@@ -2969,7 +2977,8 @@ class StudioView(QWidget):
             r.changed.connect(self._set)
             self.rows[c[0]] = r
             sec.lay.addWidget(r)
-        self.speed_auto = QCheckBox("Dirección automática (por la forma y la posición del sujeto)")
+        self.speed_auto = QCheckBox("Dirección automática")
+        self.speed_auto.setToolTip("Por la forma y la posición del sujeto")
         self.speed_auto.toggled.connect(lambda on: (self._set("speed_auto", bool(on), True), self._sync_blur_ui()))
         sec.lay.addWidget(self.speed_auto)
         for c in SE.SPEED_CTRLS[1:]:

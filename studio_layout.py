@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFrame,
@@ -181,7 +181,44 @@ class BarSlider(_BaseRow):
     def _frac(self) -> float:
         return max(0.0, min(1.0, (self.value() - self.lo) / ((self.hi - self.lo) or 1)))
 
+    mc = ""             # en el marco nuevo, el color del módulo: raya fina con su tirador (`shell_frame_tasks`)
+    on_drag = None      # on_drag(regulador, moviéndose): en el marco nuevo se queda solo el que se mueve
+
+    def _paint_thin(self) -> None:
+        import theme as T
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.4)
+        big = self.height() > self.H                      # con el dedo: 66 de alto, raya y tirador el doble
+        w, y, line, knob = self.width(), 46.0 if big else 34.5, 10 if big else 4, 16.0 if big else 8.0
+        p.setFont(T.ui_font(T.UI_TEXT, 16 if big else 14, 500))
+        p.setPen(QColor(T.TEXT_STRONG))
+        val = "" if self.val.isVisible() else self.text_value()
+        vw = p.fontMetrics().horizontalAdvance(val)
+        p.drawText(QRectF(0, 3, w - vw - 8, 20), Qt.AlignVCenter | Qt.AlignLeft,
+                   p.fontMetrics().elidedText(self.lab.text(), Qt.ElideRight, w - vw - 8))
+        p.drawText(QRectF(0, 3, w, 20), Qt.AlignVCenter | Qt.AlignRight, val)
+        x0, x1, d = knob, w - knob, knob - line / 2
+        span = (self.hi - self.lo) or 1
+        at = [x0 + (x1 - x0) * max(0.0, min(1.0, (v - self.lo) / span)) for v in (self.value(), self.neutral)]
+        p.setPen(QPen(QColor(T.EDGE_HOVER), line, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(x0 - d, y), QPointF(x1 + d, y))
+        if abs(at[0] - at[1]) > 0.5:
+            p.setPen(QPen(QColor(self.mc), line, Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(QPointF(at[1], y), QPointF(at[0], y))
+        if self.hasFocus():
+            p.setPen(QPen(QColor(self.mc), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(at[0], y), knob + 1, knob + 1)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T.TEXT_STRONG if not self._hot else "#FFFFFF"))
+        p.drawEllipse(QPointF(at[0], y), knob, knob)
+        p.end()
+
     def paintEvent(self, e):
+        if self.mc:
+            return self._paint_thin()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         if not self.isEnabled():
@@ -233,6 +270,8 @@ class BarSlider(_BaseRow):
         dx = e.position().x() - self._press[0]
         if not self._dragging and abs(dx) < 3:
             return
+        if not self._dragging and self.on_drag is not None:
+            self.on_drag(self, True)
         self._dragging = True
         k = 0.15 if e.modifiers() & Qt.ShiftModifier else 1.0
         nv = self._press[1] + dx / max(1.0, self.width()) * (self.hi - self.lo) * k
@@ -248,6 +287,8 @@ class BarSlider(_BaseRow):
     def mouseReleaseEvent(self, e):
         if self._dragging:
             self.changed.emit(self.key, self.value(), True)
+            if self.on_drag is not None:
+                self.on_drag(self, False)
         self._press = None
         self._dragging = False
         self.update()
@@ -376,6 +417,8 @@ class _CanvasFilter(QObject):
 
 
 def place(view):
+    if getattr(view, "mc", None) is not None:      # el marco nuevo lo coloca entre sus mandos
+        return view.mc.float_canvas()
     c = view.canvas
     view.st_tools.move(18, 18)
     view.st_histo.move(c.width() - view.st_histo.width() - 18, 18)
@@ -735,7 +778,8 @@ def install_steps(view, shell=None):
     cv.setContentsMargins(0, 0, 0, 0)
     cv.setSpacing(0)
     h.addWidget(col)
-    cv.addWidget(_build_ctx(view))
+    view.st_ctx = _build_ctx(view)
+    cv.addWidget(view.st_ctx)
     body = QHBoxLayout()
     body.setContentsMargins(0, 0, 0, 0)
     body.setSpacing(0)
@@ -802,6 +846,7 @@ def install_steps(view, shell=None):
     place(view)
     select_group(view, s.value("studio/group", "light") or "light")
     refresh(view)
+    view.st_ready = True         # ya se puede repartir en el marco nuevo (`studio_frame`)
 
 
 def _build_ctx(view) -> QFrame:
@@ -978,6 +1023,8 @@ def select_group(view, key: str) -> None:
     if key != "crop":
         QSettings("PhootFlow", "PhootFlow").setValue("studio/group", key)
     refresh(view)
+    if getattr(view, "mc", None) is not None:
+        view.mc.shown(key)
 
 
 def set_tool(view, tool) -> None:
@@ -1289,7 +1336,7 @@ def fill_window_menu(view, menu) -> list:
     acts.append(a)
     a = menu.addAction("Tira de fotos", lambda: _toggle_side(view, "strip"))
     a.setCheckable(True)
-    a.setChecked(view.st_strip.isVisible())
+    a.setChecked(view.mc.film_on if getattr(view, "mc", None) is not None else view.st_strip.isVisible())
     acts.append(a)
     return acts
 
@@ -1297,6 +1344,9 @@ def fill_window_menu(view, menu) -> list:
 def _toggle_side(view, which: str) -> None:
     if which == "left":
         view.st_fold.toggle()
+        return
+    if getattr(view, "mc", None) is not None:
+        view.mc.press("photos")
         return
     w = view.st_left if which == "left" else view.st_strip
     w.setVisible(not w.isVisible())

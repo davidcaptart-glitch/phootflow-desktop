@@ -18,12 +18,12 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 | 2 | Historial, Atajos y Colaboración, apartando la foto; deshacer y rehacer; los últimos trabajos, dentro del nombre (D-500) | Hecho |
 | 3 | Dividida, Cuatro y ventanas sueltas con su dibujo (`shell_frame_views`) | Hecho; las tareas solo en el panel enfocado, con cada módulo (trozo 5) |
 | 4 | Lápiz al lado contrario de la mano, táctil, modos y mascota | Hecho en el marco; las tareas y el panel de cada módulo, con el trozo 5 |
-| 5 | STUDIO entero: tareas abajo, panel, «queda solo el ajuste que tocas» | Por hacer |
+| 5 | STUDIO entero: tareas abajo, panel, «queda solo el ajuste que tocas» (`shell_frame_tasks`, `studio_frame`) | Hecho |
 
 ## Lo que hay que saber
 
 - **Franja o flotando.** Una vista con `marco_flota = True` ocupa toda la ventana y los grupos van encima. Las demás tienen
-  botones propios arriba: se les deja una franja de 62 px arriba y otra abajo para no taparlos. Hoy están todas en la franja; STUDIO será la primera en flotar.
+  botones propios arriba: se les deja una franja de 62 px arriba y otra abajo para no taparlos. STUDIO ya flota; las demás, aún en la franja.
 - **Lo de abajo** pulsa la barra de siempre (`history_ui.HistoryBar`, escondida pero viva) y copia su estado: abierto, número de novedades,
   apagado. «Inicio» está en la barra de módulos. Deshacer y rehacer son `<módulo>.edit.undo`/`redo`; Events no los tiene y no salen.
 - **El trabajo se aparta.** El Historial lo levanta (`strip_h`: más baja si el módulo no cabría; nunca agranda la ventana) y Colaboración lo
@@ -71,6 +71,19 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   espacios (que no cambian por ahora). Fuera del marco, los logos lo preguntan en `brand_icons.SCHEME` (Inicio, Library, los últimos trabajos y
   «Tus atajos»): cada trabajo, el del entorno en que se trabajó o el de su casa. Con el marco apagado, `SCHEME` es None: como siempre.
 
+## STUDIO (trozo 5)
+
+- `Deck` (`shell_frame_tasks`) es lo común para los módulos que vengan: barra, panel, «queda solo», Tab, lápiz, dedo y qué pasa a «Más». **Presta** los widgets
+  del módulo (`take`, `put`) y al apagar los devuelve (`drop`); no hay vistas ni estados nuevos. `StudioDeck` (`studio_frame`) dice qué va dónde.
+- Solo en la ventana, tareas y panel cuelgan de la raíz, junto a los grupos; en la dividida o en una ventana suelta, de la vista de Studio. En la dividida, solo en el panel enfocado.
+- Dónde está lo de antes: histograma y datos de la toma, arriba de Luz, Color y Detalle; Auto, en la cabecera de Luz; Presets e Instantáneas, tarea «Presets»; pincel, borrar,
+  cuentagotas, ver y activar la máscara, arriba de Máscaras; estrellas y marcas, en la tira «Fotos», bajo la foto elegida; el navegador sale solo al ampliar; la banda
+  «Volver a…», en una píldora arriba que Tab no esconde; el zoom, en Vista; lo demás, en «Más». La lista propia de historial de Studio no sale: es la común.
+- El panel suelto se cierra al tocar la foto, menos en Máscaras, Recortar y Referencias, o con el pincel o el cuentagotas en la mano: se trabaja sobre ella.
+- Al mover un regulador, el panel se queda en ese renglón con una máscara (`Deck.lone`): esconder el panel de verdad cortaría el arrastre.
+- Al recortar, la foto se mete entre los mandos para poder coger las esquinas.
+- `tests/test_studio_frame.py` repasa mando a mando que todo sigue y que al apagar cada widget vuelve a su sitio.
+
 ## Medido (1920×1080, cinco grupos, este PC)
 
 | Lienzo | Sin grupos | Opacos | Al 94 % con sombra | Con el efecto de sombra de Qt |
@@ -94,6 +107,7 @@ Sin medir: escenas muy pesadas, otra tarjeta gráfica y un Mac.
 - Arreglado, también con el marco apagado: en Lápiz y Táctil «Inicio», «Últimos trabajos» y «Atajos» salían cortados.
 - Sin arreglar, con el marco apagado: en Táctil las dos filas de arriba (modos, espacio, vista) también se cortan. Con el marco no salen.
 - Sin arreglar: en Táctil, los botones de dentro de la tira del Historial siguen siendo pequeños (26 px).
-- Studio › Color: el contenido del panel sale cortado por la derecha. Pasa también con el marco apagado; se verá en el trozo 5.
+- Arreglado, también con el marco apagado: en Studio, Color y Efectos salían cortados por la derecha al abrir «Color selectivo» o «Desenfocar fondo».
+- Arreglado, también con el marco apagado: «Ver el antes» y la ventanilla tiraban el hilo que revela en Studio (pedía `persp_focal`, que no tiene valor de fábrica).
 
 Comprobado en Windows a 1920×1080, 1366×768 y al 125 %. Sin probar al 150 % ni en Mac.

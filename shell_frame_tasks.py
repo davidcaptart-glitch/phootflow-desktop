@@ -1,0 +1,593 @@
+"""Las tareas de cada módulo en el marco nuevo (D-493, trozo 5; docs/marco_c.md): la barra de abajo y el panel de la tarea elegida.
+
+`Deck` es lo común y cada módulo pone lo suyo (`studio_frame.StudioDeck`). No hace vistas ni estados nuevos: **presta** los widgets que el
+módulo ya tiene (`take`) y al apagar los devuelve a su sitio (`drop`).
+
+Dónde vive: con el módulo solo en la ventana, encima de todo (`frame.root`), para bajar junto a los grupos del marco; en un panel de la dividida o
+en una ventana suelta, dentro de su propia vista. En la dividida solo enseña sus tareas el panel enfocado."""
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen, QRegion
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+import settings_link as SL
+import shell_buttons as B
+import theme as T
+from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
+
+tr = SL.tr
+PANEL_W, PINNED_W = 300, 320
+DASH = "–"
+SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
+
+
+class Task(B.WordButton):
+    """Una tarea. Con `menu`, la flecha (o el clic derecho, o Alt+abajo) enseña sus formas."""
+
+    def __init__(self, *a, menu=None, **k):
+        super().__init__(*a, **k)
+        self.menu_fn = menu
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        if self.menu_fn is not None:
+            s.setWidth(s.width() + 16)
+        return s
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.menu_fn is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(B.INK if self.is_on() else T.TEXT_SOFT), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = self.width() - 17, self.height() / 2 - 2
+        p.drawPolyline([QPointF(x - 4, y), QPointF(x, y + 4), QPointF(x + 4, y)])
+        p.end()
+
+    def mousePressEvent(self, e):
+        if self.menu_fn is not None and (e.button() == Qt.RightButton or e.position().x() > self.width() - 28):
+            self.menu_fn(self)
+            return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e):
+        if self.menu_fn is not None and e.key() == Qt.Key_Down and e.modifiers() & Qt.AltModifier:
+            self.menu_fn(self)
+            return
+        super().keyPressEvent(e)
+
+
+class Heads(QObject):
+    """Las cabeceras plegables del panel: raya encima, la palabra en Oxanium y la flecha a la derecha."""
+
+    def eventFilter(self, w, e):
+        if e.type() != QEvent.Paint:
+            return False
+        p = QPainter(w)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(QRect(0, 0, w.width(), 1), QColor(T.EDGE))
+        hot = w.underMouse() or w.hasFocus()
+        p.setFont(T.ui_font(T.UI_TITLE, 15, 600))
+        p.setPen(QColor(T.TEXT_STRONG if hot else T.TEXT_SOFT))
+        p.drawText(QRectF(0, 1, w.width() - 24, w.height() - 1), Qt.AlignVCenter | Qt.AlignLeft, w.property("mcTitle") or "")
+        p.setPen(QPen(QColor(T.TEXT_STRONG if hot else T.TEXT_SOFT), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y, d = w.width() - 10, w.height() / 2, -1 if w.isChecked() else 1
+        p.drawPolyline([QPointF(x - 4, y - 2 * d), QPointF(x, y + 2 * d), QPointF(x + 4, y - 2 * d)])
+        if w.hasFocus():
+            p.setPen(QPen(QColor(T.TEXT_STRONG), 1))
+            p.drawRoundedRect(QRectF(w.rect()).adjusted(.5, 2.5, -.5, -.5), 5, 5)
+        p.end()
+        return True
+
+
+class Ring(QWidget):
+    """El borde del ajuste que se queda solo."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+        p.drawPath(B.frame_path(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 11, 13))
+        p.end()
+
+
+def css(tone: str, mode: str = "mouse") -> str:
+    hit = {"touch": 44, "pen": 36}.get(mode, 34) - 2
+    text, title = T.ui_css(T.UI_TEXT), T.ui_css(T.UI_TITLE)
+    return f"""
+QWidget#mcPanel QLabel, QWidget#mcPanel QPushButton, QWidget#mcPanel QCheckBox, QWidget#mcPanel QComboBox, QWidget#mcPanel QLineEdit,
+QWidget#mcPanel QToolButton, QWidget#mcPanel QTabBar, QWidget#mcPanel QListWidget {{ {text} font-size: 14px; }}
+QWidget#mcPanel QScrollArea, QWidget#mcPanel QScrollArea > QWidget > QWidget, QWidget#mcPanel QStackedWidget {{ background: transparent; border: none; }}
+QWidget#mcPanel QLabel#mcPTitle {{ {title} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QPushButton {{ min-height: {hit}px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG};
+    padding: 0 3px; font-weight: 500; }}
+QWidget#mcPanel QPushButton:hover {{ border-color: {T.EDGE_HOVER}; }}
+QWidget#mcPanel QPushButton:focus {{ border-color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QPushButton:checked {{ border-color: {tone}; background: {T.SURFACE_4}; }}
+QWidget#mcPanel QPushButton:disabled {{ color: {T.MUTED}; }}
+QWidget#mcPanel QPushButton#section {{ min-height: 36px; max-height: 36px; border: 0; background: transparent; padding: 0; }}
+QWidget#mcPanel QPushButton#mcSmall {{ min-height: {min(hit, 28) if hit < 34 else hit}px; max-height: {hit}px; min-width: 18px; background: transparent; border-color: transparent;
+    color: {T.TEXT_SOFT}; padding: 0 5px; }}
+QWidget#mcPanel QPushButton#mcSmall:hover, QWidget#mcPanel QPushButton#mcSmall:checked {{ color: {T.TEXT_STRONG}; background: {T.SURFACE_3}; }}
+QWidget#mcPanel QPushButton#mcSmall:focus {{ border-color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QPushButton#stAdd {{ min-height: {max(hit, 34)}px; padding: 0 2px; font-size: 13px; }}
+QWidget#mcPanel QCheckBox {{ spacing: 5px; font-size: 13px; }}
+QWidget#mcPanel QCheckBox::indicator {{ width: 15px; height: 15px; border-radius: 4px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
+QWidget#mcPanel QCheckBox::indicator:checked {{ background: {tone}; border-color: {tone}; }}
+QWidget#mcPanel QListWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
+"""
+
+
+class Panel(Group):
+    """El panel de la tarea: título, «Fijar» y ×, y debajo las páginas del módulo."""
+
+    def __init__(self, deck, parent):
+        super().__init__(parent, tr("Ajustes"))
+        self.deck, self.cut = deck, 18
+        self.setObjectName("mcPanel")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(15, 11, 8, 14)
+        v.setSpacing(6)
+        h = self.head = QHBoxLayout()
+        h.setContentsMargins(0, 0, 4, 0)
+        h.setSpacing(4)
+        self.title = QLabel()
+        self.title.setObjectName("mcPTitle")
+        h.addWidget(self.title, 1)
+        self.pin = QPushButton(tr("Fijar"))
+        self.pin.setCheckable(True)
+        self.pin.setToolTip(tr("Fijado, el panel no se cierra al tocar el lienzo"))
+        self.pin.toggled.connect(deck.set_pinned)
+        self.shut = QPushButton("×")
+        self.shut.setAccessibleName(tr("Cerrar el panel"))
+        self.shut.setToolTip(tr("Cerrar el panel"))
+        self.shut.clicked.connect(deck.close)
+        for b in (self.pin, self.shut):
+            b.setObjectName("mcSmall")
+            b.setCursor(Qt.PointingHandCursor)
+            h.addWidget(b)
+        v.addLayout(h)
+        self.box = QVBoxLayout()
+        self.box.setSpacing(6)
+        v.addLayout(self.box, 1)
+        self.ring = Ring(self)
+
+
+class Deck(QObject):
+    """Lo que un módulo enseña en el marco: `specs` (las tareas), `value(clave)`, `press(clave)`, `page(clave)` y `overflow` (qué pasa a «Más»)."""
+    env = ""
+    overflow: tuple = ()
+    touch_off: tuple = ()             # con el dedo van siempre a «Más»
+
+    def __init__(self, fc, view):
+        super().__init__(view)
+        self.fc, self.view = fc, view
+        self._undo: list = []          # cómo se devuelve lo prestado
+        self.at = ""                   # la página abierta («» = panel cerrado)
+        self.tucked = self.solo = False
+        self.enabled, self.by_tab = True, False           # para `fold_panel.tab`: Tab lo esconde todo a la vez
+        self.tone = ""
+        self.host = view
+        self.bar = Group(view, tr("Tareas"))
+        self.bar.cut = 18
+        self.lay = None
+        self.bt: dict[str, Task] = {}
+        self.order: list = []          # claves y None (la raya)
+        self.lines: list = []
+        self.hidden: list[str] = []
+        self.panel = Panel(self, view)
+        self.extra: list[Group] = []   # otros grupos del módulo (la tira, el navegador…)
+        self.panel.pin.setChecked(self.pinned())
+        self.soon = QTimer(self)
+        self.soon.setSingleShot(True)
+        self.soon.setInterval(40)
+        self.soon.timeout.connect(self.sync)
+        view.marco_flota = True
+        view.mc = self
+        folds = getattr(view, "fold_panels", None)
+        if folds is not None:
+            old = list(folds)
+            folds[:] = [self]
+            self._undo.append(lambda: folds.__setitem__(slice(None), old))
+        self.build()
+        for g in (self.bar, self.panel):
+            import assistant_ui as AU
+            g.setProperty(AU.AVOID, True)
+
+    # ------------------------------------------------------------ lo prestado
+    def take(self, w: QWidget) -> QWidget:
+        """Saca un widget de su sitio; al apagar vuelve al mismo, igual de visible."""
+        import fold_panel as FP
+        lay, par, shown = FP.find_layout(w), w.parentWidget(), not w.isHidden()
+        i = lay.indexOf(w) if lay is not None else -1
+        stretch = lay.stretch(i) if hasattr(lay, "stretch") and i >= 0 else 0
+        if i >= 0:
+            lay.takeAt(i)
+
+        def back():
+            own = FP.find_layout(w)
+            if own is not None:
+                own.removeWidget(w)
+            if i >= 0:
+                lay.insertWidget(min(i, lay.count()), w, stretch)
+            else:
+                w.setParent(par)
+            w.setVisible(shown)
+        self._undo.append(back)
+        return w
+
+    def put(self, obj, name: str, value) -> None:
+        """Cambia un atributo mientras dure el marco."""
+        own, old = name in getattr(obj, "__dict__", {}), getattr(obj, name, None)
+        setattr(obj, name, value)
+        self._undo.append(lambda: setattr(obj, name, old) if own else delattr(obj, name))
+
+    def hide_for_now(self, w: QWidget) -> None:
+        shown = not w.isHidden()
+        w.hide()
+        self._undo.append(lambda: w.setVisible(shown))
+
+    def drop(self) -> None:
+        self.soon.stop()
+        self.lone(None, False)
+        for f in reversed(self._undo):
+            f()
+        self._undo = []
+        for g in (self.bar, self.panel, *self.extra):
+            g.hide()
+            g.shade.deleteLater()
+            g.deleteLater()
+        self.view.mc = None
+        self.view.marco_flota = False
+        self.view.layout().setContentsMargins(0, 0, 0, 0)
+        self.deleteLater()
+
+    # ------------------------------------------------------------ montar
+    def build(self) -> None:
+        raise NotImplementedError
+
+    def add_tasks(self, specs) -> None:
+        for s in specs:
+            self.order.append(s and s[0])
+            if s is None:
+                continue
+            key, word, tip, samples, menu = s
+            b = Task(word, lambda k=key: self.value(k), self.env, tip, samples=samples and [(word, x) for x in samples], menu=menu)
+            b.clicked.connect(lambda _=False, k=key: self.press(k))
+            self.bt[key] = b
+            b.setParent(self.bar)
+
+    def _arrange(self, vertical: bool, cls: str, out) -> None:
+        """La fila (o, con el lápiz, la columna) con lo que cabe."""
+        key = (vertical, cls, tuple(out))
+        if getattr(self, "_shape", None) == key:
+            return
+        self._shape, self.hidden = key, list(out)
+        if self.lay is not None:
+            while self.lay.count():
+                self.lay.takeAt(0)
+            QWidget().setLayout(self.lay)
+        for x in self.lines:
+            x.deleteLater()
+        self.lines = []
+        self.lay = (QVBoxLayout if vertical else QHBoxLayout)(self.bar)
+        self.lay.setContentsMargins(7, 7, 7, 7)
+        self.lay.setSpacing(0)
+        gap, wide = (3 if cls == "small" else 7), 0
+        for b in self.bt.values():
+            b.set_mode(cls)
+            b.setMinimumWidth(0)
+            b.setMaximumWidth(16777215)
+        if vertical:
+            wide = max(b.sizeHint().width() for k, b in self.bt.items() if k not in out)
+        last = None
+        for k in self.order:
+            if k is None:
+                if last is not None:
+                    last = "line"
+                continue
+            b = self.bt[k]
+            b.setVisible(k not in out)
+            if k in out:
+                continue
+            if last == "line" and not vertical:
+                ln = _line(True, 30)
+                ln.setStyleSheet(f"background: {T.EDGE};")
+                self.lines.append(ln)
+                self.lay.addSpacing(gap)
+                self.lay.addWidget(ln, 0, Qt.AlignVCenter)
+                self.lay.addSpacing(gap)
+            if wide:
+                b.setFixedWidth(wide)
+            self.lay.addWidget(b)
+            last = k
+        self.lay.activate()
+
+    def _need(self, vertical: bool, cls: str, out) -> int:
+        n = 16
+        last = None
+        for k in self.order:
+            if k is None:
+                last = last and "line"
+                continue
+            if k in out:
+                continue
+            b = self.bt[k]
+            b._mode, old = cls, b._mode
+            z = b.sizeHint()
+            b._mode = old
+            n += z.height() if vertical else z.width() + ((2 * (3 if cls == "small" else 7) + 1) if last == "line" else 0)
+            last = k
+        return n
+
+    def fit(self, room: int, vertical: bool) -> None:
+        mode = self.fc.mode or "mouse"
+        base = list(self.touch_off) if mode == "touch" else []
+        for cls in SIZE_CLASS[mode]:
+            if self._need(vertical, cls, base) <= room:
+                return self._arrange(vertical, cls, base)
+        for k in self.overflow:
+            if k not in base:
+                base.append(k)
+            if self._need(vertical, cls, base) <= room:
+                break
+        self._arrange(vertical, cls, base)
+
+    # ------------------------------------------------------------ dónde está
+    def alone(self) -> bool:
+        """El módulo ocupa la zona de trabajo de la ventana principal."""
+        s = self.fc.shell
+        return self.view.window() is s and s.stack.currentWidget() is self.view
+
+    def showing(self) -> bool:
+        if self.tucked or not self.view.isVisible():
+            return False
+        s = self.fc.shell
+        return self.alone() or self.view.window() is not s or self.fc.env == self.env
+
+    def _host(self) -> QWidget:
+        h = self.fc.root if self.alone() else self.view
+        if h is not self.host:
+            self.host = h
+            for g in (self.bar, self.panel, *self.extra):
+                on = not g.isHidden()
+                g.shade.setParent(h)
+                g.setParent(h)
+                g.setVisible(on)
+        return h
+
+    def area(self) -> dict:
+        """El sitio libre, en coordenadas de `host`: `r` (el de la vista), `top` y `low` (hasta dónde llegan los grupos) y `a`, `b` (el hueco de abajo)."""
+        h, fc = self._host(), self.fc
+        r = QRect(self.view.mapTo(h, QPoint(0, 0)) if h is not self.view else QPoint(0, 0), self.view.size())
+        d = {"r": r, "top": r.top() + 12, "low": r.bottom() + 1, "a": r.left() + EDGE_GAP, "b": r.right() + 1 - EDGE_GAP, "left": r.left() + EDGE_GAP}
+        if h is self.view:
+            seen = self.view.visibleRegion().boundingRect()          # en un panel estrecho la vista es más ancha que él y se desplaza
+            if seen.width() > 200:
+                r = d["r"] = QRect(seen.left(), r.top(), seen.width(), r.height())
+                d.update(a=r.left() + EDGE_GAP, b=r.right() + 1 - EDGE_GAP, left=r.left() + EDGE_GAP)
+            d["bottom"] = r.bottom() + 1 - EDGE_GAP
+            return d
+        d["top"], d["bottom"] = max(fc.top, r.top()), h.height() - EDGE_GAP
+        if fc.pinned() and h.width() >= 1280:
+            d["left"] = EDGE_GAP + BAR_W + 8
+        d["a"] = d["left"]
+        if fc.has_left:
+            d["a"] = max(d["a"], fc.low_left.geometry().right() + 13)
+        if fc.host is not None:
+            x = fc.low_right.geometry()
+            if fc.mode == "pen":
+                left = min(x.left(), fc.low_left.x() if fc.has_left else x.left())
+                d["a"], d["b"] = (max(d["a"], x.right() + 13), h.width() - EDGE_GAP) if left < h.width() / 2 else (d["left"], left - 12)
+            else:
+                d["b"] = x.left() - 12
+        d["b"] = min(d["b"], r.right() + 1 - EDGE_GAP)
+        return d
+
+    def pen_side(self) -> str:
+        """Con el lápiz, tareas y panel van al lado contrario de la mano."""
+        if self.fc.mode != "pen":
+            return ""
+        return "right" if self.fc.shell.s.value(HAND_KEY, "right") == "left" else "left"
+
+    def place(self) -> None:
+        if self.solo or not self.fc.on:
+            return
+        show, m = self.showing(), [0, 0, 0, 0]
+        side = self.pen_side()
+        if self.view.isVisible():
+            d = self.area()
+            r = d["r"]
+            low_h = self.fc.low if self.host is not self.view else 0
+            if side:
+                y1 = d["bottom"] - (low_h - EDGE_GAP + 8 if low_h else 0)
+                self.fit(y1 - d["top"], True)
+                z = self.lay.sizeHint()
+                x = d["left"] if side == "left" else r.right() + 1 - EDGE_GAP - z.width()
+                self.bar.setGeometry(x, d["top"], z.width(), z.height())
+                floor = y1
+            else:
+                self.fit(d["b"] - d["a"], False)
+                z = self.lay.sizeHint()
+                x = max(d["a"], (d["a"] + d["b"] - z.width()) // 2)
+                self.bar.setGeometry(x, d["bottom"] - z.height(), min(z.width(), max(60, r.right() + 1 - EDGE_GAP - x)), z.height())
+                floor = d["bottom"] - z.height() - 8
+            d["floor"] = min(floor, r.bottom() + 1)
+            if self.at:
+                w = min(self.width_of(self.at), r.width() - 2 * EDGE_GAP)
+                self.panel.setFixedWidth(w)
+                gap = self.bar.width() + 12 if side else 0
+                x = d["left"] + gap if side == "left" else r.right() + 1 - EDGE_GAP - w - gap
+                room = max(160, (d["floor"] if side else min(d["floor"], d["bottom"] - low_h - 4)) - d["top"])
+                self.panel.setGeometry(x, d["top"], w, min(room, self.need_h(w)))
+                if show and r.width() - w - 30 >= 400:          # la foto se aparta; en un panel muy estrecho, el panel va encima
+                    if side == "left":
+                        m[0] = x + w + 14 - r.left()
+                    else:
+                        m[2] = r.right() + 1 - x + 14
+                elif show and side:
+                    m[0 if side == "left" else 2] = self.bar.width() + EDGE_GAP + 8
+            self.lay_extra(d, show, m)
+        if self.view.layout().contentsMargins() != _margins(m):
+            self.view.layout().setContentsMargins(*m)
+        self.bar.setVisible(show)
+        self.panel.setVisible(show and bool(self.at))
+        for g in (*self.extra, self.panel, self.bar):
+            if g.isVisible():
+                g.raise_()
+        if self.fc.pop is not None:
+            self.fc.pop.raise_()
+
+    def lay_extra(self, d: dict, show: bool, m: list) -> None:
+        """Los otros grupos del módulo; `m` = lo que se aparta la vista."""
+
+    def width_of(self, key: str) -> int:
+        return 360 if self.fc.mode == "touch" else PINNED_W if self.pinned() else PANEL_W
+
+    def need_h(self, w: int) -> int:
+        """Lo que ocupa de alto lo que enseña el panel."""
+        return 2000
+
+    def low_need(self) -> int:
+        """Lo que las tareas bajan más que los grupos del marco (para la tira del Historial y Colaboración)."""
+        return 0 if self.pen_side() or not self.showing() else self.bar.height() + 2 * EDGE_GAP - 8
+
+    # ------------------------------------------------------------ el panel
+    def _key(self, what: str) -> str:
+        return f"marco/{self.env}/{what}"
+
+    def pinned(self) -> bool:
+        v = self.fc.shell.s.value(self._key("pin"), False)
+        return v if isinstance(v, bool) else str(v).lower() in ("1", "true")
+
+    def set_pinned(self, on: bool) -> None:
+        self.fc.shell.s.setValue(self._key("pin"), bool(on))
+        self.panel.pin.setText(tr("Fijado") if on else tr("Fijar"))
+        self.place()
+
+    def open(self, key: str) -> None:
+        self.at = key
+        self.panel.title.setText(self.title(key))
+        self.panel.setAccessibleName(self.title(key))
+        self.sync()
+
+    def close(self) -> None:
+        if self.at:
+            self.at = ""
+            self.sync()
+
+    def touch(self) -> None:
+        """Se tocó el lienzo: el panel suelto se va."""
+        if self.at and not self.pinned():
+            self.close()
+
+    def title(self, key: str) -> str:
+        return key
+
+    # ------------------------------------------------------------ Tab (como un panel plegable más)
+    def is_open(self) -> bool:
+        return not self.tucked
+
+    def set_open(self, on: bool, remember: bool = True) -> None:
+        self.tucked = not on
+        self.place()
+
+    # ------------------------------------------------------------ se mueve un ajuste: solo ese
+    def lone(self, row, on: bool) -> None:
+        if on == self.solo:
+            return
+        p = self.panel
+        self.solo = on
+        if on:
+            at = QRect(row.mapTo(p, QPoint(0, 0)), row.size()).adjusted(-12, -5, 12, 7) & p.rect()
+            path = B.frame_path(QRectF(QRect(QPoint(0, 0), at.size())), 11, 13)
+            p.setMask(QRegion(path.toFillPolygon().toPolygon()).translated(at.topLeft()))
+            p.ring.setGeometry(at)
+            p.ring.show()
+            p.ring.raise_()
+            p.shade.hide()
+            self.bar.hide()
+            for g in self.extra:
+                g.hide()
+        else:
+            p.clearMask()
+            p.ring.hide()
+            p.shade.setVisible(p.isVisible())
+        if self.host is not self.view:
+            self.fc.quiet(on)
+        if not on:
+            self.sync()
+
+    # ------------------------------------------------------------ poner al día
+    def is_on(self, key: str) -> bool:
+        return self.at == key
+
+    def sync(self) -> None:
+        if self.solo or not self.fc.on:
+            return
+        tone = self.fc.color(self.env)
+        if (tone, self.fc.mode) != self.tone:
+            self.tone = (tone, self.fc.mode)
+            self.panel.setStyleSheet(css(tone, self.fc.mode))
+            self.paint(tone)
+        for k, b in self.bt.items():
+            b.set_key(self.env, self.fc.shade(self.env))
+            b.set_on(self.is_on(k))
+            b.sync()
+        self.place()
+
+    def paint(self, tone: str) -> None:
+        """El color del módulo ha cambiado (otro entorno)."""
+
+
+def _margins(m):
+    from PySide6.QtCore import QMargins
+    return QMargins(*m)
+
+
+# ---------------------------------------------------------------- lo que llama el marco
+def _makers() -> dict:
+    import studio_frame as SF
+    return {"studio": SF.StudioDeck}
+
+
+def decks(shell) -> list:
+    return [v.mc for v in (shell.made(k) for k in ("studio",)) if v is not None and getattr(v, "mc", None) is not None]
+
+
+def sync(fc) -> None:
+    for k in ("studio",):
+        v = fc.shell.made(k)
+        if v is None or not getattr(v, "st_ready", False):
+            continue
+        if getattr(v, "mc", None) is None:
+            _makers()[k](fc, v)
+        v.mc.sync()
+
+
+def place(fc) -> None:
+    for d in decks(fc.shell):
+        d.place()
+
+
+def here(fc):
+    """Las tareas que se ven con el módulo solo en la ventana principal."""
+    return next((d for d in decks(fc.shell) if d.alone() and d.showing()), None)
+
+
+def groups(fc) -> list:
+    return [g for d in decks(fc.shell) if d.view.window() is fc.shell for g in (*d.extra, d.panel, d.bar)]
+
+
+def drop(shell) -> None:
+    for d in decks(shell):
+        d.drop()
