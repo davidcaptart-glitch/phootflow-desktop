@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QMessageBox
 
 import forms_colors_ui as CUI
 import forms_prefs as FPR
+import forms_sketch_card as SK
 from actions import bind as AB
 from actions import registry as R
 from render3d import nav as NV
@@ -27,6 +28,10 @@ def handlers(v) -> dict:
         h[aid] = lambda t=tool: ui._press(t)
     for tool, (aid, *_rest) in AF.WELD.items():
         h[aid] = lambda t=tool: v.set_tool(t) if ui.weld.on else ui.say("Eso es de una pieza soldada: ábrela, o créala en el menú del nombre")
+    for k, (aid, *_rest) in AF.SKETCH.items():
+        h[aid] = (lambda k=k: v.set_tool(k)) if k in SK.TOUCH else getattr(v, k)
+    for k, _n in AF.RULES:
+        h["sketch.rule_" + k] = lambda k=k: v.sketch_constrain(k)
     for k, _n in AF.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
     spin = h["edit.rotate"]

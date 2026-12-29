@@ -109,6 +109,9 @@ class FormsViewer(SceneViewer):
         self.promise_say = ("", None)
         self.aux: list[dict] = []            # planos, ejes y puntos auxiliares (`forms_helper_card.seen`)
         self.aux_on: set[str] = set()        # los elegidos en el árbol
+        self.open = None                     # el croquis abierto en su sitio (`forms_sketch_card.Layer`)
+        self.opens = None                    # doble clic: abre el croquis de lo que se toca; False = no hay
+        self.dimmed = ""                     # el color de la pieza mientras tanto
         self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
         self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
         self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
@@ -140,6 +143,11 @@ class FormsViewer(SceneViewer):
                 for pr in sc["meshes"][n["mesh"]]["prims"]:
                     pr["mat"] = mat
         wear(sc, {n["id"]: self.skins[k] for n in sc["nodes"] if (k := str(n["id"]).removeprefix("body-")) in self.skins})
+        if self.dimmed and self.shown:
+            mat = SC.add_material(sc, SC.material(color=self.dimmed))
+            for n in sc["nodes"]:
+                for pr in sc["meshes"][n["mesh"]]["prims"]:
+                    pr["mat"] = mat
         for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
@@ -386,6 +394,8 @@ class FormsViewer(SceneViewer):
             what, much = self.draft.measure()
         elif self.skel and self.skel.on:
             what, much = self.skel.measure()
+        elif self.open:
+            what, much = self.open.measure()
         if self._typed:
             what, much = what or "Medida", self._typed + "▏"
         self.measuring.emit(what, much)
@@ -464,7 +474,9 @@ class FormsViewer(SceneViewer):
         return GZ.mm_per_px(self.layout3d.cams[i], self._rect(i)[3], UP @ np.array(at, float))
 
     def plane_at(self, x, y):
-        """Dónde se dibujaría: la cara plana que se toca, o el plano del suelo (en una vista plana, el suyo)."""
+        """Dónde se dibujaría: la cara plana que se toca, o el plano del suelo (en una vista plana, el suyo). Con un croquis abierto, en el suyo."""
+        if self.open and self.work in DRAW:
+            return self.open.where
         on = AX.under(self, x, y) if self.aux and self.work not in ON_FACE else None
         if on:
             return on
@@ -487,7 +499,7 @@ class FormsViewer(SceneViewer):
         if not (magnet and self.magnet):
             return DR.Snap(p)
         px = self._scale(i, self._lift(fr, [p])[0])
-        near = [("origin", (0.0, 0.0))] + list(extra) + DR.marks(fr, self.shown.edges if self.shown else [])
+        near = [("origin", (0.0, 0.0))] + list(extra) + (self.open.marks() if self.open else []) + DR.marks(fr, self.shown.edges if self.shown else [])
         cross = []
         for s in self.sketches.values():
             if np.allclose(s["frame"]["o"], fr["o"]) and np.allclose(s["frame"]["n"], fr["n"]):
@@ -749,6 +761,8 @@ class FormsViewer(SceneViewer):
         """Lo que se marcaría al pulsar ahora."""
         if self.skel and self.skel.look(x, y):
             return
+        if self.open and self.work not in DRAW:
+            return self.open.look(x, y)
         old, new = self._hover, {}
         if self.work in DRAW + ("hole",) and self.ready:
             where = self.plane_at(x, y)
@@ -805,6 +819,8 @@ class FormsViewer(SceneViewer):
                 self._out(self.draft.click(s.p))
 
     def mouseDoubleClickEvent(self, e) -> None:
+        if self._opens(e):
+            return
         if self.work in LOOK or e.button() == Qt.MiddleButton:
             return super().mouseDoubleClickEvent(e)
         if self.draft and self.draft.bends and e.button() == Qt.LeftButton:
@@ -812,11 +828,17 @@ class FormsViewer(SceneViewer):
         elif not self.draft and not self._push:
             self.mousePressEvent(e)
 
+    def _opens(self, e) -> bool:
+        x, y = e.position().x(), e.position().y()
+        return bool(self.work == "select" and e.button() == Qt.LeftButton and self.ready and not self.open and self.opens and self.opens(x, y))
+
     laser_click = None                       # con «Piezas para láser», quién se queda el clic
 
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if self.open:
+            return self.open.click(x, y, add)
         if self.laser_click and self.laser_click(x, y):
             return
         if self.skel and self.skel.click(x, y, add):
@@ -945,13 +967,15 @@ class FormsViewer(SceneViewer):
                 self.skel.key(e)
             e.accept()
             return True
-        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in LOOK + WD.CALM \
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and (self.open or self.work not in LOOK + WD.CALM) \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()
             return True
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:
+        if self.open and self.open.key(e):
+            return
         if self.skel and self.skel.key(e):
             return
         if self.work in WD.CALM:
@@ -1077,6 +1101,8 @@ class FormsViewer(SceneViewer):
             return q[0] if ok[0] else None
         # croquis sin usar, y el elegido en el árbol
         for fid, s in self.sketches.items():
+            if self.open and fid == self.open.fid:
+                continue
             mark = fid in self.marked
             if not (s["free"] or mark):
                 continue
@@ -1118,6 +1144,8 @@ class FormsViewer(SceneViewer):
                     line(ln, ACCENT, 2.0)
         if self._push:
             self._over_push(p, cam, w, h, line, fill)
+        if self.open:
+            self.open.over(p, cam, w, h, line, dot)
         self._over_draft(p, cam, w, h, line, dot)
         if self.skel:
             self.skel.over(p, cam, w, h, line, dot)

@@ -55,6 +55,17 @@ TOOLS = {
     "laser": ("check.laser", "Piezas para láser", (), "cortar chapa plancha dxf bruto contorno oxicorte plasma"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
+# lo del croquis abierto en su sitio: función de la ventana → (acción, nombre, teclas, palabras)
+SKETCH = {
+    "edit_sketch": ("sketch.open", "Croquis: abrirlo en su sitio", (), "editar cambiar dibujo medidas"),
+    "finish_sketch": ("sketch.finish", "Croquis: terminar", (), "cerrar listo volver"),
+    "cancel_sketch": ("sketch.cancel", "Croquis: cancelar los cambios", (), "descartar dejar"),
+    "trim": ("sketch.trim", "Croquis: recortar una línea", ("Shift+T",), "quitar trozo sobra"),
+    "round": ("sketch.round", "Croquis: redondear una esquina", (), "empalme radio"),
+    "sketch_dim": ("sketch.dim", "Croquis: cota a lo elegido", (), "medida acotar"),
+}
+RULES = (("horizontal", "horizontal"), ("vertical", "vertical"), ("parallel", "paralela"), ("perpendicular", "perpendicular"), ("tangent", "tangente"), ("equal", "igual"),
+         ("midpoint", "punto medio"), ("concentric", "concéntrica"), ("symmetric", "simétrica"), ("fixed", "fija"), ("coincident", "coincidente"), ("point_on", "sobre la línea"))
 # herramienta de un ensamblaje → lo mismo (mover, girar y elegir son las de la pieza)
 ASSEMBLY = {
     "add": ("asm.add", "Ensamblaje: añadir una pieza…", (), "traer step iges montaje"),
@@ -113,7 +124,8 @@ ACTIONS = [
     _a("asm.finish", "Ensamblaje: terminar de editar la pieza", effect="disk", keywords="acabar poner listo"),
     _a("asm.cancel_edit", "Ensamblaje: dejar de editar la pieza, sin cambios", keywords="descartar volver"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values(), *WELD.values())] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values(), *WELD.values(), *SKETCH.values())] \
+  + [_a("sketch.rule_" + k, f"Croquis: restricción {n}", keywords="sujetar atar condicion") for k, n in RULES] \
   + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]
 
 register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

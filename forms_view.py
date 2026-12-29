@@ -28,6 +28,7 @@ import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
+import forms_sketch_card as SK
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
@@ -58,7 +59,7 @@ MESH = {"deflection": 0.05, "angle": 10.0}
 CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
-START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
+START = {"draw.as": "part", "circle.by": "d", "polygon.sides": "6", "round.r": "5", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
          "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "skim.d": "0,5", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
@@ -164,7 +165,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, SK.SketchMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -215,6 +216,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         self.v.toolWanted.connect(self.set_tool)
         self.v.touched.connect(lambda k: self.inside and self.inside.touched(k))
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la pieza en 3D: ") + e))
+        self.v.opens = self.sketch_open_at
         self.v.ready = self.has_engine
         self.set_tool("select")
         self._show(True)
@@ -547,6 +549,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
         self.v.apart = self.tool in MC.TOOLS or self.tool == PT.TOOL and bool(self.spl["done"])
+        self.v.dimmed = SK.DIM if self.skt else ""
         self.v.skins, self.v.part = self._skins(), self.sweep_part(now)
         self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
         self.v.show_result(now, self._sketches(), refit or first)
@@ -555,12 +558,13 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
                 self.mv = MC.fresh()
             self._place()
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
-        self.v.mark(self.chosen_ops())
+        self.v.mark([] if self.skt else self.chosen_ops())
         self.relief_grip()
         self.show_helpers(now)
         self.show_sweep()
         self.show_loft()
         self.show_split()
+        self.show_sketch()
         self.changed.emit()
 
     def _tidy_pick(self) -> None:
@@ -666,12 +670,22 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
 
     # ------------------------------------------------------------------ herramientas
     def set_tool(self, tool: str) -> None:
+        if self.skt:
+            if tool == "dim":                                # con un croquis abierto, «D» es su cota
+                return self.sketch_dim()
+            if tool not in SK.KEEP and tool != "erase":
+                self.finish_sketch()
+        elif tool in SK.TOUCH:
+            self.ui.say("Es para un croquis: ábrelo antes con doble clic en él, en el árbol o en la pieza")
+            tool = "select"
         if tool == "vector":
             return self.bring_vector()
         if tool == "material":
             self.pick_material()
             tool = "select"
         if tool == "erase":
+            if self.skt:
+                return self.sketch_delete()
             return self.delete(self.sel or self.chosen_ops())
         if tool == "to_render":
             return self.to_render()
@@ -922,6 +936,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
     def _gesture(self, kind: str, d) -> None:
         common = self.s.doc["params"]
         at = d.get("where") if isinstance(d, dict) else None
+        if self.skt and isinstance(at, dict) and at.get("sketch"):      # su plano ya lo tiene el croquis abierto
+            at = "XY"
         if kind == "fold":
             self.ui.sheet.pick(d if isinstance(d, int) else 0)
         elif kind == "push":
@@ -990,6 +1006,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             ax = {"helper": ax[4:]} if ax.startswith("aux:") else ax
             self.change("Revolución", lambda p: G.spin(p, d["sketch"], ax, ang, op, d["pick"]))
         elif kind == "enter":
+            if self.skt:
+                return self.finish_sketch() and None
             key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t", "skim": "skim.d"}.get(self.tool)
             if d and key:
                 self.set_opt(key, d)
@@ -999,19 +1017,23 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
             self.apply()
 
     def _drawn(self, name: str, fn, closed: bool = True) -> None:
-        """Lo que se acaba de dibujar: de la pieza, o auxiliar (`draw.as`)."""
+        """Lo que se acaba de dibujar: de la pieza, o auxiliar (`draw.as`). Con un croquis abierto, va dentro de él; si no, es uno nuevo y se queda abierto."""
         aux = self.opts["draw.as"] == "aux"
+        if self.skt:
+            return self.sketch_draw(name, fn, aux)
 
         def go(p):
             fid = fn(p)
             if aux:
                 AX.flip(D.get(p, fid)["sketch"])
             return fid
-        self.change(name + (" auxiliar" if aux else ""), go, then=self._now_push if closed and not aux else None)
+        self.change(name + (" auxiliar" if aux else ""), go, then=lambda: (self.open_sketch(self.sel), self._now_push() if closed and not aux else None))
 
     def flip_lines(self) -> bool:
         """Tecla Q: lo que se dibuja, o el croquis elegido, pasa a auxiliar o vuelve. False = no hay nada que cambiar."""
         f = self.feature()
+        if self.skt and self.tool == "select":
+            return self.sketch_aux()
         if self.tool in ("line", "rect", "circle", "arc", "polygon"):
             self.set_opt("draw.as", "part" if self.opts["draw.as"] == "aux" else "aux")
         elif self.tool == "select" and f and f["type"] == "sketch":
@@ -1157,17 +1179,23 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
 
     # ------------------------------------------------------------------ operaciones del árbol
     def select(self, fid: str) -> None:
+        if self.skt:
+            if fid == self.skt["fid"]:
+                return
+            self.finish_sketch()
         self.sel, self.group, self.picked = fid, "", []
         self.v.mark(fid)
         self.changed.emit()
 
     def select_many(self, fids: list) -> None:
         """Varias operaciones del árbol a la vez: para agruparlas o darles color."""
+        self.finish_sketch()
         self.sel, self.group, self.picked = "", "", list(fids)
         self.v.mark(fids)
         self.changed.emit()
 
     def select_group(self, gid: str) -> None:
+        self.finish_sketch()
         self.sel, self.group, self.picked = "", gid, []
         self.v.mark(self.chosen_ops())
         if CO.get_group(self.part, gid)["color"]:
@@ -1202,6 +1230,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
 
     def set_value(self, fid: str, key: str, value, name: str = "") -> None:
         """Una medida de una operación."""
+        if self.skt and fid == self.skt["fid"] and key.startswith("dim:"):
+            return self.sketch_value(key[4:], value)
         self.change(name or "Cambiar una medida", self._put(fid, key, value), typed=True)
 
     def type_ahead(self, fid: str, key: str, text: str) -> None:
@@ -1248,6 +1278,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
 
     def delete(self, fid) -> None:
         """Borra una operación, o varias (las elegidas, o las de un grupo), con lo que se apoya en ellas."""
+        if self.skt and fid == self.skt["fid"]:
+            return self.sketch_delete()
         if self.ui.weld.on and self.ui.weld.delete():
             return
         if not fid:

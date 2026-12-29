@@ -21,6 +21,7 @@ import forms_gem_card as GC
 import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
+import forms_sketch_card as SK
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_hole_card as HC
@@ -95,6 +96,7 @@ OPTIONS = {
     "push": (("push.op", "Un croquis", (("auto", "Suma o corta"), ("new", "Cuerpo aparte")), ""),),
     "circle": (AS, ("circle.by", "Se mide por", (("d", "Diámetro"), ("r", "Radio")), "")),
     "polygon": (AS, ("polygon.sides", "Lados", None, "")), "line": (AS,), "rect": (AS,), "arc": (AS,),
+    "round": (("round.r", "Radio", None, "mm"),),
     "hole": (("hole.d", "Diámetro", None, "mm"), ("hole.depth", "Fondo", None, "pasante")),
     "slot": (("slot.w", "Ancho", None, "mm"), ("slot.depth", "Fondo", None, "pasante")),
     "revolve": (("revolve.axis", "Eje", (("Y", "Vertical del croquis"), ("X", "Horizontal del croquis"), ("line", "Su línea suelta")), ""),
@@ -112,7 +114,7 @@ OPTIONS = {
                ("mirror.offset", "a", None, "mm")),
 }
 APPLY = ("text3d", "helper", *SW.WAYS, *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+HINT = {**GC.HINT, "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -508,7 +510,7 @@ class Ui(QObject):
             if self.v.tool == "unfold":
                 self.sheet_hint = label("", "fmHint", False)
                 self.opt_lay.addWidget(self.sheet_hint)
-            hint = self.weld.hint() if self.weld and self.weld.on else "" if self._made() else HINT.get(self.v.tool, "")
+            hint = self.weld.hint() if self.weld and self.weld.on else "" if self._made() else "Toca una línea o una cota y escribe su medida" if self.v.tool == "select" and getattr(self.v, "skt", None) else HINT.get(self.v.tool, "")
             if hint:
                 self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else hint, "fmHint", False))
             if what:
@@ -622,7 +624,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "flange", "mass", "bucket", RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "flange", "mass", "bucket", *SK.TOUCH, RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -724,6 +726,7 @@ class Ui(QObject):
         h.addWidget(self.stop)
         self.busy.hide()
         self._late = QTimer(self, singleShot=True, interval=350, timeout=lambda: (self.busy.show(), self.busy.raise_(), self.place()))
+        self.sk_head = SK.Head(host, self.v) if hasattr(self.v, "open_sketch") else None
         self.empty = self._empty(host)
         self._views()
 
@@ -776,6 +779,9 @@ class Ui(QObject):
         if self.weld and self.weld.legend:
             self.weld.legend.adjustSize()
             self.weld.legend.move(14, top + self.views.height() + 8)
+        if self.sk_head:                                     # arriba en el centro; si no cabe al lado de las vistas, debajo
+            x = (w - self.sk_head.width()) // 2
+            self.sk_head.move(x, top if x > self.views.geometry().right() + 12 and not quad else self.views.geometry().bottom() + 8)
         self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
         side = w - self.nav.width() > 2 * (self.measure.width() + 26)          # si no cabe al lado, encima
         self.measure.move(w - self.measure.width() - 14, h - self.measure.height() - (16 if side else 24 + self.nav.height()))
@@ -1051,7 +1057,7 @@ class Ui(QObject):
         t.itemSelectionChanged.connect(lambda: QTimer.singleShot(0, self, self._tree_more))
         for sig, shut in ((t.itemCollapsed, True), (t.itemExpanded, False)):
             sig.connect(lambda it, shut=shut: it.data(0, GROUP) and (self.v.shut.add if shut else self.v.shut.discard)(it.data(0, GROUP)))
-        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.v.open_split(i.data(0, Qt.UserRole)) or self.focus_value())
+        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.v.open_split(i.data(0, Qt.UserRole)) or self.v.open_sketch(i.data(0, Qt.UserRole)) or self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
         area = self.area = QScrollArea()
@@ -1380,6 +1386,8 @@ class Ui(QObject):
         if on:
             self.sel_lbl, self.mat_of = None, self.v.chosen_bodies()
             MSU.fill(self, m, MSU.PieceAct(self.v, m))
+        elif self.v.skt and self.v.v.open:
+            SK.fill(self)
         elif self.v.tool == "flange" and self.v.has_engine and f is None:
             self.flange.props()
             if keep in self.fields:

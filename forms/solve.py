@@ -35,6 +35,7 @@ class Report:
     message: str = ""
     dof: int = 0
     free: list[str] = field(default_factory=list)          # puntos y círculos que aún se mueven
+    loose: list[str] = field(default_factory=list)         # líneas que aún se pueden ir de su sitio (alargarse no cuenta), círculos y arcos
     redundant: list[str] = field(default_factory=list)
     conflict: list[str] = field(default_factory=list)
     iterations: int = 0
@@ -354,6 +355,23 @@ def run(s, rep: Report):
     return x, done, J, r
 
 
+def _loose(s: _System, x, Q, left) -> list[str]:
+    """Las curvas que todavía se mueven: una línea, si alguno de sus extremos puede salirse de ella."""
+    out = []
+    for e in s.sk["entities"]:
+        if e["type"] == "line":
+            (i, j), (k, m) = s.p(e["a"]), s.p(e["b"])
+            n = np.array([-(x[m] - x[j]), x[k] - x[i]])
+            n /= max(float(np.hypot(*n)), 1e-12)
+            if any(float(n @ n) - float(((Q[:, [a, b]] @ n) ** 2).sum()) > 1e-9 for a, b in ((i, j), (k, m))):
+                out.append(e["id"])
+        elif e["type"] != "point":
+            of = [q for r in M.POINT_REFS.get(e["type"], ()) if e.get(r) for q in s.p(e[r])] + ([s.idx[(e["id"], "r")]] if e["type"] == "circle" else [])
+            if any(left[q] > 1e-9 for q in of):
+                out.append(e["id"])
+    return out
+
+
 def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Report]:
     rep = Report()
     try:
@@ -375,9 +393,11 @@ def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Repor
             rep.message = "Estas medidas no se pueden cumplir a la vez: " + ", ".join(rep.conflict[:6])
             return sk, rep
         left = 1.0 - (Q * Q).sum(axis=0)
+        rep.loose = _loose(s, x, Q, left)
         rep.dof = len(x) - len(Q)
     else:
         left, rep.dof = np.ones(len(x)), len(x)
+        rep.loose = [e["id"] for e in sk["entities"] if e["type"] != "point"]
     rep.free = _uniq(k[0] for k, i in s.idx.items() if left[i] > 1e-9)
     out = copy.deepcopy(sk)
     for e in out["entities"]:
