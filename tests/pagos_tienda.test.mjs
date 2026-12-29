@@ -410,27 +410,15 @@ test("Stripe caído: 500 para que reintente, y el reintento se aplica", conPg, a
     where id = '${evs[1].id}'`), "2,true");
 });
 
-test("prueba gratuita: 30 días (D-273, de la tarifa), una por cuenta y una por PC; comprar no pierde días", conPg, async () => {
+test("D-486: la tienda ya no da la prueba con todo abierto, aunque la pida un programa antiguo", conPg, async () => {
   const E = entorno();
   const yo = await persona();
   const h = [...Array(32)].map(() => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-  const r = await E.pedir(yo, { accion: "prueba", huella: h.toUpperCase() });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.match(r.body.clave, /^PF-/);
-  const dias = (Date.parse(r.body.hasta) - Date.now()) / 86400000;
-  assert.ok(dias > 29.9 && dias < 30.01, String(dias));
-  assert.equal(r.body.dias, 30);
-  assert.equal((await E.pedir(yo, { accion: "prueba", huella: "cd".repeat(16) })).body.error, "prueba_usada");
-  const otro = await persona();
-  const r2 = await E.pedir(otro, { accion: "prueba", huella: h });
-  assert.equal(r2.status, 409);
-  assert.equal(r2.body.error, "prueba_usada_equipo");
-  assert.equal((await E.pedir(otro, { accion: "prueba", huella: "no-hex" })).status, 400);
-  const { lid } = await comprar(E, yo, "price_all_a");
-  assert.equal(lid, r.body.licencia_id);                              // la misma licencia
-  const m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias;
-  assert.equal(m.length, 1);
-  assert.ok(m[0].prueba_hasta);
+  const r = await E.pedir(yo, { accion: "prueba", huella: h });
+  assert.deepEqual([r.status, r.body.error], [410, "sin_prueba"]);
+  assert.equal(await psql(`select count(*) from public.pruebas where cuenta_id = '${yo.uid}'`), "0");
+  const { lid } = await comprar(E, yo, "price_all_a");              // comprar sigue igual
+  assert.match(lid, /^[0-9a-f-]{36}$/);
 });
 
 test("sin Stripe encendido: comprar 503, lo demás funciona", conPg, async () => {
@@ -553,7 +541,8 @@ test("admin: alargar la prueba, liberar un equipo y dar roles, todo auditado", c
   const E = entorno();
   const cli = await persona();
   const h = Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-  const lid = (await E.pedir(cli, { accion: "prueba", huella: h })).body.licencia_id;
+  // una prueba de antes de D-486 (la tienda ya no la da): se sigue pudiendo alargar desde el backoffice
+  const lid = JSON.parse(await psql(`select licencia.prueba_empezar('${cli.uid}', '${h}')::text`)).licencia_id;
   const sop = await administrador("soporte");
   assert.equal((await E.mandar(sop, { accion: "prueba_alargar", cuenta: cli.uid, dias: 7 })).body.error,
     "falta_motivo");

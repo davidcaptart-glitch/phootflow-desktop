@@ -35,9 +35,14 @@ class LicenciasFuncion(unittest.TestCase):
             self.skipTest(str(e))
         try:
             pg.base(hasta="015")
+            r = run_node({"PF_PG_CONTENEDOR": pg.name})              # sin la 022
+            self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
+            self.assertIn("fail 0", r.stdout)
+            pg.apply("022_turnos_gratuitos.sql")                       # con la 022: apagada y encendida
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 7", r.stdout)
+            self.assertIn("fail 0", r.stdout)
+            self.assertIn("skipped 0", r.stdout)
         finally:
             pg.stop()
 

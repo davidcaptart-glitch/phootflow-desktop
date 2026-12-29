@@ -49,7 +49,8 @@ alter table public.turnos_gratuitos enable row level security;
 revoke all on public.turnos_gratuitos from anon, authenticated;
 
 insert into public.licencias_config (k, v, nota) values
-    ('turno_dias', '30', 'Días mínimos de cada turno del entorno gratuito (D-485)')
+    ('turno_dias', '30', 'Días mínimos de cada turno del entorno gratuito (D-485)'),
+    ('un_entorno', '0', '1 = la función licencias aplica la regla de un solo entorno (D-484); 0 = como siempre')
 on conflict (k) do nothing;
 
 -- ------------------------------------------------------------------------------------------- la regla
@@ -163,6 +164,18 @@ language sql volatile security definer set search_path = '' as $$
     select licencia._turno_elegir(c, h, h2, entorno, quedarse, sin_esperar, now())
 $$;
 
+-- Lo que pone la función `licencias` en el token: null con `un_entorno` = 0 (todo como siempre: aplicar la 022 no
+-- cambia nada hasta encenderlo); si no, el elegido y el estado de los turnos para `derechos.uso(…, regla)`.
+create or replace function licencia.turno_regla(c uuid, h text, h2 text default null,
+                                                sin_esperar boolean default false) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare s jsonb;
+begin
+    if licencia.config_int('un_entorno', 0) <> 1 then return null; end if;
+    s := licencia._turno_status(c, h, h2, now(), sin_esperar);
+    return jsonb_build_object('gratuito', s->'actual', 'turnos', s);
+end $$;
+
 -- Backoffice: devolver un turno (PC de segunda mano, reparación). Con motivo; la fila se queda.
 create or replace function licencia.turno_devolver(turno bigint, quien text, motivo text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
@@ -181,6 +194,8 @@ revoke all on function licencia._turno_elegir(uuid, text, text, text, boolean, b
 revoke all on function licencia.turno_estado(uuid, text, text, boolean) from public, anon, authenticated;
 revoke all on function licencia.turno_elegir(uuid, text, text, text, boolean, boolean) from public, anon, authenticated;
 revoke all on function licencia.turno_devolver(bigint, text, text) from public, anon, authenticated;
+revoke all on function licencia.turno_regla(uuid, text, text, boolean) from public, anon, authenticated;
+grant execute on function licencia.turno_regla(uuid, text, text, boolean) to service_role;
 grant execute on function licencia.turno_estado(uuid, text, text, boolean) to service_role;
 grant execute on function licencia.turno_elegir(uuid, text, text, text, boolean, boolean) to service_role;
 grant execute on function licencia.turno_devolver(bigint, text, text) to service_role;

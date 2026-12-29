@@ -7,11 +7,14 @@
 //   cuenta (se crea sin nada la primera vez); sin nada pagado, o con su licencia ya en todos sus PCs, sale el token de
 //   la versión gratuita (`modo` «gratuita») y el PC va aparte, sin ocupar un sitio de pago (migración 014). Con
 //   `prueba` empieza la prueba si este PC y la cuenta no la han hecho (D-290); `prueba` dice qué pasó.
+// POST {accion: "entorno", huella, huella2?, nombre, version, entorno, quedarse?} -> como «cuenta»: elige o cambia el
+//   entorno gratuito (D-484/D-485, 022) y da el token nuevo. 409 {error: pronto (+desde) / probado / fijo / mismo /
+//   no_disponible (la regla aún apagada)}. La hora es la del servidor.
 // POST {accion: "clave_publica"}       -> {clave_publica}
 // `huella2` = sha256("phootflow-placa|" + UUID de la placa) o nada; solo sirve para la regla de la prueba.
 // Errores: 400 peticion, 401 sin_sesion, 403 producto_distinto / cuenta_inactiva, 404 clave_no_valida, 409
 // limite_equipos (solo con la clave), 426 actualizar, 429 demasiadas, 500 servidor.
-import { type Catalogo, needsUpdate, resolve, type Resultado, uso, VERSION_DERECHOS } from "./derechos.ts";
+import { type Catalogo, needsUpdate, type Regla, resolve, type Resultado, uso, VERSION_DERECHOS } from "./derechos.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
@@ -127,6 +130,16 @@ async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Pr
 type Peticion = { huella: string; huella2: string | null; nombre: string; version: string; producto: string };
 
 // Equipo y token de una licencia, para los dos caminos. `cuenta` = el camino de la cuenta (sin clave).
+// La regla de un solo entorno (022, `turno_regla`): null sin la 022 o con `un_entorno` apagado (todo como siempre).
+async function reglaDe(deps: Deps, cuenta: string, p: Peticion): Promise<Record<string, unknown> | null> {
+  const { data, error } = await deps.rpc("licencia.turno_regla", { c: cuenta, h: p.huella, h2: p.huella2 });
+  if (error) {
+    if (["PGRST202", "42883"].includes(String(error.code))) return null;
+    throw new Error("turno_regla");
+  }
+  return data && typeof data === "object" ? data as Record<string, unknown> : null;
+}
+
 async function emitir(deps: Deps, lic: Fila, p: Peticion, cuenta: string | null): Promise<Response> {
   const ahora = new Date(deps.ahora ? deps.ahora() : Date.now());
   const deLic = String(lic.producto ?? "escritorio");
@@ -149,7 +162,9 @@ async function emitir(deps: Deps, lic: Fila, p: Peticion, cuenta: string | null)
   }
 
   let modo: "completo" | "gratuita" = "completo", motivo: string | null = null;
+  let regla: Record<string, unknown> | null = null;
   if (cuenta) {
+    try { regla = await reglaDe(deps, cuenta, p); } catch { return json(500, { error: "servidor" }); }
     if (!r) return json(500, { error: "servidor" });         // la cuenta necesita el catálogo (003…014)
     const pagado = estado === "activa" && !uso(r).gratuita;
     const a = await llamar(deps, "licencia.cuenta_acceso", { cuenta, licencia: lic.id, huella: p.huella,
@@ -186,7 +201,7 @@ async function emitir(deps: Deps, lic: Fila, p: Peticion, cuenta: string | null)
     // Una versión que no lee los derechos lo abriría todo: con una licencia parcial, que actualice antes
     if (needsUpdate(r.derechos, p.version)) return json(426, { error: "actualizar", minima: VERSION_DERECHOS });
     // `uso` (D-274): versión gratuita, familias pagadas y límites al exportar; las versiones que no lo leen, lo ignoran
-    Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos, uso: uso(r) });
+    Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos, uso: uso(r, regla as Regla | null) });
   }
   if (cuenta) Object.assign(datos, { via: "cuenta", modo });
   const t = b64u(new TextEncoder().encode(JSON.stringify(datos)));
@@ -216,7 +231,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
   if (!HUELLA.test(huella)) return json(400, { error: "peticion" });
 
   try {
-    if (body.accion === "cuenta") {
+    if (body.accion === "cuenta" || body.accion === "entorno") {
       if (p.producto !== "escritorio") return json(400, { error: "peticion" });
       const auth = req.headers.get("Authorization") ?? "";
       const jwt = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -235,8 +250,18 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       const ok = await llamar(deps, "identidad.limite", { clave: "licencias:" + await sha256("cuenta|" + u.uid),
         segundos: 3600, maximo: POR_HORA });
       if (ok !== true) return json(429, { error: "demasiadas" });
+      if (body.accion === "entorno") {         // elegir o cambiar el entorno gratuito, y el token con él
+        const entorno = String(body.entorno ?? "");
+        if (!/^PF-[A-Z0-9]{2,6}$/.test(entorno)) return json(400, { error: "peticion" });
+        if (await reglaDe(deps, u.uid, p) === null) return json(409, { error: "no_disponible" });
+        const e = await llamar(deps, "licencia.turno_elegir", { c: u.uid, h: huella, h2: p.huella2, entorno,
+          quedarse: body.quedarse === true }) as { ok: boolean; code?: string; desde?: number };
+        if (!e?.ok) return json(e?.code === "no_existe" || e?.code === "datos" ? 400 : 409,
+          { error: e?.code ?? "servidor", ...(e?.desde ? { desde: e.desde } : {}) });
+      }
+      // D-486: ya no se da la prueba con todo abierto, aunque la pida un programa antiguo (`prueba: true`)
       const r = await llamar(deps, "licencia.cuenta_licencia", { cuenta: u.uid, huella, huella2: p.huella2,
-        prueba: body.prueba === true }) as { licencia_id: string; prueba: string | null };
+        prueba: false }) as { licencia_id: string; prueba: string | null };
       const { data: lic, error } = await deps.licencia({ id: r.licencia_id });
       if (error || !lic) return json(500, { error: "servidor" });
       const res = await emitir(deps, lic, p, u.uid);

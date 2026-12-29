@@ -182,29 +182,18 @@ test("con la clave, como siempre, y la placa se rellena sola", conPg, async () =
   assert.equal((await pedir(conBase, { clave: "PF-NO-EXISTE", huella: h1 })).status, 404);
 });
 
-test("con la cuenta: prueba una vez por PC, luego la gratuita, que no ocupa sitio", conPg, async () => {
+test("con la cuenta: ya no hay prueba (D-486), aunque un programa antiguo la pida; la gratuita no ocupa sitio", conPg, async () => {
   const yo = await persona();
   const h1 = hex(), h2 = hex();
   const a = await entrar(yo, h1, h2, true);
   assert.equal(a.status, 200, JSON.stringify(a.body));
-  assert.deepEqual([a.body.modo, a.body.prueba, a.body.motivo], ["completo", "empezada", null]);
+  assert.deepEqual([a.body.modo, a.body.prueba], ["gratuita", null]);
   const ta = leer(a.body.token);
-  assert.deepEqual([ta.via, ta.modo, ta.uso.gratuita, ta.huella], ["cuenta", "completo", false, h1]);
-  assert.ok("environment.fashion.access" in ta.derechos);
-
-  const b = await entrar(yo, h1, h2);                                 // el mismo PC otro día
-  assert.deepEqual([b.body.modo, b.body.prueba], ["completo", null]);
-
-  const c = await entrar(yo, hex(), hex(), true);                     // otro PC de la cuenta: la prueba no se reparte
-  assert.deepEqual([c.body.modo, c.body.prueba], ["gratuita", "prueba_usada"]);
-  const tc = leer(c.body.token);
-  assert.deepEqual([tc.uso.gratuita, Object.keys(tc.derechos).length], [true, 0]);
-
-  const otra = await persona();                                       // otra cuenta en el primer PC (formateado)
-  const d = await entrar(otra, hex(), h2, true);
-  assert.deepEqual([d.body.modo, d.body.prueba], ["gratuita", "prueba_usada_equipo"]);
+  assert.deepEqual([ta.via, ta.modo, ta.uso.gratuita, ta.huella], ["cuenta", "gratuita", true, h1]);
+  assert.equal(await psql(`select count(*) from public.pruebas p join public.licencias l on l.id = p.licencia_id
+    where l.cuenta_id = '${yo.uid}'`), "0");
   assert.equal(await psql(`select count(*) from public.equipos e join public.licencias l on l.id = e.licencia_id
-    where l.cuenta_id = '${otra.uid}'`), "0");
+    where l.cuenta_id = '${yo.uid}'`), "0");
 });
 
 test("con la cuenta: la de pago llena deja el PC de más en la gratuita, sin error", conPg, async () => {
@@ -234,7 +223,9 @@ test("con la cuenta: versión antigua, cuenta sin confirmar y sesión cerrada", 
 test("backoffice: ver las pruebas de un PC y darle otra (con motivo, auditado)", conPg, async () => {
   const yo = await persona();
   const h1 = hex(), h2 = hex();
-  await entrar(yo, h1, h2, true);
+  await entrar(yo, h1, h2);                                           // la licencia de su cuenta
+  await psql(`select licencia.prueba_empezar('${yo.uid}', '${h1}', '${h2}')`);   // una prueba de antes de D-486
+  await entrar(yo, h1, h2);
   const quien = await persona();
   // el backoffice pide doble factor: un jwt con aal2 (y su firma, que admin comprueba con `verificar`)
   const sesion = await psql(`select id from auth.sessions where user_id = '${quien.uid}'`);
@@ -261,24 +252,20 @@ test("backoffice: ver las pruebas de un PC y darle otra (con motivo, auditado)",
   assert.equal((await mandar({ accion: "prueba_reabrir", prueba, motivo: "otra vez lo mismo" })).body.error,
     "ya_reabierta");
   assert.equal(await psql(`select count(*) from public.admin_auditoria where objeto = 'prueba:${prueba}'`), "1");
-  // ese PC, con otra cuenta, ya puede probar
-  await psql(`update public.concesiones set hasta = now() - interval '1 day' where motivo = 'prueba'
-    and licencia_id = (select licencia_id from public.pruebas where id = '${prueba}')`);
-  const otra = await persona();
-  assert.equal((await entrar(otra, h1, h2, true)).body.prueba, "empezada");
 });
 
-test("el reloj de la base va por delante del de la función: la prueba recién empezada vale ya", conPg, async () => {
+test("el reloj de la base va por delante del de la función: lo concedido recién ahora vale ya", conPg, async () => {
   for (const atras of [60_000, 1_000]) {           // la función 60 s y 1 s por detrás de Postgres
     const deps = { ...conBase, ahora: () => Date.now() - atras };
     const yo = await persona();
     const h1 = hex();
-    const r = await pedir(deps, { accion: "cuenta", huella: h1, huella2: hex(), nombre: "PC", version: VERSION,
-      prueba: true }, yo.auth);
+    await pedir(conBase, { accion: "cuenta", huella: h1, nombre: "PC", version: VERSION }, yo.auth);
+    const lic = await psql(`select id from public.licencias where cuenta_id = '${yo.uid}'`);
+    await psql(`insert into public.concesiones (licencia_id, derecho, desde, motivo) values ('${lic}',
+      'environment.events.access', now(), 'ahora')`);
+    const r = await pedir(deps, { accion: "cuenta", huella: h1, huella2: hex(), nombre: "PC", version: VERSION }, yo.auth);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.prueba, "empezada");
     assert.equal(r.body.modo, "completo", `con ${atras} ms de diferencia`);
-    assert.equal(await psql(`select count(*) from public.equipos where huella = '${h1}'`), "1");
   }
   // lo que de verdad empieza más tarde sigue siendo futuro: una concesión dentro de una hora no da nada
   const yo = await persona();
@@ -289,4 +276,48 @@ test("el reloj de la base va por delante del de la función: la prueba recién e
     'environment.events.access', now() + interval '1 hour', 'futura')`);
   const r = await pedir(conBase, { accion: "cuenta", huella: h1, nombre: "PC", version: VERSION }, yo.auth);
   assert.equal(r.body.modo, "gratuita");
+});
+
+// ---- un solo entorno gratuito (D-484/D-485, 022): apagada, como siempre; encendida, el elegido va en el token
+test("el entorno gratuito: apagado no cambia nada; encendido se elige, se cambia a los 30 días y pagando no cuenta", conPg, async () => {
+  const hay = await psql(`select to_regprocedure('licencia.turno_regla(uuid,text,text,boolean)') is not null`);
+  if (hay !== "t") {                                 // sin la 022: «entorno» no está disponible y todo como siempre
+    const yo = await persona();
+    const r = await pedir(conBase, { accion: "entorno", huella: hex(), nombre: "PC", version: VERSION,
+      entorno: "PF-PHO" }, yo.auth);
+    assert.deepEqual([r.status, r.body.error], [409, "no_disponible"]);
+    return;
+  }
+  await psql(`update public.licencias_config set v = '0' where k = 'un_entorno'`);
+  const yo = await persona();
+  const h1 = hex(), h2 = hex();
+  const off = leer((await entrar(yo, h1, h2)).body.token);
+  assert.equal(off.uso.regla, undefined);
+  assert.equal((await pedir(conBase, { accion: "entorno", huella: h1, huella2: h2, nombre: "PC", version: VERSION,
+    entorno: "PF-PHO" }, yo.auth)).body.error, "no_disponible");
+  await psql(`update public.licencias_config set v = '1' where k = 'un_entorno'`);
+  try {
+    const sin = leer((await entrar(yo, h1, h2)).body.token);
+    assert.deepEqual([sin.uso.regla, sin.uso.gratuito, sin.uso.estado.events], ["un_entorno", null, "cerrado"]);
+    const elige = (entorno, quedarse = false) => pedir(conBase, { accion: "entorno", huella: h1, huella2: h2,
+      nombre: "PC", version: VERSION, entorno, quedarse }, yo.auth);
+    assert.equal((await elige("PF-XX")).status, 400);
+    const e = await elige("PF-PHO");
+    assert.equal(e.status, 200, JSON.stringify(e.body));
+    const t = leer(e.body.token);
+    assert.deepEqual([t.uso.gratuito, t.uso.estado.events, t.uso.estado.graphics], ["PF-PHO", "gratuita", "cerrado"]);
+    const pronto = await elige("PF-CRV");
+    assert.deepEqual([pronto.status, pronto.body.error], [409, "pronto"]);
+    assert.ok(pronto.body.desde > Date.now() / 1000);
+    // otra cuenta en el mismo PC sigue donde iba
+    const otra = await persona();
+    assert.equal(leer((await entrar(otra, hex(), h2)).body.token).uso.gratuito, "PF-PHO");
+    // pagando, ningún gratuito al lado (D-484)
+    const lid = await psql(`select id from public.licencias where cuenta_id = '${yo.uid}'`);
+    await contratar(lid, "PF-CRV");
+    const pag = leer((await entrar(yo, h1, h2)).body.token);
+    assert.deepEqual([pag.uso.gratuito, pag.uso.estado.graphics, pag.uso.estado.events], [null, "completo", "cerrado"]);
+  } finally {
+    await psql(`update public.licencias_config set v = '0' where k = 'un_entorno'`);
+  }
 });
