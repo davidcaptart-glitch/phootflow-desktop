@@ -31,12 +31,6 @@ class Back(FrameCase):
             desde = "graphics" if env != "graphics" else "vector"
             self.travel(desde, env)
             b = self.f.b_back
-            if env == "studio":                                          # la suya, en su píldora
-                self.assertTrue(self.sh.studio.banner.isVisible() and not b.isVisible())
-                self.assertIn("Graphics", self.sh.studio.b_use.text().title())
-                SO._trips(self.sh).clear()
-                self.sh.studio._sync_trip()
-                continue
             self.assertTrue(b.isVisible(), env)
             self.assertEqual(b.accessibleName(), f"Volver a {K.target_name(desde)}")
             self.assertIn(b, self.f.left.buttons())
@@ -75,6 +69,55 @@ class Back(FrameCase):
         with mock.patch.object(self.sh.edits.banner_wrap, "isHidden", return_value=False):     # la suya, con lo que haya que decidir
             self.f.refresh()
             self.assertFalse(self.f.b_back.isVisible())
+
+    def test_studio_says_it_in_the_note(self):
+        self.travel("graphics", "studio")
+        v, g = self.sh.studio, self.f.back_note
+        self.assertTrue(self.f.b_back.isVisible() and g.isVisible())
+        self.assertTrue(v.banner.isHidden())
+        self.assertEqual(g.text.text(), "Tus ajustes se guardan solos.")
+        g.shut.click()
+        pump()
+        self.assertFalse(g.isVisible())
+        self.assertTrue(self.f.b_back.isVisible())                       # cerrar la nota no quita la vuelta
+        self.f.set_on(False)
+        pump()
+        self.assertFalse(v.banner.isHidden())                            # sin el marco, la suya de siempre
+        self.on()
+        self.f.refresh()
+        self.assertTrue(v.banner.isHidden())
+
+    def test_vector_from_forms_says_what_it_is(self):
+        import os
+
+        import vector_model as VM
+        v = self.sh.vector
+        path = os.path.join(v.dir, "Caja · desplegado" + VM.EXT)
+        VM.save(VM.new_document(300, 200, "Caja · desplegado"), path)
+        self.sh.switch("graphics")
+        self.assertTrue(self.sh.open_in("vector", path, "forms", True))
+        pump()
+        self.f.refresh()
+        pump()
+        self.assertTrue(v.vx_back.isHidden() and self.f.b_back.isVisible())
+        self.assertIn("la pieza no cambia", self.f.back_note.accessibleName())
+        self.assertTrue(self.f.root.rect().contains(self.f.back_note.geometry()))
+        self.assertFalse(self.f.back_note.geometry().intersects(self.f.left.geometry()))
+
+    def test_the_text_is_cut_before_the_selector_goes_down(self):
+        self.travel("ws:brand", "graphics")
+        d, b = self.sh.graphics.mc, self.f.b_back
+        top = []
+        for w in range(1700, 980, -60):
+            self.sh.resize(w, 850)
+            pump()
+            self.f.place()
+            up = d.sel.y() == self.f.left.y()
+            top.append((b.text() != "Volver", up))
+            self.assertTrue(d.sel.isVisible())
+            self.assertFalse(d.sel.geometry().translated(d.sel.parentWidget().mapTo(self.f.root, d.sel.rect().topLeft())).intersects(self.f.left.geometry()) and up)
+        self.assertIn((True, True), top)
+        self.assertIn((False, True), top)                                # corto y con el selector arriba
 
     def test_library_and_a_space(self):
         self.assertTrue(self.sh.open_in("library", None, "graphics", True))

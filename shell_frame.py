@@ -723,6 +723,7 @@ class Frame(QObject):
         self.b_back = FBK.button(self)                    # «Volver a Motion», con un viaje pendiente
         for w in (self.b_p, self.sep, self.b_name, self.b_back):
             h.addWidget(w)
+        FBK.build(self)
         self.right = Group(self.root, tr("Vista, modo y exportar"))
         h = QHBoxLayout(self.right)
         h.setContentsMargins(6, 0, 6, 0)
@@ -935,6 +936,7 @@ class Frame(QObject):
             w.setVisible(shown)
         self._moved = []
         self._drop_bottom()
+        FBK.drop(self)
         for g in (self.left, self.right, self.bar, self.notice, self.low_left, self.low_right):
             if g is self.bar and self.bar.help is not None:
                 self.bar.help.hide()
@@ -1154,7 +1156,7 @@ class Frame(QObject):
         return "ws:" + ws if ws else self.env if self.env in SB.NAMES else ""
 
     def words(self) -> list:
-        return [w for g in (self.left, self.right, self.low_left, self.low_right) for w in g.findChildren(B.FrameButton)]
+        return [w for g in (self.left, self.right, self.low_left, self.low_right, self.back_note) for w in g.findChildren(B.FrameButton)]
 
     def session(self) -> str:
         f = (self.shell.events.src.text().strip() if hasattr(self.shell, "events") else "").rstrip("\\/")
@@ -1184,9 +1186,9 @@ class Frame(QObject):
             self.mode = eff
             self.d = dims(eff)
             css = qss(self.d)
-            for g in (self.left, self.right, self.bar, self.notice, self.low_left, self.low_right):
+            for g in (self.left, self.right, self.bar, self.notice, self.low_left, self.low_right, self.back_note):
                 g.setStyleSheet(css)
-            for g in (self.left, self.right, self.notice, self.low_left, self.low_right):
+            for g in (self.left, self.right, self.notice, self.low_left, self.low_right, self.back_note):
                 g.setFixedHeight(self.d["group"])
             for w in self.words():
                 w.set_mode(eff)
@@ -1316,6 +1318,9 @@ class Frame(QObject):
         lay = self.left.layout()
         lay.invalidate()
         lw = lay.sizeHint().width()
+        if FBK.shorten(self, lw):
+            lay.invalidate()
+            lw = lay.sizeHint().width()
         self.left.setGeometry(EDGE_GAP, y, lw, self.d["group"])
         x = EDGE_GAP + lw + 12
         nw = min(self.notice.sizeHint().width(), W - EDGE_GAP - rw - 12 - x)
@@ -1352,6 +1357,7 @@ class Frame(QObject):
             FV.mascot(self)
             self.host._mascot()
         FT.place(self)
+        FBK.place_note(self)
 
     @staticmethod
     def d_left(pin: bool) -> int:
@@ -1823,7 +1829,7 @@ class Frame(QObject):
             self._folds = []
 
     def groups(self) -> list[Group]:
-        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, *FV.groups(self.shell), *FT.groups(self), self.low_left, self.low_right)
+        return [g for g in (self.left, self.bar, self.pop, self.notice, self.right, self.back_note, *FV.groups(self.shell), *FT.groups(self), self.low_left, self.low_right)
                 if g is not None and g.isVisible()]
 
     def next_group(self, d: int) -> None:

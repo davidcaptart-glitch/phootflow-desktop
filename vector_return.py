@@ -51,17 +51,20 @@ class ReturnNote(QFrame):
         t = SO.trip(shell)
         return bool(t) and t["desde"] == "forms" and t["destino"] == "vector" and _same(str(t["ref"]), self.v.path)
 
+    def words(self) -> str:
+        name = (self.v.doc.get("name") or "").rsplit(" · " + SL.tr("desplegado"), 1)[0]
+        ln = self.v.doc.get("laser")
+        if not ln:
+            return SL.tr("Desplegado de «{n}», a tamaño real. Es un dibujo nuevo: la pieza no cambia.").format(n=name)
+        k = len(ln["pieces"])
+        return (SL.tr("1 pieza de «{n}», a tamaño real y enlazada.") if k == 1 else SL.tr("{k} piezas de «{n}», a tamaño real y enlazadas.")).format(k=k, n=ln["name"])
+
     def sync(self) -> None:
-        on = self.pending()
+        import shell_frame_back as FBK
+        on = self.pending() and not FBK.framed(self._shell())     # con el marco nuevo, lo dice él
         if on:
-            name = (self.v.doc.get("name") or "").rsplit(" · " + SL.tr("desplegado"), 1)[0]
-            ln = self.v.doc.get("laser")
-            if ln:
-                k = len(ln["pieces"])
-                self.text.setText((SL.tr("1 pieza de «{n}», a tamaño real y enlazada.") if k == 1 else SL.tr("{k} piezas de «{n}», a tamaño real y enlazadas.")).format(k=k, n=ln["name"]))
-            else:
-                self.text.setText(SL.tr("Desplegado de «{n}», a tamaño real. Es un dibujo nuevo: la pieza no cambia.").format(n=name))
             self.text.setTextFormat(Qt.PlainText)
+            self.text.setText(self.words())
         self.setVisible(on)
         self.place()
 

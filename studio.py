@@ -4284,7 +4284,8 @@ class StudioView(QWidget):
         if shell is not None:
             import shell_open as SO
             t = SO.trip(shell)
-        if t and t.get("destino") == "studio":
+        import shell_frame_back as FBK
+        if t and t.get("destino") == "studio" and not FBK.framed(shell):      # con el marco nuevo, la vuelta la enseña él
             import settings_link as SL
             self._trip_mode = True
             self.b_use.setText(SL.tr(t["label"]))

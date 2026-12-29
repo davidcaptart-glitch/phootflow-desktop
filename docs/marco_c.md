@@ -9,7 +9,7 @@ Decisiones D-493 y D-494. Código en `shell_frame.py`, pruebas en `tests/test_sh
 - El panel de cada módulo recuerda si está fijado (`Deck.pinned`); la primera vez, lo que diga su `PIN`.
 - Guardado: QSettings `shell/marco_c` = true, o `shell_frame.set_on(shell, True)` con el programa abierto.
 - **«Volver a <módulo>»** (`shell_frame_back`): con un viaje de ida y vuelta pendiente, junto al nombre de lo abierto, en módulos, espacios y Library; guarda y vuelve. Si el módulo ya
-  enseña su banda (Studio, Edits desde Events, Forms desde Joyería, Vector desde Forms), manda ella.
+  pide decidir algo en su banda (Studio y Edits desde Events, Forms desde Joyería), manda ella; lo que decían las de Studio y Vector va en una nota con aspa.
 - Para volver: Ventana › «Volver a la imagen de siempre» (solo sale con el marco encendido).
 
 Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempre.
