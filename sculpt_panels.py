@@ -34,6 +34,7 @@ from sculpt_ai_ui import QSS as AI_QSS
 from sculpt_canvas import ACCENT, COLOR_TOOLS, MAX_PX, MIN_PX, SculptViewer
 from sculpt_color_ui import ColorSide
 from textos import coma
+from sculpt.shapes import SHAPES
 from sculpt_jewel import JewelCard
 from trip_band import TripBand
 
@@ -52,6 +53,11 @@ GROUPS = (
                   ("flatten", "Aplanar", "Alisa hasta dejar la zona plana; con Ctrl, marca más el relieve", 1),
                   ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), 
                   ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1))),
+    ("Colocar", (("move", "Mover", "Lleva la parte a su sitio con el asa; puedes escribir los milímetros", 1),
+                 ("rotate", "Girar", "Gira la parte por sus aros, de 15 en 15 grados; con Ctrl, libre", 1),
+                 ("scale", "Escalar", "Más grande o más pequeña; por un solo eje, la estira", 1),
+                 ("copy", "Duplicar", "Una copia al lado, con lo que lleva encima", 1),
+                 ("flip", "Al otro lado", "Una copia reflejada al otro lado del eje: el otro ojo, el otro brazo", 1))),
     ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje", 1),
                           ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita", 1),
                           ("remesh", "Remallar", "Reparte la malla de la parte para seguir esculpiendo", 1),
@@ -62,6 +68,7 @@ GROUPS = (
                       ("ribbon", "Extruir un trazo", "Un trazo con grosor: cada capa, una parte llana", 1))),
 )
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
+PLACE = ("move", "rotate", "scale")
 BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
 TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("color", "Color", 1), ("vector", "Crear", 1), ("pose", "Pose", 0))
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"), ("shape", "Silueta"))
@@ -78,6 +85,8 @@ HINT = {"": "Clic elige una parte; arrastrar por fuera gira la vista", "smooth":
         "plane_cut": "El primer toque pone el plano; arrastra para cortar · Ctrl rellena",
         "mask": "Lo pintado no se mueve · Ctrl lo quita", "paint": "Pinta sobre la figura · Alt + clic coge un color de ella",
         "pick": "Toca la figura para coger su color", "fill": "Toca una zona para cambiarla de color", "erase": "Arrastra para volver al color de debajo"}
+HINT_PLACE = {"move": "Arrastra una flecha · Ctrl sin imán · escribe la medida y pulsa Intro", "rotate": "Arrastra un aro · Ctrl sin saltos · escribe los grados y pulsa Intro",
+              "scale": "Arrastra el centro, o un eje para estirarla · escribe 150 % o los mm y pulsa Intro"}
 AYUDAS = ("symmetry", "mask")                 # lo de esculpir que también sirve al pintar
 
 QSS = FPN.QSS.replace(_FORMS, ACCENT) + f"""
@@ -377,6 +386,13 @@ class Ui(QObject):
         w, r = self._opts("vector")
         r.addWidget(button("Traer un dibujo…", self.v.bring_drawing, "De VECTOR o un SVG: cada capa, una parte", True))
         r.addWidget(button("Crear en 3D con IA…", lambda: self.v.create.start(), "De una imagen, en tu equipo", name="scAi"))
+        b = self.forms = QToolButton()
+        b.setObjectName("fmBtn")
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setText(tr("Forma básica") + "  ▾")
+        b.setToolTip(tr("Una esfera, un cubo, un cilindro… para empezar sin dibujo o añadirla a la figura"))
+        b.setMenu(self.fill_shapes(QMenu(b)))
+        r.addWidget(b)
         b = self.more = QToolButton()
         b.setObjectName("fmBtn")
         b.setPopupMode(QToolButton.InstantPopup)
@@ -418,6 +434,11 @@ class Ui(QObject):
         self.bar_lay.addWidget(w)
         self.opts[key] = w
         return w, r
+
+    def fill_shapes(self, m: QMenu) -> QMenu:
+        for k, t in SHAPES.items():
+            m.addAction(tr(t), lambda k=k: self.v.add_basic(k))
+        return m
 
     def fill_mesh(self, how: str, m: QMenu) -> None:
         """Con cuántos triángulos se queda la parte elegida: los de ahora y los de después."""
@@ -578,7 +599,7 @@ class Ui(QObject):
                 row += 2 * (i % 2 == 0) - (i == 0)
                 b = QToolButton()
                 b.setCheckable(True)
-                b.setIcon(RI.icon({"pick": "dropper", "fill": "bucket"}.get(k, k), ACCENT, 22))
+                b.setIcon(RI.icon({"pick": "dropper", "fill": "bucket", "copy": "asm_copy", "flip": "mirror"}.get(k, k), ACCENT, 22))
                 b.setIconSize(QSize(22, 22))
                 b.setEnabled(bool(ok))
                 b.setCursor(Qt.PointingHandCursor)
@@ -697,6 +718,13 @@ class Ui(QObject):
         lay.addWidget(t)
         lay.addWidget(button("Traer un dibujo de VECTOR o un SVG…", v.bring_drawing, "También puedes soltarlo aquí", True))
         lay.addWidget(button("Crear en 3D con IA desde una imagen…", lambda: v.create.start(), "En tu equipo. Sirve de base para esculpir"))
+        t = label("O empieza con una forma", "fmHint", False)
+        lay.addWidget(t, 0, Qt.AlignHCenter)
+        g = QGridLayout()
+        g.setSpacing(6)
+        for i, (k, name) in enumerate(SHAPES.items()):
+            g.addWidget(button(name, lambda k=k: v.add_basic(k), "Una forma lista para esculpir"), i // 4, i % 4)
+        lay.addLayout(g)
         lay.addWidget(button("Traer un modelo 3D…", v.bring_model, "STL, OBJ, GLB, 3MF o PLY"))
         lay.addWidget(button("Escanear un objeto con el móvil…", v.scan, "Con fotos, a tamaño real y con color"))
         lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
@@ -1060,6 +1088,9 @@ class Ui(QObject):
         a = m.addAction(tr("Más atrás"), lambda: v.order(pid, n + 1))
         a.setEnabled(n < len(v.model.doc["parts"]) - 1)
         m.addSeparator()
+        for k in (*PLACE, "copy", "flip"):
+            m.addAction(tr({"copy": "Duplicar", "flip": "Copiar al otro lado"}.get(k, NAMES[k])), lambda k=k: (v.select(pid), v.press(k))).setEnabled(not p["locked"])
+        m.addSeparator()
         m.addAction(tr("Quitar lo esculpido"), lambda: v.unsculpt(pid)).setEnabled(v.is_sculpted(pid))
         m.addAction(tr("Borrar la parte"), lambda: v.remove(pid))
         return m
@@ -1130,7 +1161,7 @@ class Ui(QObject):
         self.why.setText((tr("Propuesta: ") + tr(p["why"])) if p["why"] else "")
         own = p["own"]
         if own:
-            self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else tr("De un modelo 3D: conserva su propia malla") if own["kind"] == "model" else "")
+            self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else tr("Forma básica: esculpe en ella, o llévala a su sitio con Mover, Girar y Escalar") if own.get("shape") else tr("De un modelo 3D: conserva su propia malla") if own["kind"] == "model" else "")
         ai = bool(own and own.get("ai"))
         self.born.setVisible(ai)
         if ai:
@@ -1201,6 +1232,8 @@ class Ui(QObject):
         vw = self.viewer
         for k in (*BRUSHES, *COLOR_TOOLS):
             put(self.tool_btn[k], vw.kind == k)
+        for k in (*PLACE, "copy", "flip"):
+            put(self.tool_btn[k], vw.tool == k)
         for w, x in ((self.size, vw.px), (self.force, round(vw.strength * 100)), (self.edge, round(vw.edge * 100))):
             w.blockSignals(True)
             w.setValue(x)
@@ -1209,5 +1242,5 @@ class Ui(QObject):
         self.force_lbl.setText(f"{round(vw.strength * 100)} %")
         self.edge_lbl.setText(f"{round(vw.edge * 100)} %")
         self.fall.setCurrentIndex(max(0, self.fall.findData(vw.falloff)))
-        self.hint.setText(tr(HINT[vw.kind]))
+        self.hint.setText(tr(HINT_PLACE.get(vw.tool) or HINT[vw.kind]))
         self.place()

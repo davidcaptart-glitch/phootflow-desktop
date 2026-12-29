@@ -39,7 +39,7 @@ def state(ui) -> dict:
 
 class Reparto(unittest.TestCase):
     def test_every_brush_has_its_place(self):
-        have = set(UF.ROWS["brushes"]) | set(UF.ROWS["color"]) | {"mask", "symmetry", "subdivide", "reduce", "remesh", "puff", "lathe", "ribbon"}
+        have = set(UF.ROWS["brushes"]) | set(UF.ROWS["color"]) | {"mask", "symmetry", "subdivide", "reduce", "remesh", "puff", "lathe", "ribbon"} | set(UF.PLACE)
         self.assertEqual(have, {k for _g, ts in PN.GROUPS for k, *_r in ts})
 
 
@@ -107,6 +107,20 @@ class Sculpt(FrameCase):
                 self.assertEqual([p for p, w in d.pages.items() if not w.isHidden()], [UF.PAGE.get(k, k)])
                 self.assertFalse(self.v.ui.tree.isHidden())
         self.assertLessEqual(self.sh.minimumSizeHint().width(), 1366)
+
+    def test_placing_parts_from_the_bar(self):
+        v, d = self.v, self.d
+        d.choose("build")
+        d.press("place")
+        self.assertEqual((v.viewer.tool, d.task, d.value("place")), ("move", "place", "Mover"))
+        d.press("shapes")
+        self.assertEqual((v.viewer.tool, d.task), ("select", "shapes"))
+        v.set_brush("clay")
+        v.press("rotate")                                    # con su tecla, desde un pincel
+        self.idle(20)
+        self.assertEqual((d.part, d.task, v.viewer.tool, v.kind), ("build", "place", "rotate", ""))
+        d.choose("sculpt")
+        self.assertEqual((v.viewer.tool, v.kind), ("select", "clay"))
 
     def test_the_guided_depth_step(self):
         self.v.set_step(True)

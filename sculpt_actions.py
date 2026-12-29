@@ -28,10 +28,13 @@ def handlers(v) -> dict:
         "file.model": v.bring_model, "file.ai": lambda: v.create.start(), "color.clear": v.clear_paint, "color.edges": v.edges_start, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
+        "part.duplicate": v.copy_part, "part.mirror": lambda: v.copy_part(True),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
     }
     for kind, (aid, *_rest) in {**AS.BRUSHES, **AS.COLOURS}.items():
         h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
+    for k, *_r in AS.SHAPES:
+        h["shape." + k] = lambda k=k: v.add_basic(k)
     for k, _n in AS.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
     def need(fn, part: bool):                                       # sin nada delante, se dice qué falta en vez de callar
@@ -44,10 +47,10 @@ def handlers(v) -> dict:
         return go
     for k in ("part.depth", "file.refresh", "file.duplicate", "file.save_version"):
         h[k] = need(h[k], False)
-    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate"):
+    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate", "part.duplicate", "part.mirror"):
         h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
-    nav = nav_handlers("sculpt", vw, lambda _t: v.set_brush(""), ui._views, ui.fit, ui.say)
+    nav = nav_handlers("sculpt", vw, v.set_tool, ui._views, ui.fit, ui.say)
     h.update({k: f for k, f in nav.items() if k.removeprefix("sculpt.") in AS.COMMON})
     return h
 
@@ -124,5 +127,5 @@ def attach(view) -> None:
     view.shortcuts = AB.install_shortcuts(view, "sculpt") + NV.install(view.viewer, "sculpt")
     from actions import sculpt as AS
     of = {k: aid for k, (aid, *_r) in {**AS.BRUSHES, **AS.COLOURS}.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector", "remesh": "mesh.remesh",
-                                                               "subdivide": "mesh.subdivide"}
+                                                               "subdivide": "mesh.subdivide", "move": "edit.move", "rotate": "edit.rotate", "scale": "edit.scale", "copy": "part.duplicate"}
     view.ui.keys({k: AB.display_keys(AB.keys_for("sculpt." + a)[:1]) for k, a in of.items()})

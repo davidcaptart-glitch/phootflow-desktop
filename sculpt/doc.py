@@ -186,6 +186,15 @@ def _link(L: dict) -> dict:
     return {"layer": L["id"], "shape": L["shape"], "sig": L["sig"], "color": L["color"]}
 
 
+def _where(p: dict, L: dict, k: float = 1.0) -> dict:
+    """La capa, en el sitio al que se ha movido la parte (`place`)."""
+    x, y = (k * v for v in p.get("moved") or (0.0, 0.0))
+    if not x and not y or "rings" not in L:
+        return L
+    b = L["box"]
+    return {**L, "rings": [np.asarray(r, float) + [x, y] for r in L["rings"]], "box": b and [b[0] + x, b[1] + y, b[2] + x, b[3] + y]}
+
+
 def _frame(p: np.ndarray) -> list:
     """El rectángulo que ocupa una malla propia, como contorno."""
     (x0, y0), (x1, y1) = p[:, :2].min(axis=0).tolist(), p[:, :2].max(axis=0).tolist()
@@ -641,7 +650,7 @@ class Model:
         ch, by, out = changes(self.doc, d), {L["id"]: L for L in d["layers"]}, []
         for pid in ch["color"] + ch["shape"]:
             p = get(self.doc, pid)
-            L, own = by[p["link"]["layer"]], p["color"] != p["link"]["color"]
+            L, own = _where(p, by[p["link"]["layer"]]), p["color"] != p["link"]["color"]
             lathed = bool(p["own"]) and p["own"]["kind"] == "lathe" and not p["own"].get("worked")
             if pid in ch["shape"] and (p["own"] and not lathed or self.sculpted(self._mesh.get(pid))):
                 if sculpted == "copy" and "rings" in L:

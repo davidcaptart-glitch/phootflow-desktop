@@ -21,6 +21,7 @@ from render3d import scene as SC
 from render3d.viewer import SceneViewer
 from sculpt import brush as B
 from sculpt import live as LV
+from sculpt import place as PL
 from sculpt import skin as SK
 
 ACCENT = BI.ACCENT["sculpt"]
@@ -39,6 +40,12 @@ def _tidy_exit() -> None:
 
 
 atexit.register(_tidy_exit)              # va al revés: antes que la salida de PySide6, ya importado, que destruye la aplicación
+
+
+def fixed(doc: dict, pid: str) -> bool:
+    """La joya de FORMS: su relieve va encima de ella, así que no se puede mover de sitio."""
+    j = doc.get("jewel")
+    return isinstance(j, dict) and j.get("part") == pid
 
 
 class SculptViewer(SceneViewer):
@@ -139,7 +146,20 @@ class SculptViewer(SceneViewer):
         self.tint, self._mask_dirty = on, True
         self.set_option("select", ACCENT if on else T.EDGE_HOVER)
 
+    # --- el asa común (`render3d.gizmo`): mueve la parte elegida y lo que lleva encima
+    def held(self) -> list[str]:
+        p = next((p for p in self.model.doc["parts"] if p["id"] in self.nodes), None) if self.model and self.free and not self.kind else None
+        if p is None or p["locked"] or not p["visible"] or fixed(self.model.doc, p["id"]):
+            return []
+        seen = {n["id"] for n in self.sc["nodes"]}
+        return [p["id"], *(i for i in PL.riders(self.model.doc, p["id"]) if i in seen)]
+
+    def pivot(self):
+        return GZ.pivot(self.sc, self.held()[:1])
+
     def set_brush(self, kind: str) -> None:
+        if kind:
+            self.set_tool("select")
         self.kind = kind
         self.setCursor(Qt.CrossCursor if kind else Qt.ArrowCursor)
         self.update()

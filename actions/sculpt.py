@@ -5,7 +5,7 @@ from actions.registry import Action, register_all
 
 E = "sculpt"
 COMMON = (*nav3d.SOLID_IDS, "nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
-          "edit.select", "view.grid", "view.isolate")
+          "edit.select", "edit.move", "edit.rotate", "edit.scale", "view.magnet", "view.grid", "view.isolate")
 
 
 def _a(aid, name, keys=(), **kw):
@@ -35,6 +35,8 @@ COLOURS = {
     "fill": ("color.fill", "Rellenar de color", (), "bote cubo zona pintar"),
     "erase": ("color.erase", "Borrar lo pintado", ("E",), "goma quitar color"),
 }
+SHAPES = (("sphere", "esfera", "bola"), ("cube", "cubo", "caja dado"), ("cylinder", "cilindro", "tubo"), ("capsule", "cápsula", "pastilla brazo pierna"), ("cone", "cono", "pico"),
+          ("ring", "aro", "toro rosquilla anillo"), ("slab", "losa", "base suelo placa"))
 STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"), ("shape", "silueta"))
 
 ACTIONS = [
@@ -56,6 +58,8 @@ ACTIONS = [
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
+    _doc("part.duplicate", "Duplicar la parte", ("Ctrl+J",), keywords="copiar repetir"),
+    _doc("part.mirror", "Copiar la parte al otro lado", keywords="espejo reflejar simetria duplicar"),
     _a("part.depth", "Profundidad de cada parte", kind="panel", keywords="grosor relieve adelanto"),
     _doc("part.propose", "Volver a la profundidad propuesta de la parte", keywords="grosor relieve adelanto"),
     _doc("part.unsculpt", "Quitar lo esculpido de la parte", keywords="restablecer"),
@@ -71,6 +75,7 @@ ACTIONS = [
     _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
     _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),
 ] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*BRUSHES.values(), *COLOURS.values())] \
+  + [_doc("shape." + k, f"Añadir una forma: {n}", keywords="basica primitiva empezar " + words) for k, n, words in SHAPES] \
   + [_a("view.style_" + k, f"Vista: {n}", effect="view", keywords="aspecto estilo") for k, n in STYLES]
 
 register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

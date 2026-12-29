@@ -28,15 +28,17 @@ from sculpt import brush as B
 from sculpt import doc as D
 from sculpt import export as X
 from sculpt import mesh as M
+from sculpt import place as PL
 from sculpt import progress as PG
 from sculpt import propose as PR
 from sculpt import remesh as RM
+from sculpt import shapes as SH
 from sculpt import skin as SK
 from sculpt import source as SR
 from sculpt import store as ST
 import sculpt_jewel as JW
 from sculpt_ai_ui import IMAGE_EXT, Create
-from sculpt_canvas import COLOR_TOOLS
+from sculpt_canvas import COLOR_TOOLS, fixed
 from textos import claro, coma
 
 tr = SL.tr
@@ -79,6 +81,8 @@ class SculptView(QWidget):
         self._want: dict | None = None                       # lo último pedido con los reguladores
         self._before = None                                  # cómo estaba al empezar a mover un regulador
         self._name_of = ""
+        self._last_place: tuple | None = None                # el paso de la última vez que se usó el asa
+        self._told = False                                   # ya se ha dicho que al girar deja de salir de su dibujo
         self._settle = QTimer(self, interval=450, singleShot=True, timeout=self._settled)
         self._seat = QTimer(self, interval=350, singleShot=True, timeout=self._reseat)
         self._save = QTimer(self, interval=3000, singleShot=True, timeout=self.save_now)
@@ -101,6 +105,7 @@ class SculptView(QWidget):
         self.viewer.said.connect(self.ui.say)
         self.viewer.touchedPart.connect(self._on_part)
         self.viewer.selectionChanged.connect(self._picked)
+        self.viewer.transformed.connect(self._placed)
         self.viewer.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la figura en 3D: ") + e))
         self.bg.step.connect(self.ui.progress)
         self.ui.set_tab("vector")
@@ -366,6 +371,105 @@ class SculptView(QWidget):
             self.ui.well("Ya es tuya: se esculpe como cualquier otra. Ctrl+Z la quita")
         return self.run("Crear en 3D con IA", go, end, "Preparando:", refit=first)
 
+    # ------------------------------------------------------------------ formas básicas y colocar partes
+    def add_basic(self, kind: str) -> bool:
+        """Una forma básica: la primera empieza la figura; las demás salen delante, con el asa puesta para llevarlas a su sitio."""
+        model, first = self.model, not self.model.doc["parts"]
+        names = {p["name"] for p in model.doc["parts"]}
+        base, n = tr(SH.SHAPES[kind]), 1
+        while (name := base + (f" {n}" if n > 1 else "")) in names:
+            n += 1
+        size = 60.0 if first else max(1.0, round(self.height_mm() * 0.35, 1))
+
+        def go():
+            if first:
+                model.doc["detail"] = round(size / D.DETAIL, 3)
+            return model.add_models({"layers": [{"name": name, "color": "#C8C8C8", "tex": None, "mesh": SH.shape(kind, size), "own": {"kind": "model", "shape": kind}}]})
+
+        def end(ids):
+            self.step, self.sel = False, ids[-1]
+            if first:
+                self.viewer.symmetry = PR.axis_of(model)
+                self.look_front()
+                self.docChanged.emit()
+                self.set_brush("")
+                self.ui.set_tab("vector")
+                self.ui.sync()
+                self.ui.say("Ya tienes con qué empezar: escúlpela, o añade más formas y colócalas", 5000)
+            else:
+                self.set_tool("move")
+        return self.run("Añadir una forma: " + base.lower(), go, end, "Preparando:", refit=first)
+
+    def set_tool(self, tool: str) -> None:
+        """El asa común: mover, girar o escalar la parte elegida; «select» la suelta."""
+        if tool != "select":
+            why = "Aún no hay figura: trae un dibujo o empieza con una forma" if not self.model.doc["parts"] else self._stuck()
+            if why:
+                self.ui.say(why)
+                self.ui.brush()
+                return
+            self._flush()
+            self.step = False
+        if self.kind:
+            self.set_brush("")
+        if tool != "select" and self.ui.tab in ("brush", "color"):
+            self.pick_tab("vector")
+        self._mark()
+        self.viewer.set_tool(tool)
+        self.ui.brush()
+        self.ui.sync()
+        self.toolChanged.emit("")
+
+    def _stuck(self) -> str:
+        """Por qué no se puede colocar la parte elegida; vacío si se puede."""
+        p = self.part
+        return ("Elige antes una parte" if p is None else "Esa parte está bloqueada: quítale el candado para moverla" if p["locked"] else
+                "La joya de FORMS no se mueve: el relieve va encima de ella" if fixed(self.model.doc, p["id"]) else "")
+
+    def _placed(self, r: dict) -> None:
+        """Se ha soltado el asa, o se ha escrito la medida: un paso que se deshace."""
+        d, pid, model = self.viewer._drag, self.sel, self.model
+        name = {"move": "Mover la parte", "rotate": "Girar la parte", "scale": "Cambiar de tamaño la parte"}[r["tool"]]
+        if self.busy or d is None or self._stuck():
+            self.show_model()
+            return
+        a, last = d.delta(), self._last_place
+        if r["again"] and last and self.history.done and self.history.done[-1] is last[0]:      # la medida escrita sustituye a lo que se arrastró
+            self.history.undo()
+            self.history.undone.pop()
+
+        def end(baked):
+            self._last_place = (self.history.done[-1],) if self.history.done else None
+            self.viewer._drag = d                           # para poder escribir aún la medida exacta
+            if baked and not self._told:
+                self._told = True
+                self.ui.say("Al girarla o cambiarla de tamaño se queda con su propia malla: ya no cambia con el grosor ni el relieve. Lo esculpido y lo pintado van con ella", 7000)
+        self.run(name, lambda: PL.move(model, pid, a), end)
+
+    def copy_part(self, other_side: bool = False) -> None:
+        """Una copia al lado, con lo que lleva encima; o su reflejo al otro lado del eje."""
+        why = self._stuck()
+        if why:
+            self.ui.say(why)
+            return
+        model, pid = self.model, self.sel
+        pos = model.mesh(pid)["pos"]
+        lo, hi, axis = pos.min(axis=0), pos.max(axis=0), PR.axis_of(model)
+        if other_side and abs(lo[0] + hi[0] - 2 * axis) < 0.02 * (hi[0] - lo[0]):
+            self.ui.say("Esa parte ya está en el centro: su reflejo caería encima de ella")
+            return
+        ids = [pid, *PL.riders(model.doc, pid)]
+
+        def go():
+            if self.tris() + sum(self.tris(i) for i in ids) > MOST:
+                raise ValueError(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))
+            return PL.twin(model, pid, axis if other_side else None, None if other_side else [float(hi[0] - lo[0]) * 1.1, 0, 0])
+
+        def end(got):
+            self.sel = got[0]
+            self.set_tool(self.viewer.tool if self.viewer.tool in ("move", "rotate", "scale") else "move")
+        self.run("Copiar al otro lado" if other_side else "Duplicar la parte", go, end, "Preparando:")
+
     def set_part_height(self, mm: float) -> None:
         """El alto de una parte con su propia malla (la que se ha hecho con IA)."""
         pid, model = self.sel, self.model
@@ -447,6 +551,9 @@ class SculptView(QWidget):
                 L = by.get((p.get("link") or {}).get("layer"))
                 if L is None:
                     raise ValueError(tr("El dibujo ha cambiado: tráelo otra vez"))
+                L = D._where(p, L, k)
+                if p.get("moved"):
+                    p["moved"] = [x * k for x in p["moved"]]
                 p.update(rings=[np.asarray(r).tolist() for r in L["rings"]], box=L["box"], depth=p["depth"] * k,
                          mirror=None if p["mirror"] is None else p["mirror"] * k, detail=(p["detail"] or model.doc["detail"]) * k)
                 p["recipe"] = {**p["recipe"], "thickness": p["recipe"]["thickness"] * k}
@@ -779,6 +886,11 @@ class SculptView(QWidget):
             self.ui.brush()
             self.ui.tool_btn[k].setChecked(False)
             self.bring_shape(k)
+        elif k in ("move", "rotate", "scale"):
+            self.set_tool("select" if self.viewer.tool == k else k)
+        elif k in ("copy", "flip"):
+            self.ui.brush()
+            self.copy_part(k == "flip")
         elif k in REMAKE:
             self.ui.brush()
             self.ui.tool_btn[k].setChecked(False)
@@ -929,7 +1041,7 @@ class SculptView(QWidget):
 
     def _reseat(self) -> None:
         """Lo que se apoya en lo esculpido vuelve a su sitio (al parar un momento)."""
-        if self.viewer._stroke or self.busy:
+        if self.viewer._stroke or self.viewer._live or self.busy:
             self._seat.start()
             return
         model = self.model
@@ -1007,6 +1119,8 @@ class SculptView(QWidget):
     # ------------------------------------------------------------------ documento
     def _put(self, model: D.Model, refit: bool = True) -> None:
         self.viewer.cancel()
+        self.viewer.set_tool("select")
+        self._last_place = None
         self._want = self._before = None
         self.model, self.history = model, B.History(model)
         self.sel, self.step = "", False

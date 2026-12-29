@@ -15,6 +15,7 @@ import theme as T
 from render_frame import Stage
 from shell_frame import Group
 from sculpt import doc as D
+from sculpt.shapes import SHAPES
 
 tr = FT.tr
 PAGES = {"parts": "Partes", "depth": "Profundidad", "mesh": "Malla", "color": "Color", "brush": "Pincel"}
@@ -24,8 +25,10 @@ SHARED = ("size", "force", "sym", "mask")                                       
 ROWS = {"brushes": [k for k in PN.BRUSHES if k != "mask"], "color": ["paint", "fill", "erase", "pick"]}
 WORDS = {"paint": "Pincel", "erase": "Borrar", "smooth": "Suavizar", "pick": "Cuentagotas"}
 KEYS = {"smooth": "Mayús", "pick": "Alt"}                                              # se usan sin soltar el pincel
+PLACE = ("move", "rotate", "scale", "copy", "flip")
 CREATE = (("puff", "Traer un dibujo", "file.vector"), ("ai", "Crear con IA", "file.ai"), ("lathe", "Tornear", "file.lathe"), ("ribbon", "Extruir", "file.ribbon"),
           ("model", "Modelo 3D", "file.model"), ("scan", "Escanear", ""))
+PLACED = {"move": "edit.move", "rotate": "edit.rotate", "scale": "edit.scale", "copy": "part.duplicate"}
 MASK = (("mask", "Pintar", "Pinta lo que no se debe mover; con Ctrl, lo quita"), ("invert", "Invertir", "Lo tapado queda libre, y al revés, en la parte elegida"),
         ("clear", "Quitar", "Quita la máscara de la parte elegida"))
 
@@ -41,11 +44,13 @@ def _n(n: int) -> str:
 
 class SculptDeck(Stage):
     env, names = "sculpt", PAGES
-    parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
+    parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "shapes", "place", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
     overflow = ("fall", "edge", "sym", "force", "mask", "mesh")
     whole = tr("Toda la figura")
     specs = (("brushes", "Pinceles", "Con qué se da forma", ("Recortar plano",), None), ("color", "Color", "Pintar sobre la figura", ("Cuentagotas",), None),
              ("create", "Crear", "De dónde sale la figura: un dibujo, una imagen, un perfil o un modelo", (), None),
+             ("shapes", "Formas", "Una esfera, un cubo, un cilindro… para empezar sin dibujo", (), None),
+             ("place", "Colocar", "Mover, girar, escalar y duplicar la parte elegida", ("Al otro lado",), None),
              ("depth", "Profundidad", "Grosor, relieve y adelanto de cada parte", ("88,8 mm",), None),
              ("mesh", "Malla", "Cuántos triángulos tiene: más detalle o más ligera", ("888.888",), None),
              ("mask", "Máscara", "Tapa lo que no se debe mover", ("Pintar",), None), None,
@@ -202,6 +207,8 @@ class SculptDeck(Stage):
             "color": ("Color", [(k, WORDS.get(k, PN.NAMES[k]), KEYS.get(k) or key(aid[k]), tips[k]) for k in ROWS["color"]], brush),
             "create": ("Crear", [(k, t, key(a), {"puff": "Un dibujo de VECTOR o un SVG: cada capa, una parte", "ai": "De una imagen, en tu equipo", "lathe": tips["lathe"], "ribbon": tips["ribbon"],
                                                  "model": "STL, OBJ, GLB, 3MF o PLY", "scan": "Con fotos del móvil, a tamaño real y con color"}[k]) for k, t, a in CREATE], make),
+            "shapes": ("Formas", [(k, tr(t), "", tr("Añadirla a la figura, lista para esculpir")) for k, t in SHAPES.items()], v.add_basic),
+            "place": ("Colocar", [(k, PN.NAMES[k], key(PLACED.get(k, "")), tips[k]) for k in PLACE], v.press),
             "mask": ("Máscara", [(k, t, key(aid["mask"]) if k == "mask" else "", tip) for k, t, tip in MASK], mask)})
 
     # ------------------------------------------------------------ lo que SCULPT hace por su cuenta
@@ -310,6 +317,8 @@ class SculptDeck(Stage):
             return tr(WORDS.get(v.kind, PN.NAMES[v.kind])) if v.kind in ROWS["brushes"] else ""
         if key == "color":
             return tr(WORDS.get(v.kind, PN.NAMES[v.kind])) if v.kind in ROWS["color"] else ""
+        if key == "place":
+            return tr(PN.NAMES[vw.tool]) if vw.tool in PN.PLACE else ""
         if key == "mask":
             return tr("Pintar") if v.kind == "mask" else tr("Sí") if self.masked() else FT.DASH
         if key == "size":
@@ -339,7 +348,7 @@ class SculptDeck(Stage):
         return key == self._menu_of or key == self.at or key in self.rows and self.task == key
 
     def _row_on(self, task: str, k: str) -> bool:
-        return self.view.kind == k
+        return self.view.viewer.tool == k if task == "place" else self.view.kind == k
 
     # ------------------------------------------------------------ pulsar
     def press(self, key: str) -> None:
@@ -362,6 +371,10 @@ class SculptDeck(Stage):
             self.close() if self.at == key else self.open(key)
         elif key in self.rows:
             self.task = "" if self.task == key else key
+            if self.task == "place":
+                v.set_tool("move")
+            elif v.viewer.tool != "select":
+                v.set_tool("select")
             if self.task == "brushes" and v.model.doc["parts"] and v.kind not in ROWS["brushes"]:
                 v.set_brush(v._sculpting)
         elif PAGE.get(key, key) in PAGES:
@@ -416,6 +429,10 @@ class SculptDeck(Stage):
             return
         v, ui = self.view, self.ui
         ps, p = v.model.doc["parts"], v.part
+        if v.viewer.tool in PN.PLACE and self.part == "build":              # con su tecla, o al añadir una forma
+            self.task = "place"
+        elif self.task == "place" and v.viewer.tool == "select":
+            self.task = "create"
         have = bool(ps)
         ui.tree.setVisible(have)
         ui.none.setVisible(not have)
@@ -467,8 +484,19 @@ class SculptDeck(Stage):
 {name}QFrame#scStep {{ border-color: {tone}; }}
 """)
 
+        self.ui.empty.setStyleSheet(f"""
+QFrame#fmEmpty {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QLabel {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; color: {T.TEXT_SOFT}; }}
+QLabel#fmTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
+QPushButton {{ {T.ui_css(T.UI_TEXT)} min-height: {hit}px; padding: 0 9px; font-size: 14px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
+QPushButton:hover, QPushButton:focus {{ border-color: {T.EDGE_HOVER}; }}
+QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
+""")
+        self.ui.place()
+
     def drop(self) -> None:
         self.ready = False
+        self.ui.empty.setStyleSheet("")
         super().drop()
 
     # ------------------------------------------------------------ Más
