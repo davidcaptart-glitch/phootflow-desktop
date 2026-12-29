@@ -565,6 +565,7 @@ class ProductView(QWidget, WorkMixin):
                                      "imagen y flujos de fotografía. Son datos, no reglas fijas: los incluidos son un "
                                      "punto de partida.")
         self.b_use_cat = page.ghost("Usar en este proyecto", "check")
+        self.b_use_cat.setToolTip("La categoría elegida pasa a ser la del proyecto")
         self.b_use_cat.clicked.connect(lambda: self.c_list.currentItem() and
                                        self._set_field("category", self.c_list.currentItem().data(Qt.UserRole)))
         lv, rv = page.row("Categorías", "Perfil", stretches=(2, 3))

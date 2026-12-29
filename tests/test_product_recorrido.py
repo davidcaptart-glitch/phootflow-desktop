@@ -125,6 +125,9 @@ class Recorrido(unittest.TestCase):
         v.cutout._set(method="classic")
         self.wait()
         v.cutout.save()
+        save = C.save
+        slow = mock.patch.object(C, "save", lambda *a, **k: (time.sleep(.2), save(*a, **k))[1])     # que dé tiempo a cerrar a mitad
+        slow.start()
         self.assertEqual(v.cutout.cut_rest(), len(orig) - 1)
         self.assertFalse(v.cutout.work_bar.isHidden())
         v.new_project()                                 # mientras trabaja no se cambia de proyecto
@@ -138,6 +141,7 @@ class Recorrido(unittest.TestCase):
         self.assertEqual(v.doc["products"][2]["tags"], ["nuevo"])
         left = len(C.pending(v.doc))
         self.assertTrue(0 < left < len(orig) - 1, left)
+        slow.stop()
         v.frame.go("cutout")
         v.cutout._set(method="classic")
         self.wait()
