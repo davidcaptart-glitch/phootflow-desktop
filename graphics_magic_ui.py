@@ -156,15 +156,18 @@ class SessionDialog(QDialog):
         self.grid.itemChanged.connect(lambda *_: self.timer.start(450))
         left.addWidget(self.grid, 1)
         r = QHBoxLayout()
+        self.pick_btns = []
         for n in (6, 12, 24):
             b = QPushButton(f"Las {n} mejores")
             b.setObjectName("small")
             b.clicked.connect(lambda _=False, n=n: self.check_top(n))
             r.addWidget(b)
+            self.pick_btns.append(b)
         none = QPushButton("Ninguna")
         none.setObjectName("small")
         none.clicked.connect(lambda: self.check_top(0))
         r.addWidget(none)
+        self.pick_btns.append(none)
         left.addLayout(r)
         body.addLayout(left)
         right = QVBoxLayout()
@@ -216,12 +219,14 @@ class SessionDialog(QDialog):
         if not folder:
             self.info.setText("Elige la carpeta de una sesión («Otra carpeta…»).")
         elif not self.photos:
-            self.info.setText(f"No hay fotos en «{os.path.basename(folder)}».")
+            self.info.setText(f"No hay fotos en «{os.path.basename(folder)}». Elige la carpeta de una sesión con «Otra carpeta…».")
         else:
             ed = sum(1 for p in self.photos if p.get("edited"))
             self.info.setText(f"{len(self.photos)} fotos de «{os.path.basename(folder)}»"
                               + (" · ordenadas por el análisis de Events" + (f" · {ed} ya editada{'s' * (ed != 1)}: se usa la edición" if ed else "")
                                  if analysed else " · sin analizar en Events: en el orden de la carpeta"))
+        for b in self.pick_btns:
+            b.setEnabled(bool(self.photos))
         self.grid.blockSignals(True)
         self.grid.clear()
         ph = QPixmap(88, 88)

@@ -355,7 +355,8 @@ class LibraryDialog(QDialog):
         self.title.setText(title)
         self._only_catalog = all(GT.is_catalog(t) for t in ts)       # si todas lo son, no se repite en cada una
         n_t = len(ts)
-        self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una.")
+        self.sub.setText(f"{n_t} plantilla{'s' if n_t != 1 else ''}. Doble clic para usar una." if n_t else
+                         f"Ninguna plantilla con «{q}». Prueba con otra palabra." if q else "Aquí no hay ninguna plantilla todavía.")
         self._todo = []
         blank = QIcon(self._blank())                   # una para todas: con 1.100 abrir no espera
         self.grid.setUpdatesEnabled(False)
