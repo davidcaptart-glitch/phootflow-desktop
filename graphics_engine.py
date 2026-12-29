@@ -2514,8 +2514,7 @@ def export_raster(d: dict, path: str, cache: ImageCache, scale: float = 1.0, qua
 # el["anim"] = entrada del elemento; d["pages"][i]["dur"] = segundos que dura la página en el vídeo.
 ANIMS = {"": "Sin animación", "fade": "Aparecer", "rise": "Subir", "drop": "Caer", "slide": "Deslizar",
          "zoom": "Acercar", "pop": "Rebote"}
-ANIM_DUR = 0.7     # lo que tarda cada entrada
-ANIM_STEP = 0.18   # y el escalonado entre un elemento animado y el siguiente
+from motion.moves import GRAPHICS_DUR as ANIM_DUR, GRAPHICS_STEP as ANIM_STEP, graphics_state  # noqa: E402
 PAGE_DUR = 3.0
 
 
@@ -2529,26 +2528,11 @@ def animated(d: dict) -> bool:
 
 
 def anim_state(kind: str, i: int, t: float, W: float, H: float) -> tuple[float, float, float, float]:
-    """(opacidad, dx, dy, escala) del i-ésimo elemento animado de la página en el segundo `t`."""
-    if not kind:
+    """(opacidad, dx, dy, escala) del i-ésimo elemento animado de la página en el segundo `t`. Las cuentas son las de
+    Motion (`motion.moves`): una entrada de aquí es uno de sus movimientos preparados."""
+    if kind not in ANIMS or not kind:
         return 1.0, 0.0, 0.0, 1.0
-    p = min(1.0, max(0.0, (t - i * ANIM_STEP) / ANIM_DUR))
-    e = 1 - (1 - p) ** 3
-    if kind == "fade":
-        return e, 0.0, 0.0, 1.0
-    if kind == "rise":
-        return e, 0.0, (1 - e) * H * 0.08, 1.0
-    if kind == "drop":
-        return e, 0.0, -(1 - e) * H * 0.08, 1.0
-    if kind == "slide":
-        return e, -(1 - e) * W * 0.15, 0.0, 1.0
-    if kind == "zoom":
-        return e, 0.0, 0.0, 0.6 + 0.4 * e
-    if kind == "pop":
-        c = 1.70158
-        s = 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2   # «back out»: se pasa un poco y vuelve
-        return min(1.0, p * 3), 0.0, 0.0, max(0.01, s)
-    return 1.0, 0.0, 0.0, 1.0
+    return graphics_state(kind, i, t, W, H)
 
 
 def render_frame(d: dict, cache: ImageCache, scale: float, t: float, wait: bool = True):

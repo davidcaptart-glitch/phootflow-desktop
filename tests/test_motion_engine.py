@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import unittest
 from fractions import Fraction as F
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts"))
@@ -45,6 +46,21 @@ class Moves(unittest.TestCase):
                     a = MV.graphics_state(kind, i, t, 1920, 1080)
                     np.testing.assert_allclose(a, G.anim_state(kind, i, t, 1920, 1080), atol=1e-9, err_msg=f"{kind} {t}")
                     np.testing.assert_allclose(a, old_graphics(kind, i, t, 1920, 1080), atol=1e-9)
+
+    def test_graphics_videos_are_the_same_to_the_pixel(self):
+        """Un diseño con las seis animaciones, imagen a imagen, contra las cuentas de antes."""
+        d = G.new_design(640, 360, bg="#203040")
+        for n, kind in enumerate(k for k in G.ANIMS if k):
+            x, y = 20 + 205 * (n % 3), 20 + 170 * (n // 3)
+            d["elements"].append(G.text_el(d, f"Marea {n}", "title", x=x, y=y, w=190, font="Arial", color="#FFFFFF", anim=kind)
+                                 if n % 2 else G.shape_el(d, "ellipse", x=x, y=y, w=150, h=110, rot=17, anim=kind))
+        cache = G.ImageCache()
+        for scale in (1.0, 1.5):
+            for i in range(60):
+                new = G.render_frame(d, cache, scale, i / 30)
+                with mock.patch.object(G, "anim_state", old_graphics):
+                    old = G.render_frame(d, cache, scale, i / 30)
+                self.assertEqual(bytes(new.constBits()), bytes(old.constBits()), (scale, i))
 
     def test_curves(self):
         for e in list(MV.EASES) + [[0.9, 0.0, 0.1, 1.0], [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 0.0]]:

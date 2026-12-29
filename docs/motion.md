@@ -8,7 +8,7 @@ Módulo del entorno Video (D-509), detrás de su mismo interruptor, apagado de f
   opacidad; tiempos exactos con las funciones de `video.model`. La duración es la de sus capas.
 - `moves` (sin Qt): curvas = Béziers (recta, suave, rebote o a mano) y los seis movimientos (deslizar, aparecer, crecer, girar, letra a letra,
   dibujarse) al entrar, mientras está y al salir. Las seis animaciones de `graphics_engine.ANIMS` son casos de estos (`GRAPHICS`, `graphics_state`):
-  una prueba compara los dos número a número. Falta que `anim_state` llame aquí (Graphics lo lleva la sesión de diseño).
+  `anim_state` llama aquí, y una prueba compara los vídeos de Graphics, imagen a imagen, con las cuentas de antes: iguales al píxel.
 - `ops`: todo cambio pasa por aquí; `Editor` es el de Video (`video.ops.Editor`) con el modelo de Motion.
 - `paint.Painter.frame(doc, t, w, h)`: un instante con transparencia. Es la única función que pinta: lienzo, miniatura y exportación. Cada capa la
   pinta una vez su pintor de siempre y luego solo se coloca; si crece, se vuelve a pintar más grande. Un grupo que se apaga, se apaga entero.
