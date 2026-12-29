@@ -454,6 +454,10 @@ class DxfPanel(QWidget):
 
 def show(view) -> None:
     """Abre el panel si está cerrado (al abrir un DXF)."""
+    deck = getattr(view, "mc", None)
+    if "dxf" in getattr(deck, "pages", ()):              # con el marco común, la página de su mazo
+        deck.open("dxf")
+        return
     host = getattr(view, "host", None)
     d = host.docks.get("dxf") if host is not None else None
     if d is None or d.isVisible():
