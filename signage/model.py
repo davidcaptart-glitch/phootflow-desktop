@@ -313,6 +313,31 @@ def add_reference(doc: dict, path: str) -> str:
     return aid
 
 
+def lost_references(doc: dict) -> list[str]:
+    """Nombres de las fotos del vehículo que ya no están en su sitio."""
+    return [os.path.basename(doc["assets"][a]["path"]) for a in doc["references"] if not os.path.isfile(doc["assets"][a]["path"])]
+
+
+def relink_references(doc: dict, folder: str) -> int:
+    """Busca por su nombre, en `folder` y lo que tenga dentro, las que faltan. Con dos del mismo nombre no elige."""
+    want = {n.lower() for n in lost_references(doc)}
+    names: dict[str, list[str]] = {}
+    for base, dirs, files in os.walk(folder) if want else ():
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for n in files:
+            if n.lower() in want:
+                names.setdefault(n.lower(), []).append(os.path.join(base, n))
+    found = 0
+    for a in doc["references"]:
+        rec = doc["assets"][a]
+        got = names.get(os.path.basename(rec["path"]).lower()) or []
+        if len(got) == 1 and not os.path.isfile(rec["path"]):
+            st = os.stat(got[0])
+            rec.update(path=os.path.abspath(got[0]), mtime=st.st_mtime, size=st.st_size)
+            found += 1
+    return found
+
+
 def remove_reference(doc: dict, aid: str) -> None:
     if aid in doc["references"]:
         doc["references"].remove(aid)

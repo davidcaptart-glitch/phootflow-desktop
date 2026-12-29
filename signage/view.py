@@ -285,6 +285,9 @@ class SignageView(QWidget):
         rb.addStretch(1)
         rrow.addLayout(rb)
         f.addRow("Fotos del vehículo", rrow)
+        self.refs_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_references())
+        self.refs_lost.say("")
+        f.addRow("", self.refs_lost)
         main.add(self.p_form)
         self.p_none = VK.note("Abre o crea antes un proyecto, en el Panel.", "empty")
         main.add(self.p_none)
@@ -712,6 +715,10 @@ class SignageView(QWidget):
                 "Se guarda además una versión del proyecto. ¿Seguir?"):
             self._refresh_project()
             return
+        if status in ("production", "completed") and not any(x.get("approved") for x in self.doc["variants"]) and not self._confirm(
+                f"Ninguna propuesta está aprobada. ¿Pasar el proyecto a «{SM.STATUSES[status]}» igualmente?"):
+            self._refresh_project()
+            return
         SM.set_status(self.doc, status)
         CL.seal(self.cfg, self.doc, v) if status == "approved" else None
         self._changed("Estado: " + SM.STATUSES[status])
@@ -824,6 +831,23 @@ class SignageView(QWidget):
             SM.remove_reference(self.doc, it.data(Qt.UserRole))
             self._changed("Quitar foto")
             self._refresh_project()
+
+    def find_references(self, folder: str | None = None) -> int:
+        """«Decir dónde están…»: la carpeta a la que se han movido las fotos del vehículo."""
+        if not self.doc:
+            return 0
+        folder = folder or QFileDialog.getExistingDirectory(self, "¿Dónde están ahora?")
+        if not folder:
+            return 0
+        n = SM.relink_references(self.doc, folder)
+        if n:
+            self._changed("Fotos encontradas")
+        self._refresh_project()
+        left = SM.lost_references(self.doc)
+        if left:
+            self._warn((f"He encontrado {n}. " if n else "") + "Ahí no están (o hay dos con el mismo nombre): " + ", ".join(left[:5])
+                       + (f" y {len(left) - 5} más." if len(left) > 5 else "."))
+        return n
 
     def _open_ref(self, it) -> None:
         rec = self.doc["assets"].get(it.data(Qt.UserRole)) if self.doc else None
@@ -1455,6 +1479,8 @@ class SignageView(QWidget):
             self.variants.addItem(it)
             if v["id"] == self.doc["active_variant"]:
                 self.variants.setCurrentItem(it)
+        lost = SM.lost_references(self.doc)
+        self.refs_lost.say("" if not lost else "No se encuentra " + (f"«{lost[0]}»." if len(lost) == 1 else f"{len(lost)} fotos."))
         self.refs.clear()
         links = SM.links(self.doc)
         for aid in self.doc["references"]:

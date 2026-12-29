@@ -75,6 +75,7 @@ INVENTORY = {
     "portrait/view.py::find_session": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
     "product/cutout.py::load": OWN + " (lee la foto con lo de Studio y Edits para recortarla; no escribe nada)",
     "signage/view.py::find_photos": OWN + " (dice dónde están ahora las fotos movidas: cambia el enlace en las láminas del proyecto y no saca nada fuera)",
+    "signage/view.py::find_references": OWN + " (dice dónde están ahora las fotos del vehículo: cambia el enlace en el proyecto y no saca nada fuera)",
     "usuario_clave_ui.py::_ask_file": OWN + " (el código de recuperación de tu clave)",
     "sports/view.py::find_session": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
     "storage_settings_ui.py::_go": OWN + " (dónde dejar una copia recuperada)",

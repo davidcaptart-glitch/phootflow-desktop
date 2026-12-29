@@ -123,6 +123,36 @@ class Recorrido(unittest.TestCase):
         self.assertIn("NO APTO PARA PRODUCCIÓN", q.call_args[0][2])
         dlg.assert_not_called()
 
+    # --- las fotos del vehículo y el estado
+    def test_fotos_del_vehiculo_movidas(self):
+        self.start(art=False)
+        a, b = os.path.join(self.dir, "lado.jpg"), os.path.join(self.dir, "detras.jpg")
+        for p in (a, b):
+            Image.new("RGB", (60, 40), "#556677").save(p)
+        self.v.add_references([a, b])
+        self.assertTrue(self.v.refs_lost.isHidden())
+        new = os.path.join(self.dir, "Obra", "fotos")
+        os.makedirs(new)
+        shutil.move(a, new)
+        shutil.move(b, new)
+        self.v._refresh_project()
+        self.assertFalse(self.v.refs_lost.isHidden())
+        self.assertEqual(self.v.find_references(os.path.join(self.dir, "Obra")), 2)
+        self.assertTrue(self.v.refs_lost.isHidden())
+        self.assertNotIn("⚠", self.v.refs.item(0).text())
+        self.v.undo()
+        self.assertFalse(self.v.refs_lost.isHidden())
+
+    def test_pasar_a_produccion_sin_nada_aprobado_pregunta(self):
+        self.start(art=False)
+        with mock.patch.object(self.v, "_confirm", return_value=False) as ask:
+            self.v.set_status("production")
+        self.assertIn("Ninguna propuesta está aprobada", ask.call_args[0][0])
+        self.assertNotEqual(self.v.doc["status"], "production")
+        with mock.patch.object(self.v, "_confirm", return_value=True):
+            self.v.set_status("production")
+        self.assertEqual(self.v.doc["status"], "production")
+
     # --- lo aprobado es lo aprobado
     def test_deshacer_el_desbloqueo_no_da_por_aprobado_lo_cambiado(self):
         self.start()

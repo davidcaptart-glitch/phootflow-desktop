@@ -24,9 +24,9 @@ WAYS = (("auto", "El que gasta menos paños"), ("h", "Tumbados"), ("v", "De pie"
 ODD = "#FFB057"                   # el otro color de los paños, para que se distingan los que se tocan
 
 
-CHIP = (f"QPushButton {{ background: {T.SURFACE_2}; color: {T.TEXT}; border: 1px solid {T.LINE}; border-radius: 15px; padding: 6px 12px; }}"
+CHIP = (f"QPushButton {{ background: {T.SURFACE_2}; color: {T.TEXT}; border: 1px solid {T.LINE}; border-radius: 15px; padding: 6px 10px; }}"
         f"QPushButton:hover {{ border-color: {PK.color()}; }}"
-        f"QPushButton:checked {{ background: {PK.color()}; color: #07131A; border-color: {PK.color()}; }}"
+        f"QPushButton:checked {{ background: {PK.color()}; color: {T.INK}; border-color: {PK.color()}; }}"
         f"QPushButton:disabled {{ color: {T.MUTED}; }}")
 
 
@@ -76,7 +76,7 @@ class Drawing(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(c)
             p.drawRoundedRect(tag, 6, 6)
-            p.setPen(QColor("#07131A"))
+            p.setPen(QColor(T.INK))
             p.drawText(tag, Qt.AlignCenter, t)
 
 

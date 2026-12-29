@@ -99,7 +99,7 @@ def paint_lines(p, put, rs, at, color: str, focus: str = "", every: bool = True,
         p.setPen(Qt.NoPen)
         p.setBrush(c)
         p.drawEllipse(m, size / 2, size / 2)
-        p.setPen(QColor("#07131A"))
+        p.setPen(QColor(T.INK))
         p.drawText(QRectF(m.x() - size, m.y() - size, 2 * size, 2 * size), Qt.AlignCenter, str(i + 1))
 
 
@@ -135,7 +135,7 @@ class Drawing(QWidget):
         o = (d.get("signage") or {}).get("origin") or (b0, b1)
         q = put(o[0], o[1])
         p.drawImage(QRectF(q.x(), q.y(), d["w"] * k, d["h"] * k), img)
-        paint_lines(p, put, g.rs, g.at, PK.color(), g.focus, g.more, 24, "#5B8C95")
+        paint_lines(p, put, g.rs, g.at, PK.color(), g.focus, g.more, 24, T.MUTED)
 
 
 class Row(QWidget):
@@ -147,10 +147,10 @@ class Row(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 8 if r["main"] else 4, 0, 8 if r["main"] else 4)
         h.setSpacing(11)
-        n = PK.text(str(i + 1), "#07131A", 12, True, wrap=False)
+        n = PK.text(str(i + 1), T.INK, 12, True, wrap=False)
         n.setAlignment(Qt.AlignCenter)
         n.setFixedSize(24, 24)
-        n.setStyleSheet(f"background: {PK.color()}; color: #07131A; border-radius: 12px; font-size: 12px; font-weight: 700;")
+        n.setStyleSheet(f"background: {PK.color()}; color: {T.INK}; border-radius: 12px; font-size: 12px; font-weight: 700;")
         h.addWidget(n)
         t = PK.text(r["name"], T.TEXT, 13 if r["main"] else 12)
         t.setMinimumWidth(60)
