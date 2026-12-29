@@ -41,7 +41,7 @@
 "env_choice.py": 1,
 "event_presets_ui.py": 1,
 "events_adelanto_ui.py": 2,
-"events_layout.py": 77,
+"events_layout.py": 20,
 "events_pick_ui.py": 1,
 "export_formats.py": 1,
 "fashion.py": 16,

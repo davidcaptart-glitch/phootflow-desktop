@@ -29,49 +29,50 @@ from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGr
                            QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QListView, QMenu, QPushButton,
                                QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QWidgetAction)
+import theme as T
 
-ACCENT, VIOLET = "#F50D8A", "#7B2FF7"
-GRAPHICS_C, FLOW_C = "#9B6BFF", "#2EC4D6"
-OK_C, DROP_C = "#4CC38A", "#E5484D"
+ACCENT, VIOLET = T.ACCENT, T.VIOLET
+GRAPHICS_C, FLOW_C = T.VIOLET_LIGHT, "#2EC4D6"
+OK_C, DROP_C = T.OK, T.DANGER
 
-QSS = """
-QFrame#evCtx { background: #0D1018; border-bottom: 1px solid #1F2534; }
-QLabel#evLbl { color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }
-QPushButton#evAct { min-height: 28px; max-height: 28px; padding: 0 11px; border: 1px solid #2A3144;
-    border-radius: 7px; background: #121622; color: #D9DCE6; font-size: 12.5px; }
-QPushButton#evAct:hover { border-color: #3A4258; color: #FFFFFF; }
-QPushButton#evAct:checked { border-color: #F50D8A; color: #FFFFFF; background: rgba(245, 13, 138, 0.10); }
-QPushButton#evAct:disabled { color: #555B6E; border-color: #1F2534; }
-QLabel#evCount { color: #8A90A2; font-size: 12px; }
-QFrame#evSep { background: #1F2534; }
-QWidget#evCenter { background: #0C0C0E; }
-QFrame#evRight { background: #0D1018; border-left: 1px solid #1F2534; }
-QLabel#evName { color: #F5F6FA; font-size: 14px; font-weight: 600; }
-QLabel#evState { font-size: 11.5px; color: #4CC38A; }
-QLabel#evState[st="drop"] { color: #E5484D; }
-QLabel#evState[st="none"] { color: #8A90A2; }
-QLabel#evSName { color: #8A90A2; font-size: 12px; }
-QLabel#evSVal { color: #D9DCE6; font-size: 12px; }
-QFrame#evLine { background: #1F2534; }
-QFrame#evPen { background: #121622; border: 1px solid #2A3144; border-radius: 9px; }
-QLabel#evPenText { color: #C3C7D3; font-size: 12px; }
-QPushButton#evUse { text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: #121622;
-    color: #D9DCE6; font-size: 12px; }
-QPushButton#evUse:hover { background: #1A1F2D; }
-QLabel#evNone { color: #555B6E; font-size: 12px; }
-QFrame#evStrip { background: #0D1018; border-top: 1px solid #1F2534; }
-QLabel#evHint { color: #8A90A2; font-size: 11.5px; background: rgba(5, 7, 15, 0.75); padding: 6px 10px;
-    border-radius: 6px; }
-QFrame#evExport { background: rgba(13, 16, 24, 0.96); border: 1px solid #2A3144; border-radius: 14px; }
-QPushButton#evExRow { text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: #121622;
-    color: #D9DCE6; font-size: 12px; }
-QPushButton#evExRow:hover, QPushButton#evExRow[first="true"] { background: #1A1F2D; color: #FFFFFF; }
-QPushButton#evExRow:disabled { color: #555B6E; }
-QLabel#evRowText { background: transparent; color: #D9DCE6; font-size: 12px; }
-QLabel#evRowSide { background: transparent; color: #8A90A2; font-size: 12px; }
-QLabel#evToast { color: #D9DCE6; font-size: 11.5px; background: rgba(5, 7, 15, 0.85); padding: 6px 10px;
-    border-radius: 6px; }
-QFrame#evPop { background: #121622; border: 1px solid #2A3144; border-radius: 10px; }
+QSS = f"""
+QFrame#evCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
+QLabel#evLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QPushButton#evAct {{ min-height: 28px; max-height: 28px; padding: 0 11px; border: 1px solid {T.EDGE};
+    border-radius: 7px; background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12.5px; }}
+QPushButton#evAct:hover {{ border-color: {T.EDGE_HOVER}; color: #FFFFFF; }}
+QPushButton#evAct:checked {{ border-color: {T.ACCENT}; color: #FFFFFF; background: rgba(245, 13, 138, 0.10); }}
+QPushButton#evAct:disabled {{ color: {T.FAINT}; border-color: {T.LINE}; }}
+QLabel#evCount {{ color: {T.MUTED}; font-size: 12px; }}
+QFrame#evSep {{ background: {T.LINE}; }}
+QWidget#evCenter {{ background: {T.BG}; }}
+QFrame#evRight {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}
+QLabel#evName {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 600; }}
+QLabel#evState {{ font-size: 11.5px; color: {T.OK}; }}
+QLabel#evState[st="drop"] {{ color: {T.DANGER}; }}
+QLabel#evState[st="none"] {{ color: {T.MUTED}; }}
+QLabel#evSName {{ color: {T.MUTED}; font-size: 12px; }}
+QLabel#evSVal {{ color: {T.TEXT}; font-size: 12px; }}
+QFrame#evLine {{ background: {T.LINE}; }}
+QFrame#evPen {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 9px; }}
+QLabel#evPenText {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#evUse {{ text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: {T.SURFACE_2};
+    color: {T.TEXT}; font-size: 12px; }}
+QPushButton#evUse:hover {{ background: {T.SURFACE_3}; }}
+QLabel#evNone {{ color: {T.FAINT}; font-size: 12px; }}
+QFrame#evStrip {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
+QLabel#evHint {{ color: {T.MUTED}; font-size: 11.5px; background: rgba(5, 7, 15, 0.75); padding: 6px 10px;
+    border-radius: 6px; }}
+QFrame#evExport {{ background: rgba(13, 16, 24, 0.96); border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QPushButton#evExRow {{ text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: {T.SURFACE_2};
+    color: {T.TEXT}; font-size: 12px; }}
+QPushButton#evExRow:hover, QPushButton#evExRow[first="true"] {{ background: {T.SURFACE_3}; color: #FFFFFF; }}
+QPushButton#evExRow:disabled {{ color: {T.FAINT}; }}
+QLabel#evRowText {{ background: transparent; color: {T.TEXT}; font-size: 12px; }}
+QLabel#evRowSide {{ background: transparent; color: {T.MUTED}; font-size: 12px; }}
+QLabel#evToast {{ color: {T.TEXT}; font-size: 11.5px; background: rgba(5, 7, 15, 0.85); padding: 6px 10px;
+    border-radius: 6px; }}
+QFrame#evPop {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
 """
 
 ADJ_DEFAULT = {"ev": 0.0, "contrast": 0.0, "warmth": 0.0, "grain": 0.0}
@@ -163,13 +164,13 @@ class _Track(QWidget):
                 p.setPen(QPen(QColor(self.s.mc), line, Qt.SolidLine, Qt.FlatCap))
                 p.drawLine(QPointF(zero, y), QPointF(x, y))
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#F5F6FA"))
+            p.setBrush(QColor(T.TEXT_STRONG))
             p.drawEllipse(QPointF(x, y), 16.0 if big else 8.0, 16.0 if big else 8.0)
             return
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#1F2534"))
+        p.setBrush(QColor(T.LINE))
         p.drawRoundedRect(QRectF(0, 5, self.width(), 6), 3, 3)
-        p.setBrush(QColor("#F5F6FA"))
+        p.setBrush(QColor(T.TEXT_STRONG))
         p.setPen(QPen(QColor(ACCENT), 2))
         p.drawEllipse(QPointF(self._x(self.s.frac()), 8), 7, 7)
 
@@ -219,8 +220,8 @@ class Histogram(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor("#1F2534"), 1))
-        p.setBrush(QColor("#121622"))
+        p.setPen(QPen(QColor(T.LINE), 1))
+        p.setBrush(QColor(T.SURFACE_2))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
         m = self.bins.max()
         if m <= 0:
@@ -332,7 +333,7 @@ class RadialMenu(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor("#2A3144"), 1))
+        p.setPen(QPen(QColor(T.EDGE), 1))
         p.setBrush(QColor(13, 16, 24, 199))
         p.drawEllipse(QRectF(0.5, 0.5, 299, 299))
         f = QFont(self.font())
@@ -341,8 +342,8 @@ class RadialMenu(QWidget):
         p.setFont(f)
         for key, text, x, y in self.ITEMS:
             rr = QRectF(x, y, 56, 56)
-            p.setBrush(QColor("#1A1F2D") if key == self.hover else QColor("#121622"))
-            edge = DROP_C if key == "discard" else (ACCENT if key == self.hover else "#2A3144")
+            p.setBrush(QColor(T.SURFACE_3) if key == self.hover else QColor(T.SURFACE_2))
+            edge = DROP_C if key == "discard" else (ACCENT if key == self.hover else T.EDGE)
             p.setPen(QPen(QColor(edge), 1))
             p.drawEllipse(rr)
             p.setPen(QColor("#FFFFFF"))
@@ -440,7 +441,7 @@ class CompareTwo(QWidget):
                 p.drawPixmap(tr.toRect(), pm)
                 if not ph.keep:
                     p.fillRect(tr, QColor(5, 7, 15, 120))
-            p.setPen(QColor("#D9DCE6"))
+            p.setPen(QColor(T.TEXT))
             tag = ("Fija" if i == 0 else "Elegida") + " · " + state_text(self.m, ph)
             p.drawText(QRectF(box.x(), box.bottom() + 6, box.width(), 18), Qt.AlignHCenter,
                        f"{os.path.basename(ph.path)}  ·  {tag}")
