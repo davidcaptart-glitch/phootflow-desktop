@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QToolButton, QVBoxLayout, QWidget
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import nest as N
 from forms.sheet import num
@@ -160,7 +161,7 @@ class NestBox(QWidget):
         bad, all_ = self.plan["bad"], self.plan["sheets"]
         self.view.show_plan(None if bad else self.plan, self.n)
         self.say.setText(". ".join(bad[:3]) + (f" ({tr('y')} {len(bad) - 3} {tr('más')})" if len(bad) > 3 else "") if bad else N.say(self.plan))
-        self.say.setStyleSheet(f"color: {T.DANGER if bad else T.WHITE};")
+        self.say.setStyleSheet(f"color: {T.DANGER if bad else RI.STRONG};")
         self.what.setText("" if bad or not all_ else f"{all_[self.n]['group']} · {tr('plancha')} {all_[self.n]['n']} {tr('de')} {all_[self.n]['of']} · "
                           + tr("{} piezas").format(len(all_[self.n]["items"])))
         for d, b in self.b.items():

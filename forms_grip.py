@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 
 R, HELD = 6.0, 12.0                                            # radio en reposo y cogida, en px
@@ -56,7 +57,7 @@ def paint(p, at, color, state: str = "", dirs=(), bad: bool = False) -> None:
     p.setBrush(Qt.NoBrush)
     p.drawEllipse(q, r, r)
     p.setPen(QPen(QColor(col if state else T.CHROME), 2.6 if state else 1.4))
-    p.setBrush(QColor(col if state == "held" else T.WHITE))
+    p.setBrush(QColor(col if state == "held" else RI.STRONG))
     p.drawEllipse(q, r, r)
     p.setBrush(Qt.NoBrush)
 
@@ -82,7 +83,7 @@ def label(p, w: float, h: float, at, text: str, color, sub: str = "", why: str =
     p.setBrush(QColor(T.CHROME))
     p.drawRoundedRect(box, 7, 7)
     p.setFont(big)
-    p.setPen(QColor(T.WHITE))
+    p.setPen(QColor(RI.STRONG))
     p.drawText(QRectF(x, y, wide, 28), Qt.AlignCenter, lines[0])
     p.setFont(old)
     if len(lines) > 1:
@@ -95,4 +96,4 @@ def before(canvas, p, cam, w, h) -> None:
     """La pieza de antes, a rayas blancas, mientras se tira."""
     if canvas.shown and len(canvas.shown.lines) <= 400:
         canvas.many(p, cam, w, h, canvas.shown.lines, T.CHROME, 3.4)
-        canvas.many(p, cam, w, h, canvas.shown.lines, T.WHITE, 1.2, Qt.DashLine)
+        canvas.many(p, cam, w, h, canvas.shown.lines, RI.STRONG, 1.2, Qt.DashLine)

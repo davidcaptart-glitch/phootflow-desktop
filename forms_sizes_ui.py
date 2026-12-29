@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 
 import settings_link as SL
 import shell_inside as IN
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import draft as DR
@@ -22,7 +23,7 @@ NAME = 0
 QSS = f"""
 QTableWidget#fmSizes {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 9px; outline: 0; gridline-color: {T.LINE}; }}
 QTableWidget#fmSizes::item {{ border: 0; padding: 0 10px; }}
-QTableWidget#fmSizes::item:selected {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QTableWidget#fmSizes::item:selected {{ background: {T.SURFACE_3}; color: {RI.STRONG}; }}
 QTableWidget#fmSizes QHeaderView::section {{ background: {T.SURFACE}; border: 0; border-bottom: 1px solid {T.LINE}; color: {T.MUTED}; padding: 7px 10px; font-size: 11.5px; font-weight: 600; }}
 """
 

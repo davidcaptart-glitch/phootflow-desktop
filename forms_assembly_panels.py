@@ -62,24 +62,24 @@ SAY = {"fixed": "Las dos se mueven juntas, tal como están ahora.",
        "faces": "Con 0 mm se tocan. Escribe otra medida y se separan.",
        "axes": "Los dos ejes quedan en la misma línea. La pieza aún puede girar y deslizarse.",
        "angle": "Sin escribir nada se queda el ángulo que tienen ahora.", "gear": GQ.SAY}
-CORNER = {"ok": (T.LINE, T.SURFACE), "on": (ACCENT, T.SURFACE), "bad": (T.DANGER, "#1C1218"), "warn": (T.WARN, "#1A1710"),
+CORNER = {"ok": (T.LINE, T.SURFACE), "on": (ACCENT, T.SURFACE), "bad": (T.DANGER, RI.over(T.DANGER, .07)), "warn": (T.WARN, RI.over(T.WARN, .06)),
           "info": (T.EDGE_HOVER, T.SURFACE_2), "good": (T.OK, T.SURFACE)}
 
 QSS = f"""
-QFrame#faAdd {{ background: rgba(13,16,24,250); border: 1px solid {T.EDGE}; border-radius: 14px; }}
-QFrame#faFirst {{ background: rgba(13,16,24,240); border: 1.5px dashed {T.EDGE_HOVER}; border-radius: 14px; }}
+QFrame#faAdd {{ background: {RI.veil(T.SURFACE, 250)}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#faFirst {{ background: {RI.veil(T.SURFACE, 240)}; border: 1.5px dashed {T.EDGE_HOVER}; border-radius: 14px; }}
 QPushButton#faTab {{ border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: {T.MUTED}; padding: 4px 2px; }}
-QPushButton#faTab:checked {{ color: {T.WHITE}; border-bottom-color: {ACCENT}; font-weight: 700; }}
+QPushButton#faTab:checked {{ color: {RI.STRONG}; border-bottom-color: {ACCENT}; font-weight: 700; }}
 QPushButton#faLink, QToolButton#faLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 20px; font-weight: 600; }}
 QPushButton#faX {{ border: 0; background: transparent; color: {T.MUTED}; padding: 0; min-width: 20px; max-width: 20px; min-height: 22px; }}
-QPushButton#faX:hover {{ color: {T.WHITE}; }}
+QPushButton#faX:hover {{ color: {RI.STRONG}; }}
 QListWidget#faList {{ background: transparent; border: 0; outline: 0; }}
 QListWidget#faList::item {{ border: 1px solid {T.LINE}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; padding: 5px; }}
 QListWidget#faList::item:selected {{ border: 2px solid {ACCENT}; }}
 QFrame#faTable {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
 QTableWidget#faRows {{ background: transparent; border: 0; outline: 0; }}
 QTableWidget#faRows::item {{ border-top: 1px solid {T.LINE}; padding: 0 12px; }}
-QTableWidget#faRows::item:selected {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
+QTableWidget#faRows::item:selected {{ background: {T.SURFACE_4}; color: {RI.STRONG}; }}
 QTableWidget#faRows QHeaderView::section {{ background: {T.SURFACE}; border: 0; color: {T.MUTED}; padding: 4px 12px; font-size: 11.5px; }}
 """
 
@@ -590,7 +590,7 @@ class AssemblyUi(Ui):
                 if c == 0:
                     it.setIcon(plain(pm))
                     it.setData(Qt.UserRole, r["part"])
-                it.setForeground(QColor(T.WARN if c == 2 and warn else T.WHITE if c < 2 else T.MUTED if c == (3 if weigh else 6) else T.TEXT_SOFT))
+                it.setForeground(QColor(T.WARN if c == 2 and warn else RI.STRONG if c < 2 else T.MUTED if c == (3 if weigh else 6) else T.TEXT_SOFT))
                 t.setItem(k, c, it)
             if set(self.v.sel) == {c["id"] for c in self.v.doc["copies"] if c["part"] == r["part"]}:
                 t.selectRow(k)
@@ -598,7 +598,7 @@ class AssemblyUi(Ui):
         n, m = len(rows), sum(r["count"] for r in rows)
         total = (tr("Total parcial") if mass.partial else tr("Total")) + " · " + MSU.kg(mass.kg) if mass.kg is not None else tr("Sin peso: faltan los materiales") if rows else ""
         self.t_total.setText(total)
-        self.t_total.setStyleSheet(f"color: {T.WARN if mass.partial else T.WHITE}; font-weight: 700;")
+        self.t_total.setStyleSheet(f"color: {T.WARN if mass.partial else RI.STRONG}; font-weight: 700;")
         self.t_head.setText(f"{n} {tr('pieza distinta' if n == 1 else 'piezas distintas')} · {m} {tr('en total')}")
 
     # --- derecha
@@ -981,7 +981,7 @@ class AssemblyUi(Ui):
         f.setCursor(Qt.PointingHandCursor)
         f.mousePressEvent = lambda _e: v.select([], jid)
         col = T.DANGER if bad else T.FAINT if jid in r.extra else T.OK
-        text = QLabel(f"<span style='color:{T.WHITE}'>{names[jid]}</span><br><span style='color:{T.MUTED};font-size:11px'>{v.names[j['a']['copy']]} {tr('y')} {v.names[j['b']['copy']]}</span>")
+        text = QLabel(f"<span style='color:{RI.STRONG}'>{names[jid]}</span><br><span style='color:{T.MUTED};font-size:11px'>{v.names[j['a']['copy']]} {tr('y')} {v.names[j['b']['copy']]}</span>")
         text.setMinimumWidth(1)
         text.setToolTip(tr("Se cumple, pero no añade nada: las otras ya la dejaban así") if jid in r.extra else "")
         h = line(dot(col), (text, 1))
@@ -1022,7 +1022,7 @@ class AssemblyUi(Ui):
             ball = QLabel(str(n + 1))
             ball.setFixedSize(20, 20)
             ball.setAlignment(Qt.AlignCenter)
-            ball.setStyleSheet(f"border: 1.5px solid {ACCENT if e or now else T.EDGE}; border-radius: 10px; color: {T.WHITE}; font-size: 11px; font-weight: 700;")
+            ball.setStyleSheet(f"border: 1.5px solid {ACCENT if e or now else T.EDGE}; border-radius: 10px; color: {RI.STRONG}; font-size: 11px; font-weight: 700;")
             if e:
                 what = "Una arista" if "edge" in e else one[0].upper() + one[1:]
                 t = f"«{v.names[e['copy']]}»" if k in ("fixed", "gear") else f"{tr(what)} {tr('de')} «{v.names[e['copy']]}»"

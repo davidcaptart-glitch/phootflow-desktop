@@ -43,6 +43,7 @@ class Seccion(AV.Base):
         self.assertTrue(s["on"] and s["plane"] == "xz")
         v.grabFramebuffer()
         self.assertEqual(set(v.sc["away"]), {"copia-" + c1, "copia-" + c2})
+        self.assertNotEqual(*v.sc["hatch"].values())                  # cada pieza, su rayado: se distinguen donde se tocan
         self.assertGreater(len(v.sc["rim"]), 3)
         # con el ratón: la flecha lo mueve en un solo paso, y se deshace
         i, steps = v.layout3d.active, len(a.a._undo)

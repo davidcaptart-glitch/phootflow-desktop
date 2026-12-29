@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QPen
 import forms_sketch_start as SKN
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import draft as DR
@@ -97,7 +98,7 @@ class Layer:
         self.v._show()
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         fr = self.k["frame"]
         for ln, cons in self.k["look"]["lines"]:
             line(self.c._lift(fr, self._moved(ln)), ACCENT, 2.4, Qt.DashLine if cons else Qt.SolidLine)
@@ -113,13 +114,13 @@ class Layer:
         at = self.c._lift(fr, [m])[0]
         px = self.c._scale(self.c.layout3d.cams.index(cam), at) if cam in self.c.layout3d.cams else 1.0
         top = self.c._lift(fr, [self._hand(px)])[0]
-        line(np.array([at, top]), T.WHITE, 1.4, Qt.SolidLine)
+        line(np.array([at, top]), RI.STRONG, 1.4, Qt.SolidLine)
         q = self._at(cam, w, h, top)
         if q is not None:
             p.setPen(QPen(QColor(T.CHROME), 1.6))
-            p.setBrush(QColor(T.WHITE))
+            p.setBrush(QColor(RI.STRONG))
             p.drawEllipse(QPointF(q), 6.5, 6.5)
-        dot(at, T.WHITE, 3.0)
+        dot(at, RI.STRONG, 3.0)
 
 
 # ---------------------------------------------------------------------------------------------- el panel

@@ -11,6 +11,7 @@ from PySide6.QtCore import QBuffer, QStandardPaths, Qt
 from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 import qt_gc
+import render_icons as RI
 import theme as T
 from forms import kinds as K
 from forms import out as O
@@ -38,7 +39,7 @@ class FormatDialog(QDialog):
 QPushButton#ffRow {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
 QPushButton#ffRow:hover, QPushButton#ffRow:focus {{ border-color: {T.MUTED}; }}
 QPushButton#ffRow:checked {{ border: 2px solid {ACCENT}; }}
-QLabel#ffName {{ color: {T.WHITE}; font-weight: 700; font-size: 14px; }}
+QLabel#ffName {{ color: {RI.STRONG}; font-weight: 700; font-size: 14px; }}
 QLabel#ffLost {{ color: {T.MUTED}; }}""")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)

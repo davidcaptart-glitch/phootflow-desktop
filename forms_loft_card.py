@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QListWidge
 
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import way as W
@@ -237,7 +238,7 @@ class Layer(SW.Layer):
         at = {k: self.now[1] if self.now and k == self.held[0] else q for k, _x, q in sc.dots}
         for a, b in zip(sorted(at), sorted(at)[1:]):
             if b == a + 1:
-                line(np.array([at[a], at[b]]), T.WHITE, 1.6, Qt.DashLine)
+                line(np.array([at[a], at[b]]), RI.STRONG, 1.6, Qt.DashLine)
         for i, r in enumerate(sc.rows):
             if r["at"] is not None:
                 q = r["ring"] if r["ring"] is not None else np.array([r["at"]])
@@ -391,7 +392,7 @@ class Order(QListWidget):
 
 def options(ui, m: dict, sc: Scene, use, bodies: list[str], add) -> None:
     """Lo que vale igual para la que se va a hacer y para una del árbol."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_hole_card import _combo, _seg
     from forms_panels import button, label
     lay = ui.p_lay

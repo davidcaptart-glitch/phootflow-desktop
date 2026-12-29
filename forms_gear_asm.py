@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QPen
 
 import forms_gear_card as GA
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import assembly as A
 from forms import gear_asm as GM
@@ -51,10 +52,10 @@ class Layer:
         return np.vstack(pts) if pts else None
 
     def over(self, p, cam, w, h) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         for s in self.seen:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(T.WHITE if s["new"] else ACCENT), 1.6, Qt.DashLine if s["new"] else Qt.SolidLine))
+            p.setPen(QPen(QColor(RI.STRONG if s["new"] else ACCENT), 1.6, Qt.DashLine if s["new"] else Qt.SolidLine))
             for ln in self._lines(s):
                 q = self.c._path(cam, w, h, ln)
                 if q is not None:
@@ -62,7 +63,7 @@ class Layer:
         if len(self.seen) == 2 and (two := GP.axle(*self.seen)):
             q0, q1 = (self.c._at(cam, w, h, q) for q in two)
             if q0 is not None and q1 is not None:
-                p.setPen(QPen(QColor(T.WHITE), 2.0, Qt.SolidLine, Qt.RoundCap))
+                p.setPen(QPen(QColor(RI.STRONG), 2.0, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(q0, q1)
                 self.c._tag(p, cam, w, h, (two[0] + two[1]) / 2, f"{tr('Al eje' if self.seen[1]['gear'] == 'rack' else 'Entre ejes')} {GP.num(self.seen[1]['centers'])} mm", ACCENT)
 

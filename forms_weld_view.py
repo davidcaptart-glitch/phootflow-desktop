@@ -67,22 +67,22 @@ NOTE = "Ni la soldadura ni los perfiles. Que lo decida quien la fabrica o la cal
 QSS = f"""
 QPushButton#fwCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; text-align: left; }}
 QPushButton#fwCard:hover {{ border-color: {T.EDGE_HOVER}; }}
-QPushButton#fwCard:checked {{ border: 1.5px solid {ACCENT}; background: rgba(163,216,68,24); }}
+QPushButton#fwCard:checked {{ border: 1.5px solid {ACCENT}; background: {RI.veil(ACCENT, 24)}; }}
 QPushButton#fwCard:disabled {{ background: {T.SURFACE}; }}
 QPushButton#fwKind {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QPushButton#fwKind:hover {{ border-color: {T.EDGE_HOVER}; }}
-QPushButton#fwKind:checked {{ border: 1.5px solid {ACCENT}; background: rgba(163,216,68,24); }}
+QPushButton#fwKind:checked {{ border: 1.5px solid {ACCENT}; background: {RI.veil(ACCENT, 24)}; }}
 QFrame#fwNine {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#fwNine QPushButton {{ min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; padding: 0; border-radius: 7px; border: 1px solid {T.EDGE_HOVER}; background: {T.CHROME}; }}
-QFrame#fwNine QPushButton:hover {{ border-color: {T.WHITE}; }}
+QFrame#fwNine QPushButton:hover {{ border-color: {RI.STRONG}; }}
 QFrame#fwNine QPushButton:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 QPushButton#fwLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 22px; font-weight: 600; text-align: left; }}
 QFrame#fwTable {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
-QFrame#fmGood {{ background: rgba(76,195,138,26); border: 1px solid {T.OK}; border-radius: 10px; }}
-QFrame#fmInfo {{ background: rgba(95,180,255,24); border: 1px solid {T.TECH}; border-radius: 10px; }}
+QFrame#fmGood {{ background: {RI.veil(T.OK, 26)}; border: 1px solid {T.OK}; border-radius: 10px; }}
+QFrame#fmInfo {{ background: {RI.veil(T.TECH, 24)}; border: 1px solid {T.TECH}; border-radius: 10px; }}
 QTableWidget#fwRows {{ background: transparent; border: 0; outline: 0; }}
 QTableWidget#fwRows::item {{ border: 0; padding: 0 8px; }}
-QTableWidget#fwRows::item:selected {{ background: rgba(163,216,68,36); color: {T.WHITE}; }}
+QTableWidget#fwRows::item:selected {{ background: {RI.veil(ACCENT, 36)}; color: {RI.STRONG}; }}
 QTableWidget#fwRows QHeaderView::section {{ background: transparent; border: 0; color: {T.MUTED}; padding: 3px 8px; font-size: 11.5px; }}
 QFrame#fwBox {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 """
@@ -1418,7 +1418,7 @@ class WeldDesk(QObject):
         v = QVBoxLayout()
         v.setSpacing(1)
         t = F.label(title, "fmBody", False)
-        t.setStyleSheet(f"color: {T.WHITE if able else T.FAINT}; font-weight: 700;")
+        t.setStyleSheet(f"color: {RI.STRONG if able else T.FAINT}; font-weight: 700;")
         v.addWidget(t)
         v.addWidget(F.label(text))
         h.addLayout(v, 1)
@@ -1699,7 +1699,7 @@ class WeldDesk(QObject):
                 ic.setPixmap(WA.section(p, 24, ACCENT) if on else RI.pixmap("asm_list", 22, T.TEXT_SOFT))
             tx = F.label(t, "fmHint")
             tx.setAlignment(Qt.AlignCenter)
-            tx.setStyleSheet(f"font-size: 10px; color: {T.WHITE if on else T.TEXT_SOFT};")
+            tx.setStyleSheet(f"font-size: 10px; color: {RI.STRONG if on else T.TEXT_SOFT};")
             for x in (ic, tx):
                 x.setAttribute(Qt.WA_TransparentForMouseEvents)
                 v.addWidget(x)
@@ -1934,7 +1934,7 @@ class WeldDesk(QObject):
         for i, (a, b) in enumerate(rows):
             g.addWidget(F.label(a, "fmHint"), i, 0)
             x = F.label(b, "fmBody", False)
-            x.setStyleSheet(f"color: {T.WHITE}; font-weight: 700;")
+            x.setStyleSheet(f"color: {RI.STRONG}; font-weight: 700;")
             g.addWidget(x, i, 1, Qt.AlignRight)
         g.setColumnStretch(0, 1)
         self._add(box)

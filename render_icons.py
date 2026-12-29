@@ -208,6 +208,37 @@ def svg(name: str, fill: str, line: str = "#FFFFFF", width: float = 1.9) -> byte
             f'<g fill="none" stroke="{line}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{a}</g></svg>').encode()
 
 
+def veil(color: str, a: int) -> str:
+    """Un color del tema medio transparente (`a` de 0 a 255), para una hoja de estilo."""
+    from PySide6.QtGui import QColor
+    c = QColor(color)
+    return f"rgba({c.red()},{c.green()},{c.blue()},{a})"
+
+
+def dress(viewer) -> None:
+    """El fondo y la cuadrícula de un lienzo 3D, con otro aspecto que el de noche (de noche, los suyos de siempre)."""
+    import theme as T
+    if T.THEME["id"] != T.NIGHT:
+        for k, v in (("bg", T.VIEW3D), ("grid_color", T.MUTED)):
+            viewer.set_option(k, v)
+
+
+def over(color: str, k: float) -> str:
+    """Un panel con un poco de ese color, sin transparencia: va encima del dibujo."""
+    import theme as T
+    from PySide6.QtGui import QColor
+    a, b = QColor(T.SURFACE), QColor(color)
+    return "#" + "".join(f"{round(x + (y - x) * k):02x}" for x, y in zip(a.getRgb()[:3], b.getRgb()[:3]))
+
+
+def __getattr__(name: str):
+    """`STRONG`: lo que va más fuerte, letra o línea. Blanco de noche; de día, la letra fuerte."""
+    if name == "STRONG":
+        import theme as T
+        return T.WHITE if T.THEME["id"] == T.NIGHT else T.TEXT_STRONG
+    raise AttributeError(name)
+
+
 def ink() -> str:
     """La línea de los dibujos: blanca sobre paneles oscuros y, en un aspecto claro, la letra fuerte (la blanca no se vería)."""
     import theme as T

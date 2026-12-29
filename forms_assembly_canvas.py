@@ -12,10 +12,11 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QPolygonF
 
+import render_icons as RI
 import theme as T
 from forms import colors as CO
 from forms import gestures as G
-from forms_canvas import ACCENT, NEAR, TO, UP, FormsViewer, dress
+from forms_canvas import MARK as ACCENT, NEAR, TO, UP, FormsViewer, dress
 from forms_move_card import TOOLS as PLACE
 from render3d import gizmo as GZ
 from render3d import scene as SC
@@ -378,14 +379,14 @@ class AssemblyCanvas(FormsViewer):
         if hov.get("copy") in self.items:
             it = self.items[hov["copy"]]
             if "edge" in hov:
-                line(self._world(it, it["shown"].lines[hov["edge"]]), T.WHITE, 3.0)
+                line(self._world(it, it["shown"].lines[hov["edge"]]), RI.STRONG, 3.0)
             elif self.work in WHOLE:
-                outline(hov["copy"], T.WHITE, 1.8)
+                outline(hov["copy"], RI.STRONG, 1.8)
             else:
-                self._rim(line, hov["copy"], hov["face"], T.WHITE, 2.4)
+                self._rim(line, hov["copy"], hov["face"], RI.STRONG, 2.4)
         for cid, m in (self.ghost.get("poses") or {}).items():
             if cid in self.items:
-                outline(cid, T.WHITE, 1.5, m, Qt.DashLine)
+                outline(cid, RI.STRONG, 1.5, m, Qt.DashLine)
         self._over_ends(p, cam, w, h, line, outline)
         self._over_free(p, cam, w, h, line)
         self._over_crash(p, cam, w, h, line)
@@ -432,7 +433,7 @@ class AssemblyCanvas(FormsViewer):
                 p.setPen(QPen(QColor(ACCENT), 2))
                 p.setBrush(QColor(T.BG))
                 p.drawEllipse(q, 12, 12)
-                p.setPen(QColor(T.WHITE))
+                p.setPen(QColor(RI.STRONG))
                 old = p.font()
                 f = QFont(old)
                 f.setBold(True)
@@ -447,9 +448,9 @@ class AssemblyCanvas(FormsViewer):
         c1, c2 = QPointF(a.x() + (b.x() - a.x()) * 0.2, a.y() - up), QPointF(a.x() + (b.x() - a.x()) * 0.8, b.y() - up)
         path.cubicTo(c1, c2, b)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(T.WHITE), 2, Qt.DotLine, Qt.RoundCap))
+        p.setPen(QPen(QColor(RI.STRONG), 2, Qt.DotLine, Qt.RoundCap))
         p.drawPath(path)
-        head(p, path.pointAtPercent(0.93), b, T.WHITE)
+        head(p, path.pointAtPercent(0.93), b, RI.STRONG)
 
     def _over_free(self, p, cam, w, h, line) -> None:
         """Hacia dónde se mueve aún la pieza elegida: gira alrededor de un eje, se desliza."""

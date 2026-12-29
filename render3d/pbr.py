@@ -99,7 +99,7 @@ out vec4 frag;
 const int NL = 8;
 uniform float uCatch;            // cuánto oscurece la sombra suelta; 0 = se está midiendo (`still`)
 uniform vec4 uAway;              // lo que quita un corte (`render3d.exploded`); a cero, nada
-uniform float uHatch;            // rayado de la cara del corte: píxeles entre rayas; a cero, sin rayar
+uniform float uHatch;            // rayado de la cara del corte: píxeles entre rayas (con menos, hacia el otro lado); a cero, sin rayar
 uniform float uSolid;            // maciza: 1, o −1 si viene del revés; hueca: 0
 uniform vec4 uCap;               // color del corte; w = 0: el del material
 uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta, 4 lo lejos que está (uInk = hacia dónde, uFlat.xy = entre qué dos distancias)
@@ -361,7 +361,7 @@ void main() {
             N = normalize(T * t.x + B * t.y + Ng * max(t.z, 1e-3));
         }
     } else {
-        base = vec4(cap && uHatch > 0.0 ? (uCap.w > 0.5 ? uCap.rgb : uBase.rgb) : vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
+        base = vec4(cap && uHatch != 0.0 ? (uCap.w > 0.5 ? uCap.rgb : uBase.rgb) : vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
         if (uMode == 3) N = Ng = vec3(0.0, 1.0, 0.0);
     }
     float coat = uMode == 0 ? uCoat : 0.0, trans = uMode == 0 ? uTrans * (1.0 - metal) : 0.0;
@@ -444,7 +444,7 @@ void main() {
     }
     if (uLook.w > 0.5) { frag = vec4(col, distance(vPos, uLook.xyz)); return; }
     col = shown(col * uExp);
-    if (cap && uHatch > 0.0) col = mix(col, col * 0.62, smoothstep(1.3, 0.5, abs(fract((gl_FragCoord.x + gl_FragCoord.y) / uHatch) - 0.5) * uHatch));
+    if (cap && uHatch != 0.0) col = mix(col, col * 0.62, smoothstep(1.3, 0.5, abs(fract((gl_FragCoord.x + sign(uHatch) * gl_FragCoord.y) / abs(uHatch)) - 0.5) * abs(uHatch)));
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
     frag = vec4(col, alpha * uXray);
 }
@@ -1356,7 +1356,7 @@ class SceneRenderer:
                 self._solid[k] = (EX.solid(prims), EX.side(prims))
             full = self._solid[k][0] or (self._solid[k][1] if self.sc.get("full") else 0)      # las piezas de FORMS son macizas aunque a su malla le falte algo
         p.setUniformValue1f("uSolid", float(full))
-        p.setUniformValue1f("uHatch", float(self.sc.get("hatch") or 0) if full else 0.0)
+        p.setUniformValue1f("uHatch", float((self.sc.get("hatch") or {}).get(nid, 0)) if full else 0.0)
         c = _lin3(c) if c else None
         p.setUniformValue("uCap", QVector4D(c.x(), c.y(), c.z(), 1.0) if c else QVector4D())
 

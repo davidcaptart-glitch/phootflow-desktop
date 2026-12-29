@@ -51,41 +51,41 @@ QFrame#rdCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QFrame#rdSeg {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#rdSeg QPushButton {{ border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 14px; min-height: 30px;
     font-size: 13px; font-weight: 600; }}
-QFrame#rdSeg QPushButton:hover {{ color: {T.WHITE}; }}
-QFrame#rdSeg QPushButton:checked {{ background: {ACCENT}; color: {T.CHROME}; }}
+QFrame#rdSeg QPushButton:hover {{ color: {RI.STRONG}; }}
+QFrame#rdSeg QPushButton:checked {{ background: {ACCENT}; color: {T.INK}; }}
 QLabel#rdLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#rdHint {{ color: {T.MUTED}; font-size: 11.5px; }}
-QLabel#rdTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#rdTitle {{ color: {RI.STRONG}; font-size: 14px; font-weight: 700; }}
 QLabel#rdName {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
 QFrame#rdSide {{ background: {T.SURFACE}; border: 0; }}
 QScrollArea#rdScroll, QScrollArea#rdScroll > QWidget > QWidget {{ background: {T.SURFACE}; border: 0; }}
 QFrame#rdBar {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
-QFrame#rdFloat {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#rdFloat {{ background: {RI.veil(T.SURFACE, 235)}; border: 1px solid {T.EDGE}; border-radius: 12px; }}
 QFrame#rdFloat QToolButton {{ border: 1px solid transparent; border-radius: 9px; background: transparent; min-width: 38px; min-height: 38px; }}
 QFrame#rdFloat QToolButton:hover {{ background: {T.SURFACE_3}; }}
 QFrame#rdFloat QToolButton:checked {{ background: {T.SURFACE_4}; border-color: {ACCENT}; }}
 QFrame#rdFloat QPushButton {{ border: 0; border-radius: 6px; background: transparent; color: {T.MUTED}; padding: 0 10px; min-height: 26px; }}
-QFrame#rdFloat QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; border-bottom: 2px solid {ACCENT}; }}
-QPushButton#rdPill {{ background: rgba(13,16,24,230); border: 1px solid {T.EDGE}; border-radius: 14px; color: {T.TEXT_SOFT}; padding: 0 12px;
+QFrame#rdFloat QPushButton:checked {{ background: {T.SURFACE_3}; color: {RI.STRONG}; border-bottom: 2px solid {ACCENT}; }}
+QPushButton#rdPill {{ background: {RI.veil(T.SURFACE, 230)}; border: 1px solid {T.EDGE}; border-radius: 14px; color: {T.TEXT_SOFT}; padding: 0 12px;
     min-height: 26px; }}
-QPushButton#rdPill:checked {{ color: {T.WHITE}; border-color: {ACCENT}; }}
+QPushButton#rdPill:checked {{ color: {RI.STRONG}; border-color: {ACCENT}; }}
 QPushButton#rdOut {{ background: transparent; border: 1px solid transparent; border-radius: 8px; color: {T.TEXT_SOFT}; padding: 0 10px; min-height: 32px; }}
-QPushButton#rdOut:hover {{ color: {T.WHITE}; }}
-QPushButton#rdOut:checked {{ border-color: {ACCENT}; color: {T.WHITE}; background: {T.SURFACE_2}; }}
+QPushButton#rdOut:hover {{ color: {RI.STRONG}; }}
+QPushButton#rdOut:checked {{ border-color: {ACCENT}; color: {RI.STRONG}; background: {T.SURFACE_2}; }}
 QPushButton#primary {{ min-height: 32px; padding: 0 16px; font-weight: 700; }}
 QToolButton#rdBtn {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_SOFT}; padding: 0 10px; min-height: 28px; }}
-QToolButton#rdBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QToolButton#rdBtn:hover {{ color: {RI.STRONG}; border-color: {T.EDGE_HOVER}; }}
 QToolButton#rdBtn:disabled {{ color: {T.FAINT}; }}
 QToolButton#rdBtn::menu-indicator {{ image: none; }}
 QTreeWidget#rdTree, QListWidget#rdList {{ background: transparent; border: 0; outline: 0; }}
 QTreeWidget#rdTree::item {{ min-height: 30px; border-left: 2px solid transparent; }}
-QTreeWidget#rdTree::item:selected {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QTreeWidget#rdTree::item:selected {{ background: {T.SURFACE_3}; color: {RI.STRONG}; }}
 QListWidget#rdList::item {{ border: 1px solid transparent; border-radius: 8px; padding: 4px; }}
-QListWidget#rdList::item:selected {{ background: {T.SURFACE_3}; border-color: {ACCENT}; color: {T.WHITE}; }}
+QListWidget#rdList::item:selected {{ background: {T.SURFACE_3}; border-color: {ACCENT}; color: {RI.STRONG}; }}
 QFrame#rdCard {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
-QFrame#rdWarn {{ background: rgba(232,176,74,26); border: 1px solid {T.WARN}; border-radius: 10px; }}
-QFrame#rdEmpty {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; }}
-QLabel#rdSay {{ background: rgba(13,16,24,240); border: 1px solid {ACCENT}; border-radius: 14px; color: {T.WHITE}; padding: 6px 14px; }}
+QFrame#rdWarn {{ background: {RI.veil(T.WARN, 26)}; border: 1px solid {T.WARN}; border-radius: 10px; }}
+QFrame#rdEmpty {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {T.EDGE}; border-radius: 16px; }}
+QLabel#rdSay {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {ACCENT}; border-radius: 14px; color: {RI.STRONG}; padding: 6px 14px; }}
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button, QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: 0; }}
 QProgressBar#rdProg {{ background: {T.SURFACE_3}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
 QProgressBar#rdProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}
@@ -385,7 +385,7 @@ class Picture(QWidget):
             p.restore()
             p.setPen(QPen(QColor(ACCENT), 2))
             p.drawLine(int(x), int(r.y()), int(x), int(r.bottom()))
-            p.setPen(QColor(T.WHITE))
+            p.setPen(QColor(RI.STRONG))
             for t, a in zip(self.names, (Qt.AlignLeft, Qt.AlignRight)):
                 b = p.boundingRect(r.adjusted(10, 8, -10, 0).toRect(), a | Qt.AlignTop, t)
                 p.fillRect(b.adjusted(-6, -3, 6, 3), QColor(5, 7, 15, 190))

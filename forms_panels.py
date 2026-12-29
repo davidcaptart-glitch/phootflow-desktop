@@ -146,14 +146,14 @@ QFrame#fmCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QFrame#fmSeg, QFrame#fmStyle {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#fmSeg QPushButton {{ border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 14px; min-height: 30px;
     font-size: 13px; font-weight: 600; }}
-QFrame#fmSeg QPushButton:hover {{ color: {T.WHITE}; }}
+QFrame#fmSeg QPushButton:hover {{ color: {RI.STRONG}; }}
 QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
-QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.CHROME}; }}
+QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.INK}; }}
 QFrame#fmStyle QPushButton {{ border: 1px solid transparent; border-radius: 7px; background: transparent; color: {T.MUTED}; padding: 0 11px; min-height: 26px; }}
-QFrame#fmStyle QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE_HOVER}; color: {T.WHITE}; font-weight: 600; }}
+QFrame#fmStyle QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE_HOVER}; color: {RI.STRONG}; font-weight: 600; }}
 QLabel#fmLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
-QLabel#fmTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#fmTitle {{ color: {RI.STRONG}; font-size: 14px; font-weight: 700; }}
 QLabel#fmBody {{ color: {T.TEXT_SOFT}; font-size: 13px; }}
 QWidget#fmCover {{ background: {T.BG}; }}
 QLabel#fmMagnet {{ color: {T.OK}; font-size: 11.5px; }}
@@ -164,30 +164,30 @@ QWidget#fmTools QToolButton {{ border: 1px solid transparent; border-radius: 9px
     max-width: 38px; max-height: 38px; }}
 QWidget#fmTools QToolButton:hover {{ background: {T.SURFACE_3}; }}
 QWidget#fmTools QToolButton:checked {{ background: {T.SURFACE_4}; border-color: {ACCENT}; }}
-QFrame#fmFloat {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#fmFloat {{ background: {RI.veil(T.SURFACE, 235)}; border: 1px solid {T.EDGE}; border-radius: 12px; }}
 QFrame#fmFloat QPushButton {{ border: 0; border-radius: 6px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 9px; min-height: 26px; }}
-QFrame#fmFloat QPushButton:hover {{ color: {T.WHITE}; background: {T.SURFACE_3}; }}
-QFrame#fmFloat QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; border-bottom: 2px solid {ACCENT}; }}
-QFrame#fmMeasure {{ background: rgba(13,16,24,240); border: 1px solid {ACCENT}; border-radius: 9px; }}
-QLabel#fmValue {{ background: {T.CHROME}; border-radius: 6px; color: {T.WHITE}; font-weight: 700; padding: 4px 10px; min-width: 76px; }}
+QFrame#fmFloat QPushButton:hover {{ color: {RI.STRONG}; background: {T.SURFACE_3}; }}
+QFrame#fmFloat QPushButton:checked {{ background: {T.SURFACE_3}; color: {RI.STRONG}; border-bottom: 2px solid {ACCENT}; }}
+QFrame#fmMeasure {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {ACCENT}; border-radius: 9px; }}
+QLabel#fmValue {{ background: {T.CHROME}; border-radius: 6px; color: {RI.STRONG}; font-weight: 700; padding: 4px 10px; min-width: 76px; }}
 QPushButton#fmPill {{ background: transparent; border: 1px solid {T.EDGE}; border-radius: 14px; color: {T.TEXT_SOFT}; padding: 0 13px; min-height: 28px; }}
-QPushButton#fmPill:hover {{ color: {T.WHITE}; }}
-QPushButton#fmPill:checked {{ color: {T.WHITE}; border-color: {ACCENT}; }}
+QPushButton#fmPill:hover {{ color: {RI.STRONG}; }}
+QPushButton#fmPill:checked {{ color: {RI.STRONG}; border-color: {ACCENT}; }}
 QToolButton#fmBtn {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_SOFT}; padding: 0 10px; min-height: 28px; }}
-QToolButton#fmBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QToolButton#fmBtn:hover {{ color: {RI.STRONG}; border-color: {T.EDGE_HOVER}; }}
 QToolButton#fmBtn:disabled {{ color: {T.FAINT}; }}
 QToolButton#fmBtn::menu-indicator {{ image: none; }}
-QToolButton#fmView {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_STRONG}; padding: 0 10px; min-height: 24px; }}
+QToolButton#fmView {{ background: {RI.veil(T.SURFACE, 235)}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_STRONG}; padding: 0 10px; min-height: 24px; }}
 QToolButton#fmView::menu-indicator {{ image: none; }}
 QTreeWidget#fmTree {{ background: transparent; border: 0; outline: 0; }}
 QTreeWidget#fmTree::item {{ min-height: 32px; }}
-QTreeWidget#fmTree::item:selected {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
+QTreeWidget#fmTree::item:selected {{ background: {T.SURFACE_4}; color: {RI.STRONG}; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QLabel#fmBad {{ color: {T.DANGER}; font-size: 12px; }}
-QFrame#fmWarn {{ background: rgba(229,72,77,28); border: 1px solid {T.DANGER}; border-radius: 10px; }}
-QFrame#fmNote {{ background: rgba(232,176,74,26); border: 1px solid {T.WARN}; border-radius: 10px; }}
-QFrame#fmEmpty {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; }}
-QLabel#fmSay {{ background: rgba(13,16,24,240); border: 1px solid {ACCENT}; border-radius: 14px; color: {T.WHITE}; padding: 6px 14px; }}
+QFrame#fmWarn {{ background: {RI.veil(T.DANGER, 28)}; border: 1px solid {T.DANGER}; border-radius: 10px; }}
+QFrame#fmNote {{ background: {RI.veil(T.WARN, 26)}; border: 1px solid {T.WARN}; border-radius: 10px; }}
+QFrame#fmEmpty {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {T.EDGE}; border-radius: 16px; }}
+QLabel#fmSay {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {ACCENT}; border-radius: 14px; color: {RI.STRONG}; padding: 6px 14px; }}
 QPushButton#primary {{ min-height: 30px; padding: 0 14px; font-weight: 700; }}
 QProgressBar#fmProg {{ background: {T.SURFACE_3}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
 QProgressBar#fmProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}

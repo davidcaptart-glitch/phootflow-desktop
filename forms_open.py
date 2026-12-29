@@ -21,15 +21,15 @@ GAP = 5
 QSS = f"""
 QFrame#foBox {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#foX {{ border: 0; background: transparent; color: {T.TEXT_SOFT}; font-size: 16px; min-width: 24px; max-width: 24px; min-height: 24px; padding: 0; }}
-QPushButton#foX:hover {{ color: {T.WHITE}; }}
+QPushButton#foX:hover {{ color: {RI.STRONG}; }}
 QPushButton#foLink {{ border: 0; background: transparent; color: {ACCENT}; font-weight: 700; padding: 0 2px; min-height: 22px; }}
 QPushButton#foPick {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 11px; }}
 QPushButton#foPick:hover, QPushButton#foPick:focus, QPushButton#foPick[first="true"] {{ border-color: {ACCENT}; }}
 QListWidget#foCards {{ background: transparent; border: 0; outline: 0; }}
 QFrame#fmSeg {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#fmSeg QPushButton {{ border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 14px; min-height: 28px; font-weight: 600; }}
-QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.CHROME}; }}
-QLabel#fmTitle {{ color: {T.WHITE}; font-size: 15px; font-weight: 700; }}
+QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.INK}; }}
+QLabel#fmTitle {{ color: {RI.STRONG}; font-size: 15px; font-weight: 700; }}
 QLabel#fmLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
 """
@@ -70,7 +70,7 @@ class _Card(QStyledItemDelegate):
         x, y, w = pic.x(), pic.bottom() + 5, pic.width()
         f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor(T.WHITE))
+        p.setPen(QColor(RI.STRONG))
         p.drawText(QRectF(x, y, w, 18), Qt.AlignVCenter, p.fontMetrics().elidedText(r["name"], Qt.ElideRight, round(w)))
         f.setPointSizeF(max(6.5, f.pointSizeF() - 1.2))
         p.setFont(f)

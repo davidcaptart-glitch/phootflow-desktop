@@ -11,6 +11,7 @@ import forms_fit_card as FI
 import forms_split_card as PT
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import bolt as BO
 from forms import doc as D
@@ -77,12 +78,12 @@ class Layer:
         return {"kind": "face", "i": got[0], "ref": f["ref"], "radius": f["radius"], "names": f["names"]} if f and f["kind"] == "cylinder" else None
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         sh, hov = self.c.shown, self.c._hover.get("way")
         if not sh:
             return
         want = self.v.thread_face()
-        for i, col, wide in ((want, ACCENT, 2.4), (hov["i"] if hov else None, T.WHITE, 2.0)):
+        for i, col, wide in ((want, ACCENT, 2.4), (hov["i"] if hov else None, RI.STRONG, 2.0)):
             for e, ln in zip(sh.edges, sh.lines) if i is not None else ():
                 if i in e["faces"]:
                     line(ln, col, wide)

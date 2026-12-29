@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QToolTip, QWidget
 
+import render_icons as RI
 import theme as T
 from forms import weld as W
 from forms import weld_pick as WP
@@ -127,7 +128,7 @@ def draw_symbol(p: QPainter, x: float, y: float, s: dict, k: float = 1.0) -> Non
         else:
             for d in (0, 7):
                 p.drawLine(QPointF(mx + d * k, y0), QPointF(mx + d * k, y0 + side * 14 * k))
-        p.setPen(QColor(T.WHITE))
+        p.setPen(QColor(RI.STRONG))
         top = y0 - 19 * k if side < 0 else y0 + 3 * k
         p.drawText(QRectF(mx - 52 * k, top, 46 * k, 16 * k), Qt.AlignRight | Qt.AlignVCenter, s["size"])
         p.drawText(QRectF(mx + 20 * k, top, 80 * k, 16 * k), Qt.AlignLeft | Qt.AlignVCenter, s["text"])

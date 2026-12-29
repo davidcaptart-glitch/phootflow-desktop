@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushBut
 
 import forms_grip as GP
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import draft as DR
@@ -344,7 +345,7 @@ class Layer:
         return T.SNAP if eid in self.free else T.TECH
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         i = next((k for k, c in enumerate(self.c.layout3d.cams) if c is cam), 0)
         self._plane(p, cam, w, h)
         H = self.held if self.held and self.held["drag"] else None
@@ -361,7 +362,7 @@ class Layer:
         for e in self.sk["entities"]:
             if e["type"] == "point" and e["id"] in m:
                 on = e["id"] in self.on or e["id"] == self.hov
-                self._ring(p, cam, w, h, e["p"], ACCENT if e["id"] in self.on else T.WHITE if on else self.color(e["id"]), 5.5 if on else 4.5)
+                self._ring(p, cam, w, h, e["p"], ACCENT if e["id"] in self.on else RI.STRONG if on else self.color(e["id"]), 5.5 if on else 4.5)
         dims = [d for d in self.sk["dims"] if d["id"] in m and d.get("driving")]
         marks = not H and any(c["id"] in m for c in self.sk["constraints"])
         if dims or marks:
@@ -378,11 +379,11 @@ class Layer:
             self._label(p, w, h, self.px(cam, w, h, [self._middle(hint[0])]), hint[1], T.SNAP, up=26)
 
     def _curve(self, line, eid: str, ln, on: bool = False, hov: bool = False) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         style = Qt.DotLine if self.ents[eid].get("construction") else Qt.DashLine if eid in self.free else Qt.SolidLine
         q = self.up(ln)
         line(q, T.CHROME, 5.0 if on else 4.2)
-        line(q, ACCENT if on else T.WHITE if hov else self.color(eid), 3.2 if on or hov else 2.4, style)
+        line(q, ACCENT if on else RI.STRONG if hov else self.color(eid), 3.2 if on or hov else 2.4, style)
 
     def _rest(self, p, cam, w, h, i: int) -> None:
         """El croquis sin nada tocado ni elegido, y dónde queda cada rótulo."""
@@ -409,7 +410,7 @@ class Layer:
         GP.before(self.c, p, cam, w, h)
         lines = [self.up(ln) for ln in self.base.values()]
         self.c.many(p, cam, w, h, lines, T.CHROME, 4.0)
-        self.c.many(p, cam, w, h, lines, T.WHITE, 1.6, Qt.DashLine)
+        self.c.many(p, cam, w, h, lines, RI.STRONG, 1.6, Qt.DashLine)
         if len(self.ents) < 600:
             for e in was["entities"]:
                 if e["type"] == "point" and e["id"] not in moved:
@@ -442,7 +443,7 @@ class Layer:
 
     def _grip(self, p, cam, w, h) -> None:
         """El asa de lo que se toca o está elegido."""
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         if self.c.work != "select":
             return
         k = self.hov if self.hov in self.ents else self.on[0] if len(self.on) == 1 and self.on[0] in self.ents else ""
@@ -456,7 +457,7 @@ class Layer:
 
     def top(self, p, cam, w, h) -> None:
         """Lo último, por encima de todo: el asa cogida y su medida."""
-        from forms_canvas import ACCENT, GZ
+        from forms_canvas import MARK as ACCENT, GZ
         H = self.held
         if H is None or H["drag"] is None:
             return
@@ -534,7 +535,7 @@ class Layer:
         p.setPen(QPen(QColor(color), 2.0 if on else 1.3))
         p.setBrush(QColor(T.CHROME))
         p.drawRoundedRect(box, 5, 5)
-        p.setPen(QColor(T.WHITE if on else color))
+        p.setPen(QColor(RI.STRONG if on else color))
         p.drawText(box, Qt.AlignCenter, text)
         return box
 
@@ -557,8 +558,8 @@ class Layer:
 
     def _dim(self, p, cam, w, h, d: dict, mid, tags, on: bool = False, hov: bool = False) -> None:
         """Una cota, con sus líneas de referencia fuera de la forma."""
-        from forms_canvas import ACCENT
-        col = ACCENT if on or self._moving(d) else T.WHITE if hov else T.TECH
+        from forms_canvas import MARK as ACCENT
+        col = ACCENT if on or self._moving(d) else RI.STRONG if hov else T.TECH
         text = self.typed + "▏" if on and self.typed else self.dim_text(d)
         E = [self.ents[i] for i in d["of"]]
         p.setBrush(Qt.NoBrush)
@@ -619,10 +620,10 @@ class Layer:
             at2 = q[0] + v * 18 + np.array([20.0 * (k - 1), 0.0])
             on = only is not None
             box = QRectF(float(at2[0]) - 9, float(at2[1]) - 9, 18, 18)
-            p.setPen(QPen(QColor(T.WHITE if on else T.EDGE), 1.4))
+            p.setPen(QPen(QColor(RI.STRONG if on else T.EDGE), 1.4))
             p.setBrush(QColor(T.CHROME))
             p.drawRoundedRect(box, 4, 4)
-            col = QColor(T.WHITE if on else T.TECH if c["type"] == "fixed" else T.TEXT_STRONG)
+            col = QColor(RI.STRONG if on else T.TECH if c["type"] == "fixed" else T.TEXT_STRONG)
             p.setPen(QPen(col, 1.6))
             if c["type"] == "fixed":
                 anchor(p, box)

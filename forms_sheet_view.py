@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout
 
 import brand_icons as BI
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import sheet as S
@@ -49,13 +50,13 @@ QSS = f"""
 QFrame#fsPane {{ background: {T.BG}; border-left: 1px solid {T.LINE}; }}
 QFrame#fsHead {{ background: {T.SURFACE}; border: 0; }}
 QFrame#fsList {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
-QFrame#fsOk {{ background: rgba(76,195,138,26); border: 1px solid {T.OK}; border-radius: 9px; }}
+QFrame#fsOk {{ background: {RI.veil(T.OK, 26)}; border: 1px solid {T.OK}; border-radius: 9px; }}
 QFrame#fsCard {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 9px; }}
 QLabel#fsBad {{ color: {T.DANGER}; font-size: 12px; }}
-QLabel#fsStrong {{ color: {T.WHITE}; font-weight: 700; font-size: 12.5px; }}
+QLabel#fsStrong {{ color: {RI.STRONG}; font-weight: 700; font-size: 12.5px; }}
 QTableWidget#fsTable {{ background: transparent; border: 0; outline: 0; gridline-color: transparent; }}
 QTableWidget#fsTable::item {{ padding-left: 8px; border: 0; }}
-QTableWidget#fsTable::item:selected {{ background: rgba(163,216,68,40); color: {T.WHITE}; }}
+QTableWidget#fsTable::item:selected {{ background: {RI.veil(ACCENT, 40)}; color: {RI.STRONG}; }}
 QTableWidget#fsTable QHeaderView::section {{ background: transparent; border: 0; color: {T.MUTED}; padding: 4px 8px; font-weight: 400; }}
 """
 
@@ -196,7 +197,7 @@ class Flat(QWidget):
         p.save()
         p.translate(self.at((0, 0)))
         p.scale(s, s)
-        pen = QPen(QColor(T.WHITE), 1.6)
+        pen = QPen(QColor(RI.STRONG), 1.6)
         pen.setCosmetic(True)
         p.setPen(pen)
         p.drawPath(self.cut)
@@ -251,7 +252,7 @@ class Flat(QWidget):
             p.rotate(turn)
             box = QRectF(-wide / 2, -10, wide, 20)
             p.fillRect(box, QColor(T.BG))
-            p.setPen(QColor(T.WHITE))
+            p.setPen(QColor(RI.STRONG))
             p.drawText(box, Qt.AlignCenter, text)
             p.restore()
 
@@ -279,7 +280,7 @@ class Flat(QWidget):
                 continue
             done.append(q)
             p.setBrush(color if x["stop"] else Qt.NoBrush)
-            p.setPen(QPen(QColor(T.WHITE) if x["stop"] else color, 3 if on else 1.6, Qt.SolidLine if x["stop"] else Qt.DashLine))
+            p.setPen(QPen(QColor(RI.STRONG) if x["stop"] else color, 3 if on else 1.6, Qt.SolidLine if x["stop"] else Qt.DashLine))
             p.drawEllipse(q, 5.0 if x["stop"] else r, 5.0 if x["stop"] else r)
         if x["code"] in ("curved", "odd") or on:
             say = {"curved": "Aproximado", "odd": "Falta lo que sigue aquí"}.get(x["code"], "Aquí")
@@ -290,10 +291,10 @@ def number(p, q, n: int, on: bool) -> None:
     f = QFont(p.font())
     f.setBold(True)
     p.setFont(f)
-    p.setPen(QPen(QColor(T.CHROME if on else T.WHITE), 1.4))
+    p.setPen(QPen(QColor(T.INK if on else RI.STRONG), 1.4))
     p.setBrush(QColor(ACCENT if on else T.CHROME))
     p.drawEllipse(q, 10.5, 10.5)
-    p.setPen(QColor(T.CHROME if on else T.WHITE))
+    p.setPen(QColor(T.INK if on else RI.STRONG))
     p.drawText(QRectF(q.x() - 11, q.y() - 11, 22, 22), Qt.AlignCenter, str(n))
 
 
@@ -358,7 +359,7 @@ class SheetDesk(QObject):
         h.addWidget(self.calc)
         h.addWidget(self.stop)
         h.addStretch(1)
-        self.legend = label(f"<span style='color:{T.WHITE}'>━</span> {tr('Corte')}&nbsp;&nbsp;<span style='color:{DIR['up'][1]}'>╍</span> {tr('Arriba')}"
+        self.legend = label(f"<span style='color:{RI.STRONG}'>━</span> {tr('Corte')}&nbsp;&nbsp;<span style='color:{DIR['up'][1]}'>╍</span> {tr('Arriba')}"
                             f"&nbsp;&nbsp;<span style='color:{DIR['down'][1]}'>╍·</span> {tr('Abajo')}", "fmHint", False)
         h.addWidget(self.legend)
         lay.addWidget(top)

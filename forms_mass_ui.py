@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
+import render_icons as RI
 import theme as T
 from forms import mass as MA
 from forms import materials as FM
@@ -163,12 +164,12 @@ def fill(ui, m: dict | None, act) -> None:
     big = ui.mass_big = label(much, "fmBody", False)
     big.setText(much)
     f = QFont(big.font())
-    big.setStyleSheet(f"color: {T.WARN if r.partial else T.WHITE}; font-size: 25px; font-weight: 700;")
+    big.setStyleSheet(f"color: {T.WARN if r.partial else RI.STRONG}; font-size: 25px; font-weight: 700;")
     big.setFont(f)
     h.addWidget(big, 1)
     if r.partial and r.kg is not None:
         p = label("Parcial", "fmHint", False)
-        p.setStyleSheet(f"color: {T.WARN}; background: rgba(240,180,60,34); border-radius: 6px; padding: 2px 8px; font-weight: 700;")
+        p.setStyleSheet(f"color: {T.WARN}; background: {RI.veil(T.WARN, 34)}; border-radius: 6px; padding: 2px 8px; font-weight: 700;")
         h.addWidget(p, 0, Qt.AlignVCenter)
     b.addLayout(h)
     lack = sum(x["kg"] is None or bool(x.get("missing")) for x in r.rows)
@@ -180,12 +181,12 @@ def fill(ui, m: dict | None, act) -> None:
     for title, say, ids, mat in m["missing"][:3]:
         w = QFrame()
         w.setObjectName("fmLack")
-        w.setStyleSheet(f"QFrame#fmLack {{ background: rgba(240,180,60,18); border: 1px solid {T.WARN}; border-radius: 10px; }}")
+        w.setStyleSheet(f"QFrame#fmLack {{ background: {RI.veil(T.WARN, 18)}; border: 1px solid {T.WARN}; border-radius: 10px; }}")
         q = QVBoxLayout(w)
         q.setContentsMargins(12, 9, 12, 10)
         q.setSpacing(6)
         a = label(title, "fmBody")
-        a.setStyleSheet(f"color: {T.WHITE}; font-weight: 700;")
+        a.setStyleSheet(f"color: {RI.STRONG}; font-weight: 700;")
         q.addWidget(a)
         q.addWidget(label(say))
         h = QHBoxLayout()
@@ -217,7 +218,7 @@ def fill(ui, m: dict | None, act) -> None:
             h.setSpacing(6)
             for k, x, c in zip("XYZ", r.center, AXIS):
                 e = label("", "fmBody", False)
-                e.setText(f"<b style='color: {c};'>{k}</b>&nbsp; <span style='color: {T.WHITE};'>{WP.num(x)}</span>")
+                e.setText(f"<b style='color: {c};'>{k}</b>&nbsp; <span style='color: {RI.STRONG};'>{WP.num(x)}</span>")
                 e.setStyleSheet(f"background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 7px; padding: 5px 8px;")
                 e.setAccessibleName(f"{k}: {WP.num(x)} mm")
                 h.addWidget(e, 1)
@@ -263,7 +264,7 @@ def _pair(lay, t: str, x: str) -> None:
     h.addWidget(label(t, "fmHint", False), 1)
     b = label("", "fmBody", False)
     b.setText(x)
-    b.setStyleSheet(f"color: {T.WHITE}; font-weight: 700;")
+    b.setStyleSheet(f"color: {RI.STRONG}; font-weight: 700;")
     h.addWidget(b)
     _wrap(lay, h)
 
@@ -467,10 +468,10 @@ def paint(p, cam, w: int, h: int, b: dict) -> None:
     o = QPointF(*map(float, q[0]))
     if ok[1]:
         f = QPointF(*map(float, q[1]))
-        p.setPen(QPen(QColor(T.WHITE), 1.4, Qt.DashLine))
+        p.setPen(QPen(QColor(RI.STRONG), 1.4, Qt.DashLine))
         p.drawLine(o, f)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.WHITE))
+        p.setBrush(QColor(RI.STRONG))
         p.drawEllipse(f, 5, 2.6)
     r = 11.0
     box = QRectF(o.x() - r, o.y() - r, 2 * r, 2 * r)
@@ -497,5 +498,5 @@ def paint(p, cam, w: int, h: int, b: dict) -> None:
     p.setPen(QPen(tone, 1.4))
     p.setBrush(QColor(T.CHROME))
     p.drawRoundedRect(tag, 7, 7)
-    p.setPen(QColor(T.WHITE))
+    p.setPen(QColor(RI.STRONG))
     p.drawText(tag, Qt.AlignCenter, b["text"])

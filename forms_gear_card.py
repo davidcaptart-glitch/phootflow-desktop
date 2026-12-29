@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVB
 
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import gear_pair as GP
@@ -38,7 +39,7 @@ def _flat(s: dict) -> list[tuple]:
 
 def _look(kind: str, w: int = 132, h: int = 66) -> QPixmap:
     """El dibujo de cada pareja: la primera en gris y la segunda en verde."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     pm = QPixmap(w * 2, h * 2)
     pm.setDevicePixelRatio(2)
     pm.fill(QColor(T.SURFACE_3))
@@ -114,7 +115,7 @@ class Layer:
         return {"kind": "spot", "where": where, "p": (float(s.p[0]), float(s.p[1]))} if s else None
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         for a, b in zip(self.seen, self.seen[1:]):
             two = GP.axle(a, b)
             if two is None:
@@ -122,11 +123,11 @@ class Layer:
             q0, q1 = self._at(cam, w, h, two[0]), self._at(cam, w, h, two[1])
             if q0 is None or q1 is None:
                 continue
-            for col, wide in ((T.CHROME, 5.0), (T.WHITE, 2.0)):
+            for col, wide in ((T.CHROME, 5.0), (RI.STRONG, 2.0)):
                 p.setPen(QPen(QColor(col), wide, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(q0, q1)
             p.setPen(QPen(QColor(T.CHROME), 1.6))
-            p.setBrush(QColor(T.WHITE))
+            p.setBrush(QColor(RI.STRONG))
             for q in (q0, q1):
                 p.drawEllipse(q, 4.5, 4.5)
             self.c._tag(p, cam, w, h, (two[0] + two[1]) / 2, f"{tr('Al eje' if b['gear'] == 'rack' else 'Entre ejes')} {GP.num(b['centers'])} mm", ACCENT)
@@ -134,14 +135,14 @@ class Layer:
         if hov and hov["kind"] == "mate" and self.c.shown:
             for e, ln in zip(self.c.shown.edges, self.c.shown.lines):
                 if e.get("body") == hov["id"]:
-                    line(ln, T.WHITE, 2.0)
+                    line(ln, RI.STRONG, 2.0)
         elif hov and hov["kind"] == "spot" and not self.v.gr["m"]["with"]:
-            dot(self.c._lift(self.v.gear_frame(hov["where"]), [hov["p"]])[0], T.WHITE)
+            dot(self.c._lift(self.v.gear_frame(hov["where"]), [hov["p"]])[0], RI.STRONG)
 
 
 # ------------------------------------------------------------------ la tarjeta
 def _tiles(ui, now: str, can, use) -> None:
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_panels import label
     row = QWidget()
     g = QGridLayout(row)

@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QHBoxLayout, QPushButton, QWidget
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import helpers as HE
@@ -288,10 +289,10 @@ class Pull:
     def over(self, p, cam, w, h, line, dot) -> None:
         a = self.at - self.n * self.was
         now = self.at + self.n * self.d
-        line([a, now], T.WHITE, 1.4)
+        line([a, now], RI.STRONG, 1.4)
         if self.d:
             line([q + self.n * self.d for q in (*self.g["quad"], self.g["quad"][0])], T.TECH, 1.6, Qt.DashLine)
-        dot(a, T.WHITE, 3.0)
+        dot(a, RI.STRONG, 3.0)
         dot(now, T.TECH, 6.5)
         self.c._tag(p, cam, w, h, (a + now) / 2, f"{self.was + self.d:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " mm")
 
@@ -307,7 +308,7 @@ def _switch(ui) -> None:
 
 def fill(ui, m: dict) -> None:
     """La del que se va a poner (o a apoyar en otro sitio)."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_hole_card import _field, _seg
     from forms_panels import button, label
     v, lay = ui.v, ui.p_lay

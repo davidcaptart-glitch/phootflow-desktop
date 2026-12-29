@@ -192,7 +192,7 @@ class Grips:
         return out
 
     def top(self, p, cam, w, h) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         if self.c.work != "select":
             return
         i = next((k for k, c in enumerate(self.c.layout3d.cams) if c is cam), 0)

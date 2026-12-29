@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QButtonGroup, QFontComboBox, QHBoxLayout, QLineEdi
 
 import relief_art as RA
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import relief as RL
 from textos import claro
@@ -212,7 +213,7 @@ def _slide(ui, name: str, value, lo: float, hi: float, done) -> None:
     s.setValue(round(value * 10))
     s.setAccessibleName(tr(name))
     s.setStyleSheet(f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.SURFACE_4}; }} QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }} "
-                    f"QSlider::handle:horizontal {{ background: {T.WHITE}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}")
+                    f"QSlider::handle:horizontal {{ background: {RI.STRONG}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}")
     e = ui.card[name]
 
     def end():
@@ -593,7 +594,7 @@ class Grip:
                 line(o + q[:, :1] * X + q[:, 1:] * Y, ACCENT, 1.6)
         line([ps["top"], ps["turn"]], ACCENT, 1.2)
         for c in cs:
-            dot(c, T.WHITE, 4.5)
+            dot(c, RI.STRONG, 4.5)
         dot(ps["turn"], ACCENT, 5.5)
         info, m = self.info, self.m
         if self.hold == "turn":

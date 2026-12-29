@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QGridLayou
 
 import brand_icons as BI
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import sheet as S
@@ -37,20 +38,20 @@ SHORT = {"relief": "Cortes en las puntas", "corner": "Separar la esquina", "radi
 
 QSS = f"""
 QPushButton#fsTab {{ background: transparent; border: 0; border-radius: 6px; padding: 5px 12px; color: {T.MUTED}; font-weight: 600; }}
-QPushButton#fsTab:checked {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
+QPushButton#fsTab:checked {{ background: {T.SURFACE_4}; color: {RI.STRONG}; }}
 QPushButton#fsLink {{ background: transparent; border: 0; color: {ACCENT}; font-weight: 700; padding: 3px 6px; }}
 QPushButton#fsLink:hover, QPushButton#fsLink:focus {{ text-decoration: underline; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {T.EDGE_HOVER}; background: {T.BG}; border-radius: 4px; }}
 QRadioButton::indicator {{ border-radius: 8px; }}
 QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 QRadioButton::indicator:checked {{ background: {T.BG}; border: 4px solid {ACCENT}; width: 8px; height: 8px; }}
-QLabel#fsStrong {{ color: {T.WHITE}; font-weight: 700; font-size: 12.5px; }}
+QLabel#fsStrong {{ color: {RI.STRONG}; font-weight: 700; font-size: 12.5px; }}
 QFrame#fsRow {{ background: transparent; border: 0; border-left: 3px solid transparent; }}
-QFrame#fsRow[on="true"] {{ background: rgba(232,176,74,30); border-left: 3px solid {T.WARN}; }}
-QFrame#fsSafe {{ background: rgba(76,195,138,22); border: 1px solid rgba(76,195,138,110); border-radius: 9px; }}
-QFrame#fsAsk {{ background: rgba(232,176,74,20); border: 1px solid rgba(232,176,74,110); border-radius: 9px; }}
+QFrame#fsRow[on="true"] {{ background: {RI.veil(T.WARN, 30)}; border-left: 3px solid {T.WARN}; }}
+QFrame#fsSafe {{ background: {RI.veil(T.OK, 22)}; border: 1px solid {RI.veil(T.OK, 110)}; border-radius: 9px; }}
+QFrame#fsAsk {{ background: {RI.veil(T.WARN, 20)}; border: 1px solid {RI.veil(T.WARN, 110)}; border-radius: 9px; }}
 QFrame#fsOpt {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 9px; }}
-QFrame#fsOpt[on="true"] {{ background: rgba(163,216,68,26); border: 1px solid {ACCENT}; }}
+QFrame#fsOpt[on="true"] {{ background: {RI.veil(ACCENT, 26)}; border: 1px solid {ACCENT}; }}
 QWidget#fsRows, QScrollArea#fsScroll {{ background: transparent; border: 0; }}
 """
 
@@ -111,7 +112,7 @@ class Bend(QWidget):
         x0, x1 = min(q[0] for q in pts), max(q[0] for q in pts)
         y0, y1 = min(q[1] for q in pts), max(q[1] for q in pts)
         k = min((self.width() - 14) / (x1 - x0), (self.height() - 14) / (y1 - y0))
-        p.setPen(QPen(QColor(T.WHITE), 1.2))
+        p.setPen(QPen(QColor(RI.STRONG), 1.2))
         p.setBrush(QColor(T.SURFACE_4).lighter(210))
         p.drawPolygon(QPolygonF([QPointF(self.width() / 2 + (q[0] - (x0 + x1) / 2) * k, self.height() / 2 - (q[1] - (y0 + y1) / 2) * k) for q in pts]))
 
@@ -578,7 +579,7 @@ class FixDesk(QObject):
         h.setSpacing(10)
         h.addWidget(mark)
         for text, wide, color in cells:
-            h.addWidget(self._label(text, "fsStrong" if color == T.WHITE else "fmBody", False, color), wide)
+            h.addWidget(self._label(text, "fsStrong" if color == RI.STRONG else "fmBody", False, color), wide)
         if link:
             h.addWidget(link)
         if click:
@@ -603,7 +604,7 @@ class FixDesk(QObject):
                 on = self.sel is not None and F.key(x) == self.sel
                 text = tr(x["title"]).split(":")[0] + ": " + tr("como estaba") if kept else x["title"]
                 fn = (lambda x=x: self.pick(x))
-                self._row(Badge(str(x["n"]), COLOR[x["group"]]), [(text, 5, T.WARN if kept else T.WHITE), (x["short"], 3, T.MUTED)],
+                self._row(Badge(str(x["n"]), COLOR[x["group"]]), [(text, 5, T.WARN if kept else RI.STRONG), (x["short"], 3, T.MUTED)],
                           self._link("Volver a verla ›" if kept else "Ver ›", fn), on, fn)
             if len(self.items) > MOST:
                 self.lay.addWidget(self._label(f"{tr('Y')} {len(self.items) - MOST} {tr('más. Arregla estas y saldrán las demás.')}", "fmHint"))
@@ -624,7 +625,7 @@ class FixDesk(QObject):
         for x in done:
             b = self._link("Deshacer", lambda x=x: self.undo_one(x["id"]))
             b.setAccessibleName(f"{tr('Deshacer')}: {tr(x['what'])}")
-            self._row(Badge("", T.OK if x["safe"] else T.WARN, True), [(x["what"], 5, T.WHITE), (x["before"], 2, T.MUTED), (x["after"], 3, T.WHITE)], b)
+            self._row(Badge("", T.OK if x["safe"] else T.WARN, True), [(x["what"], 5, RI.STRONG), (x["before"], 2, T.MUTED), (x["after"], 3, RI.STRONG)], b)
 
     def _closeups(self) -> None:
         """Cada cambio, antes y después."""
@@ -966,7 +967,7 @@ class Sketch(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T.BG))
         p.drawRoundedRect(self.rect(), 6, 6)
-        w, g = QPen(QColor(T.WHITE), 1.8), QPen(QColor(ACCENT), 2)
+        w, g = QPen(QColor(RI.STRONG), 1.8), QPen(QColor(ACCENT), 2)
         p.setBrush(Qt.NoBrush)
 
         def go(pen, *pts):
@@ -981,7 +982,7 @@ class Sketch(QWidget):
             p.drawEllipse(QPointF(x, 22), r, r)
         k = self.key
         if k in ("hole_bend", "hole_edge"):
-            go(QPen(QColor(T.WHITE), 1.8, Qt.DashLine if k == "hole_bend" else Qt.SolidLine), (13, 6), (13, 38))
+            go(QPen(QColor(RI.STRONG), 1.8, Qt.DashLine if k == "hole_bend" else Qt.SolidLine), (13, 6), (13, 38))
             ring(44)
             go(g, (13, 22), (36, 22))
         elif k == "hole_hole":

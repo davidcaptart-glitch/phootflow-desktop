@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen,
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QVBoxLayout, QWidget
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import draft as DR
@@ -273,7 +274,7 @@ class Layer:
     def over(self, p, cam, w, h, line, dot) -> None:
         sc, c = self.sc, self.c
         for ln in self.now[2] if self.now else sc.lines:
-            line(ln, T.WHITE, 2.0, Qt.DashLine)
+            line(ln, RI.STRONG, 2.0, Qt.DashLine)
         i = next((k for k, x in enumerate(c.layout3d.cams) if x is cam), 0)
         if sc.shape:
             a = sc.along
@@ -282,7 +283,7 @@ class Layer:
             c._tag(p, cam, w, h, at[int(np.argmax(at @ self._right(cam)))], f"{tr('Forma')} · {sc.shape_say} mm", T.TECH)
         if sc.lines and not self.now:
             q = np.vstack(sc.lines)
-            c._tag(p, cam, w, h, q[int(np.argmax(q[:, 2] * 1000 + q @ self._right(cam)))], tr("Recorrido"), T.WHITE)
+            c._tag(p, cam, w, h, q[int(np.argmax(q[:, 2] * 1000 + q @ self._right(cam)))], tr("Recorrido"), RI.STRONG)
         for k, q, at in sc.dots if not sc.m["ask"] else ():
             if self.now and k == self.held[0]:
                 at = W.world(sc.frame, [self.now[0]])[0]
@@ -308,11 +309,11 @@ class Layer:
         return QPointF(*map(float, q[0])) if ok[0] else None
 
     def _dot(self, p, cam, w, h, at) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         q = self._at(cam, w, h, at)
         if q is not None:
             p.setPen(QPen(QColor(ACCENT), 2.2))
-            p.setBrush(QColor(T.WHITE))
+            p.setBrush(QColor(RI.STRONG))
             p.drawEllipse(q, 5.0, 5.0)
 
     def _ring(self, p, cam, w, h, at, r) -> None:
@@ -326,11 +327,11 @@ class Layer:
 
     def _show_hover(self, d: dict, line) -> None:
         if d["kind"] == "edge":
-            return line(self.c.shown.lines[d["k"]], T.WHITE, 3.0) if self.c.shown and d["k"] < len(self.c.shown.lines) else None
+            return line(self.c.shown.lines[d["k"]], RI.STRONG, 3.0) if self.c.shown and d["k"] < len(self.c.shown.lines) else None
         s = self.c.sketches.get(d["sketch"])
         for ln, cons in s["lines"] if s else ():
             if not cons:
-                line(W.world(s["frame"], ln), T.WHITE, 3.0)
+                line(W.world(s["frame"], ln), RI.STRONG, 3.0)
 
 
 # ------------------------------------------------------------------ la tarjeta
@@ -385,7 +386,7 @@ def _elbow(sharp: bool) -> QPixmap:
 
 
 def _row(ui, key: str, pic: QLabel, title: str, text: str, btn: str, fn, on: bool) -> None:
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_panels import button, label
     f = QFrame()
     f.setObjectName("swRow")
@@ -418,7 +419,7 @@ def _note(ui, kind: str, title: str, text: str, acts=()) -> None:
     b = QLabel({"ok": "✓", "warn": "!", "bad": "×"}[kind])
     b.setAlignment(Qt.AlignCenter)
     b.setFixedSize(20, 20)
-    b.setStyleSheet(f"background: {col}; color: {T.CHROME}; border-radius: 10px; font-weight: 700;")
+    b.setStyleSheet(f"background: {col}; color: {T.INK}; border-radius: 10px; font-weight: 700;")
     h.addWidget(b, 0, Qt.AlignTop)
     box = QVBoxLayout()
     box.setSpacing(3)
@@ -474,7 +475,7 @@ def _twist(ui, m: dict, use) -> None:
 
 def options(ui, m: dict, sc: Scene, use, bodies: list[str]) -> None:
     """Lo que vale igual para el que se va a hacer y para uno del árbol."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_hole_card import _combo, _field, _seg
     from forms_panels import label
     lay = ui.p_lay
@@ -537,7 +538,7 @@ def fill(ui, m: dict) -> None:
     lay.addWidget(label("2 · EL RECORRIDO", "fmLbl"))
     ask, p = m["ask"] == "path", m["path"]
     s = v.v.sketches.get((p or {}).get("sketch"))
-    _row(ui, "Cambiar el recorrido", _pic([np.array(ln) for ln, cons in s["lines"] if not cons] if s else None, T.WHITE), sc.path_say if p else "Toca el recorrido" if ask else "Falta el recorrido",
+    _row(ui, "Cambiar el recorrido", _pic([np.array(ln) for ln, cons in s["lines"] if not cons] if s else None, RI.STRONG), sc.path_say if p else "Toca el recorrido" if ask else "Falta el recorrido",
          sc.path_at if p else "Una línea, una curva o una arista de la pieza", "" if ask else "Cambiar" if p else "Elegir", lambda: use({**m, "ask": "path"}), ask)
     lay.addWidget(label("También sirve una arista de la pieza. Arrastra los puntos blancos y el barrido cambia." if sc.dots else "También sirve una arista de la pieza."))
     if full(m):
@@ -634,7 +635,7 @@ class SweepMixin:
         """La pieza tal como se pinta: lo que se está probando, del color de FORMS."""
         if self.tool != TOOL or not self.trial or now is not self.trial:
             return self.part
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         fid, part = self.trial["trial"], self.part
         fs = part["features"] if any(f["id"] == fid for f in part["features"]) else [*part["features"], {"id": fid, "type": TOOL}]
         paint = part.get("paint") or {}

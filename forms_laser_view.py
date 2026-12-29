@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import qt_gc
+import render_icons as RI
 import theme as T
 from forms import laser as L
 from forms import laser_out as LO
@@ -35,9 +36,9 @@ TONES = (T.OK, T.TECH, "#B48CF2", T.WARN, "#5BC0C8", "#E58FB5")
 HEAD = ("", "Pieza", "Del láser sale", "Cuántas", "Medida", "Una", "Todas", "Para el láser")
 WAYS = {"raw": "En bruto", "flat": "Acabada", "sheet": "Acabada"}
 MORE = f"""
-QPushButton#flWay {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 9px; color: {T.WHITE}; padding: 8px 4px; font-size: 12px; }}
+QPushButton#flWay {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 9px; color: {RI.STRONG}; padding: 8px 4px; font-size: 12px; }}
 QPushButton#flWay:hover {{ border-color: {T.MUTED}; }}
-QPushButton#flWay:checked {{ background: rgba(163,216,68,34); border: 2px solid {ACCENT}; font-weight: 700; }}
+QPushButton#flWay:checked {{ background: {RI.veil(ACCENT, 34)}; border: 2px solid {ACCENT}; font-weight: 700; }}
 QPushButton#fsLink {{ background: transparent; border: 0; color: {ACCENT}; font-weight: 700; padding: 3px 6px; }}
 QFrame#flRow {{ background: transparent; border: 0; border-bottom: 1px solid {T.LINE}; }}
 """
@@ -227,7 +228,7 @@ class DxfDialog(QDialog):
             q = QVBoxLayout(f)
             q.setContentsMargins(14, 12, 14, 12)
             b = self.by[k] = QRadioButton(tr(t))
-            b.setStyleSheet(f"QRadioButton {{ color: {T.WHITE}; font-weight: 700; }} QRadioButton::indicator {{ width: 10px; height: 10px; border-radius: 7px; border: 2px solid {T.MUTED}; }}"
+            b.setStyleSheet(f"QRadioButton {{ color: {RI.STRONG}; font-weight: 700; }} QRadioButton::indicator {{ width: 10px; height: 10px; border-radius: 7px; border: 2px solid {T.MUTED}; }}"
                             f" QRadioButton::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}")
             g.addButton(b)
             b.toggled.connect(self._say)
@@ -317,7 +318,7 @@ class LaserDesk(QObject):
         h.addWidget(self.t_pane)
         h.addWidget(label("en milímetros", "fmHint", False), 1)
         self.legend = label("", "fmHint", False)
-        self.legend.setText(f"<span style='color:{T.WHITE}'>━</span> {tr('Corte')}&nbsp;&nbsp;<span style='color:{T.CROSS_WARN}'>+</span> {tr('Marca')}&nbsp;&nbsp;"
+        self.legend.setText(f"<span style='color:{RI.STRONG}'>━</span> {tr('Corte')}&nbsp;&nbsp;<span style='color:{T.CROSS_WARN}'>+</span> {tr('Marca')}&nbsp;&nbsp;"
                             f"<span style='color:{T.MUTED}'>╍</span> {tr('No se corta')}")
         h.addWidget(self.legend)
         lay.addWidget(top)
@@ -695,7 +696,7 @@ class LaserDesk(QObject):
             if r is None:
                 it = QTableWidgetItem(head)
                 it.setFlags(Qt.ItemIsEnabled)
-                it.setForeground(QColor(T.WHITE))
+                it.setForeground(QColor(RI.STRONG))
                 f = QFont(self.table.font())
                 f.setBold(True)
                 it.setFont(f)
@@ -707,7 +708,7 @@ class LaserDesk(QObject):
             for j, x in enumerate(cells):
                 it = QTableWidgetItem(x)
                 it.setData(Qt.UserRole, r["key"])
-                it.setForeground(QColor(T.WHITE if j in (1, 6) else ACCENT if j == 2 and r["kind"] == "raw" else T.TEXT_SOFT))
+                it.setForeground(QColor(RI.STRONG if j in (1, 6) else ACCENT if j == 2 and r["kind"] == "raw" else T.TEXT_SOFT))
                 it.setToolTip(x)
                 if j == 0:
                     it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
@@ -1202,5 +1203,5 @@ def paint(p, cam, w: int, h: int, b: dict) -> None:
     p.setPen(QPen(tone, 1.4))
     p.setBrush(QColor(T.CHROME))
     p.drawRoundedRect(box, 7, 7)
-    p.setPen(QColor(T.WHITE))
+    p.setPen(QColor(RI.STRONG))
     p.drawText(box, Qt.AlignCenter, b["text"])

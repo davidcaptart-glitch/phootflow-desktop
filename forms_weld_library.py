@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 import forms_prefs as FPR
 import forms_weld_art as WA
+import render_icons as RI
 import theme as T
 from forms import profiles as PF
 from forms import weld_pick as WP
@@ -28,7 +29,7 @@ class LibraryDialog(QDialog):
         self.v, self.lib, self.shops, self.now, self.group = view, lib, shops, now, ""
         self.setWindowTitle(tr("Perfiles"))
         self.setStyleSheet(QSS + f"QDialog {{ background: {T.SURFACE}; }} QTreeWidget#fwLib {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; outline: 0; }}"
-                           f"QTreeWidget#fwLib::item {{ min-height: 34px; }} QTreeWidget#fwLib::item:selected {{ background: rgba(163,216,68,36); color: {T.WHITE}; }}"
+                           f"QTreeWidget#fwLib::item {{ min-height: 34px; }} QTreeWidget#fwLib::item:selected {{ background: {RI.veil(ACCENT, 36)}; color: {RI.STRONG}; }}"
                            f"QHeaderView::section {{ background: transparent; border: 0; color: {T.MUTED}; padding: 4px 6px; }}")
         self.resize(940, 640)
         out = QVBoxLayout(self)

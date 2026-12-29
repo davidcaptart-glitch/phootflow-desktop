@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QSlider, QToolButton, QWidget
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from textos import claro
@@ -38,7 +39,7 @@ def slider(name: str, value: float, lo: float, hi: float, unit: str, look, done)
     s.setAccessibleName(f"{name}: {span}")
     s.setToolTip(span)
     s.setStyleSheet(f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.SURFACE_4}; }} QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }} "
-                    f"QSlider::handle:horizontal {{ background: {T.WHITE}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}")
+                    f"QSlider::handle:horizontal {{ background: {RI.STRONG}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}")
     end = lambda: done(value_at(s.value(), lo, hi))  # noqa: E731
     s.valueChanged.connect(lambda i: look(value_at(i, lo, hi)) if s.isSliderDown() else end())
     s.sliderReleased.connect(end)

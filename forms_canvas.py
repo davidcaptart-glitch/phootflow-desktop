@@ -20,6 +20,8 @@ import forms_section_ui as SCU
 import forms_sketch_start as ST
 import forms_sweep_card as SW
 import forms_weld_canvas as WD
+import render_icons as RI
+import shell_buttons as SBU
 import theme as T
 from forms_move_card import TOOLS as PLACE
 from forms import draft as DR
@@ -34,6 +36,7 @@ from settings_link import tr
 from textos import claro
 
 ACCENT = BI.ACCENT["forms"]
+MARK = SBU.tone_of(ACCENT)              # para dibujar sobre el 3D: de día, su tono oscuro
 AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
 DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
 ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
@@ -142,8 +145,9 @@ class FormsViewer(SceneViewer):
         self._typed = ""
         self._hover: dict = {}
         self.select_by = "face"
-        self.set_option("select", ACCENT)
+        self.set_option("select", MARK)
         self.set_option("z_up", True)
+        RI.dress(self)
 
     COPY = ""                                 # delante del id de una copia, en un ensamblaje
 
@@ -603,7 +607,7 @@ class FormsViewer(SceneViewer):
             new = {k for k, f in enumerate(s.faces) if any(n.startswith(fid + "/") for n in f["names"])}
             tri = s.tri[np.isin(s.face, sorted(new))]
             if len(tri):
-                mat = SC.add_material(self.sc, SC.material(color=ACCENT, opacity=0.32, alpha="blend"))
+                mat = SC.add_material(self.sc, SC.material(color=MARK, opacity=0.32, alpha="blend"))
                 SC.add_object(self.sc, SC.prim(s.pos, tri, s.nrm, mat=mat), "Pestaña", G.ZUP, oid="ghost-promise")
                 self.promised = [ln for e, ln in zip(s.edges, s.lines) if new & set(e["faces"])]
                 p = s.pos[tri.reshape(-1)]
@@ -683,7 +687,7 @@ class FormsViewer(SceneViewer):
         self._push = G.Push(self.shown.faces[got[0]], got[1], self._step(x, y, got[1]))
         pos, tri = self.shown.prism(got[0])
         self._clear_preview()
-        mat = SC.add_material(self.sc, SC.material(color=ACCENT))
+        mat = SC.add_material(self.sc, SC.material(color=MARK))
         SC.add_object(self.sc, SC.prim(pos, tri, mat=mat, face=np.zeros(len(tri), int)), "Vista previa", oid="previa")
         self._move_preview()
         self.select([], [(self.shown.oid, 0, got[0])])
@@ -1176,7 +1180,7 @@ class FormsViewer(SceneViewer):
             p.restore()
             if self.layout3d.mode == "quad" and len(self.layout3d.shown()) > 1:
                 on = i == self.layout3d.active
-                p.setPen(QPen(QColor(ACCENT if on else T.LINE), 2 if on else 1))
+                p.setPen(QPen(QColor(MARK if on else T.LINE), 2 if on else 1))
                 p.setBrush(Qt.NoBrush)
                 p.drawRect(QRectF(x + 1, y + 1, w - 2, h - 2))
 
@@ -1227,7 +1231,7 @@ class FormsViewer(SceneViewer):
         return out
 
     def _over(self, p, cam, w, h) -> None:
-        soft = QColor(ACCENT)
+        soft = QColor(MARK)
         soft.setAlpha(70)
 
         def line(pts, color, width=1.6, style=Qt.SolidLine):
@@ -1266,10 +1270,10 @@ class FormsViewer(SceneViewer):
             for r in s["regions"] if s["free"] or self.work != "select" else ():
                 fill(r["rings"], s["frame"], soft)
             for ln, cons in s["lines"]:
-                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.TECH if s.get("taken") or s.get("aux") else T.MUTED, 2.4 if mark else 1.6,
+                line(self._lift(s["frame"], ln), MARK if mark or not cons else T.TECH if s.get("taken") or s.get("aux") else T.MUTED, 2.4 if mark else 1.6,
                      Qt.DashLine if cons else Qt.SolidLine)
             for q in s["points"]:
-                dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
+                dot(self._lift(s["frame"], [q])[0], MARK, 3.0)
         self._over_threads(p, cam, w, h)
         self._over_roles(p, cam, w, h, line)
         if self.held_body and self.shown:                    # dónde estaba, a trazos; cuál es, con su borde
@@ -1280,13 +1284,13 @@ class FormsViewer(SceneViewer):
                 for ln in on:
                     if away:
                         line(ln, T.MUTED, 1.2, Qt.DashLine)
-                    line(np.array(ln) @ now[:, :3].T + now[:, 3], ACCENT, 1.8)
+                    line(np.array(ln) @ now[:, :3].T + now[:, 3], MARK, 1.8)
         # aristas elegidas y lo que hay bajo el cursor
         for k in self.edges:
-            line(self.shown.lines[k], ACCENT, 3.4)
+            line(self.shown.lines[k], MARK, 3.4)
         hov = self._hover
         if hov.get("edge", -1) >= 0 and self.shown and hov["edge"] < len(self.shown.lines) and hov["edge"] not in self.edges:
-            line(self.shown.lines[hov["edge"]], T.WHITE, 3.0)
+            line(self.shown.lines[hov["edge"]], RI.STRONG, 3.0)
         if hov.get("region") and not self._push:
             fill(hov["region"]["region"]["rings"], hov["region"]["frame"], soft)
         if hov.get("other"):
@@ -1298,7 +1302,7 @@ class FormsViewer(SceneViewer):
         if isinstance(where, dict) and self.shown and not self._push:
             for e, ln in zip(self.shown.edges, self.shown.lines):
                 if any(self.shown.faces[k] is where for k in e["faces"]):
-                    line(ln, ACCENT, 2.0)
+                    line(ln, MARK, 2.0)
         if self._push:
             self._over_push(p, cam, w, h, line, fill)
         own = self.typed_own or bool(self._aside)
@@ -1324,7 +1328,7 @@ class FormsViewer(SceneViewer):
             self.grips.before(p, cam, w, h)
             self.grips.top(p, cam, w, h)
         for ln in self.promised:
-            line(ln, ACCENT, 1.4, Qt.DashLine)
+            line(ln, MARK, 1.4, Qt.DashLine)
         if self.promised and self.promise_say[0]:
             self._tag(p, cam, w, h, self.promise_say[1], self.promise_say[0])
         if self.work == "unfold" and self.folds:
@@ -1336,7 +1340,7 @@ class FormsViewer(SceneViewer):
         sel = self.folds.get("sel")
         for n, parts in self.folds.get("bends") or ():
             for s in parts if n == sel else ():
-                line(s, ACCENT, 3.4)
+                line(s, MARK, 3.4)
         i = next(k for k, c in enumerate(self.layout3d.cams) if c is cam)
         for n, q in self._spots(i).items():
             number(p, QPointF(*map(float, q)), n, n == sel)
@@ -1359,7 +1363,7 @@ class FormsViewer(SceneViewer):
         """Al combinar: cuál es la pieza y cuál la herramienta, con su color y su nombre."""
         if not self.roles or not self.shown:
             return
-        look = {"piece": (ACCENT, "Pieza"), "tool": (T.WARN, "Herramienta")}
+        look = {"piece": (MARK, "Pieza"), "tool": (T.WARN, "Herramienta")}
         for e, ln in zip(self.shown.edges, self.shown.lines):
             if e.get("body") in self.roles:
                 line(ln, look[self.roles[e["body"]]][0], 1.8)
@@ -1391,15 +1395,15 @@ class FormsViewer(SceneViewer):
     def _over_push(self, p, cam, w, h, line, fill) -> None:
         d, pu = self._push.d, self._pull
         if pu:
-            veil = QColor(T.DANGER if d < 0 and self.shown else ACCENT)
+            veil = QColor(T.DANGER if d < 0 and self.shown else MARK)
             veil.setAlpha(90)
             fr = pu["frame"]
             fill(pu["region"]["rings"], fr, veil, d)
             for r in pu["region"]["rings"]:
                 for t in (0.0, d):
-                    line(self._lift(fr, r + r[:1], t), T.WHITE, 1.6)
+                    line(self._lift(fr, r + r[:1], t), RI.STRONG, 1.6)
                 for q in r if len(r) < 13 else r[:: max(1, len(r) // 4)]:
-                    line(np.vstack([self._lift(fr, [q]), self._lift(fr, [q], d)]), T.WHITE, 1.2)
+                    line(np.vstack([self._lift(fr, [q]), self._lift(fr, [q], d)]), RI.STRONG, 1.2)
         self._tag(p, cam, w, h, self._push.p + self._push.n * d, (self._typed + "▏ mm") if self._typed else GZ.show(d))
 
     def _over_draft(self, p, cam, w, h, line, dot) -> None:
@@ -1410,11 +1414,11 @@ class FormsViewer(SceneViewer):
             return
         if d:
             for ln in d.lines():
-                line(self._lift(fr, ln), T.WHITE, 2.0)
+                line(self._lift(fr, ln), RI.STRONG, 2.0)
             for q in d.pts:
-                dot(self._lift(fr, [q])[0], T.WHITE, 3.2)
+                dot(self._lift(fr, [q])[0], RI.STRONG, 3.2)
         if s:
-            col = AXIS[s.axis] if s.axis >= 0 else QColor(T.SNAP if s.text else T.WHITE)
+            col = AXIS[s.axis] if s.axis >= 0 else QColor(T.SNAP if s.text else RI.STRONG)
             if s.axis >= 0 and d and d.last:                 # la guía toma el color del eje
                 a, b = self._lift(fr, [d.last, s.p])
                 line(np.vstack([a - (b - a) * 20, b + (b - a) * 20]), col, 1.2, Qt.DashLine)

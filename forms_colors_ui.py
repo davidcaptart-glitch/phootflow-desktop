@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QColorDialog, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+import render_icons as RI
 import theme as T
 from forms import colors as CO
 from forms import doc as D
@@ -17,7 +18,7 @@ from textos import claro
 
 QSS = f"""
 QPushButton#fmLink {{ border: 0; background: transparent; color: {ACCENT}; font-weight: 700; padding: 0 2px; min-height: 20px; }}
-QPushButton#fmLink:hover {{ color: {T.WHITE}; }}
+QPushButton#fmLink:hover {{ color: {RI.STRONG}; }}
 QPushButton#fmLink:disabled {{ color: {T.FAINT}; }}
 """
 NONE = "\0"                                                     # varios colores distintos
@@ -162,8 +163,8 @@ class ColorBox(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             b.setToolTip(tr(CO.name(c).capitalize()))
             b.setAccessibleName(tr("Color") + " " + tr(CO.name(c)))
-            edge = f"2px solid {T.WHITE}" if c == cur else "2px solid transparent"
-            b.setStyleSheet(f"QPushButton {{ background: {c}; border: {edge}; border-radius: 6px; padding: 0; min-height: 21px; }} QPushButton:hover, QPushButton:focus {{ border: 2px solid {T.TEXT_SOFT if c != cur else T.WHITE}; }}")
+            edge = f"2px solid {RI.STRONG}" if c == cur else "2px solid transparent"
+            b.setStyleSheet(f"QPushButton {{ background: {c}; border: {edge}; border-radius: 6px; padding: 0; min-height: 21px; }} QPushButton:hover, QPushButton:focus {{ border: 2px solid {T.TEXT_SOFT if c != cur else RI.STRONG}; }}")
             b.clicked.connect(lambda _=0, c=c: put(v, c))
             row.addWidget(b)
             self.dots[c] = b
@@ -207,7 +208,7 @@ def order_text() -> QLabel:
     sep = f" <span style='color:{T.MUTED}'>›</span> "
     w = label("")
     w.setTextFormat(Qt.RichText)
-    w.setText(tr("Si hay varios colores, manda el más concreto:") + f"<br><b style='color:{T.WHITE}'>" + sep.join(tr(x) for x in ("Cara", "Operación", "Grupo", "Pieza")) + "</b>")
+    w.setText(tr("Si hay varios colores, manda el más concreto:") + f"<br><b style='color:{RI.STRONG}'>" + sep.join(tr(x) for x in ("Cara", "Operación", "Grupo", "Pieza")) + "</b>")
     return w
 
 
@@ -436,5 +437,5 @@ def paint(p, cam, w: int, h: int, tags_: list, lost: list) -> None:
             p.drawEllipse(o, 2.5, 2.5)
         p.setBrush(QColor(T.CHROME))
         p.drawRoundedRect(r, 7, 7)
-        p.setPen(QColor(T.WHITE))
+        p.setPen(QColor(RI.STRONG))
         p.drawText(r, Qt.AlignCenter, t["text"])

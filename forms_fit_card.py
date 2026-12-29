@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 import forms_split_card as PT
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import fit_plate as FP
@@ -54,11 +55,11 @@ class Layer:
         return {"kind": "body", "body": k} if k in self.v.fit_bodies() else None
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         sh, m, hov = self.c.shown, self.v.fi, self.c._hover.get("way")
         if not sh:
             return
-        for k, col, wide in ((m["to"], T.WHITE, 1.6), (m["body"], ACCENT, 2.2)):
+        for k, col, wide in ((m["to"], RI.STRONG, 1.6), (m["body"], ACCENT, 2.2)):
             for e, ln in zip(sh.edges, sh.lines) if k else ():
                 if e.get("body") == k:
                     line(ln, col, wide)
@@ -69,13 +70,13 @@ class Layer:
         if hov and hov["body"] not in (m["body"], m["to"]):
             for e, ln in zip(sh.edges, sh.lines):
                 if e.get("body") == hov["body"]:
-                    line(ln, T.WHITE, 2.0)
+                    line(ln, RI.STRONG, 2.0)
 
 
 # ------------------------------------------------------------------ la tarjeta
 def plate_look(m: dict, w: int = 248, h: int = 74) -> QPixmap:
     """La plaquita, dibujada: los agujeros con su número y el pasador."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     pm = QPixmap(w * 2, h * 2)
     pm.setDevicePixelRatio(2)
     pm.fill(QColor(T.SURFACE_3))
@@ -101,7 +102,7 @@ def plate_look(m: dict, w: int = 248, h: int = 74) -> QPixmap:
         p.setBrush(QColor(T.SURFACE_3))
         q = big + 3.0 * (i + 1) / len(all_)
         p.drawEllipse(c, q, q)
-        p.setPen(QColor(T.CHROME))
+        p.setPen(QColor(T.INK))
         p.drawText(QRectF(c.x() - one / 2, r.bottom() - 18, one, 16), Qt.AlignCenter, FP.text(g))
     p.setPen(Qt.NoPen)
     c = QPointF(w - 30, h / 2)

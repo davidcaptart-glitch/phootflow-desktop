@@ -13,6 +13,7 @@ import numpy as np
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QCursor, QPen, QPolygonF
 
+import render_icons as RI
 import theme as T
 from forms import draft as DR
 from render3d import gizmo as GZ
@@ -59,9 +60,9 @@ class Layer:
 
     def strokes(self) -> list[dict]:
         """Los cordones, dentro de la escena: la pieza los tapa."""
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         out = []
-        for state, color, wide in (("", ACCENT, 3.0), ("done", SEAM, 4.0), ("on", T.WHITE, 6.0)):
+        for state, color, wide in (("", ACCENT, 3.0), ("done", SEAM, 4.0), ("on", RI.STRONG, 6.0)):
             seg = [q for s in self.seams if s["state"] == state for ln in s["lines"] for q in zip(ln, ln[1:])]
             if seg:
                 out.append({"seg": np.array(seg, float).reshape(-1, 2, 3), "color": color, "alpha": 1.0, "width": wide, "through": False})
@@ -373,7 +374,7 @@ class Layer:
     def over(self, p, cam, w, h, line, dot) -> None:
         if not self.on:
             return
-        from forms_canvas import ACCENT, AXIS
+        from forms_canvas import MARK as ACCENT, AXIS
         v, work = self.v, self.v.work
         bare = work in ("wl_line", "wl_rect", "wl_member")
         free = {tuple(q) for q, f in self.nodes.values() if f}      # en azul, lo que aún se puede mover
@@ -382,14 +383,14 @@ class Layer:
             if k in self.sel:
                 line([a, b], ACCENT, 3.4)
             elif self.hov == ("wl_line", k):
-                line([a, b], T.WHITE, 3.0)
+                line([a, b], RI.STRONG, 3.0)
             elif not has or self.nodes:
                 line([a, b], T.TECH if k in loose else T.TEXT_STRONG, 1.8)
             elif bare:
                 line([a, b], T.EDGE_HOVER, 1.0, Qt.DashLine)
         if bare or not any(m for _a, _b, m in self.lines.values()):
             for q in {tuple(round(c, 6) for c in q): q for q in self.points()}.values():
-                dot(q, T.TECH if tuple(q) in free else T.WHITE, 3.4)
+                dot(q, T.TECH if tuple(q) in free else RI.STRONG, 3.4)
         for pts in self.arcs if self.nodes else ():
             line(pts, T.TEXT_STRONG, 1.4)
         for k in self.psel & set(self.nodes):
@@ -404,7 +405,7 @@ class Layer:
             here = self.hov == ("wl_spot", k)
             at, ok = GZ.project(cam, w, h, _up(q))
             if ok[0]:
-                p.setPen(QPen(QColor(T.WHITE if here else ACCENT), 2.4 if here else 1.6))
+                p.setPen(QPen(QColor(RI.STRONG if here else ACCENT), 2.4 if here else 1.6))
                 c = QColor(ACCENT if state == "on" else T.CHROME)
                 c.setAlpha(255 if state else 150)
                 p.setBrush(c)
@@ -415,11 +416,11 @@ class Layer:
             if self.hov[0] == "wl_body":
                 for e, ln in zip(v.shown.edges, v.shown.lines):
                     if e.get("body") == self.hov[1]:
-                        line(ln, T.WHITE, 1.4)
+                        line(ln, RI.STRONG, 1.4)
             else:
                 for s in self.seams:
                     for ln in s["lines"] if s["key"] == self.hov[1] else ():
-                        line(ln, T.WHITE, 3.0)
+                        line(ln, RI.STRONG, 3.0)
         for q, text, color in self.tags:
             v._tag(p, cam, w, h, q, text, color)
         if work not in DRAW:
@@ -428,9 +429,9 @@ class Layer:
         if self.plane is not None and (n or self.last is not None):
             self._sheet(p, cam, w, h, self.last if self.last is not None else n["p"])
         if self.last is not None:
-            dot(self.last, T.WHITE, 4.0)
+            dot(self.last, RI.STRONG, 4.0)
             if n:
-                col = AXIS[n["axis"]] if n["axis"] >= 0 else T.WHITE
+                col = AXIS[n["axis"]] if n["axis"] >= 0 else RI.STRONG
                 if work == "wl_line":
                     line([self.last, n["p"]], col, 2.2)
                 else:
@@ -439,9 +440,9 @@ class Layer:
                     i, j = [c for c in range(3) if c != k]
                     c1, c2 = list(a), list(a)
                     c1[i], c2[j] = b[i], b[j]
-                    line([a, c1, b, c2, a], T.WHITE, 2.0)
+                    line([a, c1, b, c2, a], RI.STRONG, 2.0)
         if n:
-            dot(n["p"], T.SNAP if n["say"] in ("Punto", "Medio", "En la línea") else T.WHITE, 4.5)
+            dot(n["p"], T.SNAP if n["say"] in ("Punto", "Medio", "En la línea") else RI.STRONG, 4.5)
             much = v._typed + "▏" if v._typed else self.measure()[1]
             text = " · ".join(t for t in (much, n["say"], PLANES[self.plane] if self.plane is not None else "") if t)
             if text:

@@ -12,6 +12,7 @@ import os
 import numpy as np
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
+import render_icons as RI
 import theme as T
 from forms import assembly as A
 from forms import doc as D
@@ -25,10 +26,10 @@ from textos import claro
 MODES = (("dim", "Atenuadas"), ("full", "Normales"), ("off", "Ocultas"))
 QSS = f"""
 QFrame#fiBand {{ background: {ACCENT}; border: 0; }}
-QFrame#fiBand QLabel {{ color: {T.CHROME}; font-size: 13px; background: transparent; }}
+QFrame#fiBand QLabel {{ color: {T.INK}; font-size: 13px; background: transparent; }}
 QFrame#fiCard {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
 QFrame#fiCard[on="true"] {{ border: 2px solid {ACCENT}; }}
-QRadioButton {{ color: {T.WHITE}; font-weight: 700; background: transparent; }}
+QRadioButton {{ color: {RI.STRONG}; font-weight: 700; background: transparent; }}
 QRadioButton::indicator {{ width: 10px; height: 10px; border-radius: 7px; border: 2px solid {T.MUTED}; }}
 QRadioButton::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 """

@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QSlider, QWidget
 
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import section as SEC
 from render3d import exploded as EX
@@ -19,7 +20,7 @@ from render3d import scene as SC
 
 tr = SL.tr
 TOOL, SEE = "section", "see"
-HATCH = 9                                    # px entre las rayas de la cara del corte, en la vista técnica
+HATCH = (9, -9, 5.5, -5.5, 14, -14)          # px entre las rayas de la cara del corte; con menos, hacia el otro lado: dos piezas que se tocan nunca llevan el mismo
 TURN = 5                                     # grados del imán al girar el plano
 ASIDE = ("ref-", "ghost-", "ctx-", "previa")  # lo que acompaña a la pieza y nunca se corta
 
@@ -28,11 +29,28 @@ def _num(v: float) -> str:
     return GZ.show(v, "")
 
 
+def hatches(sc: dict, wm: dict) -> dict:
+    """El rayado de cada pieza, como en un plano: distinto del de las que tiene al lado."""
+    boxes, out = {}, {}
+    for n in sc["nodes"]:
+        ps = [np.asarray(q["pos"], float) for q in sc["meshes"][n["mesh"]]["prims"] if len(q["pos"])] if n["mesh"] in sc["meshes"] else []
+        if not ps:
+            continue
+        lo, hi = np.min([p.min(0) for p in ps], 0), np.max([p.max(0) for p in ps], 0)
+        c = np.array([[x, y, z, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) @ np.asarray(wm[n["id"]], float).T
+        lo, hi = c[:, :3].min(0) - 0.05, c[:, :3].max(0) + 0.05
+        used, near = list(out.values()), [out[k] for k, (a, b) in boxes.items() if (a <= hi).all() and (lo <= b).all()]
+        out[n["id"]] = min(HATCH, key=lambda h: (near.count(h), used.count(h), HATCH.index(h)))
+        boxes[n["id"]] = (lo, hi)
+    return out
+
+
 class Cutter:
     def __init__(self, canvas):
         self.c, self.s, self.see = canvas, None, {}
         self.on = False                      # con la herramienta en la mano se ven las asas
         self.held, self.hov, self._key = None, "", None
+        self._lines = (None, {})             # (qué piezas hay, el rayado de cada una): no cambia mientras se mueven
         self.done = None                     # done(sección): al soltar
 
     # ---------------------------------------------------------------- lo que se ve
@@ -72,7 +90,11 @@ class Cutter:
         if key == self._key and "away" in sc:
             return
         self._key, wm, rims = key, SC.world_matrices(sc), []
-        sc["away"], sc["full"], sc["hatch"] = {}, True, HATCH * self.c.devicePixelRatioF()
+        who = tuple((n["id"], n["mesh"]) for n in sc["nodes"])
+        if self._lines[0] != who:
+            self._lines = (who, hatches(sc, wm))
+        k = self.c.devicePixelRatioF()
+        sc["away"], sc["full"], sc["hatch"] = {}, True, {i: h * k for i, h in self._lines[1].items()}
         for n in sc["nodes"]:
             if n["mesh"] in sc["meshes"] and not self.whole(str(n["id"])):
                 sc["away"][n["id"]] = w
@@ -178,7 +200,7 @@ class Cutter:
 
     # ---------------------------------------------------------------- pintar
     def paint(self, p, cam, w, h) -> None:
-        from forms_canvas import ACCENT, UP
+        from forms_canvas import MARK as ACCENT, UP
         if not (self.on and self.s and self.s["on"]):
             return
         box = self.c.bbox()
@@ -201,7 +223,7 @@ class Cutter:
         for o in self._handles(cam, w, h):
             if self.held and o["id"] != now:
                 continue
-            color = QColor(T.WHITE if o["id"] == now else ACCENT)
+            color = QColor(RI.STRONG if o["id"] == now else ACCENT)
             p.setPen(QPen(color, 3.4 if o["id"] == now else 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
             pts = o["pts"]

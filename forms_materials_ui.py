@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QToolButton, QVBoxLayout,
                                QWidget)
 
+import render_icons as RI
 import theme as T
 from forms import materials as FM
 from forms_canvas import ACCENT
@@ -21,8 +22,8 @@ GROUPS = (("fav", "Favoritos"), ("shop", "Los de mi taller"), ("mine", "Los mío
 STYLE = QSS + f"""
 QDialog {{ background: {T.SURFACE}; }}
 QPushButton#mtGroup {{ background: transparent; border: 0; border-radius: 7px; color: {T.TEXT_SOFT}; text-align: left; padding: 0 9px; min-height: 30px; font-size: 13px; }}
-QPushButton#mtGroup:hover {{ background: {T.SURFACE_2}; color: {T.WHITE}; }}
-QPushButton#mtGroup:checked {{ background: rgba(163,216,68,36); color: {T.WHITE}; font-weight: 700; }}
+QPushButton#mtGroup:hover {{ background: {T.SURFACE_2}; color: {RI.STRONG}; }}
+QPushButton#mtGroup:checked {{ background: {RI.veil(ACCENT, 36)}; color: {RI.STRONG}; font-weight: 700; }}
 QPushButton#mtGroup:focus {{ border: 1px solid {ACCENT}; }}
 QWidget#mtHost {{ background: transparent; }}
 QPushButton#mtCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
@@ -82,7 +83,7 @@ class Card(QPushButton):
         self.pic.setFixedSize(56, 56)
         self.show_pic(samples)
         name = label(m["name"], "fmBody")
-        name.setStyleSheet(f"color: {T.WHITE}; font-weight: 700;")
+        name.setStyleSheet(f"color: {RI.STRONG}; font-weight: 700;")
         self.say = label(amount(d))
         if d is None:
             self.say.setStyleSheet(f"color: {T.WARN};")
@@ -338,7 +339,7 @@ class MaterialsDialog(QDialog):
                 src, much = html.escape(d["source"]), amount(d["value"]) if k == "density" else f"{d['value']:g}".replace(".", ",") + unit
                 if d["url"].startswith("https://"):
                     src = f"<a href='{html.escape(d['url'], True)}' style='color: {T.MUTED};'>{src}</a>"
-                v = QLabel(f"<b style='color: {T.WHITE};'>{much}</b><br>"
+                v = QLabel(f"<b style='color: {RI.STRONG};'>{much}</b><br>"
                            f"<span style='color: {T.MUTED}; font-size: 11px;'>{src or tr('Sin fuente')}</span>")
                 v.linkActivated.connect(lambda u: QDesktopServices.openUrl(QUrl(u)))
             else:
@@ -528,7 +529,7 @@ class NowCard(QPushButton):
         v = QVBoxLayout()
         v.setSpacing(1)
         a, b = label(big, "fmBody"), label(small)
-        a.setStyleSheet(f"color: {T.WHITE}; font-weight: 700;")
+        a.setStyleSheet(f"color: {RI.STRONG}; font-weight: 700;")
         if bad:
             b.setStyleSheet(f"color: {T.WARN};")
         v.addWidget(a)

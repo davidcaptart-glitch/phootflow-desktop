@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import params as PA
@@ -78,13 +79,13 @@ class Layer:
         return best
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         m, hov = self.v.bd, self.c._hover.get("way") or {}
         for fid, ls in self.lines.items():
             for k, ln in ls:
                 on = fid == m["sketch"] and (k in m["lines"])
                 if on or fid == hov.get("sketch") and (k == hov.get("line") or m["tool"] == FOLD):
-                    line(ln, ACCENT if on else T.WHITE, 2.6 if on else 2.0)
+                    line(ln, ACCENT if on else RI.STRONG, 2.6 if on else 2.0)
 
 
 # ------------------------------------------------------------------ la tarjeta

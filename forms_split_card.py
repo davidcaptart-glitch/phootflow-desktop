@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 import forms_helper_card as AX
 import forms_sweep_card as SW
 import settings_link as SL
+import render_icons as RI
 import theme as T
 from forms import doc as D
 from forms import holes as HO
@@ -212,7 +213,7 @@ class Layer:
             self.v.use_split({**self.v.spl, "offset": round(off, 4) + 0.0})
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT, GZ, UP
+        from forms_canvas import MARK as ACCENT, GZ, UP
         if not self.cut.ok:
             return
         q3 = self.cut.quad(self.now)
@@ -235,11 +236,11 @@ class Layer:
         if hov and hov["kind"] == "helper":
             g = next((g for g in self.c.aux if g["id"] == hov["id"]), None)
             if g:
-                line([*g["quad"], g["quad"][0]], T.WHITE, 3.0)
+                line([*g["quad"], g["quad"][0]], RI.STRONG, 3.0)
         elif hov and hov["kind"] == "body" and self.c.shown:
             for e, ln in zip(self.c.shown.edges, self.c.shown.lines):
                 if e.get("body") == hov["body"]:
-                    line(ln, T.WHITE, 2.0)
+                    line(ln, RI.STRONG, 2.0)
 
     @staticmethod
     def _up(cam) -> np.ndarray:
@@ -259,7 +260,7 @@ class Layer:
         u = QPointF(d.x() / far, d.y() / far)
         v = QPointF(-u.y(), u.x())
         p.setBrush(Qt.NoBrush)
-        for col, wide in ((T.CHROME, 5.0), (T.WHITE, 2.4)):
+        for col, wide in ((T.CHROME, 5.0), (RI.STRONG, 2.4)):
             p.setPen(QPen(QColor(col), wide, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.drawLine(a, b)
             for q, s in ((a, 1), (b, -1)):
@@ -279,7 +280,7 @@ class Pair:
         return False
 
     def over(self, p, cam, w, h, line, dot) -> None:
-        from forms_canvas import ACCENT
+        from forms_canvas import MARK as ACCENT
         for name, at, new in self.sides:
             self.c._tag(p, cam, w, h, at, name[:1].upper() + name[1:], ACCENT if new else T.TEXT_SOFT)
         if self.bed:
@@ -319,7 +320,7 @@ def my_printer(v) -> dict:
 # ------------------------------------------------------------------ la tarjeta
 def _joint(kind: str, w: int = 132, h: int = 76) -> QPixmap:
     """El dibujo de cada encaje: los dos trozos, a punto de juntarse."""
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     pm = QPixmap(w * 2, h * 2)
     pm.setDevicePixelRatio(2)
     pm.fill(QColor(T.SURFACE_3))
@@ -371,7 +372,7 @@ def helpers(v, before: str = "") -> list[str]:
 
 
 def _tiles(ui, items, now, use) -> None:
-    from forms_canvas import ACCENT
+    from forms_canvas import MARK as ACCENT
     from forms_panels import label
     row = QWidget()
     h = QHBoxLayout(row)
@@ -710,7 +711,7 @@ class SplitMixin:
         self.v.stamp = Layer(self.v, self, self.split_cut, self.split_bad())
 
     def _show_pair(self, fid: str) -> None:
-        from forms_canvas import ACCENT, G, SC
+        from forms_canvas import MARK as ACCENT, G, SC
         home = self.split_home(D.get(self.part, fid))
         a, b = self.body_box(home), self.body_box(fid)
         self.v.stamp = None
