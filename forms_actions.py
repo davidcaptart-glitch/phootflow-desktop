@@ -42,6 +42,8 @@ def handlers(v) -> dict:
     nav = nav_handlers("forms", v.v, v.set_tool, ui._views, ui.fit, ui.say)
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})
     h["forms.view.magnet"] = ui.flip_magnet
+    straight = h["forms.views.normal"]
+    h["forms.views.normal"] = lambda: v.sketch_front() or straight()          # con un croquis abierto, su plano
 
     h.update({"forms.asm.edit": lambda: ui.say("Eso es de un ensamblaje: abre uno, o créalo en el menú del nombre"),
               "forms.asm.project": lambda: v.set_tool("project"),

@@ -53,6 +53,17 @@ motor, y no 0,15; y las tarjetas llevan dibujos planos.
 
 Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de partida, no una norma.
 
+## El modo Croquis (D-514)
+
+- **Entrar** (`forms_sketch_start.py`): «Croquis», o L, R, C, A, Y, pide dónde: una cara plana, un plano auxiliar, Suelo, Frente o Lado, o cualquiera de ellos
+  «Separado» unos mm (crea su plano auxiliar en el mismo paso). Con una cara plana ya elegida entra en ella. Una cara curva avisa. Con la pieza vacía se ven los
+  tres planos como un rincón.
+- **Dentro**: vista de frente y sin perspectiva (`cam.view = "sketch"`), con lo de arriba arriba (`upright`). Girarla la pasa a 3D; «De frente» (o Ctrl+8) la
+  devuelve. Abajo solo dibujar, retocar, cota, restricciones e imán. Igual al reabrir con doble clic.
+- **Salir**: «Salir del croquis» guarda y «Cancelar» lo deja como estaba (uno nuevo se quita); los dos vuelven a la vista de antes. Uno nuevo y vacío no se queda.
+  Si lo pidió Barrido, Transición, Revolución o Doblar, se vuelve a esa herramienta.
+- Sin croquis abierto no hay herramientas de dibujo en Pieza, Chapa ni Soldada (las líneas 3D del esqueleto son otra cosa y siguen).
+
 ## El croquis abierto y tirar de él (D-507, D-508)
 
 - **Abrirlo**: doble clic en la pieza, en su cara o en su croquis del árbol; al dibujar uno nuevo se queda abierto. Azul = con medida; amarillo a rayas =

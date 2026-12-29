@@ -3,7 +3,7 @@
  "schema": 1,
  "title": "Forms: medidas con nombre, cambia una y cambia todo",
  "summary": "Ponle nombre a las medidas, haz que unas dependan de otras y cambia la pieza entera escribiendo un solo número.",
- "body_md": "## 1. Una placa con su agujero\nCon **Rectángulo** (R), pulsa una esquina en el suelo, escribe 80x40 y pulsa Intro. Con **Empujar / tirar** (P), toca el rectángulo y escribe 6.\nDespués elige **Agujero**, escribe 10 en **Diámetro** y toca la cara de arriba, donde sea.\n\n## 2. Ponle nombre a las medidas\nElige la pieza, la primera línea del árbol de la derecha, y baja hasta **PARÁMETROS**. Escribe un nombre y su valor, y pulsa Intro. Haz estos tres:\n- largo: 80\n- ancho: largo / 2\n- grueso: 6\n\nEl segundo no es un número, es una cuenta: el ancho será siempre la mitad del largo.\n\n## 3. Úsalos en la pieza\nDonde se escribe una medida vale también un nombre o una cuenta:\n- En el croquis de la placa: **Ancho** es largo y **Alto** es ancho.\n- En la extrusión: **Distancia** es grueso.\n- En el croquis del agujero: Centro X es largo / 2 y Centro Y es ancho / 2.\n\nLa pieza no cambia: mide lo mismo que antes, pero ahora sabe por qué.\n\n## 4. Cambia una sola\nVuelve a **PARÁMETROS** y escribe 120 en largo. La placa pasa a 120 × 60 y el agujero sigue en el centro. Ctrl+Z lo deshace.\n\n## Si algo no vale\nCon un nombre que no existe, lo dice y no cambia nada. Con una medida imposible, como un largo de 0, el árbol marca qué operación falla.",
+ "body_md": "## 1. Una placa con su agujero\nPulsa **Croquis** y elige **Suelo**. Con **Rectángulo** (R), pulsa una esquina, escribe 80x40 y pulsa Intro. Con **Empujar / tirar** (P), toca el rectángulo y escribe 6.\nDespués elige **Agujero**, escribe 10 en **Diámetro** y toca la cara de arriba, donde sea.\n\n## 2. Ponle nombre a las medidas\nElige la pieza, la primera línea del árbol de la derecha, y baja hasta **PARÁMETROS**. Escribe un nombre y su valor, y pulsa Intro. Haz estos tres:\n- largo: 80\n- ancho: largo / 2\n- grueso: 6\n\nEl segundo no es un número, es una cuenta: el ancho será siempre la mitad del largo.\n\n## 3. Úsalos en la pieza\nDonde se escribe una medida vale también un nombre o una cuenta:\n- En el croquis de la placa: **Ancho** es largo y **Alto** es ancho.\n- En la extrusión: **Distancia** es grueso.\n- En el croquis del agujero: Centro X es largo / 2 y Centro Y es ancho / 2.\n\nLa pieza no cambia: mide lo mismo que antes, pero ahora sabe por qué.\n\n## 4. Cambia una sola\nVuelve a **PARÁMETROS** y escribe 120 en largo. La placa pasa a 120 × 60 y el agujero sigue en el centro. Ctrl+Z lo deshace.\n\n## Si algo no vale\nCon un nombre que no existe, lo dice y no cambia nada. Con una medida imposible, como un largo de 0, el árbol marca qué operación falla.",
  "level": "inicial",
  "minutes": 8,
  "result": "Una placa con un agujero que se queda en el centro, mida lo que mida.",
@@ -21,6 +21,7 @@
  ],
  "workspaces": [],
  "actions": [
+  "forms.sketch.new",
   "forms.draw.rect",
   "forms.volume.push",
   "forms.finish.hole",

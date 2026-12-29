@@ -234,10 +234,18 @@ class Ventana(unittest.TestCase):
         QTest.keyClick(self.v, Qt.Key_Return)
         self.idle()
 
+    def begin(self, tool, on="XY"):
+        """Una herramienta de dibujo, ya dentro del croquis: en un plano, o en la cara que se toca."""
+        self.w.set_tool(tool)
+        if self.w.tool == "sketch":
+            self.w.enter_sketch(on) if isinstance(on, str) else self.click(on)
+            self.idle()
+        self.assertEqual((self.w.tool, bool(self.w.skt)), (tool, True), self.said)
+
     def test_draw_push_and_type(self):
         w = self.w
         self.assertTrue(w.ui.empty.isVisible())
-        w.set_tool("rect")
+        self.begin("rect")
         self.assertFalse(w.ui.empty.isVisible())
         self.click((0, 0, 0))
         QTest.mouseMove(self.v, self.at((30, 20, 0)))
@@ -271,7 +279,7 @@ class Ventana(unittest.TestCase):
         w.redo()
         self.idle()
         self.assertEqual(len(self.types), n)
-        self.assertEqual(self.said[:1], ["Empújalo (P) para darle volumen"])
+        self.assertEqual(self.said[1:2], ["Empújalo (P) para darle volumen"])
 
     def test_drag_and_type_in_the_four_views(self):
         self.plate()
@@ -344,7 +352,7 @@ class Ventana(unittest.TestCase):
 
     def test_the_hole_card(self):
         w = self.w
-        w.set_tool("rect")
+        self.begin("rect")
         self.click((0, 0, 0))
         self.type("60x40")
         w.set_tool("push")
@@ -681,7 +689,7 @@ class Ventana(unittest.TestCase):
             w = self.w
             w.look_threads()
             self.idle()
-            w.set_tool("rect")
+            self.begin("rect")
             self.click((0, 0, 0))
             self.type("60x40")
             w.set_tool("push")
@@ -739,7 +747,7 @@ class Ventana(unittest.TestCase):
     def test_revolve_and_draw_on_the_front(self):
         w = self.w
         w.ui.look("front")
-        w.set_tool("rect")
+        self.begin("rect", (10, 0, 5))                           # de frente, donde no hay nada es ese plano
         self.click((10, 0, 0))
         QTest.mouseMove(self.v, self.at((20, 0, 20)))
         self.type("10x20")
@@ -791,7 +799,7 @@ class Ventana(unittest.TestCase):
     def test_the_academy_guide_can_be_followed(self):
         """La guía «Forms: de un boceto a una pieza con agujero roscado», paso a paso y con lo que dice que se toque."""
         w, ui = self.w, self.w.ui
-        w.set_tool("rect")
+        self.begin("rect", (50, -50, 0))
         self.click((0, 0, 0))
         QTest.mouseMove(self.v, self.at((20, 15, 0)))
         self.type("60x40")

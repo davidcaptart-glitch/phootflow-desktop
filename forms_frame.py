@@ -18,6 +18,7 @@ import forms_colors_ui as CUI
 import forms_inplace_view as FIV
 import forms_panels as FPN
 import forms_prefs as FPR
+import forms_sketch_start as SKN
 import forms_sweep_card as SW
 from forms import sizes as SZ
 import forms_weld_view as FWV
@@ -39,23 +40,24 @@ VIEWS = (("persp", "3D", ""), ("top", "Planta", "vista_planta"), ("front", "Alza
          ("iso", "Isométrica", "vista_iso"), ("quad", "Cuatro vistas", "vista_cuatro"))
 # las herramientas de cada tarea, por tipo. Lo que no está en ninguna fila, en «Más» (`MORE`)
 SHOP = ("laser", "mass")
+DRAW_ROW = ("sketch", *SKN.PLANES, "helper", "vector")
 RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "symmetric", "fixed")
 ROWS = {
-    "piece": {"place": ("move", "rotate"), "draw": ("rect", "line", "circle", "arc", "polygon", "helper", "vector"), "volume": ("push", "sweep", "loft", "revolve", "gear"),
+    "piece": {"place": ("move", "rotate"), "draw": DRAW_ROW, "volume": ("push", "sweep", "loft", "revolve", "gear"),
               "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim",), "shop": SHOP},
-    "sheet": {"flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
+    "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
-             "w_after": ("hole", "skim", "rect", "circle", "push"), "w_list": ("wl_list", "mass", "laser")},
+             "w_after": ("hole", "skim", "sketch", "push"), "w_list": ("wl_list", "mass", "laser")},
     "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy"), "a_join": ("fixed", "faces", "axes", "angle"), "a_clash": ("clash",), "a_list": ("list", "laser"),
             "a_mass": ("mass",)},
     "sketch": {**{k: (k,) for k in ("line", "rect", "circle", "arc", "polygon")}, "touch": ("trim", "round"), "rules": RULE_ROW},
 }
 FREE = ("place", "draw", "volume", "combine", "dims", "shop")                       # tareas de una pieza cualquiera
-BARS = {"piece": FREE, "sheet": ("flange", "bends", "unfold", "review", "shop"),
+BARS = {"piece": FREE, "sheet": ("draw", "flange", "bends", "unfold", "review", "shop"),
         "weld": ("w_lines", "w_members", "w_corners", "w_beads", "w_after", "w_list"), "asm": ("place", "a_add", "a_join", "a_clash", "a_list", "a_mass"),
-        "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules")}
+        "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules", "magnet")}
 MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "gem_many", "gem_size", "gem_off")), ("Acabar", ("text3d", "skim", "material", "bucket")))
-WORD = {"push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "thread": "Rosca", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
+WORD = {"sketch": "Cara", "push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "thread": "Rosca", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
         "wl_end": "Tapa, pie o placa", "add": "Añadir"}
 LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir", "bend": "Doblar por una línea", "fold": "Desde un perfil", "thread": "Rosca por fuera"}
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
@@ -121,7 +123,7 @@ class Flow(FlowLayout):
 
 
 def _named(v) -> dict:
-    return {**FPN.INFO, **FWV.INFO, **{k: (n, t, key, 1) for k, (n, t, key, _o) in FAP.AssemblyUi.INFO.items() if k not in FPN.INFO}}
+    return {**FPN.INFO, **{k: (n, tip, "", 1) for k, (_p, n, tip) in SKN.PLANES.items()}, **FWV.INFO, **{k: (n, t, key, 1) for k, (n, t, key, _o) in FAP.AssemblyUi.INFO.items() if k not in FPN.INFO}}
 
 
 NAME_MIN = 100                                # px: el icono, unas letras con «…» y la flecha
@@ -173,7 +175,7 @@ class FormsDeck(FT.Deck):
              ("a_add", "Piezas", "Añadir piezas y poner otra copia", ("88",), None), ("a_join", "Unir", "Fija, cara con cara, eje con eje y ángulo", ("88",), None),
              ("a_clash", "Choques", "Qué piezas se meten una en otra, y cuánto", ("88",), None), ("a_list", "Materiales", "Una fila por pieza, y sus contornos para láser", (), None),
              ("a_mass", "Peso", "Lo que pesa y dónde tiene el centro", (), None),
-             ("draw", "Dibujar", "Rectángulo, línea, círculo, arco, polígono y apoyos", ("Rectángulo",), None),
+             ("draw", "Croquis", "Elige una cara plana o un plano y dibuja de frente. También planos auxiliares y dibujos de VECTOR", ("88",), None),
              ("volume", "Volumen", "Empujar, barrido, transición y revolución", ("Transición",), None),
              ("combine", "Combinar", "Redondeo, chaflán, vaciado, agujero, unir, restar y partir", ("Intersecar",), None),
              ("dims", "Cotas", "Medir de punta a punta. Las cotas se cambian en el árbol", ("Medir",), None),
@@ -256,11 +258,14 @@ class FormsDeck(FT.Deck):
         h.setContentsMargins(14, 0, 5, 0)
         h.setSpacing(0)
         self.h_name = QLabel()
+        self.h_front = Tool(tr("De frente"), "Ctrl+8", self.env, tr("Vuelve a mirar el croquis de frente, si lo has girado"))
+        self.h_front.clicked.connect(lambda: self.view.sketch_front())
         self.h_no, self.h_yes = Tool(tr("Cancelar"), "Esc", self.env, tr("Lo deja como estaba al abrirlo")), Tool(tr("Terminar"), tr("Intro"), self.env, tr("Se queda con lo hecho"))
         self.h_no.clicked.connect(lambda: self.view.cancel_sketch() if self.view.skt else self.view.inside and self.view.inside.cancel())
         self.h_yes.clicked.connect(lambda: self.view.finish_sketch() if self.view.skt else self.view.inside and self.view.inside.finish())
         h.addWidget(self.h_name)
         h.addSpacing(16)
+        h.addWidget(self.h_front)
         h.addWidget(self.h_no)
         h.addWidget(self.h_yes)
         self.extra.append(g)
@@ -334,7 +339,7 @@ class FormsDeck(FT.Deck):
         self.ui = ui
         v, vw = ui.v, ui.viewer
         self._undo.append(lambda: self._old(ui))
-        for w in (ui.ctx, ui.ctx2, ui.tool_area, ui.bar, ui.views, ui.nav, *((ui.weld.tools,) if ui.weld else ()), *((ui.sk_head,) if ui.sk_head else ())):
+        for w in (ui.ctx, ui.ctx2, ui.tool_area, *((ui.draw_area,) if ui.draw_area else ()), ui.bar, ui.views, ui.nav, *((ui.weld.tools,) if ui.weld else ()), *((ui.sk_head,) if ui.sk_head else ())):
             self.mute(w)
         self.put(ui, "fit_options", lambda: None)
         self._panel_of(ui)
@@ -559,7 +564,7 @@ class FormsDeck(FT.Deck):
         return "sketch" if self.view.asm is None and self.view.skt else self.part
 
     def away(self) -> list[str]:
-        mine = {"select", "more", *BARS[self.bar_of()]} | ({"magnet"} if self.bar_of() != "sketch" else set())
+        mine = {"select", "more", *BARS[self.bar_of()]} | {"magnet"}
         return [s[0] for s in self.specs if s and s[0] not in mine]
 
     def part_of(self, key: str) -> str:
@@ -608,7 +613,7 @@ class FormsDeck(FT.Deck):
         self._kinds()
         if self.bar_of() == "piece" and tool in ("flange", "bend", "fold", "unfold"):
             self.set_part("sheet")
-        elif self.part == "sheet" and self.view.asm is None and not self.view.skt and any(tool in t for k, t in ROWS["piece"].items() if k != "shop"):
+        elif self.part == "sheet" and self.view.asm is None and not self.view.skt and any(tool in t for k, t in ROWS["piece"].items() if k not in ("shop", "draw")):
             self.set_part("piece")
         if tool == "select":
             if self.task not in ("rules", "w_after", "a_join", "a_add") or self.task not in self.rows():
@@ -617,7 +622,7 @@ class FormsDeck(FT.Deck):
             self.task = next((k for k, tools in self.rows().items() if tool in tools), "")
         if self.task:
             self.used[self.bar_of(), self.task] = tool
-        if getattr(self.ui, "opt_w", None) and not self.at:               # las casillas están en el panel
+        if (getattr(self.ui, "opt_w", None) or tool == SKN.TOOL) and not self.at:               # las casillas están en el panel
             self.open("tree")
         self.soon.start()
 
@@ -649,7 +654,9 @@ class FormsDeck(FT.Deck):
                 return str(len(L.sk["constraints"]))
             n = L.rep.dof if L.rep and L.rep.ok else None
             return "" if n is None else tr("Todas") if not n else tr("Falta 1") if n == 1 else tr("Faltan {}").format(n)
-        if key in ("place", "draw", "volume", "combine", "dims", "shop"):
+        if key == "draw":
+            return str(sum(f["type"] == "sketch" for f in v.part["features"]) or "")
+        if key in ("place", "volume", "combine", "dims", "shop"):
             t = self.used.get((self.bar_of(), key)) or ROWS.get(self.bar_of(), {}).get(key, ("",))[0]
             return tr(WORD.get(t) or _INFO()[t][0]) if t else ""
         d, w = v.ui.sheet, v.ui.weld
@@ -740,7 +747,7 @@ class FormsDeck(FT.Deck):
         else:
             tools = self.rows()[key]
             t = self.used.get((self.bar_of(), key), tools[0])
-            t = tools[0] if t in ("vector", "copy", "material") else t    # lo que se hace de una vez no se repite solo
+            t = tools[0] if t in ("vector", "copy", "material") or key == "draw" else t    # lo que se hace de una vez no se repite solo
             self.task = key
             f.set_tool(t)
             if f.tool != t:
@@ -752,6 +759,8 @@ class FormsDeck(FT.Deck):
         f = self.front
         if k in RULES and self.bar_of() == "sketch":
             self.view.sketch_constrain(k)
+        elif k in SKN.PLANES:
+            self.view.enter_sketch(SKN.PLANES[k][0])
         else:
             f.set_tool("select" if k == f.tool and k not in ("vector", "copy") else k)
         self.sync()
@@ -870,7 +879,7 @@ class FormsDeck(FT.Deck):
     def _place_sel(self, d: dict) -> int:
         """El selector, o en su sitio lo que se está editando; y la fila de herramientas encima de las tareas."""
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
-        for b in (*self.picks.values(), self.h_no, self.h_yes):
+        for b in (*self.picks.values(), self.h_front, self.h_no, self.h_yes):
             b.set_mode(cls)
         self._short_name()
         up, side, r = super()._place_sel(d), self.pen_side(), d["r"]
@@ -1055,12 +1064,14 @@ class FormsDeck(FT.Deck):
         for (s, k), b in self.tb.items():
             b.set_key(self.env, shade)
             b.set_on(s == sk and k == tool and k not in RULES)
-        for b in (self.rest, self.h_no, self.h_yes):
+        for b in (self.rest, self.h_front, self.h_no, self.h_yes):
             b.set_key(self.env, shade)
         text = self.editing()
         self.h_name.setText(text)
         self.h_name.setStyleSheet(f"{T.ui_css(T.UI_TITLE)} font-size: 15px; font-weight: 600; color: {T.TECH if self.view.skt else T.TEXT_STRONG};")
         self.h_yes.set_on(bool(text))
+        self.h_front.setVisible(bool(self.view.skt))
+        self.h_yes.set_word(tr("Salir del croquis") if self.view.skt else tr("Terminar"))
         inside = self.view.inside
         ok = self.view.skt is not None or inside is None or inside.ok.isEnabled()
         self.h_yes.setEnabled(ok)

@@ -3,7 +3,7 @@
  "schema": 1,
  "title": "Forms: un pomo torneado con su rosca",
  "summary": "Dibuja la mitad del perfil, gíralo como en un torno, redondea el canto y ponle una rosca M6 por debajo.",
- "body_md": "## 1. Media silueta, de frente\nPulsa **Alzado** para mirar de frente. Lo que gira es medio perfil: un lado va sobre el eje y todo lo demás queda a su derecha.\n\nElige **Línea** (L) y pulsa en el origen, donde se cruzan los ejes. Para cada tramo, lleva el ratón hacia donde va, escribe el largo y pulsa Intro:\n- a la derecha, 6\n- hacia arriba, 12\n- a la derecha, 9\n- hacia arriba, 18\n- a la izquierda, 15\n\nPulsa otra vez en el origen y el contorno se cierra.\n\n## 2. Al torno\nElige **Revolución** (Mayús+R). Arriba deja **Eje** en **Vertical del croquis** y el ángulo en 360, y toca el contorno. Si el dibujo se pasa al otro\nlado del eje, no se puede girar y lo dice.\n\n## 3. Quita el canto\nEn la vista **Iso**, elige **Redondeo** (Mayús+F), toca la arista de arriba, escribe 5 y pulsa Intro.\n\n## 4. La rosca, por debajo\nPulsa la barra espaciadora y elige **Planta inferior**. Con **Agujero**, pulsa **Con rosca**, deja la **Medida** en M6 y escribe 10 en\n**Fondo de rosca**. Toca el centro de la base: el imán lo encuentra.\n\nPara que lo rosque un taller, déjala en **Para el taller**. Si lo vas a imprimir en 3D, elige **Modelada**.\n\n## 5. Cámbialo después\nTodo queda en el árbol: con doble clic en el croquis vuelves al perfil, y al tocar el redondeo cambias su radio.",
+ "body_md": "## 1. Media silueta, de frente\nPulsa **Croquis** y elige **Frente**. Lo que gira es medio perfil: un lado va sobre el eje y todo lo demás queda a su derecha.\n\nElige **Línea** (L) y pulsa en el origen, donde se cruzan los ejes. Para cada tramo, lleva el ratón hacia donde va, escribe el largo y pulsa Intro:\n- a la derecha, 6\n- hacia arriba, 12\n- a la derecha, 9\n- hacia arriba, 18\n- a la izquierda, 15\n\nPulsa otra vez en el origen y el contorno se cierra.\n\n## 2. Al torno\nElige **Revolución** (Mayús+R). Arriba deja **Eje** en **Vertical del croquis** y el ángulo en 360, y toca el contorno. Si el dibujo se pasa al otro\nlado del eje, no se puede girar y lo dice.\n\n## 3. Quita el canto\nEn la vista **Iso**, elige **Redondeo** (Mayús+F), toca la arista de arriba, escribe 5 y pulsa Intro.\n\n## 4. La rosca, por debajo\nPulsa la barra espaciadora y elige **Planta inferior**. Con **Agujero**, pulsa **Con rosca**, deja la **Medida** en M6 y escribe 10 en\n**Fondo de rosca**. Toca el centro de la base: el imán lo encuentra.\n\nPara que lo rosque un taller, déjala en **Para el taller**. Si lo vas a imprimir en 3D, elige **Modelada**.\n\n## 5. Cámbialo después\nTodo queda en el árbol: con doble clic en el croquis vuelves al perfil, y al tocar el redondeo cambias su radio.",
  "level": "inicial",
  "minutes": 8,
  "result": "Un pomo de 30 mm de diámetro y 30 de alto, con un agujero roscado M6.",
@@ -21,6 +21,7 @@
  ],
  "workspaces": [],
  "actions": [
+  "forms.sketch.new",
   "forms.draw.line",
   "forms.volume.revolve",
   "forms.finish.fillet",

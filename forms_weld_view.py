@@ -47,7 +47,7 @@ TOOLS = (
                 ("wl_end", "Tapa, pie o placa", "Cierra la punta de un tubo, o ponle una placa para apoyar o atornillar", "", 1))),
     ("Unir", (("wl_corner", "Esquina", "Cómo se encuentran dos trozos", "", 1), ("wl_bead", "Cordón", "Dónde se suelda, y con qué grosor", "", 1))),
     ("Después", (("hole", "Agujero", "Taladra la pieza ya soldada", "", 1), ("skim", "Refrentar", "Deja lisa toda una cara, ya soldada", "", 1),
-                 ("rect", "Rectángulo", "En una cara de la pieza ya soldada, para cortar", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
+                 ("sketch", "Croquis", "En una cara de la pieza ya soldada, para cortar", "", 1),
                  ("push", "Empujar / tirar", "Hacia dentro corta en todo lo que toca", "P", 1))),
     ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),
                 ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),

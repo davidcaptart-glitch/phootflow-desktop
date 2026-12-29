@@ -659,7 +659,9 @@ class Head(QFrame):
         self.name.setStyleSheet(f"color: {T.TECH}; font-weight: 700;")
         h.addWidget(self.name)
         self.no = button("Cancelar", view.cancel_sketch, "Deja el croquis como estaba al abrirlo (Esc)")
-        self.yes = button("Terminar", view.finish_sketch, "Cierra el croquis y vuelve a la pieza (Intro)", True)
+        self.yes = button("Salir del croquis", view.finish_sketch, "Guarda el croquis y vuelve a la pieza (Intro)", True)
+        self.front = button("De frente", view.sketch_front, "Vuelve a mirar el croquis de frente, si lo has girado (Ctrl+8)")
+        h.addWidget(self.front)
         h.addWidget(self.no)
         h.addWidget(self.yes)
         self.hide()
@@ -768,13 +770,14 @@ class SketchMixin:
             self.ui.say("Esa cara no sale de un croquis: su medida está en su operación, en el árbol")
         return bool(fid) and self.open_sketch(fid)
 
-    def open_sketch(self, fid: str) -> bool:
-        """Abre un croquis en su sitio. False si no lo es."""
+    def open_sketch(self, fid: str, n: int | None = None, draw: str = "", back: str = "") -> bool:
+        """Abre un croquis en su sitio, de frente. False si no lo es. Uno recién creado trae `n`, los pasos que había antes de él: cancelarlo lo quita.
+        `draw` = la herramienta que queda en la mano; `back` = la que lo pidió, y vuelve al salir."""
         f = next((f for f in self.part["features"] if f["id"] == fid), None)
         if f is None or f["type"] != "sketch" or self.why:
             return False
         if self.busy:
-            QTimer.singleShot(80, self, lambda: self.open_sketch(fid))
+            QTimer.singleShot(80, self, lambda: self.open_sketch(fid, n, draw, back))
             return True
         if self.skt:
             if self.skt["fid"] == fid:
@@ -783,12 +786,13 @@ class SketchMixin:
         if fid not in ((self.s.result or {}).get("frames") or {}) or f.get("off"):
             self.ui.say("Ese croquis está apagado: actívalo antes" if f.get("off") else "Ese croquis no encuentra su sitio en la pieza: arregla antes lo que falla")
             return True
-        self.skt = {"fid": fid, "n": len(self.s._undo), "base": self.s.doc, "doc": self.s.doc["id"]}
+        self.skt = {"fid": fid, "n": len(self.s._undo) if n is None else n, "new": n is not None, "back": back, "base": self.s.doc, "doc": self.s.doc["id"]}
         self.sel, self.group, self.picked = fid, "", []
-        if self.tool not in KEEP:
-            self.set_tool("select")
+        if draw or self.tool not in KEEP:
+            self.set_tool(draw or "select")
         self.ui.options()
         self._show()
+        self._sketch_look()
         self.v.setFocus()
         if f.get("source"):
             self.ui.say("Este croquis viene de VECTOR: si luego lo actualizas desde allí, se pierde lo que cambies aquí")
@@ -802,21 +806,28 @@ class SketchMixin:
         if not fid or not self.open_sketch(fid):
             self.ui.say("Elige antes un croquis en el árbol, o una cara que salga de uno")
 
-    def finish_sketch(self) -> bool:
-        """«Terminar»: vuelve a la pieza, con lo hecho."""
+    def finish_sketch(self, back: bool = True) -> bool:
+        """«Salir del croquis»: vuelve a la pieza, con lo hecho. Uno nuevo en el que no se ha dibujado nada no se queda. `back` = coge otra vez la herramienta que lo pidió."""
         if self.skt is None:
             return False
+        if self.skt["new"] and not D.get(self.part, self.skt["fid"])["sketch"]["entities"]:
+            return self.cancel_sketch()
+        want = self.skt["back"] if back else ""
         fid = self._shut_sketch()
         if self.tool in KEEP and self.tool != "select":
             self.set_tool("select")
         self._show()
-        if (self.v.sketches.get(fid) or {}).get("free") and self.v.sketches[fid]["regions"]:
+        if want:
+            self.set_tool(want)
+        elif (self.v.sketches.get(fid) or {}).get("free") and self.v.sketches[fid]["regions"]:
             self._now_push()
         return True
 
     def _shut_sketch(self) -> str:
-        fid, self.skt, self.v.open = self.skt["fid"], None, None
-        self.v.draft = None
+        k, self.skt, self.v.open = self.skt, None, None
+        fid, self.v.draft = k["fid"], None
+        self.ui.draw_tools(False)
+        self._sketch_look_back(k)
         self.ui.options()
         return fid
 
@@ -828,7 +839,7 @@ class SketchMixin:
             self.soft.set()
             QTimer.singleShot(80, self, self.cancel_sketch)
             return True
-        n, s, gone = self.skt["n"], self.s, 0
+        n, new, s, gone = self.skt["n"], self.skt["new"], self.s, 0
         while len(s._undo) > n:
             name, doc = s._undo.pop()
             s._redo.append((name, s.doc))
@@ -840,7 +851,7 @@ class SketchMixin:
         if gone:
             self._touched("Croquis sin cambios")
             self.rebuild()
-            self.ui.say("El croquis se queda como estaba. Ctrl+Y recupera lo que habías cambiado")
+            self.ui.say("El croquis se queda como estaba. Ctrl+Y recupera lo que habías cambiado" if not new else "No se ha creado el croquis" + (": Ctrl+Y lo recupera" if gone > 1 else ""))
         else:
             self._show()
         return True
@@ -853,6 +864,7 @@ class SketchMixin:
             self._shut_sketch()
             k = None
         self.ui.sk_head.put("" if k is None else self.op_name(k["fid"]))
+        self.ui.draw_tools(k is not None)
         if k is None:
             self.v.open = None
             return

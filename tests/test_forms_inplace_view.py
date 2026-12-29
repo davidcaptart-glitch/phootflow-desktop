@@ -198,6 +198,8 @@ class Aqui(TA.Base):
         fr = top["frame"]
         flat = lambda q: tuple(float((np.array(q, float) - fr["o"]) @ np.array(fr[k])) for k in "xy")
         w.set_tool("circle")
+        w.enter_sketch(top)
+        self.idle()
         self.assertTrue(w.inside.lean.isVisibleTo(w))
         x, y = self.at((30, 20, 5))
         s = v._point(x + 3, y + 2, top)

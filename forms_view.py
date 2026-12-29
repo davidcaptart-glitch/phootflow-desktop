@@ -34,6 +34,7 @@ import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
 import forms_sketch_card as SK
+import forms_sketch_start as SKN
 import forms_grip_card as GK
 import forms_sweep_card as SW
 import forms_relief_card as RC
@@ -174,7 +175,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -716,11 +717,19 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
 
     # ------------------------------------------------------------------ herramientas
     def set_tool(self, tool: str) -> None:
+        if not self.skt and (tool in SK.DRAWS or tool == SKN.TOOL) and not self._asking:      # se dibuja dentro de un croquis: antes, dónde
+            return self.begin_sketch("" if tool == SKN.TOOL else tool)
+        if tool == SKN.TOOL and self.skt:
+            return self.ui.say("Ya estás en un croquis: sal de él para empezar otro")
+        if tool != SKN.TOOL:
+            was_asking, self.skn = self.skn, None
+            if was_asking and not self.skt:
+                QTimer.singleShot(0, self, lambda: self.tool != SKN.TOOL and self._show())      # los planos de la pieza vacía se quitan
         if self.skt:
             if tool == "dim":                                # con un croquis abierto, «D» es su cota
                 return self.sketch_dim()
             if tool not in SK.KEEP and tool != "erase":
-                self.finish_sketch()
+                self.finish_sketch(False)
         elif tool in SK.TOUCH:
             self.ui.say("Es para un croquis: ábrelo antes con doble clic en él, en el árbol o en la pieza")
             tool = "select"
@@ -1000,7 +1009,9 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         at = d.get("where") if isinstance(d, dict) else None
         if self.skt and isinstance(at, dict) and at.get("sketch"):      # su plano ya lo tiene el croquis abierto
             at = "XY"
-        if kind == "fold":
+        if kind == "sketch":
+            self.enter_sketch(at)
+        elif kind == "fold":
             self.ui.sheet.pick(d if isinstance(d, int) else 0)
         elif kind == "push":
             self.change("Empujar", lambda p: G.push(p, d["face"], d["d"], common) and None)

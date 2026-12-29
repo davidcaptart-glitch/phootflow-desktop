@@ -15,6 +15,9 @@ from tests import test_forms_view as V
 from tests.test_forms_combine import rod
 
 
+FLOOR = (50, -50, 0)                                         # con la pieza vacía, el plano que pone «Suelo»
+
+
 def only_the_window(cls, space):
     """La ventana de otra prueba sin repetir sus pruebas."""
     for k in dir(cls):
@@ -44,8 +47,13 @@ class Guias(V.Ventana):
         self.w.ui.fit()
         self.idle()
 
-    def draw(self, tool, at, to, size):
+    def draw(self, tool, at, to, size, on=None):
+        """`on` = dónde se toca para elegir el sitio; None = ya estaba elegido, o es un croquis abierto."""
         self.w.set_tool(tool)
+        if on:
+            self.click(on)
+        self.idle()
+        self.assertEqual((self.w.tool, bool(self.w.skt)), (tool, True), self.said)
         self.click(at)
         move(self.v, self.at(to))
         self.type(size)
@@ -79,7 +87,7 @@ class Guias(V.Ventana):
     def test_medidas_con_nombre(self):
         w = self.w
         self.start("Placa")
-        self.draw("rect", (0, 0, 0), (20, 15, 0), "80x40")
+        self.draw("rect", (0, 0, 0), (20, 15, 0), "80x40", FLOOR)
         self.push((30, 20, 0), "6")
         w.set_tool("hole")
         self.put(w.ui.card["Diámetro"], "10")
@@ -129,6 +137,8 @@ class Guias(V.Ventana):
         w = self.w
         self.start("Pomo", "front")
         w.set_tool("line")
+        self.click((20, 0, 40))                                                            # el frente, que se ve de cara
+        self.idle()
         self.click((0, 0, 0))
         for to, size in (((10, 0, 0), "6"), ((6, 0, 10), "12"), ((20, 0, 12), "9"), ((15, 0, 25), "18"), ((0, 0, 30), "15")):
             move(self.v, self.at(to))
@@ -159,7 +169,7 @@ class Guias(V.Ventana):
     def test_nombre_en_una_pieza_redonda(self):
         w = self.w
         self.start("Bote")
-        self.draw("circle", (0, 0, 0), (20, 0, 0), "50")
+        self.draw("circle", (0, 0, 0), (20, 0, 0), "50", FLOOR)
         self.push((0, 0, 0), "70")
         one = self.vol
         self.look("front")
@@ -184,7 +194,7 @@ class Guias(V.Ventana):
         from sketch2d import dxf
         w = self.w
         self.start("Bandeja")
-        self.draw("rect", (0, 0, 0), (20, 15, 0), "120x80")
+        self.draw("rect", (0, 0, 0), (20, 15, 0), "120x80", FLOOR)
         self.push((30, 20, 0), "1,5")
         self.look("iso")
         w.set_tool("flange")
@@ -207,7 +217,7 @@ class Guias(V.Ventana):
     def test_maceta(self):
         w = self.w
         self.start("Maceta")
-        self.draw("circle", (0, 0, 0), (20, 0, 0), "70")
+        self.draw("circle", (0, 0, 0), (20, 0, 0), "70", FLOOR)
         w.set_tool("helper")
         self.put(w.ui.card["Distancia"], "90")
         self.click((10, 10, 0))
@@ -248,13 +258,13 @@ class Guias(V.Ventana):
     def test_bote_con_tapa(self):
         w = self.w
         self.start("Bote")
-        self.draw("circle", (0, 0, 0), (20, 0, 0), "60")
+        self.draw("circle", (0, 0, 0), (20, 0, 0), "60", FLOOR)
         self.push((5, 5, 0), "40")
         self.look("iso")
-        self.draw("circle", (0, 0, 40), (15, 0, 40), "48")
+        self.draw("circle", (0, 0, 40), (15, 0, 40), "48", (10, 0, 40))
         self.push((5, 5, 40), "14")
         self.look("iso")
-        self.draw("circle", (0, 0, 54), (15, 0, 54), "40")
+        self.draw("circle", (0, 0, 54), (15, 0, 54), "40", (10, 0, 54))
         self.push((5, 5, 54), "-51")
         self.good(*("sketch", "extrude") * 3)
         self.assertAlmostEqual(self.vol, math.pi * (900 * 40 + 576 * 14 - 400 * 51), delta=1)
@@ -323,6 +333,8 @@ class AMedida(IV.Aqui):
         V.wait(30)
         at = lambda *p: QPoint(*(round(x) for x in self.at(p)))  # noqa: E731
         w.set_tool("circle")
+        QTest.mouseClick(w.v, Qt.LeftButton, Qt.NoModifier, at(10, 10, 5))                  # la cara de arriba
+        self.idle()
         self.assertTrue(w.inside.magnet.isChecked())
         move(w.v, at(30, 20, 5))
         QTest.mouseClick(w.v, Qt.LeftButton, Qt.NoModifier, at(30, 20, 5))

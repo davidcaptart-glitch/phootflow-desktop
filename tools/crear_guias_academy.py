@@ -1478,7 +1478,7 @@ la sierra. **Guardar la lista…** la deja en PDF para el taller o en CSV para u
     dict(id="forms-pieza-roscada", title="Forms: de un boceto a una pieza con agujero roscado",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
          techniques=["modelado 3D", "croquis", "roscas", "impresión 3D", "CAD"], programs=["SolidWorks", "Fusion 360", "SketchUp"],
-         actions=["forms.draw.rect", "forms.volume.push", "forms.finish.hole", "forms.finish.chamfer", "forms.file.save_version",
+         actions=["forms.sketch.new", "forms.draw.rect", "forms.volume.push", "forms.finish.hole", "forms.finish.chamfer", "forms.file.save_version",
                   "forms.file.export"],
          summary="Dibuja un rectángulo con su medida, dale grueso, ponle un agujero para un tornillo M6 y guárdala en STEP y en STL.",
          result="Una placa de 60 × 40 × 12 mm con un agujero roscado, en STEP para el taller y en STL para imprimirla en 3D.",
@@ -1487,8 +1487,8 @@ Forms necesita su motor de piezas, que se instala una vez. Si no está en este e
 **Instalar el motor** y lo descarga, lo comprueba y lo deja listo.
 
 ## 1. Dibuja el contorno
-Elige **Rectángulo** (R) y pulsa en el suelo, donde quieras una esquina. Mueve el ratón hacia donde va la pieza, escribe
-60x40 y pulsa Intro. Escribir la medida vale siempre: no hace falta acertar con el ratón.
+Pulsa **Croquis** y elige **Suelo**: la vista se pone de frente para dibujar. Con **Rectángulo** (R), pulsa donde quieras una esquina, mueve el
+ratón hacia donde va la pieza, escribe 60x40 y pulsa Intro. **Salir del croquis** te devuelve a la vista de antes. Escribir la medida vale siempre: no hace falta acertar con el ratón.
 
 ## 2. Dale grueso
 Elige **Empujar / tirar** (P), toca el rectángulo, escribe 12 y pulsa Intro. Ya es un sólido. Para mirarlo por todos los lados,
@@ -1533,10 +1533,12 @@ Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al talle
     dict(id="forms-barrido", title="Forms: un barrido, de un pasamanos a un asa",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "croquis", "barrido", "CAD"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.circle", "forms.draw.line", "forms.volume.sweep", "forms.edit.undo", "forms.file.save_version"],
+         actions=["forms.sketch.new", "forms.draw.circle", "forms.draw.line", "forms.volume.sweep", "forms.edit.undo", "forms.file.save_version"],
          summary="Una forma que viaja por un recorrido: dibuja las dos cosas, tócalas en orden y elige qué pasa en las esquinas y al final.",
          result="Una pieza que sigue tu recorrido, con las esquinas redondas o en pico, y que se puede cambiar cuando quieras.",
          body_md="""## 1. Dibuja la forma y el recorrido
+Cada cosa va en su croquis: pulsa **Croquis**, elige una cara o un plano, dibuja y pulsa **Salir del croquis**.
+
 La forma es un contorno cerrado: con **Círculo** (C) tienes un tubo macizo. El recorrido es una línea suelta: con **Línea** (L), en otro
 plano que salga de la forma. También vale una arista de la pieza.
 
@@ -1563,11 +1565,11 @@ Si una casilla de la herramienta no cabe arriba, baja sola a una segunda fila: c
     dict(id="forms-transicion", title="Forms: de una forma a otra, un jarrón en tres croquis",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "croquis", "transición", "CAD"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.rect", "forms.draw.circle", "forms.draw.helper", "forms.volume.loft", "forms.edit.undo"],
+         actions=["forms.sketch.new", "forms.draw.rect", "forms.draw.circle", "forms.draw.helper", "forms.volume.loft", "forms.edit.undo"],
          summary="Una pieza que empieza cuadrada y acaba redonda: pon cada forma a su altura y Forms las une.",
          result="Un jarrón, una tolva o un embudo que se puede cambiar cuando quieras.",
          body_md="""## 1. Una forma a cada altura
-Dibuja la de abajo en el suelo. Para las demás, pon un **Plano, eje o punto auxiliar** a la altura que quieras y dibuja en él. Cada una es un
+Con **Croquis**, dibuja la de abajo en el **Suelo**. Para las demás, pon un **Plano, eje o punto auxiliar** a la altura que quieras y dibuja en él. Cada una es un
 contorno cerrado; la primera o la última también puede ser un punto suelto, y la pieza acaba en punta.
 
 ## 2. Únelas
@@ -1616,11 +1618,11 @@ corte, haz doble clic en «Partir 1» en el árbol.
     dict(id="forms-medidas-con-nombre", title="Forms: medidas con nombre, cambia una y cambia todo",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "croquis", "parámetros", "CAD"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.rect", "forms.volume.push", "forms.finish.hole", "forms.edit.undo"],
+         actions=["forms.sketch.new", "forms.draw.rect", "forms.volume.push", "forms.finish.hole", "forms.edit.undo"],
          summary="Ponle nombre a las medidas, haz que unas dependan de otras y cambia la pieza entera escribiendo un solo número.",
          result="Una placa con un agujero que se queda en el centro, mida lo que mida.",
          body_md="""## 1. Una placa con su agujero
-Con **Rectángulo** (R), pulsa una esquina en el suelo, escribe 80x40 y pulsa Intro. Con **Empujar / tirar** (P), toca el rectángulo y escribe 6.
+Pulsa **Croquis** y elige **Suelo**. Con **Rectángulo** (R), pulsa una esquina, escribe 80x40 y pulsa Intro. Con **Empujar / tirar** (P), toca el rectángulo y escribe 6.
 Después elige **Agujero**, escribe 10 en **Diámetro** y toca la cara de arriba, donde sea.
 
 ## 2. Ponle nombre a las medidas
@@ -1648,11 +1650,11 @@ Con un nombre que no existe, lo dice y no cambia nada. Con una medida imposible,
     dict(id="forms-pomo-torneado", title="Forms: un pomo torneado con su rosca",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "croquis", "revolución", "roscas", "CAD"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.line", "forms.volume.revolve", "forms.finish.fillet", "forms.finish.hole"],
+         actions=["forms.sketch.new", "forms.draw.line", "forms.volume.revolve", "forms.finish.fillet", "forms.finish.hole"],
          summary="Dibuja la mitad del perfil, gíralo como en un torno, redondea el canto y ponle una rosca M6 por debajo.",
          result="Un pomo de 30 mm de diámetro y 30 de alto, con un agujero roscado M6.",
          body_md="""## 1. Media silueta, de frente
-Pulsa **Alzado** para mirar de frente. Lo que gira es medio perfil: un lado va sobre el eje y todo lo demás queda a su derecha.
+Pulsa **Croquis** y elige **Frente**. Lo que gira es medio perfil: un lado va sobre el eje y todo lo demás queda a su derecha.
 
 Elige **Línea** (L) y pulsa en el origen, donde se cruzan los ejes. Para cada tramo, lleva el ratón hacia donde va, escribe el largo y pulsa Intro:
 - a la derecha, 6
@@ -1682,11 +1684,11 @@ Todo queda en el árbol: con doble clic en el croquis vuelves al perfil, y al to
     dict(id="forms-nombre-en-redondo", title="Forms: un nombre en una pieza redonda",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=6,
          techniques=["modelado 3D", "texto", "grabado", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.circle", "forms.volume.push", "forms.finish.relief"],
+         actions=["forms.sketch.new", "forms.draw.circle", "forms.volume.push", "forms.finish.relief"],
          summary="Graba un nombre que rodea un bote, hundido o en relieve, sin que las letras se deformen.",
          result="Un cilindro con un nombre grabado que sigue la curva.",
          body_md="""## 1. La pieza
-Con **Círculo** (C), pulsa en el suelo, escribe 50 y pulsa Intro. Con **Empujar / tirar** (P), tócalo y escribe 70. Pulsa **Alzado** para verlo de frente.
+Pulsa **Croquis** y elige **Suelo**. Con **Círculo** (C), pulsa en el origen, escribe 50 y pulsa Intro. Con **Empujar / tirar** (P), tócalo y escribe 70. Pulsa **Alzado** para verlo de frente.
 
 ## 2. Escribe
 Elige **Grabar y relieve** (Mayús+X), toca la pared del cilindro y escribe el nombre en la tarjeta. Se ve en la pieza antes de hacerlo. Debajo
@@ -1709,11 +1711,11 @@ Pulsa **Grabar**. Queda en el árbol con su nombre: tócalo y cambia el texto cu
     dict(id="forms-chapa-a-dxf", title="Forms: de una chapa doblada al DXF para cortarla",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "chapa", "plegado", "corte láser", "CAD"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.rect", "forms.volume.push", "forms.sheet.flange", "forms.sheet.unfold"],
+         actions=["forms.sketch.new", "forms.draw.rect", "forms.volume.push", "forms.sheet.flange", "forms.sheet.unfold"],
          summary="Dobla dos pestañas en una base, ábrela y guarda en DXF el corte y los pliegues, en milímetros.",
          result="Un DXF a tamaño real, con el corte y los pliegues en capas distintas.",
          body_md="""## 1. La base
-Con **Rectángulo** (R) dibuja 120x80. Con **Empujar / tirar** (P) dale el espesor de la chapa: 1,5.
+Pulsa **Croquis** y elige **Suelo**. Con **Rectángulo** (R) dibuja 120x80. Con **Empujar / tirar** (P) dale el espesor de la chapa: 1,5.
 
 ## 2. Las pestañas
 Elige **Pestaña** y toca las aristas de arriba de dos lados. En la tarjeta están el **Largo por fuera**, el **Ángulo** y el **Radio interior**. Se ven
@@ -1751,7 +1753,7 @@ Haz doble clic en la tapa, o elígela y pulsa **Editar aquí**. Las demás se qu
 cambias todas o solo esa.
 
 ## 3. Dibuja apoyándote en la otra
-Con **Círculo** (C) sale **Imán a las otras piezas**, ya puesto. Acerca el ratón al centro del tubo: el imán se pega y dice de qué pieza es. Pulsa,
+Pulsa **Croquis** y toca la cara de arriba. Con **Círculo** (C) sale **Imán a las otras piezas**, ya puesto. Acerca el ratón al centro del tubo: el imán se pega y dice de qué pieza es. Pulsa,
 escribe 12,4 y pulsa Intro.
 
 Esos 0,4 mm de más son el hueco para que entre. Es un punto de partida: depende de cómo lo fabriques.
@@ -1769,17 +1771,17 @@ la otra pieza, no se mueve sola.
     dict(id="forms-maceta", title="Forms: una maceta hueca, lista para imprimir",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "transición", "vaciado", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.circle", "forms.draw.helper", "forms.volume.loft", "forms.finish.shell", "forms.finish.hole"],
+         actions=["forms.sketch.new", "forms.draw.circle", "forms.draw.helper", "forms.volume.loft", "forms.finish.shell", "forms.finish.hole"],
          summary="Dos círculos a distinta altura, una transición, un vaciado y el agujero del agua.",
          result="Una maceta de 90 mm de alto con la pared de 3 mm y su desagüe.",
          body_md="""## 1. La base
-Con **Círculo** (C), pulsa en el origen, escribe 70 y pulsa Intro.
+Pulsa **Croquis** y elige **Suelo**. Con **Círculo** (C), pulsa en el origen, escribe 70 y pulsa Intro.
 
 ## 2. La boca, más arriba
 Elige **Plano, eje o punto auxiliar** y deja **A una distancia**. Escribe 90 en **Distancia**, toca el suelo y pulsa
 **Crear el plano**. Con F se encaja todo a la vista.
 
-El plano queda elegido, así que lo que dibujes va en él: con **Círculo**, pulsa en su centro y escribe 110.
+El plano queda elegido, así que **Croquis** entra en él: con **Círculo**, pulsa en su centro y escribe 110.
 
 ## 3. Une las dos
 Elige **Transición**. Las dos formas ya van puestas y en orden. Pulsa **Hacer la transición**.
@@ -1797,19 +1799,19 @@ arriba un rectángulo en vez de un círculo.
     dict(id="forms-bote-con-tapa", title="Forms: un bote con su tapa de rosca",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
          techniques=["modelado 3D", "rosca", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.draw.circle", "forms.volume.push", "forms.finish.thread", "forms.edit.move", "forms.file.export"],
+         actions=["forms.sketch.new", "forms.draw.circle", "forms.volume.push", "forms.finish.thread", "forms.edit.move", "forms.file.export"],
          summary="Tres círculos hacen el bote; la rosca del cuello y su tapa salen juntas, con la holgura para imprimirlas.",
          result="Un bote de 60 mm con el cuello M48 × 3 y su tapa, que se enrosca.",
          body_md="""## 1. El cuerpo
-Con **Círculo** (C), pulsa en el origen, escribe 60 y pulsa Intro. Con **Empujar / tirar** (P), toca el círculo, escribe 40 y pulsa Intro.
+Pulsa **Croquis** y elige **Suelo**. Con **Círculo** (C), pulsa en el origen, escribe 60 y pulsa Intro. Con **Empujar / tirar** (P), toca el círculo, escribe 40 y pulsa Intro.
 
 ## 2. El cuello
-Otro círculo en el centro de la cara de arriba, de 48. Con **Empujar / tirar**, súbelo 14.
+Pulsa **Croquis**, toca la cara de arriba y dibuja en su centro otro círculo, de 48. Con **Empujar / tirar**, súbelo 14.
 
 Dibuja el cuello con el diámetro de su rosca: 48 mm para una M48.
 
 ## 3. El hueco
-Un círculo de 40 en lo alto del cuello y, con **Empujar / tirar**, -51: hacia dentro. El bote mide 54, así que quedan 3 mm de fondo.
+Otro croquis en lo alto del cuello, con un círculo de 40, y, con **Empujar / tirar**, -51: hacia dentro. El bote mide 54, así que quedan 3 mm de fondo.
 
 ## 4. La rosca y su tapa
 Elige **Rosca por fuera** y toca la pared del cuello. La medida sale sola: M48. En **Paso** elige 3 mm, que muerde menos la pared y se imprime bien.

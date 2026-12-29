@@ -62,8 +62,10 @@ TOOLS = {
 }
 # lo del croquis abierto en su sitio: función de la ventana → (acción, nombre, teclas, palabras)
 SKETCH = {
+    "begin_sketch": ("sketch.new", "Croquis: elegir una cara o un plano y dibujar", (), "dibujar boceto cara plano suelo frente nuevo"),
+    "sketch_front": ("sketch.front", "Croquis: de frente", (), "plano 2d recto enderezar vista"),
     "edit_sketch": ("sketch.open", "Croquis: abrirlo en su sitio", (), "editar cambiar dibujo medidas"),
-    "finish_sketch": ("sketch.finish", "Croquis: terminar", (), "cerrar listo volver"),
+    "finish_sketch": ("sketch.finish", "Croquis: salir", (), "terminar cerrar listo volver"),
     "cancel_sketch": ("sketch.cancel", "Croquis: cancelar los cambios", (), "descartar dejar"),
     "trim": ("sketch.trim", "Croquis: recortar una línea", ("Shift+T",), "quitar trozo sobra"),
     "round": ("sketch.round", "Croquis: redondear una esquina", (), "empalme radio"),

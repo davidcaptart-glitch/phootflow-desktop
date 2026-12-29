@@ -22,9 +22,16 @@ from tests.shell_frame_case import FrameCase
 
 
 class Sitio(unittest.TestCase):
+    def test_drawing_is_only_inside_a_sketch(self):
+        """D-514: en la pieza y en la chapa hay «Croquis»; dibujar, solo dentro."""
+        draws = {"line", "rect", "circle", "arc", "polygon"}
+        for k in ("piece", "sheet", "weld"):
+            self.assertFalse(draws & {t for row in OF.ROWS[k].values() for t in row}, k)
+            self.assertIn("sketch", {t for row in OF.ROWS[k].values() for t in row}, k)
+
     def test_every_tool_has_its_place(self):
         more = {k for _n, ks in OF.MORE for k in ks}
-        have = {k for row in OF.ROWS["piece"].values() for k in row} | {k for row in OF.ROWS["sheet"].values() for k in row} | more
+        have = {k for row in OF.ROWS["piece"].values() for k in row} | {k for row in OF.ROWS["sheet"].values() for k in row} | more | set(OF.BARS["sketch"])
         self.assertEqual({k for k, x in FPN.INFO.items() if x[3]} - have, {"select", "erase", "to_sculpt", "to_render"})      # en «Más» y en «Archivo»
         self.assertEqual({k for _g, ts in FWV.TOOLS for k, *_r in ts} - {k for row in OF.ROWS["weld"].values() for k in row} - more, set())
         self.assertEqual({k for _g, ts in FAP.TOOLS for k, *_r in ts} - {k for row in OF.ROWS["asm"].values() for k in row}, set())
@@ -334,6 +341,8 @@ class Forms(FrameCase):
         d.press("touch")
         self.idle()
         self.assertEqual((v.tool, v.skt is not None), ("trim", True))
+        self.assertTrue({"line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules", "magnet"} <= set(OF.BARS["sketch"]))
+        self.assertEqual((d.h_front.isVisible(), d.h_yes.word()), (True, "Salir del croquis"))
         d.press("line")
         self.idle()
         self.assertEqual((v.tool, d.is_on("line"), d.row.isVisible()), ("line", True, False))

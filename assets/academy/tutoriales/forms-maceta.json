@@ -3,7 +3,7 @@
  "schema": 1,
  "title": "Forms: una maceta hueca, lista para imprimir",
  "summary": "Dos círculos a distinta altura, una transición, un vaciado y el agujero del agua.",
- "body_md": "## 1. La base\nCon **Círculo** (C), pulsa en el origen, escribe 70 y pulsa Intro.\n\n## 2. La boca, más arriba\nElige **Plano, eje o punto auxiliar** y deja **A una distancia**. Escribe 90 en **Distancia**, toca el suelo y pulsa\n**Crear el plano**. Con F se encaja todo a la vista.\n\nEl plano queda elegido, así que lo que dibujes va en él: con **Círculo**, pulsa en su centro y escribe 110.\n\n## 3. Une las dos\nElige **Transición**. Las dos formas ya van puestas y en orden. Pulsa **Hacer la transición**.\n\n## 4. Vacíala\nElige **Vaciado**, toca la cara de arriba, que es la que queda abierta, escribe 3 y pulsa Intro. El fondo tiene el mismo grueso que la pared.\n\n## 5. El desagüe\nPulsa **Planta** para mirar desde arriba. Con **Agujero**, escribe 8 en **Diámetro** y toca el centro del fondo.\n\n## 6. Cambia la forma\nEn el árbol, el plano guarda la altura y cada croquis su diámetro. Cambia uno y la pared y el desagüe se rehacen. Para una boca cuadrada, dibuja\narriba un rectángulo en vez de un círculo.",
+ "body_md": "## 1. La base\nPulsa **Croquis** y elige **Suelo**. Con **Círculo** (C), pulsa en el origen, escribe 70 y pulsa Intro.\n\n## 2. La boca, más arriba\nElige **Plano, eje o punto auxiliar** y deja **A una distancia**. Escribe 90 en **Distancia**, toca el suelo y pulsa\n**Crear el plano**. Con F se encaja todo a la vista.\n\nEl plano queda elegido, así que **Croquis** entra en él: con **Círculo**, pulsa en su centro y escribe 110.\n\n## 3. Une las dos\nElige **Transición**. Las dos formas ya van puestas y en orden. Pulsa **Hacer la transición**.\n\n## 4. Vacíala\nElige **Vaciado**, toca la cara de arriba, que es la que queda abierta, escribe 3 y pulsa Intro. El fondo tiene el mismo grueso que la pared.\n\n## 5. El desagüe\nPulsa **Planta** para mirar desde arriba. Con **Agujero**, escribe 8 en **Diámetro** y toca el centro del fondo.\n\n## 6. Cambia la forma\nEn el árbol, el plano guarda la altura y cada croquis su diámetro. Cambia uno y la pared y el desagüe se rehacen. Para una boca cuadrada, dibuja\narriba un rectángulo en vez de un círculo.",
  "level": "inicial",
  "minutes": 8,
  "result": "Una maceta de 90 mm de alto con la pared de 3 mm y su desagüe.",
@@ -21,6 +21,7 @@
  ],
  "workspaces": [],
  "actions": [
+  "forms.sketch.new",
   "forms.draw.circle",
   "forms.draw.helper",
   "forms.volume.loft",

@@ -236,7 +236,7 @@ class Guides(unittest.TestCase):
     def test_forms_guide(self):
         """Los pasos se siguen de verdad en `tests/test_forms_view.py` (`test_the_academy_guide_can_be_followed`)."""
         from actions import registry as R
-        self._check_guide("forms-pieza-roscada", ("forms_panels.py", "forms_hole_card.py", "forms_view.py"))
+        self._check_guide("forms-pieza-roscada", ("forms_panels.py", "forms_hole_card.py", "forms_view.py", "forms_sketch_start.py", "forms_sketch_card.py"))
         for aid, key in (("draw.rect", "R"), ("volume.push", "P"), ("finish.chamfer", "Shift+C"), ("file.save_version", "Ctrl+S"),
                          ("file.export", "Ctrl+E"), ("edit.undo", "Ctrl+Z")):
             self.assertIn(key, R.get("forms." + aid).keys, aid)

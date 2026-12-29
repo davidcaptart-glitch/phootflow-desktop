@@ -114,7 +114,7 @@ class Auxiliares(V.Ventana):
         self.idle()
         self.assertEqual(w.part["features"][-1]["plane"], {"helper": k})
         self.assertAlmostEqual(w.s.shown["body"]["bbox"][1][2], 60, places=3)
-        w.set_tool("line")
+        self.begin("line")
         self.assertTrue(w.flip_lines())
         w._did("path", {"where": "XY", "points": [(0, 0), (80, 0)], "bends": [None], "closed": False})
         self.idle()

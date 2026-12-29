@@ -16,6 +16,7 @@ from shiboken6 import VoidPtr
 import brand_icons as BI
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_sketch_start as ST
 import forms_sweep_card as SW
 import forms_weld_canvas as WD
 import theme as T
@@ -496,6 +497,8 @@ class FormsViewer(SceneViewer):
         if self.open and self.work in DRAW:
             return self.open.where
         on = AX.under(self, x, y) if self.aux and self.work not in ON_FACE else None
+        if self.work == "sketch" and not isinstance(on, dict):
+            on = ST.world_at(self, x, y)
         if on:
             return on
         around = ((0, 0), (0, 5), (0, -5), (5, 0), (-5, 0))              # justo en el borde de una cara, esa cara
@@ -736,6 +739,9 @@ class FormsViewer(SceneViewer):
         if where is None:
             self.said.emit("Solo se puede dibujar en una cara plana: esta es curva")
             return False
+        if self.work == "sketch":
+            self.did.emit("sketch", {"where": where})
+            return False
         if self.work in ON_FACE and isinstance(where, str):
             self.said.emit(("El agujero" if self.work == "hole" else "La ranura") + " va en una cara plana de la pieza")
             return False
@@ -778,7 +784,7 @@ class FormsViewer(SceneViewer):
         if self.stamp and e.button() == Qt.LeftButton and self.stamp.press(x, y):
             self._press = {**mine, "stamp": True}
             return
-        if self.work in DRAW + ("hole",):
+        if self.work in DRAW + ("hole", "sketch"):
             if self.draft is None:
                 mine["first"] = self._start_draft(x, y, e.modifiers())
             else:
@@ -838,7 +844,10 @@ class FormsViewer(SceneViewer):
         if self.open and self.work not in DRAW:
             return self.open.look(x, y)
         old, new = self._hover, {}
-        if self.work in DRAW + ("hole",) and self.ready:
+        if self.work == "sketch" and self.ready:
+            where = self.plane_at(x, y)
+            new = {"where": where} if where is not None else {}
+        elif self.work in DRAW + ("hole",) and self.ready:
             where = self.plane_at(x, y)
             if where is not None and not (self.work in ON_FACE and isinstance(where, str)):
                 new = {"where": where, "snap": self._point(x, y, where, None, not mods & Qt.ControlModifier)}
@@ -1400,4 +1409,4 @@ def title(viewer, i: int) -> str:
     """El nombre de lo que enseña un hueco."""
     lay = viewer.layout3d
     name = getattr(lay.cams[i], "view", "") or ORDERS[lay.order][i]
-    return "Perspectiva" if name == "persp" else VIEWS[name][0]
+    return "Perspectiva" if name == "persp" else "De frente" if name == "sketch" else VIEWS[name][0]

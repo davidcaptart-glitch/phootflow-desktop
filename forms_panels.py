@@ -27,6 +27,7 @@ import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
 import forms_sketch_card as SK
+import forms_sketch_start as SKN
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_hole_card as HC
@@ -65,9 +66,7 @@ GROUPS = (
                ("bend", "Doblar", "Dobla la chapa por una línea dibujada encima", "", 1),
                ("fold", "Desde un perfil", "Una chapa ya doblada: dibuja su canto con líneas y dale el ancho", "", 1),
                ("unfold", "Desplegar", "Abre una chapa plegada, para cortarla: a VECTOR o a DXF", "", 1))),
-    ("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
-                 ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y diámetro", "C", 1),
-                 ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1),
+    ("Croquis", (("sketch", "Croquis", "Elige una cara plana o un plano y dibuja de frente", "", 1),
                  ("helper", "Plano, eje o punto auxiliar", "Para apoyarte al diseñar. No es parte de la pieza: ni se fabrica ni pesa", "", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
@@ -97,8 +96,12 @@ GROUPS = (
     ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
                 ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
-INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige. El botón central o el derecho giran la vista", "V", 1)}
-TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "sweep", "loft", "revolve", "gear")),
+# solo con un croquis abierto
+DRAW = (("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
+                     ("rect", "Rectángulo", "De esquina a esquina; escribe 60 × 40", "R", 1), ("circle", "Círculo", "Centro y diámetro", "C", 1),
+                     ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1))),)
+INFO = {k: (n, tip, key, ok) for _g, ts in (*GROUPS, *DRAW) for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige. El botón central o el derecho giran la vista", "V", 1)}
+TABS = (("draw", "Croquis", "sketch", ("sketch", "line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "sweep", "loft", "revolve", "gear")),
         ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "split", "fit", "fillet", "chamfer", "shell", "hole", "thread", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange", "bend", "fold")),
         ("shop", "Taller", "laser", ("laser", "mass")))
 WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
@@ -130,8 +133,8 @@ OPTIONS = {
                ("mirror.offset", "a", None, "mm")),
 }
 APPLY = ("text3d", "helper", *SW.WAYS, *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
-        "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
+HINT = {**GC.HINT, "sketch": "Toca una cara plana o elige un plano", "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+        "rect": "De esquina a esquina; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
 
@@ -330,7 +333,7 @@ class BodyDialog(QDialog):
 class Ui(QObject):
     Viewer = FormsViewer                                     # lo que cambia en un ensamblaje (`forms_assembly_panels`)
     PANEL = ("tree", "Árbol y propiedades")
-    GROUPS, INFO, ICONS = GROUPS, INFO, {"material": "paint"}
+    GROUPS, INFO, ICONS = GROUPS, INFO, {"material": "paint", "sketch": "draw"}
     THREADS_ON = True
     sheet = flange = laser = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
     weld = None                                              # la pieza soldada (`forms_weld_view`), igual
@@ -363,6 +366,14 @@ class Ui(QObject):
         self.tool_btn = {}
         self.tool_area = self._tools(self.GROUPS, self.INFO, self.tool_btn)
         body.addWidget(self.tool_area)
+        self.draw_area = None
+        if type(self) is Ui:                                 # las de dibujar, en su sitio mientras hay un croquis abierto
+            btns: dict = {}
+            self.draw_area = self._tools(DRAW, self.INFO, btns)
+            self.draw_select = btns.pop("select")
+            self.tool_btn.update(btns)
+            self.draw_area.hide()
+            body.addWidget(self.draw_area)
         if self.weld:
             body.addWidget(self.weld.tools)
         mid = QWidget()
@@ -669,9 +680,20 @@ class Ui(QObject):
         self.v.set_tool("select" if k == self.v.tool else k)
         self._tool(self.v.tool)
 
+    def draw_tools(self, on: bool) -> None:
+        """Con un croquis abierto, a la izquierda solo lo de dibujar."""
+        if self.draw_area and on == self.draw_area.isHidden():
+            weld = bool(self.weld and self.weld.on)
+            self.draw_area.setVisible(on)
+            self.tool_area.setVisible(not on and not weld)
+            if weld:
+                self.weld.tools.setVisible(not on)
+
     def _tool(self, tool: str) -> None:
         for k, b in self.tool_btn.items():
             put(b, k == tool)
+        if self.draw_area:
+            put(self.draw_select, tool == "select")
         for k, _t, _f, every in TABS:
             put(self.tabs[k], tool in every)
         self.options()
@@ -681,7 +703,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "flange", "mass", "bucket", *SK.TOUCH, RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "sketch", "flange", "mass", "bucket", *SK.TOUCH, RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -910,7 +932,7 @@ class Ui(QObject):
 
     def turn(self, a: float) -> None:
         cam = self.viewer.layout3d.cams[self.viewer.layout3d.active]
-        if cam.ortho and getattr(cam, "view", "") != "iso":
+        if cam.ortho and getattr(cam, "view", "") not in ("iso", "sketch"):
             self.say("Las vistas planas no se giran: hazlo en la perspectiva")
             return
         cam.yaw += a
@@ -1516,6 +1538,8 @@ class Ui(QObject):
             MSU.fill(self, m, MSU.PieceAct(self.v, m))
         elif self.v.skt and self.v.v.open:
             SK.fill(self)
+        elif self.v.tool == SKN.TOOL and self.v.has_engine:
+            SKN.fill(self)
         elif self.v.tool == "flange" and self.v.has_engine and f is None:
             self.flange.props()
             if keep in self.fields:

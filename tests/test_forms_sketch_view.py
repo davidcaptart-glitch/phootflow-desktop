@@ -2,6 +2,8 @@
 import unittest
 from unittest import mock
 
+import numpy as np
+
 import tests._qt_env  # noqa: F401
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
@@ -123,14 +125,90 @@ class Croquis(Base):
         self.w.set_tool("fillet")
         self.assertIsNone(self.w.skt)
 
+    def cam(self):
+        return self.v.layout3d.cams[self.v.layout3d.active]
+
+    def test_a_new_sketch_looks_straight_and_comes_back(self):
+        """D-514: se elige la cara, se ve de frente y sin perspectiva, y al salir la vista es la de antes."""
+        w = self.w
+        w.ui.look("persp")
+        w.ui.fit()
+        self.idle()
+        was = self.cam().state()
+        w.begin_sketch()
+        self.assertEqual((w.tool, w.skt), ("sketch", None))
+        self.click((60, 20, 4))
+        self.idle()
+        self.assertEqual((w.tool, self.cam().ortho, bool(w.skt)), ("select", True, True))
+        up = self.cam().axes()
+        self.assertTrue(np.allclose(up, [[0, 0, -1], [0, 1, 0], [1, 0, 0]], atol=1e-6), up)      # el lado, con lo de arriba arriba (la escena tiene Y arriba)
+        w.set_tool("circle")
+        w._did("circle", {"where": self.v.open.where, "c": (0, 0), "r": 2})
+        self.idle()
+        front = self.cam().state()
+        self.cam().spin(20, 30)
+        self.cam().view, self.cam().ortho = "persp", False       # girada con el ratón
+        self.assertTrue(w.sketch_front())
+        self.assertTrue(np.allclose(self.cam().axes(), up, atol=1e-6))
+        self.assertEqual(self.cam().state()["view"], front["view"])
+        w.finish_sketch()
+        self.idle()
+        self.assertEqual((self.cam().state(), self.types, w.sketch_front()), (was, ["sketch", "extrude", "sketch"], False))
+        w.open_sketch(w.part["features"][0]["id"])                # y al reabrir uno, igual
+        self.idle()
+        self.assertTrue(self.cam().ortho)
+        w.cancel_sketch()
+        self.idle()
+        self.assertEqual(self.cam().state(), was)
+
+    def test_where_a_sketch_can_go(self):
+        w, n = self.w, len(self.types)
+        w.set_tool("rect")                                       # una tecla de dibujo: primero dónde, y luego esa herramienta
+        self.assertEqual((w.tool, w.skn["draw"]), ("sketch", "rect"))
+        w.enter_sketch("XZ")
+        self.idle()
+        self.assertEqual((w.tool, w.part["features"][-1]["plane"]), ("rect", "XZ"))
+        w.finish_sketch()                                        # vacío: no se queda
+        self.idle()
+        self.assertEqual((len(self.types), w.skt), (n, None))
+        w.begin_sketch()
+        w.sketch_off(25)
+        w.enter_sketch("XY")
+        self.idle()
+        self.assertEqual((self.types[-2:], self.v.open.frame["o"]), (["helper", "sketch"], [0, 0, 25]))
+        w.cancel_sketch()
+        self.idle()
+        self.assertEqual(len(self.types), n)
+        w.select("")
+        self.click((10, 8, 8))
+        w.begin_sketch()                                         # con una cara ya elegida, directamente en ella
+        self.idle()
+        self.assertTrue(w.skt)
+        w.cancel_sketch()
+        self.idle()
+
+    def test_not_on_a_curved_face(self):
+        self.w.change("Un tubo", lambda p: (p["features"].clear(), D.add(p, "extrude", sketch=G.draw_circle(p, "XY", (0, 0), 20), op="new", distance=40)) and None)
+        self.idle()
+        self.w.ui.look("front")
+        self.w.ui.fit()
+        self.w.begin_sketch()
+        self.click((0, -20, 20))
+        self.assertIn("esta es curva", self.said[-1])
+        self.assertEqual((self.w.tool, self.w.skt), ("sketch", None))
+
     def test_drawing_with_nothing_open_leaves_it_open(self):
-        self.w.set_tool("rect")
+        self.begin("rect", (15, 10, 8))
         self.click((15, 10, 8))
         QTest.mouseMove(self.v, self.at((25, 18, 8)))
         self.type("20x10")
         self.idle()
         self.assertEqual((self.w.skt["fid"], self.v.open.rep.dof), (self.w.part["features"][-1]["id"], 0))
-        self.w.cancel_sketch()                                  # cancelar deja el dibujo, que es de antes de abrirlo
+        self.w.cancel_sketch()                                  # es nuevo: cancelar lo quita entero, y rehacer lo recupera
+        self.idle()
+        self.assertEqual(self.types, ["sketch", "extrude"])
+        self.w.redo()
+        self.w.redo()
         self.idle()
         self.assertEqual(self.types, ["sketch", "extrude", "sketch"])
 
@@ -293,11 +371,11 @@ class Croquis(Base):
         self.w.open_sketch(e)
         self.idle()
         n = len(self.w.s._undo)
-        self.drag((125, 20, 0), (135.3, 20, 0), drop=False)
+        self.drag((125, 20, 0), (135.1, 20, 0), drop=False)
         H = self.v.open.held
         self.assertEqual((H["got"].value, H["got"].why, self.v.open.lead_name()), (70, "", "Eje mayor"))
-        self.move(self.at((135.3, 20, 0)))
-        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((135.3, 20, 0)))
+        self.move(self.at((135.1, 20, 0)))
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((135.1, 20, 0)))
         self.idle()
         self.assertEqual((len(self.w.s._undo), self.w.s.failed), (n + 1, []))
         q = next(x for x in D.get(self.w.part, e)["sketch"]["entities"] if x["type"] == "ellipse")

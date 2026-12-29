@@ -203,7 +203,9 @@ def under(c, x: float, y: float) -> dict | None:
     return where(got) if got and "quad" in got else None
 
 
-def where(g: dict) -> dict:
+def where(g: dict) -> dict | str:
+    if "world" in g:
+        return g["world"]
     return {"kind": "plane", "helper": g["id"], "frame": {k: list(g[k]) for k in "oxyn"}, "names": [], "center": g["c"]}
 
 
@@ -482,6 +484,9 @@ class HelperMixin:
         if self.tool == TOOL and self.trial:
             r, trial = self.trial, self.trial["trial"]
         self.v.aux = seen(self.part, r, self.op_name, trial) if FPR.helpers() or self.tool == TOOL else []
+        if self.tool == "sketch" and not (self.s.shown or {}).get("body"):        # la pieza vacía: los tres planos de siempre
+            import forms_sketch_start as ST
+            self.v.aux = [*self.v.aux, *ST.world()]
         self.v.aux_on = set(self.chosen_ops())
         g = next((g for g in self.v.aux if g["new"] and "quad" in g), None)
         if self.tool == TOOL:
