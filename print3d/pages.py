@@ -62,14 +62,51 @@ class Base(QWidget):
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(12, 10, 12, 10)
         self.lay.setSpacing(8)
+        self.tools = QWidget()                                 # lo de encima del visor; con el marco nuevo flota (`air`)
+        self.tools_lay = QVBoxLayout(self.tools)
+        self.tools_lay.setContentsMargins(0, 0, 0, 0)
+        self.tools_lay.setSpacing(6)
+        self.lay.addWidget(self.tools)
+        self.low: QWidget | None = None                        # y lo de debajo
 
     def bar(self, *widgets) -> QHBoxLayout:
         h = QHBoxLayout()
         h.setSpacing(6)
         for w in widgets:
             h.addStretch(1) if w is None else h.addWidget(w)
-        self.lay.addLayout(h)
+        self.tools_lay.addLayout(h)
         return h
+
+    # con el marco nuevo (`air.Air`)
+    def has_tools(self) -> bool:
+        return True
+
+    def has_low(self) -> bool:
+        return self.low is not None
+
+    def low_wide(self) -> int:
+        return 0
+
+    def fit_low(self, room: int) -> None:
+        """Lo que cabe para las cifras: si falta sitio, de dónde sale cada una pasa a la ayuda."""
+        cells = [w for w in (self.foot.itemAt(i).widget() for i in range(self.foot.count())) if hasattr(w, "long")]
+        for text in ("long", "short"):
+            for w in cells:
+                w.setText(getattr(w, text))
+            if sum(w.sizeHint().width() + self.foot.spacing() for w in cells) <= room:
+                break
+
+    def fit_tools(self, room: int) -> None:
+        """Lo que cabe para las herramientas."""
+
+    def float_over(self, free: tuple) -> None:
+        """Algo propio que también flota sobre el visor."""
+
+    def raise_own(self) -> None:
+        """Y se pone encima."""
+
+    def back(self) -> None:
+        """El marco nuevo se apaga."""
 
 
 class StagePage(Base):
@@ -92,9 +129,26 @@ class StagePage(Base):
         """El visor vive en la ventana y se pone encima de este hueco: cambiarlo de padre la pararía medio segundo."""
         st = self.v.stage
         if st.home is self and self.hold.isVisible():
-            st.setGeometry(QRect(self.hold.mapTo(self.v, QPoint()), self.hold.size()))
+            box = QRect(self.hold.mapTo(self.v, QPoint()), self.hold.size())
+            if self.v.air.on:                                          # hasta los bordes, con la pieza en el centro de lo que queda a la vista
+                (l, t, r, b), w, h = self.free(), box.width(), box.height()
+                cx, cy = (l + w - r) / 2, (t + h - b) / 2
+                hw, hh = max(cx, w - cx), max(cy, h - cy)
+                was, st.free = st.free, (max(80, w - l - r), max(80, h - t - b))
+                box = QRect(round(cx - hw), round(cy - hh), round(2 * hw), round(2 * hh))
+                if st.sc and (was is None or max(abs(was[0] - st.free[0]), abs(was[1] - st.free[1])) > 60):
+                    QTimer.singleShot(0, st.fit)                       # un poco más o menos de sitio no toca el acercamiento de nadie
+            st.setGeometry(box)
             st.show()
             st.raise_()
+            self.v.air.lift()
+
+    def free(self) -> tuple:
+        """Lo que tapa lo que flota, por cada lado."""
+        return self.v.air.free
+
+    def on_stage(self) -> bool:
+        return self.hold.isVisibleTo(self)
 
     def take(self, movable: bool = False, mode: str = "") -> S.Stage:
         st = self.v.stage
@@ -119,12 +173,7 @@ class PiecesPage(StagePage):
         super().__init__(view)
         fit = UI.chip("Encuadrar", "fit" if "fit" in UI.I._P else None, checkable=False)
         fit.clicked.connect(lambda: view.stage.look())
-        self.tools = QWidget()
-        h = QHBoxLayout(self.tools)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.addWidget(fit)
-        h.addStretch(1)
-        self.lay.addWidget(self.tools)
+        self.bar(fit, None)
         self.empty = VK.note("Trae la primera pieza: de un archivo STL, 3MF, OBJ, PLY, GLB o STEP, de FORMS o de SCULPT. También puedes soltarla aquí.", "empty")
         self.b_add = act("Añadir una pieza…", lambda: view.add_files(), "primary")
         self.lay.addWidget(self.empty)
@@ -132,6 +181,9 @@ class PiecesPage(StagePage):
         self.lay.addWidget(self.hold, 1)
         self.fill = QWidget()
         self.lay.addWidget(self.fill, 1)
+
+    def has_tools(self) -> bool:
+        return self.v.piece() is not None
 
     def refresh(self) -> None:
         v, x = self.v, self.v.piece()
@@ -355,7 +407,7 @@ class ReviewPage(StagePage):
             def work():
                 p, t = J.stored(v.cfg, doc, y.get("fix") or y["src"])
                 props = O.propose(p, t, pr, y.get("show"))
-                return [(q, PI.draw(P.drop(p, q["turn"]), t, 2 * STAND[0], 2 * STAND[1], yaw=-20, pitch=8, bed=S.BED)) for q in props]
+                return [(q, PI.draw(P.drop(p, q["turn"]), t, 2 * STAND[0] * (2 if len(props) == 1 else 1), 2 * STAND[1], yaw=-20, pitch=8, bed=S.BED)) for q in props]
 
             def end(res, key=key):
                 self.poses[key] = [(q, U.pixmap(img, 2.0)) for q, img in res]
@@ -473,7 +525,7 @@ class SavePage(StagePage):
         self.recipes: dict[str, dict] = {}
         self.at, self.where = 1, "cards"
         self.said = VK.note("", "muted")
-        self.lay.addWidget(self.said)
+        self.tools_lay.addWidget(self.said)
         self.stack = QStackedWidget()
         w = QWidget()
         row = QHBoxLayout(w)
@@ -493,6 +545,12 @@ class SavePage(StagePage):
         self.wait = QTimer(self, singleShot=True, interval=500, timeout=view._show_page)
         self._sliding = False
         view.stage.faced.connect(self._faced)
+
+    def has_tools(self) -> bool:
+        return bool(self.said.text())
+
+    def fit_tools(self, room: int) -> None:
+        self.said.setFixedWidth(min(room - 20, self.said.fontMetrics().horizontalAdvance(self.said.text()) + 24))
 
     def reset(self) -> None:
         self.where = "cards"

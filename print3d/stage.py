@@ -23,7 +23,8 @@ from render3d import scene as SC
 from render3d.viewer import SceneViewer
 from sculpt import mesh as M
 
-GREY, BED, LINE, BOLD = "#DDE1EA", "#39435C", "#5A6788", "#7F8DB0"
+GREY = "#DDE1EA"
+BED, LINE, BOLD = T.either("#39435C", "EDGE"), T.either("#5A6788", "FACE_3"), T.either("#7F8DB0", "SURFACE_4")      # la cama y sus rayas
 FAIL, HANG = "#F0503C", "#F0A030"
 KINDS = ("fine", "hang", "fail")
 MARK = 13
@@ -201,11 +202,12 @@ class Stage(SceneViewer):
         super().__init__(parent)
         self.color, self.home = color, None                   # `home`: la página en la que está puesto
         self.cube = False
-        self.r.opts.update(grid=False, edges=False, bg="#12151D")
+        self.r.opts.update(grid=False, edges=False, bg=T.BG)
         self.movable, self.mode, self.lit = False, "", ""
         self.fixed: set[str] = set()                          # con «No mover»
         self.marks: list[tuple] = []
         self.caption = ""
+        self.free: tuple | None = None                        # (ancho, alto) de lo que se ve, si hay algo flotando encima
         self.dots: list = []
         self.grip: dict | None = None                         # {"node", "what": "turn" | "up", "deg", "rings": cuáles, "center", "radius", "low"}
         self._hold: dict | None = None
@@ -276,6 +278,13 @@ class Stage(SceneViewer):
 
     def from_top(self) -> None:
         self.set_view("top")
+
+    def _fit_views(self, only=None) -> None:
+        super()._fit_views(only)
+        if self.free and self.width() > 1:
+            w, h = self.free
+            self.cam.fit(self.bbox(), w / h)
+            self.cam.dist *= self.height() / h
 
     def go_to(self, point) -> None:
         """Acerca la vista a un punto de la pieza, por el lado desde el que se ve."""
@@ -500,7 +509,8 @@ class Stage(SceneViewer):
             f.setPixelSize(12)
             p.setFont(f)
             w = p.fontMetrics().horizontalAdvance(self.caption) + 18
-            r = QRectF(12, self.height() - 36, w, 24)
+            a, b = self.free or (self.width(), self.height())
+            r = QRectF((self.width() - a) / 2 + 12, (self.height() + b) / 2 - 36, w, 24)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T.CHROME))
             p.drawRoundedRect(r, 6, 6)

@@ -286,7 +286,7 @@ class Tray(Case):
         self.v._start, self.v._info = none, said.append
         self.v.open_in_program()
         self.idle()
-        self.assertIn("Windows no tiene", said[0])
+        self.assertIn("no tiene ningún programa", said[0])
 
     def test_off_the_bed_is_not_saved(self):
         self.machine()

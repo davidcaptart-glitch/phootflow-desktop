@@ -9,7 +9,7 @@ import os
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QVBoxLayout, QWidget
 
 import icons as I
 import theme as T
@@ -343,7 +343,7 @@ class CardsPage(QWidget):
         w = QWidget()
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 2, 0, 2)
-        lab = QLabel(label + (f"<br><span style='color:{T.MUTED}; font-size:11px'>{sub}</span>" if sub else ""))
+        lab = QLabel(label + (f"<br><span style='color:{T.MUTED}; font-size:12px'>{sub}</span>" if sub else ""))
         lab.setWordWrap(True)
         h.addWidget(lab, 1)
         v = self.card.get(key)
@@ -400,6 +400,9 @@ class CardsPage(QWidget):
                 if g in said:
                     b = QComboBox()
                     b.setAccessibleName(f"Quién dice {name.lower()}")
+                    b.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                    b.setMinimumContentsLength(8)
+                    b.setFixedWidth(128)
                     for k, n in K.WHO.items():
                         b.addItem("El bote o su web" if k == "maker" and self.what == "material" else n, k)
                     b.setCurrentIndex(b.findData(said[g]))
@@ -501,7 +504,10 @@ class SafetyDialog(QDialog):
         self.b_sheet.setText("Abrir la ficha de seguridad" if self._path() else "Añadir la ficha de seguridad…")
 
     def _open(self, path: str) -> None:
-        os.startfile(path)  # noqa: S606 — el documento del propio usuario, con su programa
+        try:
+            U.open_file(path)
+        except OSError:
+            QMessageBox.information(self, "Ficha de seguridad", "Este equipo no tiene ningún programa para abrir ese documento.")
 
     def _choose(self) -> str:
         return QFileDialog.getOpenFileName(self, "La ficha de seguridad de tu resina", "", "Documentos (*.pdf *.jpg *.jpeg *.png)")[0]

@@ -26,12 +26,14 @@ import ui as UI
 import workspaces.view_kit as VK
 from textos import claro
 
+from . import air as AIR
 from . import assist as AS
 from . import bring as BR
 from . import cards as K
 from . import cards_ui as CU
 from . import check as C
 from . import estimate as E
+from . import home as HM
 from . import job as J
 from . import pages as PG
 from . import picture as PI
@@ -106,6 +108,8 @@ class Print3DView(QWidget):
         self.props = fr.props("", 300)
         for key, page in (("pieces", self.pieces), ("review", self.review), ("save", self.saving), ("tray", self.plate), ("result", self.result)):
             self.props.page_card(key, page.side)
+        self.works = (self.pieces, self.review, self.saving, self.plate, self.result)
+        self.sides = fr._sides
         self.foot = QWidget()
         h = QHBoxLayout(self.foot)
         h.setContentsMargins(12, 4, 12, 4)
@@ -121,6 +125,7 @@ class Print3DView(QWidget):
         h.addStretch(1)
         self.foot.setVisible(False)
         v.addWidget(self.foot)
+        self.air = AIR.Air(self)
         self.run.changed.connect(self._doing)
         self.run.failed.connect(lambda _k, e: self._warn(self.says(e)))
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo), (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version),
@@ -163,7 +168,7 @@ class Print3DView(QWidget):
         return QFileDialog.getSaveFileName(self, "Guardar la bandeja", os.path.join(self.qs.value("print3d/out", "") or "", name), flt)[0]
 
     def _start(self, path: str) -> None:
-        os.startfile(path)  # noqa: S606 — el archivo del propio usuario, con el programa que Windows tenga para él
+        U.open_file(path)
 
     # ------------------------------------------------------------------ cabecera y panel
     def _topbar(self) -> None:
@@ -201,53 +206,59 @@ class Print3DView(QWidget):
         fr.header_right(self.b_machine)
 
     def _panel_page(self) -> QWidget:
-        page = VK.Page("Impresión 3D", "Prepara tus piezas y ábrelas en el programa de tu impresora. PhootFlow no la enciende ni habla con ella.")
-        page.primary("  Nuevo trabajo", "plus").clicked.connect(lambda: self.new_project())
-        main, side = page.row("Trabajos", "Para empezar", stretches=(3, 2))
-        self.list = QListWidget()
-        self.list.setObjectName("list")
-        self.list.setMinimumHeight(260)
-        self.list.itemActivated.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        main.add(self.list, 1)
-        self.list_empty = VK.note("Todavía no hay ningún trabajo. Un trabajo son las piezas que quieres imprimir juntas.", "empty")
-        main.add(self.list_empty)
-        b = VK.button("Abrir", "ghost", "open")
-        b.clicked.connect(lambda: self.list.currentItem() and self.open_project(self.list.currentItem().data(Qt.UserRole)))
-        VK.needs(self.list, b, tip="Elige antes un trabajo de la lista")
-        main.add(b)
-        self.start_box = QVBoxLayout()
-        side.add(self.start_box)
-        side.lay.addStretch(1)
-        return page
+        self.home = HM.HomePage(self)
+        self.list = self.home.list
+        return self.home
 
     def _refresh_panel(self) -> None:
-        rows, seen, base = J.STORE.list_projects(self.cfg), 0, J.STORE.projects_dir(self.cfg)
+        rows, base = J.STORE.list_projects(self.cfg), J.STORE.projects_dir(self.cfg)
         self.list.clear()
+
+        def add(text: str, pid: str, note: str = "") -> QListWidgetItem:
+            it = QListWidgetItem(text)
+            it.setData(Qt.UserRole, pid)
+            it.setData(HM.NOTE, note)
+            return it
         for r in rows:
             n = r.get("pieces", 0)
-            it = QListWidgetItem(f"{r['name']}  ·  {n} pieza{'' if n == 1 else 's'}")
-            it.setData(Qt.UserRole, r["id"])
+            it = add(f"{r['name']}  ·  {n} pieza{'' if n == 1 else 's'}", r["id"], HM.when(r["modified"]))
+            it.setData(HM.PIC, self._cover(r) if n else "Todavía no tiene piezas")
             self.list.addItem(it)
-            seen += 1
             if self.doc and r["id"] == self.doc["id"]:
                 self.list.setCurrentItem(it)
-        if sum(os.path.isfile(os.path.join(base, n, J.STORE.project_file)) for n in os.listdir(base)) > seen:
+        if sum(os.path.isfile(os.path.join(base, n, J.STORE.project_file)) for n in os.listdir(base)) > len(rows):
             for r in J.STORE.damaged(self.cfg):
-                it = QListWidgetItem(f"{r['name'] or 'Trabajo'}  ·  dañado" + ("" if r["when"] else ", sin copia"))
-                it.setIcon(I.icon("warn", 16))
+                it = add(f"{r['name'] or 'Trabajo'}  ·  dañado" + ("" if r["when"] else ", sin copia"), r["id"])
+                it.setIcon(I.icon("warn", 48))
                 it.setToolTip("Ábrelo para volver a lo último que se guardó bien." if r["when"] else "No hay ninguna versión guardada de este trabajo.")
-                it.setData(Qt.UserRole, r["id"])
                 self.list.addItem(it)
-                seen += 1
-        self.list.setVisible(seen > 0)
-        self.list_empty.setVisible(not seen)
-        VK.clear_layout(self.start_box)
-        pr = self.printer()
-        steps = [(bool(pr), "Tu impresora", "Sus medidas: así se sabe si las piezas caben.", "Añadir mi impresora…", lambda: self.edit_card("printer")),
-                 (bool(self.material()), "Tu material", "Su precio y su densidad, para calcular lo que gastas.", "Añadir mi material…", lambda: self.edit_card("material")),
-                 (bool(self.doc and self.doc["pieces"]), "Tus piezas", "De un archivo, de FORMS o de SCULPT.", "Añadir piezas…", self.add_files)]
-        for done, title, text, label, fn in steps:
-            self.start_box.addWidget(U.Notice("ok" if done else "info", title, "" if done else text, () if done else ((label, fn),)))
+        pr, mt = self.printer(), self.material()
+        self.home.tell(self.list.count() > 0, [
+            (bool(pr), "Tu impresora", pr["name"] if pr else "Sus medidas: así se sabe si las piezas caben.", "Ver su ficha" if pr else "Añadir mi impresora…", lambda: self.edit_card("printer", pr or None)),
+            (bool(mt), "Tu material", mt["name"] if mt else "Su precio y su densidad, para calcular lo que gastas.", "Ver su ficha" if mt else "Añadir mi material…", lambda: self.edit_card("material", mt or None)),
+            (bool(self.doc and self.doc["pieces"]), "Tus piezas", "De un archivo, de FORMS o de SCULPT.", "Añadir piezas…", self.add_files)])
+
+    def _cover(self, r: dict):
+        """El dibujo de un trabajo: el guardado o, si ha cambiado, uno nuevo que llega luego."""
+        pm, pid = HM.read_cover(r), r["id"]
+        if pm is not None:
+            return pm
+
+        def work():
+            return HM.cover(self.cfg, J.STORE.load(self.cfg, pid))
+
+        def show(what):
+            for i in range(self.list.count()):
+                if self.list.item(i).data(Qt.UserRole) == pid:
+                    self.list.item(i).setData(HM.PIC, what)
+
+        def end(img):
+            if img is not None:
+                pm = U.pixmap(img)
+                HM.keep_cover(r, pm)
+                show(pm)
+        self.run.go("cover:" + pid, work, end, "", lambda e: show("Le falta alguna pieza"))
+        return "Dibujando…"
 
     # ------------------------------------------------------------------ trabajos
     def _open_last(self) -> None:
@@ -873,7 +884,9 @@ class Print3DView(QWidget):
         self._doing("", 1.0)
 
     def _doing(self, text: str, v: float) -> None:
-        self.foot.setVisible(bool(text))
+        if self.foot.isHidden() == bool(text):
+            self.foot.setVisible(bool(text))
+            self.air.soon.start()
         if text:
             self.doing.setText(text + "…")
             self.bar.setRange(0, 1000 if v > 0 else 0)
@@ -934,10 +947,16 @@ class Print3DView(QWidget):
             self._refresh_panel()
         if key == "cards":
             self.cards.refresh()
+            self.air.soon.start()
             return
         page = {"pieces": self.pieces, "review": self.review, "save": self.saving, "tray": self.plate, "result": self.result}.get(key)
         if page is not None and self.doc is not None:
             page.refresh()
+        self.air.soon.start()
+
+    def set_air(self, m) -> None:
+        """Lo que ocupa el marco nuevo por cada lado (`space_frame`); None = apagado."""
+        self.air.set(m)
 
     # ------------------------------------------------------------------ bandeja
     def _moved(self, node: str, dx: float, dy: float) -> None:
@@ -1037,5 +1056,5 @@ class Print3DView(QWidget):
                 self.opened = key
                 self._show_page()
             except OSError:
-                self._info(f"Windows no tiene ningún programa para abrir archivos 3MF. Ábrelo desde el de tu impresora; está en:\n{p}")
+                self._info(f"Este equipo no tiene ningún programa para abrir archivos 3MF. Ábrelo desde el de tu impresora; está en:\n{p}")
         self.export(path, then)

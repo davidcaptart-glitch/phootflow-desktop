@@ -95,6 +95,7 @@ class ResultPage(StagePage):
     def __init__(self, view):
         super().__init__(view)
         self.n, self.key, self.got, self.shown, self.said, self.bad, self.jump = 0, "", None, None, "", "", 0
+        self.wide = 0
         self.by_hand = self.by_ai = ""                         # de qué bandeja son las casillas a medias, y de quién
         mid = QHBoxLayout()
         mid.setSpacing(12)
@@ -132,15 +133,66 @@ class ResultPage(StagePage):
         h.addWidget(self.slider, 1)
         h.addWidget(self.high)
         h.addWidget(self.b_warn)
-        self.lay.addWidget(self.bottom)
+        self.low = QWidget()
+        down = QVBoxLayout(self.low)
+        down.setContentsMargins(0, 0, 0, 0)
+        down.setSpacing(6)
+        down.addWidget(self.bottom)
         self.foot = QHBoxLayout()
         self.foot.setSpacing(24)
-        self.lay.addLayout(self.foot)
+        down.addLayout(self.foot)
+        self.lay.addWidget(self.low)
+        self.mid, self.card = mid, None                        # con el marco nuevo, lo que ilumina la pantalla va en una tarjeta que flota
         self.timer = QTimer(self, interval=60, timeout=self._tick)
+
+    # ---------------------------------------------------------------- con el marco nuevo
+    def has_tools(self) -> bool:
+        return False
+
+    def has_low(self) -> bool:
+        return self.foot.count() > 0
+
+    def low_wide(self) -> int:
+        return 780 if not self.bottom.isHidden() else 0
+
+    def float_over(self, free: tuple) -> None:
+        l, t, r, b = free
+        if self.card is None:
+            from shell_frame import Group
+            self.card = g = Group(self.v, "Lo que ilumina la pantalla")
+            g.setProperty("assistantAvoid", True)
+            QVBoxLayout(g).setContentsMargins(14, 10, 14, 12)
+            g.layout().addWidget(self.right)
+        W, H, on = self.v.width(), self.v.height(), self.v.printer().get("kind") == "resin" and not self.bottom.isHidden()
+        self.card.setVisible(on)
+        if on:
+            pr = self.v.printer()
+            w = min(420, (W - l - r) * 2 // 5)
+            h = min(H - t - b, round((w - 28) * (pr.get("y_mm") or 1) / (pr.get("x_mm") or 1)) + 84)
+            self.card.setGeometry(W - r - w, t, w, max(200, h))
+        self.wide = self.card.width() + 14 if on else 0
+
+    def free(self) -> tuple:
+        l, t, r, b = super().free()
+        return l, t, r + self.wide, b
+
+    def raise_own(self) -> None:
+        if self.card is not None and not self.card.isHidden():
+            self.card.raise_()
+
+    def back(self) -> None:
+        """El marco nuevo se apaga: la tarjeta vuelve al lado del visor."""
+        if self.card is not None:
+            self.mid.addWidget(self.right, 2)
+            self.card.shade.deleteLater()
+            self.card.deleteLater()
+            self.card, self.wide = None, 0
 
     # ---------------------------------------------------------------- capas
     def hideEvent(self, e) -> None:
         self.stop()
+        if self.card is not None:
+            self.card.hide()
         super().hideEvent(e)
 
     def stop(self) -> None:

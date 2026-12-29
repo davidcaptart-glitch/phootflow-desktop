@@ -97,7 +97,7 @@ class TrayPage(StagePage):
         self.trays_row = QWidget()
         self.trays_row.setLayout(self.trays)
         self.trays.setContentsMargins(0, 0, 0, 0)
-        self.lay.addWidget(self.trays_row, 0, Qt.AlignLeft)
+        self.tools_lay.addWidget(self.trays_row, 0, Qt.AlignLeft)
         self.stack = QStackedWidget()
         self.stack.addWidget(self.hold)
         w = QWidget()
@@ -113,9 +113,11 @@ class TrayPage(StagePage):
         g.addLayout(row, 1)
         self.stack.addWidget(w)
         self.lay.addWidget(self.stack, 1)
-        self.foot = QHBoxLayout()
+        self.low = QWidget()
+        self.foot = QHBoxLayout(self.low)
+        self.foot.setContentsMargins(0, 0, 0, 0)
         self.foot.setSpacing(24)
-        self.lay.addLayout(self.foot)
+        self.lay.addWidget(self.low)
         view.stage.turned.connect(self._ringed)
         view.stage.raised.connect(self._raised)
         view.stage.grabbed.connect(self._grabbed)
@@ -124,14 +126,26 @@ class TrayPage(StagePage):
         super().resizeEvent(e)
         QTimer.singleShot(0, self, self._tight)
 
-    def _tight(self) -> None:
+    def has_low(self) -> bool:
+        return self.foot.count() > 0
+
+    def fit_tools(self, room: int) -> None:
+        self._tight(room)
+
+    def _tight(self, room: int = 0) -> None:
         """Con el marco nuevo la letra es mayor: si la fila de arriba no cabe, sus botones van con menos margen («Meter en un hueco» se cortaba)."""
         framed = bool(OLD.tone(self, ""))
         if self._slim and not framed:
             self._slim = False
             for b in self._row:
                 b.setStyleSheet("")
-        on = framed and sum(b.sizeHint().width() + 6 for b in self._row if b.isVisibleTo(self)) > self.width() - 24
+        if not room and self.v.air.on:
+            return                                                     # lo mide quien coloca lo que flota
+        on = framed and sum(b.sizeHint().width() + 6 + 16 * self._slim for b in self._row if not b.isHidden()) > (room or self.width()) - 24
+        if self._slim and not on and framed:
+            self._slim = False
+            for b in self._row:
+                b.setStyleSheet("")
         if on and not self._slim:
             self._slim = True
             for b in self._row:

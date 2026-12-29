@@ -13,6 +13,19 @@ TINT = {"warn": T.WARN, "bad": T.DANGER, "ok": T.OK, "info": T.ICON}
 ICON = {"warn": "warn", "bad": "x", "ok": "check", "info": "info"}
 
 
+def open_file(path: str) -> None:
+    """Abre un archivo del usuario con el programa que su equipo tenga para él; `OSError` si no hay ninguno."""
+    import sys
+    if sys.platform == "win32":
+        import os
+        os.startfile(path)  # noqa: S606
+        return
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+        raise OSError("no hay ningún programa para abrir ese archivo")
+
+
 def num(v: float, n: int = 1) -> str:
     s = f"{v:,.{n}f}".replace(",", " ").replace(".", ",")
     return s.rstrip("0").rstrip(",") if n and "," in s else s
@@ -95,7 +108,11 @@ def head(text: str) -> QLabel:
 
 def cell(name: str, value: str, how: str = "", color: str = "") -> QLabel:
     """Una cifra del pie: su nombre, el valor y de dónde sale."""
-    return QLabel(f"<span style='color:{T.MUTED}'>{name}</span><br><b style='color:{color or T.TEXT_STRONG}; font-size:15px'>{value}</b> <span style='color:{T.FAINT}'>{how}</span>")
+    text = f"<span style='color:{T.MUTED}'>{name}</span><br><b style='color:{color or T.TEXT_STRONG}; font-size:15px'>{value}</b>"
+    w = QLabel(f"{text} <span style='color:{T.FAINT}'>{how}</span>" if how else text)
+    w.setToolTip(how)
+    w.short, w.long = text, w.text()                       # con poco sitio, de dónde sale va en la ayuda
+    return w
 
 
 class Row(QAbstractButton):
@@ -212,17 +229,17 @@ class Choice(QAbstractButton):
         write(self.text(), 14, T.TEXT_STRONG, True)
         y += 24
         if self.text2:
-            write(self.text2, 12, T.MUTED)
+            write(self.text2, 13, T.MUTED)
             y += 18
         if self.big or self.more:
-            n = write(self.big, 17, self.color if on else T.TEXT_STRONG, True)
+            n = write(self.big, 17, T.either(self.color, "OK") if on else T.TEXT_STRONG, True)
             x, w = x + n + 8, w - n - 8
             write(self.more, 12, T.MUTED, at=y + 3)
             x, w = r.x() + 14, r.width() - 28
             y += 26
         for name, value in self.rows:
-            write(name, 12, T.MUTED, at=y + 3)
-            write(value, 13, T.TEXT_STRONG, True, True, at=y + 3)
+            write(name, 13, T.MUTED, at=y + 3)
+            write(value, 14, T.TEXT_STRONG, True, True, at=y + 3)
             p.setPen(QPen(QColor(T.LINE), 1))
             p.drawLine(int(x), int(y + 28), int(x + w), int(y + 28))
             y += 30
