@@ -14,3 +14,7 @@ cryptography==50.0.2  # la llave de cada persona (storage/vault.py, D-449; Apach
 # Opcionales (D-449): PhootFlow arranca y funciona igual si faltan; solo los usa la llave de cada persona (Windows Hello).
 winrt-Windows.Security.Credentials==4!10.0.28000.3231; sys_platform == "win32"  # Windows Hello (MIT; storage/vault.py)
 winrt-Windows.Storage.Streams==4!10.0.28000.3231; sys_platform == "win32"  # la firma de Windows Hello (MIT)
+# Leer los textos de un cartel (D-510, flat_reader.py). Solo Windows; sin ellos, los textos se marcan a mano. MIT
+winrt-Windows.Media.Ocr==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.3231; sys_platform == "win32"

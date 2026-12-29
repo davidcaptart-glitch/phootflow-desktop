@@ -9,6 +9,8 @@
   [OpenCV Zoo](https://huggingface.co/opencv/face_recognition_sface), Apache-2.0, para reconocer personas en Events.
   Se descarga al usarlo (39 MB) y se comprueba su SHA-256. Las caras conocidas se guardan solo en este equipo.
 - Paquetes: onnxruntime (Microsoft, MIT), mediapipe (Google, Apache-2.0).
+- Paquetes `winrt-Windows.*` ([PyWinRT](https://github.com/pywinrt/pywinrt), MIT): la puerta a lo que ya trae Windows. Solo en Windows y opcionales: Windows Hello (`storage/vault.py`)
+  y el lector de textos de Windows para «Convertir un cartel en diseño» (`flat_reader.py`: Media.Ocr, Graphics.Imaging, Globalization). La imagen no sale del equipo.
 - Archivos de otros programas: psd-tools (Mikhail Korobov y Kota Yamaguchi, MIT) con attrs (Hynek Schlawack, MIT) para PSD; pypdfium2 (BSD-3-Clause / Apache-2.0) con
   PDFium (Google, BSD-3-Clause / Apache-2.0) para leer PDF y AI. Las licencias de lo que lleva PDFium van dentro del paquete.
 - Fórmulas de revelado de Studio (curva base, tono local, OkLab/OkLCh, mezclador HSL, gradación, curva paramétrica) y los 18 presets originales: portados de [LightCraft](https://github.com/storytold/lightcraft) (MIT o Apache-2.0). Desde S1 (16-12-2026) también neblina, base de altas luces/sombras, claridad, textura, nitidez, ruido de luminancia, curva de fotos ya reveladas, hombro de la exposición y viñeta, de LightCraft y de [craft-libs](https://github.com/storytold/craft-libs) `crates/develop` (© ArtCraft Team y colaboradores, MIT o Apache-2.0).
