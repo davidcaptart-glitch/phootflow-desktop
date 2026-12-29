@@ -1,0 +1,39 @@
+{
+ "id": "render-foto-detras",
+ "schema": 1,
+ "title": "Render: tu producto dentro de una foto tuya",
+ "summary": "El objeto 3D encima de tu mesa, con su sombra. Y cómo sacar solo el objeto y la sombra para montarlos tú.",
+ "body_md": "## 1. La foto\nHaz una foto del sitio vacío, a la altura desde la que quieres ver el producto. Cuanto más lisa sea la superficie, mejor se verá la\nsombra.\n\nEn **Cámara**, en **Tu foto detrás**, pulsa **Elegir la foto…**. Se copia en la escena, sin sus datos. La tuya no se toca.\n\n## 2. Cuadra la mesa\nAparece una rejilla en el suelo. Gira y acerca la cámara hasta que siga la superficie de tu foto: es lo que hace que el producto se\napoye y no flote. Con **Tamaño**, **A lo ancho** y **A lo alto** eliges qué parte de la foto se ve.\n\n## 3. La misma luz\nMira de dónde viene la luz en tu foto y pon ahí la luz principal. Si la ventana está a la izquierda, la sombra tiene que caer a la\nderecha. Copia también si es cálida o fría, con **Color**.\n\n**Su sombra** dice cuánto oscurece la foto. Compárala con la de otra cosa que salga en ella.\n\n## 4. Sácala\nPulsa **Renderizar · F12**. Cada cámara lleva su foto, así que puedes tener varias en la misma escena.\n\n## 5. Solo el objeto y su sombra\nSi prefieres montarlo tú, marca **Fondo transparente** y sube **Su sombra**. El PNG sale con el producto y una sombra suave alrededor,\nlista para poner encima de lo que quieras en Edits o en Graphics.\n\n## Consejo\nLo que delata un montaje casi nunca es el objeto: es la sombra, demasiado negra o hacia el lado contrario.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una imagen en la que el producto parece estar en tu foto, o un PNG transparente que ya lleva su sombra.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.scene.plate",
+  "render.output.image"
+ ],
+ "techniques": [
+  "fotomontaje",
+  "sombras",
+  "render"
+ ],
+ "programs": [
+  "KeyShot",
+  "Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,43 @@
+{
+ "id": "sculpt-formas-basicas",
+ "schema": 1,
+ "title": "Sculpt: un muñeco con formas básicas, sin dibujo",
+ "summary": "Empieza con una esfera, añade otras formas, colócalas y esculpe encima. No hace falta dibujar nada.",
+ "body_md": "## 1. La primera forma\nAbre Sculpt sin ninguna figura. Donde pone **O empieza con una forma**, pulsa **Esfera**: es el cuerpo. Mide 60 mm; si quieres otra\nmedida, escríbela en **Alto**.\n\n## 2. La cabeza\nAñade otra esfera con **Forma básica** (en el diseño nuevo, en **Formas**). Las siguientes salen delante de la figura, más pequeñas y con\nel asa puesta. Arrastra la flecha que sube hasta que se apoye en el cuerpo.\n\n¿Necesitas una medida exacta? Arrastra un poco, escribe los milímetros y pulsa Intro.\n\n## 3. La nariz\nAñade un **Cono**. Sale de pie:\n1. Con **Girar**, túmbalo hacia delante. Va de 15 en 15 grados; con Ctrl, libre.\n2. Con **Escalar**, hazlo pequeño. Por un solo eje, se estira.\n3. Con **Mover**, ponlo en la cara, un poco metido para que no quede flotando.\n\n## 4. Los brazos\nAñade una **Cápsula**, gírala y llévala a un lado. **Al otro lado** hace el segundo brazo, reflejado. **Duplicar** hace una copia igual:\nsirve para los botones.\n\n## 5. A esculpir\nElige una parte y un pincel, como en cualquier figura. **Estirar** saca una mejilla; **Suavizar** quita un bulto. Cada parte es\nindependiente, así que puedes seguir moviéndolas después.\n\n## Qué cambia al girar\nSi una parte viene de un dibujo, moverla no la separa de él. Al girarla o cambiarle el tamaño se queda con su propia malla: ya no\nle afectan el grosor ni el relieve. Lo esculpido y lo pintado van con ella.\n\n## Consejo\nMete siempre un poco una forma dentro de otra. Si solo se rozan, al girar la figura se ve la rendija, y al imprimirla se suelta.",
+ "level": "inicial",
+ "minutes": 12,
+ "result": "Un muñeco de nieve con cabeza, nariz y brazos, listo para darle detalle.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.edit.move",
+  "sculpt.edit.rotate",
+  "sculpt.edit.scale",
+  "sculpt.part.duplicate",
+  "sculpt.part.mirror",
+  "sculpt.brush.symmetry"
+ ],
+ "techniques": [
+  "escultura digital",
+  "proporciones"
+ ],
+ "programs": [
+  "Nomad Sculpt",
+  "Blender",
+  "ZBrush"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

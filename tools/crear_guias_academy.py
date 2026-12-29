@@ -1942,6 +1942,10 @@ Si ilumina demasiado el suelo, bájale la potencia o súbela más.
 ## 5. Comprueba cada una
 Elige una luz y pulsa **Ver solo esta luz**. La escena no cambia: solo la ves por separado. Si una luz sola no aporta nada, quítala.
 
+## 6. Si estropea una sola pieza
+A veces la luz está bien, pero deja un brillo feo en el cristal. No la muevas: abre **A qué piezas da** y, en la fila de esa pieza, quita
+**Brillo**. También puedes quitarle la **Sombra**, o la **Luz** entera. Las demás piezas siguen igual.
+
 ## Consejo
 Si quieres un brillo en un sitio concreto, pulsa **Brillo donde toques** y toca ahí el objeto: la luz se coloca sola.
 Para ahorrarte todo esto, la luz preparada **Estudio** ya trae las tres.
@@ -2073,6 +2077,8 @@ Sube el **Dibujo** para verlo más grande y bájalo para verlo más pequeño. En
 real.
 
 ## 5. Hazla tuya
+Puedes partir de una foto tuya con **Con tus fotos…**, o cambiar una de las que hay.
+
 Cambia el **Color** para teñirla: tiñe la veta, no la tapa. Un toque de **Barniz** le da brillo por encima.
 
 Después pulsa **Guardar en mis materiales** y ponle un nombre. Se guarda con su color, su giro y su tamaño, y aparece en todas tus
@@ -2080,6 +2086,69 @@ escenas.
 
 ## Consejo
 Si varias piezas comparten el material, cambiarlo las cambia todas. Pulsa antes **Duplicar y cambiar** para tocar solo una.
+"""),
+    dict(id="render-foto-detras", title="Render: tu producto dentro de una foto tuya",
+         envs=["render"], categories=["fotografia.producto"], level="intermedio", minutes=10,
+         techniques=["fotomontaje", "sombras", "render"], programs=["KeyShot", "Photoshop"],
+         actions=["render.scene.plate", "render.output.image"],
+         summary="El objeto 3D encima de tu mesa, con su sombra. Y cómo sacar solo el objeto y la sombra para montarlos tú.",
+         result="Una imagen en la que el producto parece estar en tu foto, o un PNG transparente que ya lleva su sombra.",
+         body_md="""## 1. La foto
+Haz una foto del sitio vacío, a la altura desde la que quieres ver el producto. Cuanto más lisa sea la superficie, mejor se verá la
+sombra.
+
+En **Cámara**, en **Tu foto detrás**, pulsa **Elegir la foto…**. Se copia en la escena, sin sus datos. La tuya no se toca.
+
+## 2. Cuadra la mesa
+Aparece una rejilla en el suelo. Gira y acerca la cámara hasta que siga la superficie de tu foto: es lo que hace que el producto se
+apoye y no flote. Con **Tamaño**, **A lo ancho** y **A lo alto** eliges qué parte de la foto se ve.
+
+## 3. La misma luz
+Mira de dónde viene la luz en tu foto y pon ahí la luz principal. Si la ventana está a la izquierda, la sombra tiene que caer a la
+derecha. Copia también si es cálida o fría, con **Color**.
+
+**Su sombra** dice cuánto oscurece la foto. Compárala con la de otra cosa que salga en ella.
+
+## 4. Sácala
+Pulsa **Renderizar · F12**. Cada cámara lleva su foto, así que puedes tener varias en la misma escena.
+
+## 5. Solo el objeto y su sombra
+Si prefieres montarlo tú, marca **Fondo transparente** y sube **Su sombra**. El PNG sale con el producto y una sombra suave alrededor,
+lista para poner encima de lo que quieras en Edits o en Graphics.
+
+## Consejo
+Lo que delata un montaje casi nunca es el objeto: es la sombra, demasiado negra o hacia el lado contrario.
+"""),
+    dict(id="render-tus-materiales", title="Render: un material hecho con tus fotos",
+         envs=["render"], categories=["fotografia.producto"], level="intermedio", minutes=8,
+         techniques=["materiales", "texturas"], programs=["KeyShot", "Blender"],
+         actions=["render.material.photos", "render.material.apply"],
+         summary="Fotografía una tela, una madera o un papel y ponlos en tu producto a su tamaño real.",
+         result="Tu propio material, a escala, guardado para otras escenas.",
+         body_md="""## 1. La foto
+De frente, con luz suave y sin brillos. Mide el trozo que sale: te hará falta. Si es una tela de 20 cm de ancho, apunta 200 mm.
+
+## 2. Conviértela en material
+En **Materiales**, pulsa **Con tus fotos…** y elígela. Render la prepara para que se repita sin juntas y le saca un relieve
+aproximado.
+
+¿Tienes una textura comprada o descargada, con varias imágenes? Elige una cualquiera: el color, el relieve y la rugosidad vienen
+juntos si están en la misma carpeta con el mismo nombre.
+
+## 3. Su tamaño
+En **Mide**, escribe el ancho real de lo que fotografiaste. Así los hilos de la tela salen como son, y no como cuerdas.
+
+Con **Relieve** subes o bajas la profundidad. Sale de las luces y sombras de la foto, así que es una aproximación: si tu foto tiene
+manchas oscuras, bájalo.
+
+## 4. Remátalo
+Una tela apenas brilla: sube la **Rugosidad**. Una madera barnizada lleva un poco de **Barniz**. Con **Giro** pones la veta o el hilo en
+su dirección.
+
+**Guardar en mis materiales** lo deja listo para otras escenas.
+
+## Consejo
+Usa fotos tuyas o con permiso. Que una imagen esté en internet no quiere decir que se pueda usar.
 """),
     dict(id="render-a-studio-cine", title="Render: del render a Studio, halo y color de cine",
          envs=["render", "studio"], categories=["fotografia.producto"], level="intermedio", minutes=10,
@@ -2130,6 +2199,8 @@ Deja el halo por debajo de lo que te pide el cuerpo. Si se nota antes que el pro
 Prepara el dibujo en Vector, o en un SVG, con **cada cosa en su capa**: la cabeza, los ojos, el cuerpo, los brazos. Cada capa será
 una parte de la figura. Las capas de delante se apoyan en las de detrás.
 
+¿Sin dibujo? También puedes empezar con una **Esfera** u otra forma: tienes una guía para eso.
+
 ## 1. Trae el dibujo
 Pulsa **Traer un dibujo de VECTOR o un SVG…** (Ctrl+I), o suéltalo en la ventana. Sculpt le da volumen a cada parte y te propone
 una profundidad. Tu dibujo no cambia.
@@ -2149,6 +2220,7 @@ derecho); con Ctrl la mueves y con Mayús te acercas. Se trabaja en una parte ca
 - **Estirar** lleva una zona con el ratón, e **Inflar** le da volumen.
 - **Suavizar** quita bultos. Con Mayús, cualquier pincel suaviza.
 - **Aplanar**, **Pellizcar** y **Recortar plano** marcan planos y aristas.
+- **Textura** deja escamas, poros o el relieve de una foto tuya.
 
 Casi todos hacen lo contrario con Ctrl. Con [ y ] cambias el tamaño. **Simetría X** (X) repite cada trazo al otro lado, y lo
 que pintas con **Máscara** no se mueve.
@@ -2183,8 +2255,7 @@ Si copias una figura a otro equipo, lleva su carpeta entera: lo esculpido va en 
 
 ## Consejo
 Para imprimir en 3D a color, usa 3MF; para un solo color, vale STL. Los dos van en milímetros: pon antes en Sculpt la altura que
-quieres. Ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
-programa de impresión si los une.
+quieres. Las partes salen como cuerpos sueltos que se tocan. Para unirlas, llévala a Impresión 3D: allí se hace una sola piel.
 """),
     dict(id="sculpt-cabeza-volumenes", title="Sculpt: una cabeza por volúmenes",
          envs=["sculpt"], categories=["ilustracion"], level="inicial", minutes=15,
@@ -2253,6 +2324,78 @@ Empieza por un 50 %. Una parte lisa se queda igual, porque no tiene nada que mar
 
 ## Consejo
 Mírala de lejos. Si los ojos se leen en pequeño, están bien.
+"""),
+    dict(id="sculpt-formas-basicas", title="Sculpt: un muñeco con formas básicas, sin dibujo",
+         envs=["sculpt"], categories=["ilustracion"], level="inicial", minutes=12,
+         techniques=["escultura digital", "proporciones"], programs=["Nomad Sculpt", "Blender", "ZBrush"],
+         actions=["sculpt.edit.move", "sculpt.edit.rotate", "sculpt.edit.scale", "sculpt.part.duplicate", "sculpt.part.mirror", "sculpt.brush.symmetry"],
+         summary="Empieza con una esfera, añade otras formas, colócalas y esculpe encima. No hace falta dibujar nada.",
+         result="Un muñeco de nieve con cabeza, nariz y brazos, listo para darle detalle.",
+         body_md="""## 1. La primera forma
+Abre Sculpt sin ninguna figura. Donde pone **O empieza con una forma**, pulsa **Esfera**: es el cuerpo. Mide 60 mm; si quieres otra
+medida, escríbela en **Alto**.
+
+## 2. La cabeza
+Añade otra esfera con **Forma básica** (en el diseño nuevo, en **Formas**). Las siguientes salen delante de la figura, más pequeñas y con
+el asa puesta. Arrastra la flecha que sube hasta que se apoye en el cuerpo.
+
+¿Necesitas una medida exacta? Arrastra un poco, escribe los milímetros y pulsa Intro.
+
+## 3. La nariz
+Añade un **Cono**. Sale de pie:
+1. Con **Girar**, túmbalo hacia delante. Va de 15 en 15 grados; con Ctrl, libre.
+2. Con **Escalar**, hazlo pequeño. Por un solo eje, se estira.
+3. Con **Mover**, ponlo en la cara, un poco metido para que no quede flotando.
+
+## 4. Los brazos
+Añade una **Cápsula**, gírala y llévala a un lado. **Al otro lado** hace el segundo brazo, reflejado. **Duplicar** hace una copia igual:
+sirve para los botones.
+
+## 5. A esculpir
+Elige una parte y un pincel, como en cualquier figura. **Estirar** saca una mejilla; **Suavizar** quita un bulto. Cada parte es
+independiente, así que puedes seguir moviéndolas después.
+
+## Qué cambia al girar
+Si una parte viene de un dibujo, moverla no la separa de él. Al girarla o cambiarle el tamaño se queda con su propia malla: ya no
+le afectan el grosor ni el relieve. Lo esculpido y lo pintado van con ella.
+
+## Consejo
+Mete siempre un poco una forma dentro de otra. Si solo se rozan, al girar la figura se ve la rendija, y al imprimirla se suelta.
+"""),
+    dict(id="sculpt-textura", title="Sculpt: escamas, poros o una foto tuya en relieve",
+         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=10,
+         techniques=["texturas", "detalle"], programs=["ZBrush", "Nomad Sculpt", "Blender"],
+         actions=["sculpt.brush.texture", "sculpt.brush.texture_photo", "sculpt.brush.mask", "sculpt.mesh.subdivide"],
+         summary="Un pincel que deja un dibujo en relieve: seis ya hechos o el que saques de una imagen.",
+         result="Una piel con escamas que casan entre sí y un motivo tuyo estampado donde quieras.",
+         body_md="""## 1. Primero, la malla
+El relieve se hace moviendo puntos: si la parte tiene pocos, las escamas salen borrosas. Cuando pasa, la ficha del pincel te lo dice
+y ofrece **Subdividir esta parte**. Deja la textura para el final, con la forma ya decidida.
+
+## 2. Elige el dibujo
+Coge el pincel **Textura** (T). Trae **Escamas**, **Poros**, **Cuero**, **Corteza**, **Piedra** y **Tejido**. Debajo:
+- **Mide**: lo grande que es una escama o un poro.
+- **Sale**: cuánto asoma.
+- **Giro**: hacia dónde mira.
+
+## 3. Llena una zona
+Con **Al pasar**, el dibujo queda por donde pasas. Insistir no lo engorda, y dos trazos seguidos casan sin que se note la unión. Si
+cambias un ajuste, empieza otra capa encima de la anterior.
+
+Con Ctrl, el dibujo se hunde. Con **Máscara**, tapa antes los ojos o las uñas.
+
+## 4. Una foto tuya
+Pulsa **Una foto tuya…** y elige una imagen. Lo claro sale y lo oscuro se hunde. Se guarda solo el relieve, en este equipo.
+
+Van mejor las que tienen luz de lado y un solo asunto: una corteza, un encaje, un logotipo en blanco y negro. Una foto con mucho color
+y poca sombra apenas da relieve.
+
+## 5. Un motivo, una sola vez
+Con **Estampa**, cada clic pone el dibujo entero, tan grande como el pincel. Sin soltar, arrastra para girarlo. Es lo que quieres para
+un escudo o un botón.
+
+## Consejo
+Menos es más: si **Sale** se pasa de la mitad de lo que **Mide**, deja de parecer piel. Aléjate y mírala en **Mate**.
 """),
     dict(id="sculpt-malla", title="Sculpt: subdividir, remallar o reducir",
          envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=6,

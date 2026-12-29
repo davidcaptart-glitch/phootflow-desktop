@@ -1,0 +1,41 @@
+{
+ "id": "sculpt-textura",
+ "schema": 1,
+ "title": "Sculpt: escamas, poros o una foto tuya en relieve",
+ "summary": "Un pincel que deja un dibujo en relieve: seis ya hechos o el que saques de una imagen.",
+ "body_md": "## 1. Primero, la malla\nEl relieve se hace moviendo puntos: si la parte tiene pocos, las escamas salen borrosas. Cuando pasa, la ficha del pincel te lo dice\ny ofrece **Subdividir esta parte**. Deja la textura para el final, con la forma ya decidida.\n\n## 2. Elige el dibujo\nCoge el pincel **Textura** (T). Trae **Escamas**, **Poros**, **Cuero**, **Corteza**, **Piedra** y **Tejido**. Debajo:\n- **Mide**: lo grande que es una escama o un poro.\n- **Sale**: cuánto asoma.\n- **Giro**: hacia dónde mira.\n\n## 3. Llena una zona\nCon **Al pasar**, el dibujo queda por donde pasas. Insistir no lo engorda, y dos trazos seguidos casan sin que se note la unión. Si\ncambias un ajuste, empieza otra capa encima de la anterior.\n\nCon Ctrl, el dibujo se hunde. Con **Máscara**, tapa antes los ojos o las uñas.\n\n## 4. Una foto tuya\nPulsa **Una foto tuya…** y elige una imagen. Lo claro sale y lo oscuro se hunde. Se guarda solo el relieve, en este equipo.\n\nVan mejor las que tienen luz de lado y un solo asunto: una corteza, un encaje, un logotipo en blanco y negro. Una foto con mucho color\ny poca sombra apenas da relieve.\n\n## 5. Un motivo, una sola vez\nCon **Estampa**, cada clic pone el dibujo entero, tan grande como el pincel. Sin soltar, arrastra para girarlo. Es lo que quieres para\nun escudo o un botón.\n\n## Consejo\nMenos es más: si **Sale** se pasa de la mitad de lo que **Mide**, deja de parecer piel. Aléjate y mírala en **Mate**.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una piel con escamas que casan entre sí y un motivo tuyo estampado donde quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.brush.texture",
+  "sculpt.brush.texture_photo",
+  "sculpt.brush.mask",
+  "sculpt.mesh.subdivide"
+ ],
+ "techniques": [
+  "texturas",
+  "detalle"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

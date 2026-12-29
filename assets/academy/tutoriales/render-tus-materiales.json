@@ -1,0 +1,38 @@
+{
+ "id": "render-tus-materiales",
+ "schema": 1,
+ "title": "Render: un material hecho con tus fotos",
+ "summary": "Fotografía una tela, una madera o un papel y ponlos en tu producto a su tamaño real.",
+ "body_md": "## 1. La foto\nDe frente, con luz suave y sin brillos. Mide el trozo que sale: te hará falta. Si es una tela de 20 cm de ancho, apunta 200 mm.\n\n## 2. Conviértela en material\nEn **Materiales**, pulsa **Con tus fotos…** y elígela. Render la prepara para que se repita sin juntas y le saca un relieve\naproximado.\n\n¿Tienes una textura comprada o descargada, con varias imágenes? Elige una cualquiera: el color, el relieve y la rugosidad vienen\njuntos si están en la misma carpeta con el mismo nombre.\n\n## 3. Su tamaño\nEn **Mide**, escribe el ancho real de lo que fotografiaste. Así los hilos de la tela salen como son, y no como cuerdas.\n\nCon **Relieve** subes o bajas la profundidad. Sale de las luces y sombras de la foto, así que es una aproximación: si tu foto tiene\nmanchas oscuras, bájalo.\n\n## 4. Remátalo\nUna tela apenas brilla: sube la **Rugosidad**. Una madera barnizada lleva un poco de **Barniz**. Con **Giro** pones la veta o el hilo en\nsu dirección.\n\n**Guardar en mis materiales** lo deja listo para otras escenas.\n\n## Consejo\nUsa fotos tuyas o con permiso. Que una imagen esté en internet no quiere decir que se pueda usar.",
+ "level": "intermedio",
+ "minutes": 8,
+ "result": "Tu propio material, a escala, guardado para otras escenas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.material.photos",
+  "render.material.apply"
+ ],
+ "techniques": [
+  "materiales",
+  "texturas"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

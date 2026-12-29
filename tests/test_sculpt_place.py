@@ -134,7 +134,8 @@ class Ventana(Base):
         from PySide6.QtTest import QTest
         v = self.w.viewer
         x, y, _w, _h = v._rect(v.layout3d.active)
-        a, b = next(h for h in v.handles(v.layout3d.active) if h["id"] == axis)["pts"]
+        pts = next(h for h in v.handles(v.layout3d.active) if h["id"] == axis)["pts"]
+        a, b = pts if len(pts) == 2 else (2 * pts[4] - pts[8], pts[8])        # un aro: por un trozo suyo
         p = (a + b) / 2 + [x, y]
         QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, QPoint(*np.round(p).astype(int).tolist()))
         for k in (0.5, 1):
@@ -161,6 +162,45 @@ class Ventana(Base):
         w.undo()
         self.wait()
         np.testing.assert_allclose(w.model.mesh(w.sel)["pos"], was, atol=1e-9)
+
+    def test_la_guia_del_muneco_se_puede_seguir(self):
+        """Academy, «un muñeco con formas básicas, sin dibujo»: los mismos pasos, y ninguna pieza queda flotando."""
+        w = self.w
+
+        def put(kind, tool, *typed):
+            if kind:
+                w.add_basic(kind)
+                self.wait()
+            w.set_tool(tool)
+            for axis, text in typed:
+                self.grab(axis, 0.6)()
+                self.assertTrue(w.viewer.type_amount(text))
+                self.wait()
+
+        def box(pid):
+            p = w.model.mesh(pid)["pos"]
+            return p.min(axis=0), p.max(axis=0)
+        w.add_basic("sphere")
+        self.wait()
+        body = w.sel
+        z = w.model.mesh(body)["pos"][:, 2].mean()
+        self.assertAlmostEqual(w.height_mm(), 60, delta=0.1)
+        put("sphere", "move", ("y", "36"))
+        head = w.sel
+        back = z - w.model.mesh(head)["pos"][:, 2].mean()                    # sale delante de la figura
+        put(None, "move", ("z", f"{back:.2f}".replace(".", ",")))
+        put("capsule", "rotate", ("z", "60"))
+        put(None, "move", ("x", "28"))
+        arm = w.sel
+        w.copy_part(True)
+        self.wait()
+        self.assertEqual(len(w.model.doc["parts"]), 4)
+        lo, hi = box(arm)
+        a, b = box(w.sel)
+        self.assertAlmostEqual(lo[0] + b[0], hi[0] + a[0], delta=1e-6)       # el otro brazo, reflejado
+        self.assertLess(box(head)[0][1], box(body)[1][1])                    # la cabeza entra un poco en el cuerpo
+        w.set_brush("grab")
+        self.assertEqual(w.viewer.tool, "select")
 
     def test_esc_la_deja_donde_estaba(self):
         from PySide6.QtCore import Qt

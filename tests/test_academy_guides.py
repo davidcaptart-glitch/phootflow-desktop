@@ -132,7 +132,7 @@ class Guides(unittest.TestCase):
         self._check_guide("render-primera-imagen", files)
         files += [os.path.join("render3d", "lights.py"), os.path.join("render3d", "glsl.py"), os.path.join("assets", "render3d", "luces.json"),
                   os.path.join("assets", "render3d", "materiales.json"), "studio.py"]
-        for gid in ("tres-luces", "sol-ventana-hojas", "encuadre-enfoque", "metal", "textura-tamano-real", "a-studio-cine"):
+        for gid in ("tres-luces", "sol-ventana-hojas", "encuadre-enfoque", "metal", "textura-tamano-real", "a-studio-cine", "foto-detras", "tus-materiales"):
             self._check_guide("render-" + gid, files, skip=("Volver a RENDER",))      # el nombre del módulo lo pone Studio
 
     def test_forms_guides(self):
@@ -245,9 +245,9 @@ class Guides(unittest.TestCase):
         """Los pasos se siguen de verdad en `tests/test_sculpt_view.py` (`test_la_guia_de_academy_se_puede_seguir`)."""
         from actions import registry as R
         self._check_guide("forms-conjunto-peso-render", ("forms_panels.py", "forms_assembly_panels.py", "forms_materials_ui.py", "forms_open.py", "render_panels.py"))
-        self._check_guide("sculpt-dibujo-a-figura", ("sculpt_panels.py", "sculpt_view.py"), skip=("cada cosa en su capa",))
-        for gid in ("cabeza-volumenes", "color-vida", "malla", "a-impresora", "cara", "manga-pliegues", "pelo-mechones", "unas-dientes-mascara"):
-            self._check_guide("sculpt-" + gid, ("sculpt_panels.py", "sculpt_view.py", "sculpt_color_ui.py", os.path.join("actions", "sculpt.py"),
+        self._check_guide("sculpt-dibujo-a-figura", ("sculpt_panels.py", "sculpt_view.py", os.path.join("sculpt", "shapes.py")), skip=("cada cosa en su capa",))
+        for gid in ("cabeza-volumenes", "color-vida", "malla", "a-impresora", "cara", "manga-pliegues", "pelo-mechones", "unas-dientes-mascara", "formas-basicas", "textura"):
+            self._check_guide("sculpt-" + gid, ("sculpt_texture_card.py", os.path.join("sculpt", "shapes.py"), os.path.join("sculpt", "texture.py"), "sculpt_panels.py", "sculpt_view.py", "sculpt_color_ui.py", os.path.join("actions", "sculpt.py"),
                                                 *(os.path.join("print3d", f) for f in ("view.py", "pages.py", "tray_ui.py"))),
                               skip=("Aristas y huecos",))     # en pantalla, en mayúsculas en el marco de siempre
         for aid, key in (("file.vector", "Ctrl+I"), ("brush.symmetry", "X"), ("mesh.subdivide", "Shift+D"), ("mesh.remesh", "Ctrl+R"),
