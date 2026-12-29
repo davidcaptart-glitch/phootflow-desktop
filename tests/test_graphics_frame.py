@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from PIL import Image
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox, QLabel, QMenu, QPushButton, QToolButton
 
@@ -238,6 +238,45 @@ class Graphics(FrameCase):
                 g = d.near.geometry()
                 self.assertTrue(self.f.root.rect().contains(g))
                 self.assertFalse(any(w.isVisible() and g.intersects(w.geometry()) for w in (d.panel, d.bar, d.sel)))
+
+    def test_the_short_bar_sticks_to_what_is_chosen(self):
+        """Centrada con lo elegido y pegada a ello; mejor encima, y sin tapar a otro si hay otro sitio."""
+        d, c = self.deck(), self.v.canvas
+        d.close()
+        for el in (self.text, self.img, self.shape):
+            self.pick(el)
+            it = next(i for i in c.sc.items() if getattr(i, "el", None) is el)
+            q = c.mapFromScene(it.mapRectToScene(QRectF(0, 0, el["w"], el["h"]))).boundingRect()
+            q.moveTopLeft(c.viewport().mapTo(d.host, q.topLeft()))
+            g = d.near.geometry()
+            if d.hole.left() + 8 < g.left() and g.right() < d.hole.right() - 8:
+                self.assertLess(abs(g.center().x() - q.center().x()), 4)
+            gap = max(q.top() - g.bottom(), g.top() - q.bottom())
+            self.assertTrue(gap < 34, gap)
+
+    def test_styles_and_sizes_read_well(self):
+        d, v = self.deck(), self.v
+        d.press("styles")
+        QTest.qWait(400)
+        s = v.styles.list
+        self.assertTrue(s.isWrapping() and s.count() > 2)
+        self.assertGreaterEqual(s.height(), -(-s.count() // 2) * s.gridSize().height())
+        d.press("size")
+        QTest.qWait(100)
+        it = d.sizes.item(d.size_now)
+        self.assertEqual(it.data(Qt.UserRole + 1)[:2], (v.d["w"], v.d["h"]))
+        self.assertIn("×", it.data(Qt.AccessibleTextRole))
+        self.assertLess(d.sizes.sizeHintForRow(0), d.sizes.sizeHintForRow(1))
+        for k in ("brand", "pages", "refs"):                             # sin un hueco vacío debajo
+            d.press(k)
+            QTest.qWait(60)
+            self.assertLess(d.need_h(d.panel.width()), 900, k)
+
+    def test_the_advanced_view_is_in_more(self):
+        m = QMenu()
+        self.deck().fill_more(m)
+        a = next(x for x in m.actions() if x.text() == "Vista avanzada")
+        self.assertEqual(a.isChecked(), self.v.adv_act.isChecked())
 
     def test_the_pages_of_the_panel(self):
         d, v = self.deck(), self.v

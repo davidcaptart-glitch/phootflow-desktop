@@ -28,7 +28,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   apagado. «Inicio» está en la barra de módulos. Deshacer y rehacer son `<módulo>.edit.undo`/`redo`; Events no los tiene y no salen.
 - **El trabajo se aparta.** El Historial lo levanta (`strip_h`: más baja si el módulo no cabría; nunca agranda la ventana) y Colaboración lo
   estrecha (`Host.fit_floating`). Si el módulo no cabe al lado (1366), Colaboración va encima de su panel derecho, como hoy.
-- Por debajo de 1500 px, los botones de abajo se quedan en su dibujo. La mascota encogida se sienta a la izquierda del grupo de la derecha.
+- Por debajo de 1500 px, los botones de abajo se quedan en su dibujo. La mascota encogida se sienta a la izquierda del grupo de la derecha; si la barra llega hasta ella, más pequeña, y si ni así cabe, encima del grupo.
 - Con Tab, en una vista de franja, la P queda sobre la esquina de su barra; al flotar deja de pasar.
 - La barra fijada solo reserva sitio con 1280 px o más: por debajo impediría encoger la ventana.
 - **Botones** (D-497): dos estilos en `shell_buttons`. **Marco** (`FrameButton`): pequeño, una línea y con su dibujo; el valor («Una»,
@@ -163,9 +163,9 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 
 - Arriba, **Diseñar** (Plantillas, Elementos, Texto, Fotos, Dibujar) · **Estilo** (Marca, Estilos, Fondo, Efectos) · **Adaptar** (Medida, Versiones, Serie, Animar, Vista previa). Siempre Elegir, Páginas, Capas y Más.
 - A la derecha, un panel. Las bibliotecas son las de siempre (`view.tabs`) con lo que les falta debajo; Fondo, Efectos, Medida, Animar y Páginas son páginas propias; Versiones y Serie, sus bandas puestas en columna; Capas lleva debajo las Propiedades.
-- Junto a lo elegido, su barra corta (`near`: la de contexto de `graphics_layout.build_ctx`); «···» enseña el resto y en un hueco estrecho guarda lo que no cabe. Va encima; si no cabe, debajo; nunca detrás del panel ni de las barras.
+- Junto a lo elegido, su barra corta (`near`: la de contexto de `graphics_layout.build_ctx`); «···» enseña el resto y en un hueco estrecho guarda lo que no cabe. Va encima y centrada; si tapa a otro, debajo; con algo grande, dentro y abajo; nunca detrás del panel ni de las barras.
 - La página se encaja en el hueco libre (`fit_page`); si la has ampliado tú, no se mueve. El inicio de Graphics no lleva mandos.
-- «Equipo», «Llevar a una prenda…», Retícula, Pantalla completa, Atajos e Información de la capa, en Más. Imán, en Vista. «Vista avanzada» sigue en el menú Archivo de la P, sin sitio propio.
+- «Equipo», «Llevar a una prenda…», Retícula, Pantalla completa, Atajos e Información de la capa, en Más. «Vista avanzada», también. Imán, en Vista.
 - Lo que Graphics abre por su cuenta (`GL.select`, `toggle_right`, `show_pages`) abre la tarea que le toca.
 - Arreglado también con el marco apagado: «+ Añadir una página» sale con «Páginas», no siempre (`v.gl_pagebar` apuntaba a la tira de versiones).
 - Entornos: con la licencia gratuita, elegir otro pasa antes por `entorno_gratuito_ui.pick` (`Frame._pick_env`); con las demás no cambia nada.
@@ -197,6 +197,7 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - La columna de la izquierda queda en el árbol y su buscador, solo en Entidades. «Dónde está» (con la nube en marcha) pasa a Filtros.
 - Fichas grandes (`Cards`): la imagen, el logo del módulo que lo abre, el nombre y qué es. Las miniaturas se leen a 420 px y se guardan 300 en memoria en vez de 1500 (parecida memoria); sin el marco, 132 px y 1500, como siempre.
 - En Más: Nueva entidad, Archivo elegido, Liberar espacio, Enlaces compartidos, Volver a leer y lo que no quepa en la barra.
+- Lo de VECTOR, GRAPHICS y FLOW enseña su dibujo entero (`ThumbLoader.docs`, pintado como en «Diario», después de las fotos y otra vez si cambia); en blanco o dañado, su icono.
 - Las barras de la nube encima de la rejilla, el tablero de la entidad y Por decidir se ven como hoy.
 
 ## FASHION (trozo 13)

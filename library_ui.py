@@ -24,6 +24,7 @@ import queue
 import re
 import sys
 import time
+from types import SimpleNamespace
 
 from PySide6.QtCore import QCoreApplication, QMimeData, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
@@ -38,6 +39,7 @@ import brand_icons as BI
 import icons as IC
 import theme as T
 import ui as UI
+from diary_preview import NEEDS
 from entity_hub import hub as H
 from library import catalog as C
 from library import link as LK
@@ -242,15 +244,32 @@ class ThumbLoader(QThread):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.q: queue.Queue = queue.LifoQueue()      # lo último pedido (lo que se ve ahora) primero
+        self.q: queue.Queue = queue.PriorityQueue()  # primero las imágenes, que son rápidas; en cada grupo, lo último pedido (lo que se ve ahora)
+        self.n = 0
+        self.docs = False                            # pintar también lo de VECTOR, GRAPHICS y FLOW: en las fichas grandes del marco nuevo
+        self.when: dict[str, float] = {}             # {id: fecha del documento cuando se pintó}
         self.done: set[str] = set()
         self.px = THUMB                              # lado de la miniatura; el marco nuevo las pide más grandes
         self._stop = False
 
     def want(self, aid: str, path: str) -> None:
-        if aid not in self.done and os.path.splitext(path)[1].lower() in THUMB_EXT:
+        doc = doc_module(path) if self.docs else ""
+        if doc:
+            try:
+                t = os.path.getmtime(path)
+            except OSError:
+                return
+            if self.when.get(aid) != t:                  # nuevo o cambiado desde que se pintó
+                self.when[aid] = t
+                self.done.discard(aid)
+        elif os.path.splitext(path)[1].lower() not in THUMB_EXT:
+            return
+        if aid not in self.done:
             self.done.add(aid)
-            self.q.put((aid, path))
+            if doc and NEEDS[doc] not in sys.modules:    # un módulo se carga por primera vez en el hilo principal (≈0,1 s)
+                __import__(NEEDS[doc])
+            self.n += 1
+            self.q.put((1 if doc else 0, -self.n, aid, path))
 
     def forget(self, aid: str) -> None:
         """La miniatura salió de la memoria: se podrá volver a pedir."""
@@ -259,15 +278,20 @@ class ThumbLoader(QThread):
     def stop(self, wait_ms: int = 2000) -> bool:
         """Pide parar y espera hasta `wait_ms` (0 = solo pedirlo). Devuelve si ya ha parado."""
         self._stop = True
-        self.q.put(None)
+        self.q.put((-1, 0, "", ""))
         return self.wait(wait_ms) if wait_ms else self.isFinished()
 
     def run(self) -> None:
         while not self._stop:
             job = self.q.get()
-            if job is None:
+            if job[0] < 0:
                 break
-            aid, path = job
+            aid, path = job[2:]
+            if job[0]:
+                img = self._document(path)
+                if img is not None and not img.isNull() and not self._stop:
+                    self.ready.emit(aid, img)
+                continue
             r = QImageReader(path)
             r.setAutoTransform(True)
             sz = r.size()
@@ -278,6 +302,32 @@ class ThumbLoader(QThread):
             del r                                   # suelta el archivo (en Windows, abierto impide borrarlo)
             if not img.isNull():
                 self.ready.emit(aid, img)
+
+
+    def _document(self, path: str) -> QImage | None:
+        """Un dibujo de VECTOR, un diseño de GRAPHICS o un documento de FLOW, pintado como en «Diario»; None = se queda su icono."""
+        import diary_preview as DP
+        try:
+            im = DP.render(SimpleNamespace(missing=False, kind="doc", target=doc_module(path), path=path, when=0.0, doc_id=""), max(self.px, 2 * THUMB))
+            if isinstance(im, QImage) and not im.isNull():
+                im = im.scaled(self.px, self.px, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        except Exception:  # noqa: BLE001 — un documento dañado o de otra versión: su icono
+            return None
+        return im if isinstance(im, QImage) and not _blank(im) else None
+
+
+def _blank(im: QImage) -> bool:
+    """Una página en blanco: su icono dice más."""
+    q = im.scaled(24, 24).convertToFormat(QImage.Format_RGB32)
+    return all(q.pixel(x, y) & 0xFFFFFF == 0xFFFFFF for y in range(24) for x in range(24))
+
+
+def doc_module(path: str) -> str:
+    """El módulo de un documento que se sabe pintar («» si no lo es)."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".json":
+        return "graphics" if os.path.basename(os.path.dirname(path)).lower() == "diseños" else ""
+    return {".pfvector": "vector", ".pfflow": "flow"}.get(ext, "")
 
 
 class AssetGrid(QListWidget):
@@ -372,8 +422,9 @@ class AssetGrid(QListWidget):
 
     def want_visible(self) -> None:
         for aid in self.visible_ids():
-            if self.win.thumbs.get(aid) is None:
-                self.win.loader.want(aid, self._paths.get(aid, ""))
+            p = self._paths.get(aid, "")
+            if self.win.thumbs.get(aid) is None or self.win.loader.docs and doc_module(p):      # un documento se vuelve a pintar si ha cambiado
+                self.win.loader.want(aid, p)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)

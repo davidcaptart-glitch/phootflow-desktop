@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtWidgets import QWidget
 
 import assistant_ui as AU  # noqa: E402
 import shell_frame as F  # noqa: E402
@@ -164,6 +165,27 @@ class Low(FrameCase):
                 f.b_hist.click()
                 pump(12)
         self.assertIsNotNone(F)
+
+    def test_the_mascot_never_touches_the_bar_of_the_module(self):
+        """Con la barra pegada al grupo de abajo, más pequeña; si ni así cabe, encima del grupo."""
+        a, f = self.sh.assistant, self.on()
+        w = QWidget(f.root)
+        w.setProperty(AU.AVOID, True)
+        self.addCleanup(w.deleteLater)
+        g = f.low_right.geometry()
+        for x in f.root.findChildren(QWidget):                          # solo cuenta la barra de la prueba
+            if x is not w and x.property(AU.AVOID):
+                x.setProperty(AU.AVOID, None)
+                self.addCleanup(x.setProperty, AU.AVOID, True)
+        with mock.patch.object(AU.Assistant, "_over_canvas", lambda *x: True):
+            for gap, side in ((90, AU.SMALL), (41, 24), (20, AU.SMALL)):
+                w.setGeometry(g.x() - gap - 300, g.y() - 10, 300, g.height() + 10)
+                w.show()
+                a._place()
+                at = QRect(a.holder.mapTo(f.root, QPoint(0, 0)), a.holder.size())
+                self.assertEqual(at.width(), side, gap)
+                self.assertFalse(at.adjusted(-5, 0, 0, 0).intersects(w.geometry()) or at.intersects(g), gap)
+                self.assertEqual(at.bottom() < g.top(), gap == 20)
 
     def test_the_pen_leaves_its_side_free(self):
         a, f = self.sh.assistant, self.on()

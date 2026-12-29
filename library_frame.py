@@ -47,6 +47,12 @@ class Cards(QStyledItemDelegate):
         pm = self.deck.view.thumbs.get(aid)
         if pm is not None and not pm.isNull():
             z = pm.deviceIndependentSize()
+            whole = mod in ("graphics", "vector", "flow")                 # un diseño se ve entero; una foto llena la ficha
+            if whole:
+                p.fillRect(pic, QColor(T.SURFACE_2))
+                k = min((pic.width() - 20) / z.width(), (pic.height() - 20) / z.height())
+                c = pic.center()
+                pic = QRectF(c.x() - z.width() * k / 2, c.y() - z.height() * k / 2, z.width() * k, z.height() * k)
             k = max(pic.width() / z.width(), pic.height() / z.height())
             w, h = pic.width() / k, pic.height() / k
             f = pm.devicePixelRatio()
@@ -57,7 +63,7 @@ class Cards(QStyledItemDelegate):
             if ic is not None:
                 q = pic.center().toPoint()
                 ic.paint(p, QRect(q.x() - 24, q.y() - 24, 48, 48))
-        x, y = r.x() + 12, pic.bottom()
+        x, y = r.x() + 12, r.bottom() - BAND
         if mod:
             logo = BI.pixmap(mod, 28, env=self.deck.fc.shade(mod)) if mod in SB.NAMES else BI.pixmap(mod, 28)
             p.drawPixmap(QPointF(x, y + (BAND - 28) / 2), logo)
@@ -118,6 +124,7 @@ class LibraryDeck(FT.Deck):
             self.put(v, name, wrap)
         self.put(v, "thumb_cache", KEEP)
         self.put(v.loader, "px", THUMB_PX)
+        self.put(v.loader, "docs", True)
         self._forget_thumbs()
         self._undo.append(self._forget_thumbs)
         for g in list(v.grids):

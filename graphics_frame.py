@@ -5,10 +5,10 @@ abajo, las tareas de la parte elegida; a la derecha, el panel de la tarea; junto
 resto en «···»). El inicio de Graphics sigue siendo una pantalla normal. Todo se presta y al apagar vuelve."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QFontComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 import graphics_canvas as GC
 import graphics_engine as G
@@ -52,6 +52,49 @@ SHORT = {"text": ("N", "K", "S", "Animar", "Efectos ▾"), "image": ("Recortar",
 def _go(aid: str) -> None:
     from actions import bind as AB
     AB.run(aid)
+
+
+class SizeRow(QStyledItemDelegate):
+    """Una medida: su forma, su nombre y, a la derecha, cuánto mide. El título de cada grupo se lee como título."""
+
+    def __init__(self, deck):
+        super().__init__(deck.sizes)
+        self.deck = deck
+
+    def sizeHint(self, _o, ix):
+        return QSize(100, (52 if self.deck.fc.mode == "touch" else 44) if ix.data(Qt.UserRole) else 38)
+
+    def paint(self, p, o, ix):
+        d, r = self.deck, QRectF(o.rect).adjusted(1, 2, -7, -2)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if not ix.data(Qt.UserRole):
+            p.setFont(T.ui_font(T.UI_TITLE, 14, 600))
+            p.setPen(QColor(T.TEXT_SOFT))
+            p.drawText(r.adjusted(2, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, ix.data())
+            p.restore()
+            return
+        w, h, text = ix.data(Qt.UserRole + 1)
+        tone, now = QColor(d.fc.color(d.env)), ix.row() == d.size_now
+        p.setPen(tone if now or o.state & o.state.State_HasFocus else Qt.NoPen)
+        p.setBrush(QColor(T.SURFACE_4 if o.state & o.state.State_MouseOver else T.SURFACE_3))
+        p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 8, 8)
+        k = 24 / max(w, h)
+        a = QRectF(0, 0, max(5, w * k), max(5, h * k))
+        a.moveCenter(QRectF(r.x() + 8, r.y(), 28, r.height()).center())
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T.TEXT_SOFT))
+        p.drawRoundedRect(a, 2, 2)
+        p.setFont(T.ui_font(T.UI_TEXT, 13))
+        f = p.fontMetrics()
+        n = f.horizontalAdvance(text)
+        p.setPen(QColor(T.TEXT_SOFT))
+        p.drawText(r.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, text)
+        p.setFont(T.ui_font(T.UI_TEXT, 14))
+        p.setPen(QColor(T.TEXT_STRONG))
+        room = int(r.width() - 44 - n - 18)
+        p.drawText(r.adjusted(44, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(ix.data(), Qt.ElideRight, room))
+        p.restore()
 
 
 class GraphicsDeck(FT.Deck):
@@ -140,6 +183,24 @@ class GraphicsDeck(FT.Deck):
             self._slim(cb)
         was = [(w, w.sizePolicy()) for w in (v.tabs.widget(i) for i in range(v.tabs.count()))]
         self._undo.append(lambda: [w.setSizePolicy(p) for w, p in was])
+        s = v.styles.list                                                 # Estilos: en rejilla, con el nombre entero
+        keep = (s.isWrapping(), s.gridSize(), s.iconSize(), s.minimumHeight(), s.maximumHeight(), s.horizontalScrollBarPolicy(), s.verticalScrollBarPolicy())
+
+        def back():
+            s.setWrapping(keep[0])
+            s.setGridSize(keep[1])
+            s.setIconSize(keep[2])
+            s.setMinimumHeight(keep[3])
+            s.setMaximumHeight(keep[4])
+            s.setHorizontalScrollBarPolicy(keep[5])
+            s.setVerticalScrollBarPolicy(keep[6])
+        self._undo.append(back)
+        s.setWrapping(True)
+        s.setIconSize(QSize(112, 112))
+        s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        s.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        s.model().rowsInserted.connect(self.soon.start)
+        self._undo.append(lambda: s.model().rowsInserted.disconnect(self.soon.start))
         self.foot = {}
         for key, items in FOOT.items():
             self.foot[key] = self._buttons(items)
@@ -254,14 +315,22 @@ class GraphicsDeck(FT.Deck):
         self.sizes = QListWidget()
         self.sizes.setAccessibleName(tr("Medidas"))
         self.sizes.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.sizes.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.sizes.setMouseTracking(True)
+        self.size_now = -1
+        self.sizes.setItemDelegate(SizeRow(self))
         for group in G.PRESET_GROUPS:
             it = QListWidgetItem(tr(group), self.sizes)
             it.setFlags(Qt.NoItemFlags)
             it.setForeground(QColor(T.MUTED))
             for g_, name, w_, h_, unit in G.PRESETS:
                 if g_ == group:
-                    it = QListWidgetItem(f"{name}   {w_:g} × {h_:g} {unit}".replace(".", ","), self.sizes)
+                    it = QListWidgetItem(name, self.sizes)
                     it.setData(Qt.UserRole, name)
+                    text = f"{w_:g} × {h_:g} {unit}".replace(".", ",")
+                    it.setData(Qt.UserRole + 1, (w_, h_, text))
+                    it.setData(Qt.AccessibleTextRole, f"{name}, {text}")
+                    it.setToolTip(f"{name} · {text}")
         self.sizes.itemClicked.connect(lambda it: self.resize(it.data(Qt.UserRole)))
         self.sizes.itemActivated.connect(lambda it: self.resize(it.data(Qt.UserRole)))
         lay.addWidget(self.sizes, 1)
@@ -682,12 +751,17 @@ class GraphicsDeck(FT.Deck):
             for b, on in zip(self.size_btn, (not self._size_copy, self._size_copy)):
                 b.setChecked(on)
             now = (round(d["w"]), round(d["h"]))
+            found = -1
             for i in range(self.sizes.count()):
                 it = self.sizes.item(i)
                 name = it.data(Qt.UserRole)
                 if name:
                     p = G.design_from_preset(name)
-                    it.setSelected((round(p["w"]), round(p["h"])) == now)
+                    if (round(p["w"]), round(p["h"])) == now and found < 0:
+                        found = i
+            if self.size_now != found:
+                self.size_now = found
+                self.sizes.viewport().update()
         elif key == "versions":
             self.none[key].setVisible(not d.get("versions"))
         elif key == "series":
@@ -776,23 +850,35 @@ class GraphicsDeck(FT.Deck):
         if not items or c.cropping is not None or v.canvas.tool == "pen":
             g.hide()
             return
-        r = QRectF()
+        off = c.viewport().mapTo(v, QPoint(0, 0)) + (QPoint(0, 0) if self.host is v else v.mapTo(self.host, QPoint(0, 0)))
+
+        def seen(it) -> QRect:                                              # lo que se ve de cada uno, sin sus asas
+            el = it.el
+            return c.mapFromScene(it.mapRectToScene(QRectF(0, 0, el["w"], el["h"]))).boundingRect().translated(off)
+        box = QRect()
         for it in items:
-            r = r.united(it.sceneBoundingRect())
-        box = c.mapFromScene(r).boundingRect()
-        box.moveTopLeft(c.viewport().mapTo(v, box.topLeft()) + (QPoint(0, 0) if self.host is v else v.mapTo(self.host, QPoint(0, 0))))
+            box = box.united(seen(it))
         tb = v.taskbar
         tb.h.activate()
         w = min(self._near_w(), hole.width() - 8)
         h = max(tb.height(), self.b_wide.sizeHint().height()) + 8
-        up = 40 if len(items) == 1 else 14                                 # el asa de girar va encima
-        y = box.top() - h - up
-        if y < hole.top():
-            y = box.bottom() + 14
-        if y + h > hole.bottom():
-            y = hole.top() + 4
-        x = max(hole.left() + 4, min(box.left(), hole.right() - w - 4))
-        at = QRect(x, y, w, h)
+        x = max(hole.left() + 4, min(box.center().x() - w // 2, hole.right() - w - 4))
+        up = 30 if len(items) == 1 else 12                                 # el asa de girar va encima
+        spots = [box.top() - h - up, box.bottom() + 12]                    # encima; si tapa algo, debajo
+        if box.height() > 3 * h:
+            spots.append(min(box.bottom(), hole.bottom()) - h - 12)          # algo grande: dentro, abajo, antes que tapar a otro
+        page = v.d["w"] * v.d["h"]
+        rest = [seen(it) for it in c.sc.items() if hasattr(it, "el") and not it.isSelected() and it.isVisible() and it.el["w"] * it.el["h"] < .6 * page]
+        rest = [q for q in rest if q.width() * q.height() > 0 and not q.contains(box)]
+        best = None
+        for n, y in enumerate(spots):
+            q = QRect(x, y, w, h)
+            if y < hole.top() or q.bottom() > hole.bottom():
+                continue
+            hit = max([(q & z).width() * (q & z).height() / (z.width() * z.height()) for z in rest if q.intersects(z)] or [0])
+            if best is None or hit < best[0] - .02:
+                best = (hit, q)
+        at = best[1] if best else QRect(x, hole.top() + 4, w, h)
         if g.geometry() != at:
             g.setGeometry(at)
         if g.isHidden():
@@ -823,6 +909,29 @@ class GraphicsDeck(FT.Deck):
         if self.at == "text":
             body = self.view.tabs.currentWidget().layout()
             return max(body.heightForWidth(w - 40), body.sizeHint().height()) + self.panel.head.sizeHint().height() + 70
+        head = self.panel.head.sizeHint().height() + 46
+        if self.at == "styles":
+            s = self.view.styles.list
+            cell = QSize((w - 46) // 2, 124)
+            if s.gridSize() != cell:
+                s.setGridSize(cell)
+            tall = cell.height() * max(1, -(-s.count() // 2)) + 8
+            if s.minimumHeight() != tall:
+                s.setFixedHeight(tall)
+            return head + tall + 134
+        if self.at == "brand":
+            body = self.view.tabs.currentWidget()
+            body = body.widget() if isinstance(body, QScrollArea) and body.widget() else body
+            return head + body.sizeHint().height() + 40
+        if self.at == "pages":
+            s = self.view.page_strip
+            g = s.gridSize() if s.gridSize().isValid() and s.gridSize().width() > 0 else QSize(s.sizeHintForColumn(0) + 12, s.sizeHintForRow(0) + 12)
+            rows = -(-s.count() // max(1, (w - 40) // max(1, g.width())))
+            return head + max(120, rows * g.height() + 12) + 214
+        if self.at == "photos" and not (self.view.uploads if self.photo_btn["uploads"].isChecked() else self.view.photos).count():
+            return head + 260
+        if self.at == "refs" and not self.view.refs.visible_items():
+            return head + 530
         return 2000
 
     def place(self) -> None:
@@ -961,6 +1070,7 @@ QWidget#mcNear QFontComboBox, QWidget#mcNear QLineEdit {{ min-height: {max(26, h
         add("Diseñar con las fotos de la sesión…", v.open_session_designer)
         add("Llevar a una prenda…", lambda: _go(A + "to_garment"))
         m.addSeparator()
+        add("Vista avanzada", lambda: _go("graphics.view.advanced"), v.adv_act.isChecked())
         add("Retícula y guías…", lambda: _go("graphics.view.grid"))
         add("Pantalla completa  (F11)", v.toggle_fullscreen)
         add("Atajos de teclado", v.show_shortcuts)

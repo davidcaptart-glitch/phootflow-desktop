@@ -147,6 +147,7 @@ class Assistant(QWidget):
         v.addWidget(holder, 0, Qt.AlignRight)
         self.state = AS.AssistantState("idle", time.time())
         self.pose = "idle"
+        self.tiny = SMALL                   # encogida; junto a una barra que llega hasta ella, menos
         self.kind = ""                      # clase de la sugerencia en curso (para «No sugerir esto»)
         self.bubble_open = False
         self.last_suggestion = 0.0
@@ -294,7 +295,7 @@ class Assistant(QWidget):
             self._place()
 
     def _set_small(self, on: bool) -> None:
-        side = SMALL if on else self.big
+        side = self.tiny if on else self.big
         if on == self.small and side == self.side:
             return
         import icons
@@ -340,17 +341,34 @@ class Assistant(QWidget):
             g = next((w for w in seen if w.property(BESIDE)), None)
             if g is None:
                 return False
+            at = g.mapTo(p, QPoint(0, 0))
+            right = g.property(BESIDE) == "right"
+            mid = at.y() + g.height() // 2                    # el sitio que deja la barra del módulo: nunca la roza
+            boxes = [q for q in (QRect(w.mapTo(p, QPoint(0, 0)), w.size()) for w in seen if w.property(AVOID)) if q.top() < mid + SMALL and q.bottom() > mid - SMALL]
+            if right:
+                room = min([q.left() for q in boxes if q.left() > at.x() + g.width() - 1] or [p.width()]) - at.x() - g.width()
+            else:
+                room = at.x() - max([q.right() for q in boxes if q.right() < at.x() + 1] or [0])
+            over = room < 18 + 18                             # ni la más pequeña: encima del grupo
+            tiny = SMALL if over else min(SMALL, room - 18)
+            if tiny != self.tiny:
+                self.tiny = tiny
+                self._set_small(True)
             self.adjustSize()
             sz = self.sizeHint()
             self.resize(sz)
-            at = g.mapTo(p, QPoint(0, 0))
-            right = g.property(BESIDE) == "right"
             self._lean(right)
             sz = self.sizeHint()
             x = at.x() + g.width() + 10 if right else at.x() - sz.width() - 10
-            self.move(max(0, x), max(0, at.y() + (g.height() + SMALL) // 2 - sz.height()))
+            y = at.y() + (g.height() + tiny) // 2 - sz.height()
+            if over:
+                x, y = (at.x() if right else at.x() + g.width() - sz.width()), at.y() - 4 - sz.height()
+            self.move(max(0, x), max(0, y))
             self.raise_()
             return True
+        if self.tiny != SMALL:                            # la barra de siempre: su tamaño de siempre
+            self.tiny = SMALL
+            self._set_small(True)
         kids = []
         for w in seen:
             if w.parentWidget() is bar:                  # de una etiqueta estirada cuenta su texto, no el hueco que ocupa
