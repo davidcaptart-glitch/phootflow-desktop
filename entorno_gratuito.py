@@ -43,9 +43,15 @@ def _day(t) -> str:
 
 
 def paid(ent, code: str) -> bool:
-    """¿Paga este entorno? (todos sus módulos con su derecho)."""
+    """¿Paga este entorno? Lo que dice el servidor (`tiene`, menos el gratuito) o todos sus módulos con su derecho. Un módulo sin
+    derecho en el catálogo (Forms, Sculpt y Render) cuenta como no pagado: nunca se da por hecho."""
     e = D.ENTORNOS_APP.get(code)
-    return bool(e) and all(ent.allowed(D.env_grant(m)) for m in e["modulos"] if m in D.ENVIRONMENTS)
+    if not e:
+        return False
+    info = ent.free_info() or {}
+    if code in (info.get("tiene") or []) and code != info.get("gratuito"):
+        return True
+    return all(ent.allowed(D.env_grant(m)) for m in e["modulos"])
 
 
 def decide(ent, code: str) -> Choice:

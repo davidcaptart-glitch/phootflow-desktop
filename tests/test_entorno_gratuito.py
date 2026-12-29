@@ -27,6 +27,14 @@ class Decidir(unittest.TestCase):
     def test_el_de_ahora(self):
         self.assertEqual(EG.decide(ent("PF-PHO"), "PF-PHO").kind, EG.VIEW)
 
+    def test_3d_no_sale_pagado_para_cualquiera(self):
+        """Sus módulos no tienen derecho en el catálogo: con la regla, 3D Design también se elige y gasta turno."""
+        self.assertFalse(EG.paid(ent("PF-PHO"), "PF-3D"))
+        self.assertEqual(EG.decide(ent("PF-PHO", {"PF-3D": None}), "PF-3D").kind, EG.ASK)
+        todo = D.uso({"derechos": {}, "productos": {"PF-ALL": {}}}, {"gratuito": None, "turnos": None})
+        todo["tiene"] = list(D.ENTORNOS_APP)                      # lo que manda el servidor a quien lo tiene todo
+        self.assertTrue(EG.paid(EN.Entitlements({}, {}, todo), "PF-3D"))
+
     def test_el_primero(self):
         c = EG.decide(ent(None), "PF-PHO")
         self.assertEqual((c.kind, c.keep), (EG.ASK, False))
