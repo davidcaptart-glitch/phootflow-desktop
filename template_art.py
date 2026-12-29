@@ -1989,5 +1989,91 @@ def dashbox(color, w=960, h=830, n=26, sw=9) -> dict:
     return _vec(w, h, [line("".join(d), color, sw)])
 
 
+def lawnsign(board, post, shade, w=900, h=900) -> dict:
+    """El cartel de una agencia clavado en el césped; la tabla queda libre."""
+    out = [fill(_rr(80, 0, 44, h, 8), post), fill(_rr(40, 70, w - 80, 34, 8), post), fill(_rr(108, 0, 16, h, 4), shade)]
+    out += [fill(_rr(x, 100, 10, 60, 2), shade) for x in (260, 730)]
+    return _vec(w, h, out + [fill(_rr(170, 162, w - 220, 430, 14), shade), fill(_rr(170, 150, w - 220, 430, 14), board)])
+
+
+def grass(color, dark, w=1080, h=260, seed=4) -> dict:
+    """Césped con el borde de briznas."""
+    r = np.random.default_rng(seed)
+
+    def row(y, k):
+        p, x = [(0, h), (0, y)], 0.0
+        while x < w:
+            s = 9 + r.random() * 9
+            p += [(x + s * .5 + r.random() * 8 - 4, y - k * (.4 + r.random())), (min(x + s, w), y)]
+            x += s
+        return poly(p + [(w, h)])
+    return _vec(w, h, [fill(row(62, 52), dark), fill(row(92, 46), color)])
+
+
+def doorway(frame, leaf, leaf2, knob, mat, w=760, h=1100) -> dict:
+    """Una puerta abierta hacia dentro; el hueco queda libre a la derecha de la hoja."""
+    out = [fill(poly([(0, 0), (w, 0), (w, h - 60), (w - 40, h - 60), (w - 40, 40), (40, 40), (40, h - 60), (0, h - 60)]), frame)]
+    out += [fill(poly([(40, 40), (270, 110), (270, h - 130), (40, h - 60)]), leaf)]
+    for a, b in ((.10, .44), (.52, .90)):
+        f = lambda x, t: 40 + 70 * (x - 40) / 230 + t * ((h - 60 - 70 * (x - 40) / 230) - (40 + 70 * (x - 40) / 230))
+        out.append(fill(poly([(82, f(82, a)), (230, f(230, a)), (230, f(230, b)), (82, f(82, b))]), leaf2))
+    return _vec(w, h, out + [fill(circle(248, h * .53, 13, 16), knob), fill(poly([(150, h - 50), (w - 60, h - 50), (w - 10, h), (70, h)]), mat)])
+
+
+def keyring(ring, key, key2, tag, w=660, h=900) -> dict:
+    """Un llavero colgado: dos llaves y una casita; la casita queda libre."""
+    def one(cx, cy, a, c):
+        ca, sa = math.cos(a), math.sin(a)
+        t = lambda q: [(cx + x * ca - y * sa, cy + x * sa + y * ca) for x, y in q]
+        ring_pts = [(72 * math.cos(x), 80 + 72 * math.sin(x)) for x in np.linspace(0, 2 * math.pi, 28, endpoint=False)]
+        hole = [(22 * math.cos(-x), 48 + 22 * math.sin(-x)) for x in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
+        blade = [(-19, 140), (19, 140), (19, 400), (0, 424), (-19, 400), (-19, 372), (-48, 372), (-48, 340), (-19, 340), (-19, 318), (-38, 318), (-38, 288), (-19, 288)]
+        return [fill(poly(t(blade)), c), fill(smooth(t(ring_pts)) + smooth(t(hole)), c)]
+    out = one(250, 190, .30, key2) + one(300, 190, -.16, key)
+    out += [line(circle(280, 130, 100), ring, 16), line(poly([(340, 210), (504, 420)], False), ring, 9)]
+    return _vec(w, h, out + [fill(poly([(504, 410), (648, 530), (620, 530), (620, 700), (388, 700), (388, 530), (360, 530)]), tag), fill(circle(504, 462, 13), ring)])
+
+
+def floorplan(wall, room, wet, line_c, wood, w=1000, h=760) -> dict:
+    """Plano de un piso inventado de dos dormitorios, con sus muebles."""
+    T = 16
+    out = [fill(_rr(0, 0, w, h, 4), wall)]
+    R = ((T, T, 400, 330, room), (T, 362, 270, 382, room), (302, 362, 180, 382, wet), (432, T, 552, 330, wood), (498, 330, 486, 126, wood), (498, 472, 486, 272, wet))
+    out += [fill(poly([(x, y), (x + a, y), (x + a, y + b), (x, y + b)]), c) for x, y, a, b, c in R]
+    gap = lambda x, y, a, b, c: fill(poly([(x, y), (x + a, y), (x + a, y + b), (x, y + b)]), c)
+    out += [gap(414, 220, 20, 90, room), gap(200, 344, 80, 20, room), gap(330, 344, 80, 20, wet), gap(700, 454, 110, 20, wood), gap(560, 0, 260, 7, "#FFFFFF"), gap(0, 100, 7, 160, "#FFFFFF"), gap(0, 480, 7, 150, "#FFFFFF"), gap(w - 7, 540, 7, 130, "#FFFFFF")]
+    L = lambda d: line(d, line_c, 5)
+    out += [L(_rr(60, 50, 210, 230, 12)), L(poly([(60, 120), (270, 120)], False)), L(_rr(76, 62, 82, 44, 8)), L(_rr(172, 62, 82, 44, 8))]
+    out += [L(_rr(56, 520, 170, 200, 12)), L(poly([(56, 580), (226, 580)], False)), L(_rr(96, 532, 90, 36, 8))]
+    out += [L(_rr(322, 640, 140, 86, 30)), L(circle(352, 470, 26, 34)), L(_rr(426, 440, 42, 70, 10))]
+    out += [L(_rr(480, 60, 96, 290, 18)), L(poly([(480, 156), (576, 156)], False)), L(poly([(480, 252), (576, 252)], False)), L(_rr(650, 150, 110, 110, 55)), L(_rr(850, 60, 110, 200, 8))]
+    out += [L(circle(x, y, 20)) for x, y in ((830, 100), (830, 160), (830, 220))]
+    out += [L(poly([(520, 690), (960, 690)], False)), L(_rr(560, 700, 70, 34, 6)), L(circle(800, 716, 12)), L(circle(850, 716, 12)), L(_rr(600, 530, 220, 90, 8))]
+    return _vec(w, h, out)
+
+
+def stairs(colors, side, w=1080, h=800, base=0.0) -> dict:
+    """Escalera que sube hacia la derecha: un color por peldaño."""
+    n, out = len(colors), []
+    for i, c in enumerate(colors):
+        x, y = w * i / n, h * (1 - base) * (1 - (i + 1) / n)
+        out += [fill(poly([(x, y), (w, y), (w, h), (x, h)]), c), fill(poly([(x, y), (w, y), (w, y + 12), (x, y + 12)]), side)]
+    return _vec(w, h, out)
+
+
+def mailbox(body, dark, flag, post, letter, w=700, h=900) -> dict:
+    """Buzón de casa con la puerta abierta y una carta que asoma."""
+    out = [fill(_rr(300, 430, 80, h - 430, 6), post), fill(_rr(360, 430, 20, h - 430, 2), dark)]
+    out += [fill("M170 450L170 230C170 90 640 90 640 230L640 450Z", body), fill("M60 450L60 230C60 110 280 110 280 230L280 450Z", dark), fill("M84 430L84 236C84 138 256 138 256 236L256 430Z", "#1C1C22")]
+    out += [fill(poly([(20, 250), (220, 210), (236, 330), (36, 372)]), letter), line(poly([(20, 250), (134, 300), (220, 210)], False), dark, 5)]
+    return _vec(w, h, out + [fill(_rr(520, 40, 18, 230, 4), flag), fill(_rr(520, 40, 104, 62, 6), flag), fill(circle(529, 270, 17), dark)])
+
+
+def housetag(wall, roof, window, w=300, h=280) -> dict:
+    """Casita simple, para repetir."""
+    return _vec(w, h, [fill(_rr(208, 30, 34, 90, 3), roof), fill(poly([(36, 126), (264, 126), (264, h), (36, h)]), wall), fill(poly([(0, 142), (150, 10), (300, 142), (276, 166), (150, 58), (24, 166)]), roof), fill(poly([(40, 146), (150, 50), (260, 146)]), wall),
+                       fill(_rr(122, 190, 56, 90, 6), roof), fill(_rr(66, 176, 38, 44, 4), window), fill(_rr(196, 176, 38, 44, 4), window)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

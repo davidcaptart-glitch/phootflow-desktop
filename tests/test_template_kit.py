@@ -19,7 +19,7 @@ import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SAMPLES = [os.path.join(K.OUT, n + ".json") for n in ("deporte_celebraciones", "retrato_noche_comida_producto")]
+SAMPLES = [os.path.join(K.OUT, n + ".json") for n in ("deporte_celebraciones", "retrato_noche_comida_producto", "casas_marca_moda_rotulos_dtf")]
 
 
 def setUpModule():

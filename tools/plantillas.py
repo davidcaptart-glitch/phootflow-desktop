@@ -17,7 +17,8 @@ import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
 MINI = 360                                                                                  # el doble de lo que ocupa en «Mis plantillas»
-FILES = {"deporte_celebraciones": ("sports", "celebration"), "retrato_noche_comida_producto": ("portrait", "nightlife", "food", "product")}      # uno por tanda
+FILES = {"deporte_celebraciones": ("sports", "celebration"), "retrato_noche_comida_producto": ("portrait", "nightlife", "food", "product"),
+         "casas_marca_moda_rotulos_dtf": ("real-estate", "brand", "fashion", "signage", "dtf-production")}      # uno por tanda
 
 
 def review(lot: str = "") -> int:
