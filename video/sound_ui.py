@@ -15,6 +15,7 @@ import video.model as M
 import video.ops as O
 import video.sound as S
 import video.voice as VO
+from video.stage import reach
 
 ROLE = (("voice", "Voz"), ("music", "Música"), ("ambient", "Sonido"))
 LOW = -48.0                        # dB del principio del medidor
@@ -133,13 +134,20 @@ class Head(QWidget):
     def resizeEvent(self, _e=None):
         w, h = self.width(), self.height()
         bw = self.mute.sizeHint().width() + self.solo.sizeHint().width() + 4
-        tall = h >= 68
+        big = reach(self.v) > 1.5                       # con el dedo, a un lado y a todo lo alto
+        tall = h >= 68 and not big
         room = w - 20 if tall else w - 26 - bw
         self.name.setGeometry(10, 6 if tall else 4, room, 22)
         self.name.setText(self.name.fontMetrics().elidedText(getattr(self, "full", ""), Qt.ElideRight, room))
         x, y = (10, 31) if tall else (w - 8 - bw, (h - 26) // 2)
-        self.mute.setGeometry(x, y, self.mute.sizeHint().width(), 26)
-        self.solo.setGeometry(x + self.mute.width() + 4, y, self.solo.sizeHint().width(), 26)
+        a, b, bh = self.mute.sizeHint().width(), self.solo.sizeHint().width(), 26
+        if big:
+            b = max(44, b)
+            x, bh = w - 9 - a - 4 - b, min(48, h - 6)
+            y = (h - bh) // 2
+        for f, at, wide in ((self.mute, x, a), (self.solo, x + a + 4, b)):
+            f.setStyleSheet("QPushButton { min-height: 0; min-width: 0; padding: 0; }" if big else "")
+            f.setGeometry(at, y, wide, bh)
         self.vu.setGeometry(10, h - 16 if tall else h - 17, room, 10)
 
     def paintEvent(self, _e):

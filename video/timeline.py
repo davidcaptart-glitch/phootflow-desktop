@@ -19,6 +19,7 @@ import sound_core.levels as SL
 import video.model as M
 import video.ops as O
 import video.sound as S
+from video.stage import reach
 
 RULER, GAP = 24, 4
 ROW = {"video": 58, "title": 28, "audio": 30}
@@ -165,12 +166,14 @@ class Timeline(QWidget):
 
     def hit(self, p) -> tuple[dict | None, str]:
         """(trozo, «start» | «end» | «in» | «out» | «body»)."""
+        far = reach(self.view)
+        edge, more = EDGE * (far if far == 1 else far * 1.5), 3 if far == 1 else 10
         for t, y, h in self.rows():
             for c in t["clips"]:
                 r = self.box(c, y, h)
                 if c["id"] == self.sel and r.width() > 60:
                     for q, part in zip(self.dots(c, r), ("in", "out")):
-                        if abs(p.x() - q.x()) <= 8 and abs(p.y() - q.y()) <= 8:
+                        if abs(p.x() - q.x()) <= 8 * far and r.top() - 2 <= p.y() <= q.y() + 8 and y <= p.y() < y + h:      # arriba el punto, debajo el borde
                             return c, part
                     if self.point_at(c, r, p) is not None:
                         return c, "point"
@@ -180,8 +183,8 @@ class Timeline(QWidget):
             best = None
             for c in reversed(t["clips"]):
                 r = self.box(c, y, h)
-                if r.left() - 3 <= p.x() <= r.right() + 3:
-                    e = min(EDGE, r.width() / 3)
+                if r.left() - more <= p.x() <= r.right() + more:
+                    e = min(edge, r.width() / 3)
                     part = "start" if p.x() < r.left() + e else "end" if p.x() > r.right() - e else "body"
                     if c["id"] == self.sel:
                         return c, part
@@ -213,7 +216,7 @@ class Timeline(QWidget):
         if self.draws(c):
             for k in c.get("points") or []:
                 q = self._spot(c, r, k)
-                if r.left() - 1 <= q.x() <= r.right() + 3 and abs(p.x() - q.x()) <= 9 and abs(p.y() - q.y()) <= 9:
+                if r.left() - 1 <= q.x() <= r.right() + 3 and max(abs(p.x() - q.x()), abs(p.y() - q.y())) <= 9 * reach(self.view):
                     return k
         return None
 
@@ -425,7 +428,7 @@ class Timeline(QWidget):
         if d["what"] == "seek":
             self.seeked.emit(self.time(p.x()))
             return
-        if not d["moved"] and abs(p.x() - d["x"]) < 4 and (d["what"] == "body" and self._lane(p.y()) in (None, d["id"]) or d["what"] not in ("body", "point")):
+        if not d["moved"] and abs(p.x() - d["x"]) < 4 * reach(self.view) and (d["what"] == "body" and self._lane(p.y()) in (None, d["id"]) or d["what"] not in ("body", "point")):
             return
         d["moved"] = True
         by = M.near((p.x() - d["x"]) / self.scale)

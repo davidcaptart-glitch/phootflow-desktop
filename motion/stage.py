@@ -17,6 +17,7 @@ import motion.ops as O
 import snap_core as SC
 import theme as T
 from render3d.gizmo import NEAR, TURN
+from video.stage import reach
 
 UP = 30                          # px que sube el punto de girar
 
@@ -104,13 +105,18 @@ class Stage(QWidget):
             x, y = M.value(c, "pos", 0.0)
             ux, uy = MV.DIRS[m["dir"]]
             n = MV.distance(m, doc["w"], doc["h"])
+            alone = not line
             line = [see(x + ux * n, y + uy * n)] + (line or [see(x, y)])
+            if alone and not uy:                        # por debajo de la capa: por el medio parecía un tachón
+                down = QPointF(0, max(q.y() for q in self.quad(c["id"])) + 12 - line[-1].y())
+                line = [q + down for q in line]
         return line, ks
 
     def hit(self, p):
         """Lo que se agarra en `p`: («spot», cuál), («key», instante), («body», capa) o None."""
+        far = FG.REACH * reach(self.v)
         for k, q in self.spots().items():
-            if math.hypot(p.x() - q.x(), p.y() - q.y()) <= FG.REACH:
+            if math.hypot(p.x() - q.x(), p.y() - q.y()) <= far:
                 return "spot", k
         ks = self.path()[1]
         now = self.to_view(*self._place(M.value(self.targets()[0], "pos", float(self.v.player.t - self.targets()[0]["start"])), self.targets()[0])) if ks else None
@@ -118,6 +124,13 @@ class Stage(QWidget):
             if abs(q.x() - now.x()) + abs(q.y() - now.y()) > 11 and abs(p.x() - q.x()) + abs(p.y() - q.y()) <= 11 and t != self.v.player.t:
                 return "key", t
         lid = self.under(p)
+        cs = [c for c in self.targets() if not c["locked"]]
+        if len(cs) == 1 and lid != cs[0]["id"]:         # lo elegido se coge también por sus huecos: entre dos letras, por dentro de un aro
+            c = cs[0]
+            text = c["kind"] == "el" and c["content"]["type"] == "text"
+            ids = [x["id"] for x in self.v.doc["layers"]]
+            if (not lid or text and ids.index(lid) < ids.index(c["id"])) and QPolygonF(self.quad(c["id"])).containsPoint(p, Qt.OddEvenFill):
+                return "body", c["id"]
         return ("body", lid) if lid else None
 
     def under(self, p, deep: bool = False) -> str:
@@ -283,7 +296,7 @@ class Stage(QWidget):
             self.setCursor(Qt.ArrowCursor if over is None else Qt.SizeAllCursor if over[0] == "body" else Qt.PointingHandCursor)
             return
         dx, dy = p.x() - d["p0"].x(), p.y() - d["p0"].y()
-        if not d["moved"] and math.hypot(dx, dy) < 4:
+        if not d["moved"] and math.hypot(dx, dy) < 4 * reach(self.v):
             return
         d["moved"], d["p"], self.lines = True, p, []
         free, k = bool(e.modifiers() & Qt.ControlModifier), self.scale()

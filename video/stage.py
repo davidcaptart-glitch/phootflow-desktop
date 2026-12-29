@@ -24,6 +24,14 @@ def _view(doc: dict, c: dict) -> dict:
     return M.clean_frame(c["frame"].get(doc["format"]))
 
 
+def reach(view) -> float:
+    """Cuánto más lejos se coge lo pequeño con lo que se está usando: un dedo no acierta donde el ratón."""
+    shell = view._shell()
+    f, inp = getattr(shell, "frame_c", None), getattr(getattr(shell, "menus", None), "input", None)
+    mode = getattr(f, "mode", "") if getattr(f, "on", False) else getattr(inp, "active", "")
+    return {"touch": 1.8, "pen": 1.3}.get(mode, 1.0)
+
+
 class Stage(QWidget):
     def __init__(self, view, tone: str):
         super().__init__(view)
@@ -89,7 +97,8 @@ class Stage(QWidget):
 
     def corner(self, p) -> bool:
         r = self.frame_of()
-        return r is not None and any(math.hypot(p.x() - q.x(), p.y() - q.y()) <= GRAB for q in _corners(r, self.target()[0]))
+        far = GRAB * reach(self.v)
+        return r is not None and any(math.hypot(p.x() - q.x(), p.y() - q.y()) <= far for q in _corners(r, self.target()[0]))
 
     def under(self, p) -> dict | None:
         ts, top = self.shown()
@@ -202,7 +211,7 @@ class Stage(QWidget):
                 self.setCursor(Qt.SizeAllCursor if self.under(p) is not None else Qt.ArrowCursor)
             return
         dx, dy = p.x() - d["p"].x(), p.y() - d["p"].y()
-        if not d["moved"] and math.hypot(dx, dy) < 4:
+        if not d["moved"] and math.hypot(dx, dy) < 4 * reach(self.v):
             return
         d["moved"] = True
         c, r = d["box"].center(), self.picture()

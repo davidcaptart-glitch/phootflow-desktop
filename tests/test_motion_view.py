@@ -70,6 +70,28 @@ class View(unittest.TestCase):
         self.v.undo()
         self.assertAlmostEqual(self.c["base"]["pos"][0], x, 3)
 
+    def test_a_chosen_text_is_grabbed_between_its_words(self):
+        """El hueco entre dos palabras es del texto elegido, también con una forma debajo; un dedo coge desde más lejos."""
+        from motion import stage as MS
+        v, s = self.v, self.v.stage
+        v.new_text("Costa Brava")
+        t = v.tl.sel[0]
+        x, y = M.find(v.doc, t)["base"]["pos"]
+        gap = next(s.to_view(x + k, y) for k in range(-300, 300, 6) if v.painter.hit(v.doc, v.player.t, x + k, y, 0) == self.id)
+        self.assertEqual(s.hit(gap), ("body", t))
+        a = gap
+        drag(s, a, a + QPointF(0, 120), Qt.ControlModifier)
+        self.assertGreater(M.find(v.doc, t)["base"]["pos"][1], y + 50)
+        v.undo()
+        out = s.to_view(x, y + 95)                                    # fuera del texto manda lo que se ve
+        self.assertEqual(s.hit(out), ("body", self.id))
+        v.tl.choose([self.id])
+        QTest.qWait(20)
+        far = s.spots()[2] + QPointF(16, 16)
+        self.assertIsNone(s.hit(far))
+        with mock.patch.object(MS, "reach", return_value=1.8):
+            self.assertEqual(s.hit(far)[0], "spot")
+
     def test_corner_and_turn(self):
         s = self.v.stage
         sp, mid = s.spots(), s.to_view(960, 540)

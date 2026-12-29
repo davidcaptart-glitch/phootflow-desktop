@@ -84,6 +84,19 @@ class Screen(unittest.TestCase):
         self.v.undo()
         self.assertEqual([c["id"] for c in self.clips()], ids)
 
+    def test_a_finger_catches_from_further(self):
+        """Con el dedo, el borde y el punto de la entrada suave se cogen de más lejos, y no se estorban: arriba el punto, debajo el borde."""
+        from PySide6.QtCore import QPointF
+        import video.timeline as TL
+        tl, c = self.v.tl, self.clips()[1]
+        tl.choose(c["id"])
+        r = tl._row_box(c)
+        near, dot = QPointF(r.right() - 14, r.bottom() - 8), QPointF(r.left() + 16 + 12, r.top() + 9)
+        self.assertEqual([tl.hit(q)[1] for q in (near, dot)], ["body", "body"])
+        with mock.patch.object(TL, "reach", return_value=1.8):
+            self.assertEqual([tl.hit(q)[1] for q in (near, dot)], ["end", "in"])
+            self.assertEqual(tl.hit(r.center())[1], "body")
+
     def test_pulling_an_edge_trims_and_closes_the_gap(self):
         self.drag(self.at(4) - QPoint(5, 0), self.at(3) - QPoint(5, 0))
         a, b, _c = self.clips()

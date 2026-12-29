@@ -218,7 +218,18 @@ class VideoDeck(FT.Deck):
         super().sync()
 
     def paint(self, tone: str) -> None:
-        self.panel.setStyleSheet(self.view._css() + FT.css(tone, self.fc.mode))
+        self.panel.setStyleSheet(self.view._css() + FT.css(tone, self.fc.mode) + self._round())
+
+    def _round(self) -> str:
+        """Con dedo o lápiz, la bola de los reguladores crece redonda y entera, y la barra de desplazar no se come el panel."""
+        d = {"touch": 28, "pen": 22}.get(self.fc.mode)
+        return "" if d is None else f"""
+#mcPanel QSlider:horizontal {{ min-height: {d + 6}px; }}
+#mcPanel QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; }}
+#mcPanel QSlider::handle:horizontal {{ width: {d}px; height: {d}px; margin: -{(d - 4) // 2}px 0; border-radius: {d // 2}px; }}
+#mcPanel QScrollBar:vertical {{ width: 12px; }}
+#mcPanel QScrollBar::handle:vertical {{ border-radius: 5px; min-height: 44px; }}
+"""
 
 
 class MotionDeck(VideoDeck):

@@ -189,7 +189,7 @@ class Doors(FrameCase):
         fid, _ = tr.current()
         self.assertEqual(HSH.store().action(HSH.store().active(fid)["cursor"])["label"], "Formato")
         # al acabar de sacar el vídeo: el MP4 «sale de» su montaje
-        e = mock.Mock(state="done", path=os.path.join(self.dir, "fuera.mp4"))
+        e = mock.Mock(state="done", path=os.path.join(self.dir, "fuera.mp4"), noted=False)
         self.v.job, self.v.poll, self.v.job_from = e, mock.Mock(), a
         with mock.patch.object(EV, "note_exports") as note:
             self.v._export_step()
