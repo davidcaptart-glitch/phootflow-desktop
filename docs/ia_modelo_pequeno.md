@@ -45,3 +45,107 @@ Arreglado desde entonces, **sin medir todavía** (el examen está parado desde e
 - texto de ejemplo: 65f83a7 y f69f6a3, `hide_examples` y la salida del bucle con `_safe_repair`;
 - datos: 75f234c, la ayuda de datos literales;
 - medida: 3694b3e, la medida pedida la resuelve el programa.
+
+## 3 · Llamadas obligadas por el esquema (30f14db)
+
+**No lo estaban.** El 4B en llama-server con `--jinja` y `tool_choice=required` no cumple el esquema de cada
+herramienta. Probado en el PC: aceptó `role="subtitulo"` fuera de la lista, contestó con texto en vez de llamada y
+escribió argumentos que no eran JSON. Además, el servidor rechaza juntar herramientas y una gramática propia:
+«Cannot use custom grammar constraints with tools».
+
+**Ahora sí lo están**, con un camino que deja la gramática como el texto de siempre:
+- `ai_system/tool_grammar.py` escribe una gramática GBNF con el formato `<tool_call>` de Qwen 3.5. Solo deja nombrar
+  herramientas y parámetros que existen. Cada valor va con su tipo: lista cerrada, número, entero, sí/no, texto o JSON.
+  Antes de la llamada se admiten como mucho 160 letras de texto libre; sin ese tope, 2 de 8 pruebas se enrollaron
+  hasta el máximo de tokens sin llamar a nada.
+- `Local` pide el texto exacto del encargo a `/apply-template` (con sus herramientas) y genera con `/completion` y
+  esa gramática.
+- Con imágenes, si el servidor no puede o si se pasa `--sin-gramatica`, va por el camino de antes.
+
+Con la gramática no hubo ni un valor fuera de su lista ni de otro tipo. Lo único que queda es un parámetro obligatorio
+que falta; eso lo frena `_small_refuse`, como antes.
+
+En 3 encargos de prueba (`flyer-taller`, `menu-dia`, `post-cafe`), los 85 turnos fueron por la gramática y ninguno
+por el camino de antes. Medida en el examen entero, con y sin gramática: §5.
+
+## 4 · Un paso grande en Graphics (6f7176b)
+
+En el paso de rellenar, el modelo pequeño tenía que encadenar varias llamadas: `templates.slots`, `page.fill` (con «-»
+para lo que no va), `hide_examples` y `add_text` con coordenadas. Ahí se perdían datos y quedaba texto de ejemplo.
+Ahora el primer paso es **`graphics.page.write`** (title, lines: una línea por dato):
+- el título va al hueco de título;
+- cada línea va a los huecos que siguen, en orden de lectura;
+- lo que sobra se junta en el último hueco, que crece hacia abajo sin montarse en lo de debajo y baja la letra lo justo;
+- los textos de ejemplo que no se usan se ocultan (siguen en Capas);
+- sin huecos de texto, crea un texto nuevo bajo el título.
+
+En 20 plantillas, con un título y 5 datos, 16 quedan sin ningún error de comprobación. Las otras 4 son plantillas con
+textos especiales que tampoco arregla `page.fill`; los avisos que quedan los arregla el paso siguiente, como siempre.
+Los modelos grandes la tienen como una herramienta más y no pierden ninguna.
+**La LoRA nunca la ha visto:** el profesor (`teacher.py`) aún enseña el camino largo. Pasarlo a `page.write` es lo
+siguiente para la tanda de Kaggle.
+
+## 5 · Examen con y sin gramática
+
+(Pendiente: se rellena cuando acaben las dos pasadas del examen de Graphics, 46 encargos, el 4B con `mejor-lora`.)
+
+## 6 · Práctica de noche en el PC (4430b2e)
+
+`python tools/practicar_ia.py --modelo … --lora … --horas 7`, con `ai_system/train/practice.py`:
+- por cada encargo inventado de Graphics (los mismos filtros que los ejemplos de Kaggle), el modelo del PC lo intenta
+  hasta 3 veces por el encargo de verdad, y PhootFlow lo puntúa: utilizable para el examen y sin llamadas mal hechas;
+- se guarda el primer intento bueno, marcado `source = "propio"`;
+- si no sale ninguno, se guarda el recorrido del profesor de PhootFlow sobre la misma petición, marcado
+  `source = "profesor"`.
+
+Nunca entran respuestas de otra IA. Tampoco entra nada del examen ni parecido (su huella no cambia: `test_ai_exam`
+pasa), nada del juego apartado ni de días anteriores, ni nada con rutas del equipo. Lo practicado va a
+`ia/kaggle/practica/<día>/`, no a `subir/`: juntarlo con los ejemplos de Kaggle lo decide David.
+
+**Cuántos caben en una noche.** Un encargo del examen tarda 62 s de media; los que se atascan, hasta 340 s. Con 3
+intentos, en 7 horas caben:
+
+| sale bien | encargos por noche |
+|---|---|
+| 10 % | ≈ 150 |
+| 15 % | ≈ 157 |
+| 30 % | ≈ 185 |
+
+Hoy sale bien ≈ 10 % (5 de 46 sin ninguna llamada mal hecha). Por eso casi todo lo de la primera noche sería del
+profesor y solo unos 15–20 encargos «propios». Tienen más valor que su número: enseñan cómo lo hace el propio modelo
+cuando acierta (lo que en RL se llama *rejection sampling* o *expert iteration*). Con el PC ocupado no se puede pasar
+el examen ni otra batería.
+
+## 7 · Aprendizaje por refuerzo, sobre el papel
+
+No se ha descargado ni instalado nada. Las cifras de memoria y tiempo son estimaciones y hay que comprobarlas antes de
+gastar una tanda.
+
+**TRL (GRPO) en la T4 de Kaggle.** TRL es la biblioteca de Hugging Face (`pip install trl`, PyPI, unos MB). Su
+`GRPOTrainer` aprende de varias respuestas a la misma pregunta, puntuadas por una función nuestra. Unsloth, que ya usa
+el cuaderno, trae GRPO preparado y tiene ejemplos con modelos de 4B en una T4 de 16 GB.
+- **Qué cabe.** El modelo en 4 bits ocupa unos 3 GB, más la LoRA. Con prompts de unos 3 500 tokens (6 500 como mucho)
+  y 4 respuestas por pregunta, la memoria va justa, pero cabe.
+- **Qué falla en la T4.** No tiene bf16 ni FlashAttention 2, así que va en fp16 y más despacio. La generación rápida
+  con vLLM (`pip install vllm`, PyPI, ≈ 400 MB con sus dependencias) puede no soportar aún la arquitectura de
+  Qwen 3.5 en la versión que funcione en Kaggle: comprobarlo antes.
+- **Qué se puede hacer: RL de un turno.** De cada turno de los ejemplos que ya tenemos, el modelo escribe la siguiente
+  llamada y la nota sale sin abrir PhootFlow:
+  - +1 si la gramática y el esquema la aceptan;
+  - más nota si el motor de Graphics la acepta (cuesta milisegundos en Kaggle, sin ventana);
+  - más nota si coincide con lo que hizo el profesor o mete los datos de la petición.
+
+  Estimación: unos 300 turnos por hora, así que una tanda de 3 h ronda los 900 turnos.
+- **Qué no conviene aún: RL del encargo entero.** Haría falta todo el bucle de PhootFlow dentro de Kaggle y unos 60 s
+  por intento. En la T4 sería demasiado lento.
+
+**Recomendación:** primero la práctica de noche (§6) y la tanda con `page.write`. GRPO de un turno, cuando las
+llamadas mal hechas sean ya la minoría de los fallos; hoy la gramática ya quita buena parte de lo que GRPO enseñaría.
+
+**GEPA, más adelante.** No entrena pesos: mejora los textos de ayuda (HINT de cada paso) probando variantes contra el
+examen. Va en DSPy o en el paquete `gepa` (PyPI). Para reescribir los textos necesita un modelo que reflexione; tendría
+que ser el nuestro, porque usar otra IA iría contra D-178. Y se mediría contra el examen, así que hay que apartar un
+juego propio para no gastar su huella.
+
+**ART, no por ahora.** El Agent Reinforcement Trainer de OpenPipe (GitHub `OpenPipe/ART`, PyPI `openpipe-art`) hace
+RL de encargos enteros. Pide una GPU más grande o su servicio de pago, y esta noche solo vale Kaggle gratis y el PC.
