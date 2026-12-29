@@ -184,6 +184,23 @@ class Edits(FrameCase):
             v.undo()
         self.assertEqual(wide, {})
 
+    def test_new_canvas_shows_its_colour(self):
+        """«Nuevo lienzo» se abre con el marco y sin él, y enseña el color del fondo."""
+        from unittest import mock
+
+        from PySide6.QtWidgets import QDialog, QPushButton
+        seen = []
+
+        def look(dlg):
+            b = next(b for b in dlg.findChildren(QPushButton) if b.text().startswith("#"))
+            seen.append((b.icon().isNull(), "border-left" in b.styleSheet()))
+            return QDialog.Rejected
+        with mock.patch.object(QDialog, "exec", look):
+            self.v.new_canvas()
+            self.deck()
+            self.v.new_canvas()
+        self.assertEqual(seen, [(True, True), (False, False)])
+
     def test_photos_and_empty(self):
         d, v = self.deck(), self.v
         self.assertTrue(d.blank.isHidden())
