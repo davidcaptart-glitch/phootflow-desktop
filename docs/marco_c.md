@@ -98,7 +98,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - El panel «Esta foto» vale en cualquier parte. Lleva los ajustes de la sesión, como en el dibujo, y lo dice: cambian todas las fotos.
 - La tira va en su grupo con ✓ o × en cada foto; en Rejilla la misma lista ocupa la pantalla, con los filtros encima (con la tira, en «Más › Qué fotos se ven»).
 - «Presets» y «Entrégame» ocupan la pantalla con sus botones: el marco les deja su franja y las tareas se esconden. Que sus pasos salgan en la barra, por hacer.
-- Deshacer es el de Events (`EventsDeck.undo`): no tiene rehacer. Las teclas que faltan en la Lupa y en la revisión (inventario, punto 2), por hacer.
+- Deshacer es el de Events (`EventsDeck.undo`): no tiene rehacer. Con el marco encendido, la Lupa y la Rejilla tienen también las teclas de la revisión (A, R, B, I, C, E, Mayús+E, \, Ctrl+C, Ctrl+V) y la revisión, P y X.
 
 ## Medido (1920×1080, cinco grupos, este PC)
 

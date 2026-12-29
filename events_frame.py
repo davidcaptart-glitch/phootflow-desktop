@@ -6,6 +6,7 @@ from __future__ import annotations
 
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 import events_layout as EVL
@@ -76,11 +77,57 @@ class EventsDeck(FT.Deck):
         m.p_ang.valueChanged.connect(self._turned)
         m.p_fmt.currentTextChanged.connect(self._shaped)
         self._undo.append(lambda: (m.p_ang.valueChanged.disconnect(self._turned), m.p_fmt.currentTextChanged.disconnect(self._shaped)))
+        self._keys()
         self._burst = QTimer(self)
         self._burst.setSingleShot(True)
         self._burst.setInterval(900)
         if self.fc.shell.s.value(self._key("open"), "1") == "1":
             self.open("photo")
+
+    def _keys(self) -> None:
+        """Las teclas de la ventana de revisión, también en la Lupa y la Rejilla (inventario, punto 2). Las de siempre no cambian."""
+        m = self.view
+        sc = [QShortcut(QKeySequence(k), m._ev_page, fn) for k, fn in (
+            ("A", lambda: self.press("approve")), ("R", lambda: self.press("discard")), ("B", lambda: EVL.do(m, "bw")),
+            ("I", lambda: EVL.do(m, "ai")), ("C", lambda: m.cur is not None and self.press("crop")),
+            ("E", lambda: self.has_photo() and m.request_studio.emit(m.cur)), ("Shift+E", lambda: self.has_photo() and m.request_edits.emit(m.cur)),
+            ("\\", lambda: m.set_compare("off" if m.preview.cmp.mode == "full" else "full")),
+            ("Ctrl+C", self.copy_edit), ("Ctrl+V", self.paste_edit))]
+        self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
+
+    def has_photo(self) -> bool:
+        ph = self.view.cur
+        return ph is not None and not ph.error and bool(ph.thumb) and not self.working()
+
+    def clip(self):
+        """La edición copiada, la misma que en la revisión; vale para esta sesión."""
+        held = getattr(self.view, "_edit_clip", None)
+        return held[1] if held and held[0] == self.view.src.text().strip() else None
+
+    def copy_edit(self) -> None:
+        import review
+        m = self.view
+        if not self.has_photo():
+            return
+        prop = m.propagator()[0]
+        if not prop.has_edit(m.cur):
+            return EVL.toast(m, tr("Esta foto no tiene edición de Studio ni de Edits que copiar"))
+        d = review.CopyDialog(m, prop, m.cur)
+        if d.exec():
+            clip = prop.make_clip(m.cur, d.groups(), d.layer_ids())
+            if clip:
+                m._edit_clip = (prop.folder, clip)
+                EVL.toast(m, tr("Copiada: {d}. Pégala en otra foto con Ctrl+V").format(d=clip["desc"]))
+
+    def paste_edit(self) -> None:
+        m, clip = self.view, self.clip()
+        if not self.has_photo():
+            return
+        if clip is None:
+            return EVL.toast(m, tr("No hay ninguna edición copiada: Ctrl+C en una foto editada"))
+        m.propagator()[0].apply(clip, [m.cur])
+        m.set_keep(True)                                   # como en la revisión: pegar es aprobarla
+        EVL.toast(m, tr("Pegada en {f}").format(f=m.cur.name))
 
     def _page(self, key: str) -> QVBoxLayout:
         w = QWidget()
@@ -476,7 +523,9 @@ class EventsDeck(FT.Deck):
             add(text, lambda mode=mode: m.set_compare(mode), has, m.preview.cmp.mode == mode, cmp_)
         add("Referencias", lambda: self.press("refs"), True, self.at == "refs")
         menu.addSeparator()
-        add("Copiar o pegar la edición, en la revisión…", lambda: EVL.review_here(m), has and idle)
+        add("Copiar la edición…  (Ctrl+C)", self.copy_edit, has and idle)
+        add("Pegar la edición  (Ctrl+V)", self.paste_edit, has and idle and self.clip() is not None)
+        add("Pegarla a varias, en la revisión…", lambda: EVL.review_here(m), has and idle)
         add("Retocar en Studio", lambda: m.request_studio.emit(ph), has)
         add("Retocar en Edits", lambda: m.request_edits.emit(ph), has)
         if hasattr(m, "convert_to_vector"):

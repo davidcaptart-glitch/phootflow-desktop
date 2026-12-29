@@ -3024,14 +3024,19 @@ class Main(QMainWindow):
         self.dirty = False
         return True
 
-    def open_review(self, start: int | None = None):
+    def propagator(self):
+        """Copiar la edición de Studio o Edits a otras fotos: (propagador, fotos con edición de Studio, estilo de la sesión)."""
         import propagate
+        import review
+        style = self.settings().style
+        overrides = review.pending_studio_paths(self.src.text().strip())
+        return propagate.Propagator(self.src.text().strip(), lambda ph: studio_start(ph, style), overrides), overrides, style
+
+    def open_review(self, start: int | None = None):
         import review
         if not any(p.thumb for p in self.photos):
             return QMessageBox.information(self, APP, "Analiza primero la sesión.")
-        style = self.settings().style
-        overrides = review.pending_studio_paths(self.src.text().strip())
-        prop = propagate.Propagator(self.src.text().strip(), lambda ph: studio_start(ph, style), overrides)
+        prop, overrides, style = self.propagator()
         if start is None:  # seguir por la primera sin revisar
             shown = [p for p in self.photos if p.thumb and not p.error]
             start = next((i for i, p in enumerate(shown) if not p.reviewed), 0)

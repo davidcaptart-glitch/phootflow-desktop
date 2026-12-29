@@ -540,6 +540,9 @@ class ReviewDialog(QDialog):
                       ("E", self._studio), ("Shift+E", self._edits), ("I", self.b_enh.toggle), ("C", self.b_crop.toggle),
                       ("Ctrl+C", self._copy_edit), ("Ctrl+V", self._paste_edit), (Qt.Key_Right, lambda: self.step(1)), (Qt.Key_Left, lambda: self.step(-1))):
             QShortcut(QKeySequence(k), self, fn)
+        if getattr(main, "mc", None) is not None:          # marco nuevo: las mismas teclas en la Lupa de Events y aquí
+            for k, keep in (("P", True), ("X", False)):
+                QShortcut(QKeySequence(k), self, lambda keep=keep: self.decide(keep))
         self._done_keys = []  # Intro / Esc: terminar de ajustar el recorte
         for k in ("Return", "Enter", "Escape"):
             sc = QShortcut(QKeySequence(k), self, lambda: self.b_crop.setChecked(False))

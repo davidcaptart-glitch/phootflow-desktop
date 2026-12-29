@@ -82,7 +82,7 @@ class Events(FrameCase):
         menu = QMenu()
         d.fill_more(menu)
         words = [a.text() for a in menu.actions()]
-        for x in ("Qué fotos se ven", "Favorita", "Antes y después", "Referencias", "Copiar o pegar", "Retocar en Studio", "Retocar en Edits",
+        for x in ("Qué fotos se ven", "Favorita", "Antes y después", "Referencias", "Copiar la edición", "Pegar la edición", "Pegarla a varias", "Retocar en Studio", "Retocar en Edits",
                   "Convertir la foto en vector", "¿Cómo editar", "Procesar todo", "Volver a analizar"):
             self.assertTrue(any(w.startswith(x) for w in words), (x, words))
         parts = [t for _k, _w, ts in d.parts for t in ts]
@@ -159,6 +159,35 @@ class Events(FrameCase):
             pump()
             if k != "refs":
                 self.assertLessEqual(d.pages[k].widget().minimumSizeHint().width(), d.pages[k].viewport().width(), k)
+
+    def test_the_keys_of_the_review(self):
+        d, m = self.deck(), self.m
+        d.press("approve")
+        m.grid.setFocus()
+        for k, now in ((Qt.Key_R, False), (Qt.Key_A, True), (Qt.Key_X, False), (Qt.Key_P, True)):
+            QTest.keyClick(m.grid, k)
+            self.assertEqual(m.cur.keep, now, k)
+        QTest.keyClick(m.grid, Qt.Key_B)
+        self.assertTrue(d._bw())
+        QTest.keyClick(m.grid, Qt.Key_B)
+        QTest.keyClick(m.grid, Qt.Key_C)
+        self.assertEqual((d.at, d.part), ("crop", "adjust"))
+        QTest.keyClick(m.grid, Qt.Key_Backslash)
+        self.assertEqual(m.preview.cmp.mode, "full")
+        QTest.keyClick(m.grid, Qt.Key_Backslash)
+        prop = mock.Mock(folder=m.src.text().strip())
+        with mock.patch.object(m, "propagator", return_value=(prop, {}, {})):
+            QTest.keyClick(m.grid, Qt.Key_V, Qt.ControlModifier)
+            prop.apply.assert_not_called()                                 # nada copiado
+            m._edit_clip = (prop.folder, {"desc": "Luz", "src": "a"})
+            QTest.keyClick(m.grid, Qt.Key_V, Qt.ControlModifier)
+        prop.apply.assert_called_once()
+        m._edit_clip = None
+        self.f.set_on(False)
+        pump()
+        keep = m.cur.keep
+        QTest.keyClick(m.grid, Qt.Key_R)
+        self.assertEqual(m.cur.keep, keep)                                 # apagado, las de siempre
 
     def test_before_and_during_the_analysis(self):
         d, m = self.deck(), self.m
