@@ -50,7 +50,7 @@ class Card(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumHeight(86)
-        v = QVBoxLayout(self)
+        v = self.v = QVBoxLayout(self)
         v.setContentsMargins(12, 10, 12, 10)
         top = QHBoxLayout()
         t = QLabel(title)
@@ -69,6 +69,13 @@ class Card(QPushButton):
         v.addWidget(d)
         for w in (t, d):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
+        v.addStretch(1)
+
+    def resizeEvent(self, e):       # noqa: N802 — un botón no mide lo que lleva dentro: su alto es el del texto con ese ancho
+        super().resizeEvent(e)
+        z = max(86, self.v.heightForWidth(self.width()) + 4)
+        if z != self.minimumHeight():
+            self.setMinimumHeight(z)
 
 
 PERSONAL_DESC = ("CELEBRATION, SPORTS y PORTRAIT, con sus consentimientos firmados, en una carpeta privada de tu "

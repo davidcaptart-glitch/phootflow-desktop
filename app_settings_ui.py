@@ -127,7 +127,7 @@ QSlider#ajSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {VIOLET}); }}
 QSlider#ajSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
     background: {WHITE}; }}
-QSlider#ajSlider:disabled::sub-page:horizontal {{ background: {EDGE}; }}
+QSlider#ajSlider::sub-page:horizontal:disabled {{ background: {EDGE}; }}
 QLabel#ajVal {{ color: {T.TEXT}; font-size: 12px; }}
 QFrame#ajNote {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QLabel#ajNoteText {{ color: {T.ICON}; font-size: 12px; }}
