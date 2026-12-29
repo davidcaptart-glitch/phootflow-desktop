@@ -9,6 +9,7 @@ from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 
+import qt_threads as QTH
 import theme as T
 import video.gather as G
 import video.media as MD
@@ -25,10 +26,18 @@ class Bring(QThread):
 
     def __init__(self, cfg: str, paths: list[str], parent=None):
         super().__init__(parent)
+        QTH.stop_at_exit(self)
+        if any(MD.kind_of(p) == "audio" for p in paths):
+            from video import sound_qt as SQ
+            SQ.ready()
         self.cfg, self.paths, self.recs, self.bad, self.stop = cfg, list(paths), [], [], False
 
     def cancel(self) -> None:
         self.stop = True
+
+    def finish(self) -> None:
+        self.stop = True
+        self.wait()
 
     def run(self) -> None:
         for i, p in enumerate(self.paths):

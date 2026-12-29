@@ -13,6 +13,13 @@ class Cancelled(Exception):
     pass
 
 
+def ready() -> None:
+    """Arranca el sonido de Qt. En el hilo de la ventana y antes de lanzar otro que use `decode`: si los dos lo tocan a la vez por
+    primera vez (reproducir recién añadido un vídeo), se esperan el uno al otro y el programa se congela."""
+    from PySide6.QtMultimedia import QMediaDevices
+    QMediaDevices.audioOutputs()
+
+
 def decode(path: str, cfg: str, progress=None, cancelled=None) -> str:
     """Deja en la caché el sonido entero a 48 kHz y devuelve su ruta (archivo vacío = no tiene sonido). Espera a acabar:
     en un hilo que no sea el de la ventana, o en el proceso que saca el vídeo. Necesita una QCoreApplication."""

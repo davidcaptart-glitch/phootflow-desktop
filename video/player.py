@@ -12,6 +12,7 @@ import cv2
 from PySide6.QtCore import QElapsedTimer, QObject, QThread, QTimer, Signal
 from PySide6.QtGui import QImage
 
+import qt_threads as QTH
 import video.light as L
 import video.model as M
 import video.paint as P
@@ -29,6 +30,7 @@ class Renderer(QThread):
 
     def __init__(self, parent=None, cfg: str = ""):
         super().__init__(parent)
+        QTH.stop_at_exit(self)
         self.cfg = cfg
         self.cond, self.jobs, self.over = threading.Condition(), {}, False
 
@@ -68,15 +70,21 @@ class Renderer(QThread):
 class Sounds(QThread):
     """Prepara el sonido de los archivos, uno detrás de otro, sin parar la ventana."""
     changed = Signal()
+    woken = False
 
     def __init__(self, cfg: str, parent=None):
         super().__init__(parent)
+        QTH.stop_at_exit(self)
         self.cfg, self.cond, self.todo, self.over = cfg, threading.Condition(), [], False
         self.done: set = set()
         self.failed: dict = {}
         self.peaks: dict = {}                        # ruta → onda, para la línea de tiempo
 
     def want(self, doc: dict) -> None:
+        if not self.woken and S.needed(doc):
+            from video import sound_qt as SQ
+            SQ.ready()
+            self.woken = True
         with self.cond:
             for m in S.needed(doc):
                 p = m["path"]
@@ -120,6 +128,7 @@ class Copies(QThread):
 
     def __init__(self, cfg: str, parent=None):
         super().__init__(parent)
+        QTH.stop_at_exit(self)
         self.cfg, self.cond, self.todo, self.over, self.held = cfg, threading.Condition(), [], False, False
         self.failed: set = set()
 

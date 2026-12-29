@@ -165,6 +165,7 @@ class VideoView(QWidget):
         self.sounds.start()
         self.copies.changed.connect(self._sync)
         self.copies.start()
+        QApplication.instance().aboutToQuit.connect(self.shutdown)      # salir sin cerrar la ventana: también guarda y para lo suyo
         self.sharp = QTimer(self)                      # al parar de moverse, la imagen del original
         self.sharp.setSingleShot(True)
         self.sharp.setInterval(180)
