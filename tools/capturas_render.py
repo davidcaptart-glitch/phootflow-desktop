@@ -59,7 +59,7 @@ def run(s: Shots, w: RenderWalk) -> None:
     w.base()
     s.window("Menú_Más", "Lo que no está en la barra", lambda: w.deck().press("more"))
     st.wait(500)                                                      # que el menú acabe de cerrarse
-    s.screen("Nombre", "Cambiar el nombre de la escena, escribiéndolo encima", v.rename, ms=40)
+    s.screen("Nombre", "Cambiar el nombre de la escena, escribiéndolo encima", v.rename, ms=0)
     if (box := QW.QApplication.focusWidget()) is not None:
         box.clearFocus()
     s.window("Aviso", "Algo no ha salido: qué pasa y qué se puede hacer", lambda: v._warn("No se ha podido empezar: no queda sitio en el disco. Haz sitio y vuelve a renderizar; la escena sigue abierta."))
