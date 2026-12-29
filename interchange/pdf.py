@@ -692,7 +692,8 @@ class Reader:
             if not out:
                 return []
             if own >= .999 and blend == "normal":
-                return out if len(out) == 1 or depth == 0 and len(self.top) == 1 else [VM.group(out)]
+                # el recorte puesto al formulario entero también cuenta (fotos redondas de Illustrator)
+                return self._clip(out if len(out) == 1 or depth == 0 and len(self.top) == 1 else [VM.group(out)], self._clips(o, ctm))
             g = VM.group(out)
             g["opacity"] = round(own, 4)
             if blend != "normal":
@@ -1145,6 +1146,7 @@ class Reader:
         blend, op, plain = "normal", 1.0, None
         if tr and z:
             blend, plain = self.blend([o], leaf.chain, z)
+        soft = self._soft(leaf, box) if leaf.see else None      # la máscara de opacidad de un conjunto (fotos redondas de Illustrator)
         href = None
         m = R.FS_MATRIX()
         R.FPDFPageObj_GetMatrix(o, m)
@@ -1157,7 +1159,7 @@ class Reader:
                 R.FPDFPageObj_SetMatrix(o, m)
             return _bitmap(R, bmp) if bmp else None
         small = pixels(min(W, 256), min(H, 256))
-        if small is not None and not tr and small[:, :, 3].min() == 255:      # sin máscara: el JPEG vale tal cual
+        if small is not None and not tr and soft is None and small[:, :, 3].min() == 255:      # sin máscara: el JPEG vale tal cual
             d = self._jpeg(o)
             if d:
                 href = self.save(d, ".jpg")
@@ -1173,6 +1175,10 @@ class Reader:
                 seen, own = plain[:, :, 3], px[:, :, 3]
                 op = float(seen.max()) / 255.0 / max(.004, float(own.max()) / 255.0) / max(.01, leaf.alpha)
                 op = 1.0 if op > .985 else max(0.0, op)
+            if soft is not None:
+                straight = abs(T[1]) < 1e-9 and abs(T[2]) < 1e-9 and T[0] > 0 and T[3] < 0
+                if not straight or not self._put_soft(px, soft):
+                    return self.raster(leaf, box, "Máscaras de opacidad", "la imagen entra ya recortada, a imagen de esa zona", "Imagen")
             if k < 1:
                 self.rep.changed("Imágenes", "reducidas: pasaban del tope de tamaño", 1, self.where)
             href = self.save_px(px)
@@ -1184,6 +1190,25 @@ class Reader:
             n["transform"] = VG.mul(T, [1.0 / W, 0, 0, -1.0 / H, 0, 1])
         n["opacity"] = round(op, 4)
         return self._blended([n], blend)
+
+    def _soft(self, leaf: Leaf, box) -> np.ndarray | None:
+        """Lo que deja ver de la imagen el conjunto que la lleva (0..255), o None si la deja entera."""
+        z = self.zone(box)
+        if not z or max(abs(p - q) for p, q in zip(z, box)) > .02:      # asoma de la página: no se puede medir entera
+            return None
+        a = self.solo([leaf.raw], leaf.chain, z, max(1.0, self._k(z, 700)))[0][:, :, 3].astype(float) / max(.01, leaf.alpha)
+        a = np.clip(a, 0, 255)
+        mid = a[2:-2, 2:-2]
+        return a.astype(np.uint8) if mid.size and mid.min() < 250 else None
+
+    @staticmethod
+    def _put_soft(px: np.ndarray, soft: np.ndarray) -> bool:
+        """Pone esa máscara en la imagen. False si no es la imagen la que la explica (tiene su propia transparencia)."""
+        from PIL import Image
+        if px[:, :, 3].min() < 250:
+            return False
+        px[:, :, 3] = np.asarray(Image.fromarray(soft).resize((px.shape[1], px.shape[0]), Image.BICUBIC))
+        return True
 
     # ---- textos
     def _chars(self) -> dict[int, list[tuple[int, float, float]]]:

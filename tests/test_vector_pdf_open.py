@@ -54,6 +54,40 @@ class Base(unittest.TestCase):
 
 
 class Leer(Base):
+    def test_el_recorte_de_un_conjunto_entero(self):
+        """Una foto redonda de Illustrator: el círculo recorta el formulario que la lleva, no la foto."""
+        k = 27.6
+        circle = b"100 50 m 100 %g %g 100 50 100 c %g 100 0 %g 0 50 c 0 %g %g 0 50 0 c %g 0 100 %g 100 50 c h W n" % (
+            50 + k, 50 + k, 50 - k, 50 + k, 50 - k, 50 - k, 50 + k, 50 - k)
+        page = b"q 1 0 0 1 100 50 cm " + circle + b" /F1 Do Q"
+        data = PS.build([b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                         b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</XObject<</F1 5 0 R>>>>>>", PS.stream(b"", page),
+                         PS.stream(b"/Type/XObject/Subtype/Form/BBox[0 0 100 100]/Resources<</XObject<</I1 6 0 R>>>>", b"q 100 0 0 100 0 0 cm /I1 Do Q"),
+                         PS.stream(b"/Type/XObject/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceRGB",
+                                   bytes([200, 40, 60] * 4))])
+        doc, _rep = self.open(data)
+        self.assertEqual(len([n for n in self.nodes(doc) if n.get("mask")]), 1)
+        self.assertGreater(VO.compare(doc, self.path, [0], side=600)[0]["ink"], .97)
+
+    def test_la_mascara_de_opacidad_de_un_conjunto_con_una_foto(self):
+        """Así guarda Illustrator una foto redonda: el conjunto lleva una máscara de opacidad con el círculo."""
+        k = 27.6
+        circle = b"1 g 200 100 m 200 %g %g 150 150 150 c %g 150 100 %g 100 100 c 100 %g %g 50 150 50 c %g 50 200 %g 200 100 c h f" % (
+            100 + k, 150 + k, 150 - k, 100 + k, 100 - k, 150 - k, 150 + k, 100 - k)
+        data = PS.build([b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                         b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</XObject<</F1 5 0 R>>"
+                         b"/ExtGState<</GS<</SMask<</S/Luminosity/G 7 0 R>>>>>>>>>>", PS.stream(b"", b"q /GS gs 1 0 0 1 100 50 cm /F1 Do Q"),
+                         PS.stream(b"/Type/XObject/Subtype/Form/BBox[0 0 100 100]/Group<</S/Transparency>>/Resources<</XObject<</I1 6 0 R>>>>",
+                                   b"q 100 0 0 100 0 0 cm /I1 Do Q"),
+                         PS.stream(b"/Type/XObject/Subtype/Image/Width 40/Height 40/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes([200, 40, 60] * 1600)),
+                         PS.stream(b"/Type/XObject/Subtype/Form/BBox[0 0 300 200]/Group<</S/Transparency/CS/DeviceGray>>/Resources<<>>", circle)])
+        doc, _rep = self.open(data)
+        img, = self.nodes(doc, "image")
+        with Image.open(img["href"] if os.path.isabs(img["href"]) else os.path.join(self.res, img["href"])) as im:
+            px = np.asarray(im.convert("RGBA"))
+        self.assertEqual((px[0, 0, 3], px[20, 20, 3]), (0, 255))                              # la esquina no se ve; el centro, sí
+        self.assertGreater(VO.compare(doc, self.path, [0], side=600)[0]["same"], .985)
+
     def test_de_todo_un_poco(self):
         data = PS.everything()
         doc, rep = self.open(data)
