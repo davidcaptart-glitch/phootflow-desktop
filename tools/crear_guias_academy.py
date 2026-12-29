@@ -1725,6 +1725,279 @@ Para imprimir en 3D a color, usa 3MF; para un solo color, vale STL. Los dos van 
 quieres. Ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
 programa de impresión si los une.
 """),
+    dict(id="sculpt-cabeza-volumenes", title="Sculpt: una cabeza por volúmenes",
+         envs=["sculpt"], categories=["ilustracion"], level="inicial", minutes=15,
+         techniques=["escultura digital", "proporciones"], programs=["ZBrush", "Nomad Sculpt", "Blender"],
+         actions=["sculpt.file.vector", "sculpt.part.depth", "sculpt.brush.symmetry", "sculpt.brush.clay", "sculpt.view.style_shape"],
+         summary="Empieza por cinco formas sencillas y no por la cara: cráneo, mandíbula, cuello, nariz y orejas.",
+         result="Una cabeza bien proporcionada, vista de frente y de lado, lista para ponerle los ojos y la boca.",
+         body_md="""## 1. Dibuja las formas
+En Vector, pon cada cosa en su capa, de atrás hacia delante: cuello, una sola oreja, cráneo, mandíbula y nariz. Bastan formas
+redondas. El cráneo es casi un círculo; la mandíbula empieza a media altura del cráneo y se estrecha hacia la barbilla.
+
+Tráelo a Sculpt con Ctrl+I.
+
+## 2. Mírala de lado
+De frente todo parece bien. Pulsa **De lado** y ajusta cada parte, pasando de una a otra con **Siguiente ›**:
+- El cráneo es casi tan hondo como ancho: sube su **Grosor**.
+- La mandíbula puede salir montada encima del cráneo, como una máscara. Elige **En su plano, sin apoyarse** y dale algo de
+  **Adelanto**.
+- La oreja va fina, también en su plano, y con **Igual al otro lado** marcado.
+- La nariz se queda apoyada en la cara, y sale poco.
+
+## 3. Comprueba la silueta
+En **Estilo**, elige **Silueta**: la cabeza entera en negro. Gírala. Si no se reconoce una cabeza así, los detalles no la van a
+arreglar. Vuelve a **Mate** para seguir.
+
+## 4. Las cuencas y los pómulos
+Pulsa **Así está bien: a esculpir** y comprueba que **Simetría X** está puesta. Usa un pincel grande, con poca fuerza:
+- **Arcilla** con Ctrl hunde las dos cuencas de los ojos.
+- **Inflar** saca los pómulos, y un toque de **Dibujar** la barbilla.
+- **Suavizar** une unas zonas con otras.
+
+Cada trazo afecta a una sola parte, la que tocas primero.
+
+## Consejo
+Gira la cabeza cada poco. Si solo trabajas de frente, los pómulos acaban saliendo como dos bolas, y no se nota hasta el final.
+"""),
+    dict(id="sculpt-color-vida", title="Sculpt: color que da vida",
+         envs=["sculpt"], categories=["ilustracion"], level="inicial", minutes=12,
+         techniques=["pintura de figuras", "color"], programs=["ZBrush", "Nomad Sculpt"],
+         actions=["sculpt.color.paint", "sculpt.color.fill", "sculpt.color.pick", "sculpt.color.erase", "sculpt.color.edges", "sculpt.mesh.subdivide"],
+         summary="Ojos con brillo, mejillas suaves y volúmenes que se leen mejor, pintando encima del dibujo.",
+         result="La misma figura, con mirada y con los relieves marcados. El color de tu dibujo sigue debajo.",
+         body_md="""## 1. Un ojo en tres toques
+Abre la pestaña **Color** (B) y acércate a un ojo. Con la **Simetría X** puesta, el otro se pinta solo. Pon el **Borde** bajo,
+para que el pincel corte limpio, y da tres toques, cada uno más pequeño:
+1. El iris, del color que quieras.
+2. La pupila, casi negra.
+3. Un punto blanco arriba, a un lado del centro. Es lo que más vida le da.
+
+## 2. Mejillas y sombras suaves
+Sube el **Borde** al 100 % y baja la **Fuerza** a un 35 %. Con un color algo más cálido que la piel, da dos pasadas en las mejillas.
+Con uno más oscuro del mismo tono, pasa por debajo del labio y de la barbilla.
+
+Alt + clic coge un color de la figura.
+
+## 3. Marca los relieves
+Si la parte tiene pliegues, bordes o surcos, elígela y baja hasta **Aristas y huecos**:
+- **Aclarar aristas** aclara lo que asoma.
+- **Oscurecer huecos** oscurece lo hundido.
+- **Ancho** dice lo grande que es el detalle que busca.
+
+Empieza por un 50 %. Una parte lisa se queda igual, porque no tiene nada que marcar.
+
+## 4. Si no te gusta
+**Borrar lo pintado** quita solo donde pasas, y **Quitar todo lo pintado** deja la parte con su color de antes.
+
+## Consejo
+Mírala de lejos. Si los ojos se leen en pequeño, están bien.
+"""),
+    dict(id="sculpt-malla", title="Sculpt: subdividir, remallar o reducir",
+         envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=6,
+         techniques=["malla", "escultura digital"], programs=["ZBrush", "Blender", "Nomad Sculpt"],
+         actions=["sculpt.mesh.subdivide", "sculpt.mesh.remesh", "sculpt.mesh.reduce"],
+         summary="Tres botones que cambian los triángulos de una parte. Para qué sirve cada uno y qué se pierde.",
+         result="Sabrás cuál toca en cada momento, y cómo mirar si hace falta.",
+         body_md="""## Primero, mira la malla
+En **Estilo**, elige **Alambre**: verás los triángulos. Abajo, al lado, pone cuántos hay. Los tres botones están en la
+pestaña **Malla** y cambian solo la parte elegida.
+
+## Subdividir: me falta detalle
+**Subdividir** (Mayús+D) parte cada triángulo en cuatro. La forma no cambia, y caben detalles más pequeños. Úsalo justo antes de
+hacer párpados, uñas o costuras.
+
+Cuesta: dos veces seguidas son 16 veces más triángulos. Hazlo solo en la parte que lo necesita.
+
+## Remallar: he estirado mucho
+Si con **Estirar** sacas un cuerno o un ala de sombrero, ahí los triángulos quedan largos y el pincel deja marcas.
+**Remallar** (Ctrl+R) los reparte por igual. Con **Los mismos** basta casi siempre.
+
+Qué se pierde: las puntas y los bordes muy finos se redondean un poco. Si pasa, Sculpt te lo dice. Deshaz y elige **El doble**.
+
+## Reducir: pesa demasiado
+**Reducir** quita triángulos y conserva la forma. Va bien al acabar, antes de compartir o de llevar la figura a otro programa.
+Qué se pierde: los detalles más pequeños. Lo que tapes antes con **Máscara** no cambia.
+
+## Un orden que funciona
+1. Forma general, con pocos triángulos.
+2. **Remallar** si has estirado.
+3. **Subdividir** donde vayan los detalles.
+4. **Reducir** al final, solo si hace falta.
+
+Los tres se deshacen con Ctrl+Z.
+"""),
+    dict(id="sculpt-a-impresora", title="Sculpt: de la figura a la impresora 3D",
+         envs=["sculpt"], workspaces=["print3d"], categories=["produccion"], level="inicial", minutes=10,
+         techniques=["impresión 3D", "revisión de mallas"], programs=["Bambu Studio", "PrusaSlicer", "Cura"],
+         actions=["sculpt.file.to_print", "sculpt.file.export"],
+         summary="Ponle su medida, llévala a Impresión 3D, únela en una sola piel y mira qué puede fallar.",
+         result="Una figura revisada y unida, lista para tu programa de impresión.",
+         body_md="""## 1. Ponle su medida
+En Sculpt, escribe la altura que quieres en **Alto**. La figura entera cambia con ella. Hazlo antes de salir: así ves si un dedo o una
+oreja se quedan demasiado finos.
+
+## 2. Llévala
+Pulsa **Llevar a IMPRESIÓN 3D**. La figura entera llega como una sola pieza a un trabajo nuevo. Queda enlazada: si la cambias en
+Sculpt, allí te avisa.
+
+## 3. Únela
+Pulsa **Revisar ›**. Una figura hecha por partes da siempre dos avisos: que la superficie se atraviesa a sí misma y que son varios
+cuerpos sueltos. Es normal, porque la cabeza se mete en el cuello y los brazos en el cuerpo.
+
+Pulsa **Una sola piel**. Los une y quita lo que quedaba dentro. Al acabar, gira la figura y mira las zonas finas: ojos,
+cejas y dedos son lo que más puede cambiar. Tu figura de Sculpt no se toca.
+
+## 4. Lo que queda
+- Si alguna zona empieza en el aire, hará falta un soporte. **Ir al sitio** te la enseña.
+- Si apoya poco, puede volcar a media impresión. En **Ver posturas** hay otras maneras de ponerla.
+- **Completar la ficha…** pide los datos de tu impresora. Sin ellos no puede decirte si cabe, ni si las paredes son demasiado finas.
+
+## 5. Guárdala
+En **Bandeja**, colócala y guarda el archivo, o ábrelo en tu programa de impresión.
+
+## Consejo
+Que no salga ningún aviso no asegura que salga bien. Si la figura es grande, imprime antes una pequeña.
+"""),
+    dict(id="sculpt-cara", title="Sculpt: ojos, nariz, boca y orejas",
+         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=25,
+         techniques=["escultura digital", "rostro"], programs=["ZBrush", "Nomad Sculpt", "Blender"],
+         actions=["sculpt.part.depth", "sculpt.mesh.subdivide", "sculpt.brush.inflate", "sculpt.brush.draw", "sculpt.brush.symmetry"],
+         summary="Los rasgos se dibujan como partes y se rematan con dos pinceles. Sigue a la guía de la cabeza por volúmenes.",
+         result="Una cara propia, con párpados, labios, aletas en la nariz y orejas con su hueco.",
+         body_md="""## 1. Dibuja los rasgos
+Vuelve al dibujo de tu cabeza y añade capas por delante. Con dibujar un solo ojo vale:
+- El ojo: el blanco con forma de almendra, el iris y la pupila, los tres en la misma capa.
+- Párpado de arriba y párpado de abajo: dos líneas gruesas del color de la piel, cada una en su capa.
+- Labio de arriba y labio de abajo: dos formas, en dos capas.
+
+El iris va algo tapado por el párpado de arriba. Si se ve entero, la mirada parece asustada.
+
+Guarda el dibujo, vuelve a Sculpt y pulsa **Añadir también las nuevas**. Lo que ya habías esculpido no se toca.
+
+## 2. Que se apoyen en la cara
+Cada rasgo tiene que ir en **Sobre otra, siguiendo su curva**; en la lista de debajo, elige la mandíbula. Marca **Igual al otro lado** en el ojo y en los
+párpados. Dale al párpado de arriba más **Grosor** que al de abajo.
+
+## 3. La nariz
+Elige la nariz y **Subdividir**: es una parte pequeña y viene con pocos triángulos.
+- Con **Inflar**, un toque a cada lado de la punta: las aletas.
+- Desde abajo, **Dibujar** con Ctrl y un pincel pequeño: los agujeros.
+
+## 4. Las orejas
+**Subdividir** también. Ponte de tres cuartos y, con **Dibujar** y Ctrl, haz un surco que siga el borde de la oreja por dentro. Un
+**Suavizar** corto y ya parece una oreja.
+
+## 5. La expresión
+Con **Estirar** y poca fuerza, sube o baja las comisuras y los párpados. Medio milímetro cambia la cara entera.
+
+## Consejo
+**Simetría X** ayuda hasta aquí. Para el último toque, quítala: ninguna cara es igual por los dos lados.
+"""),
+    dict(id="sculpt-manga-pliegues", title="Sculpt: tela y pliegues a mano, una manga",
+         envs=["sculpt"], categories=["ilustracion", "moda"], level="intermedio", minutes=20,
+         techniques=["pliegues", "escultura digital"], programs=["ZBrush", "Nomad Sculpt"],
+         actions=["sculpt.mesh.subdivide", "sculpt.brush.draw", "sculpt.brush.pinch", "sculpt.brush.smooth", "sculpt.color.edges"],
+         summary="Dónde nacen los pliegues de una manga y cómo hacerlos con un cordón, un surco y un pellizco.",
+         result="Una manga con pliegues creíbles en el codo, en el puño y en el hombro.",
+         body_md="""## Dónde salen
+La tela se arruga donde sobra y tira de donde está sujeta. En una manga son tres sitios: por dentro del codo, encima del puño
+y debajo del hombro. En lo demás, casi nada: una manga arrugada por todas partes no parece tela.
+
+## 1. La manga
+Dibuja en Vector la manga, el puño y la mano, cada uno en su capa. Que la manga doble un poco por el codo.
+
+En Sculpt, si te sale otra manga al otro lado, quita la marca de **Igual al otro lado** en cada parte. Pon el puño y la mano
+**En su plano, sin apoyarse**. Después elige la manga y pulsa **Subdividir**.
+
+## 2. Los cordones
+Con **Dibujar**, haz tres trazos en el codo. Empiezan juntos en la parte de dentro y se abren hacia fuera, como un abanico. Que no
+midan todos lo mismo.
+
+## 3. Los surcos
+Con **Dibujar** y Ctrl, pasa entre un cordón y otro con un pincel más pequeño. Aquí es donde empieza a parecer tela.
+
+## 4. Los lomos
+**Pellizcar** por encima de cada cordón lo afina. Hazlo solo en la parte de dentro del codo: hacia fuera, el pliegue se deshace.
+
+## 5. Puño y hombro
+Encima del puño, dos pliegues cortos y casi rectos. En el hombro, dos largos y suaves, con menos fuerza. Con **Suavizar**, borra
+el final de cada uno: un pliegue nunca acaba de golpe.
+
+## 6. Márcalos con color
+En **Color**, un poco de **Aclarar aristas** y de **Oscurecer huecos** los hace más claros a la vista sin tocar la forma.
+
+## Consejo
+Si te pasas, no los borres: suavízalos. Lo que queda debajo suele ser un pliegue mejor.
+"""),
+    dict(id="sculpt-pelo-mechones", title="Sculpt: pelo en mechones macizos",
+         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=20,
+         techniques=["pelo", "personajes"], programs=["ZBrush", "Blender", "Nomad Sculpt"],
+         actions=["sculpt.file.refresh", "sculpt.part.depth", "sculpt.mesh.subdivide", "sculpt.brush.draw"],
+         summary="Un peinado de personaje con pocas piezas grandes: la nuca, el casco y cuatro mechones.",
+         result="Un peinado que se entiende desde todos los lados y que también se puede imprimir.",
+         body_md="""## La idea
+No se hace pelo a pelo. Se hace una masa y, encima, unos cuantos mechones gordos con su dirección.
+
+## 1. Dibújalo por capas
+En Vector, delante de la cabeza y de atrás hacia delante:
+1. La nuca: una forma redonda, algo mayor que el cráneo.
+2. El casco: el contorno del peinado, con el hueco de la cara.
+3. Cuatro mechones, cada uno en su capa. Nacen todos del mismo punto, la raya, y acaban en punta.
+
+Usa dos tonos parecidos y altérnalos: así se separan sin tener que marcarlos.
+
+## 2. Dales sitio
+- Nuca y casco: **En su plano, sin apoyarse**, con más **Grosor** que el cráneo. A la nuca, además, **Adelanto** negativo, para que
+  tape por detrás y no por la frente.
+- Mechones: **Sobre otra, siguiendo su curva**. Ponle a cada uno un **Adelanto** algo mayor que al anterior, para que se monten.
+
+## 3. Mira por detrás
+Gira la figura del todo. Es lo que más se olvida: sin la nuca, por detrás se ve la cabeza pelada.
+
+## 4. La dirección
+Elige un mechón, **Subdividir**, y con **Dibujar** y Ctrl haz un surco largo desde la raya hasta la punta. Con uno o dos por
+mechón basta. Quita antes **Simetría X** si el peinado no es igual por los dos lados.
+
+Con **Estirar**, saca alguna punta. Un mechón que se escapa hace más natural todo el peinado.
+
+## Consejo
+Pon la **Silueta** antes de hacer los surcos. Si el peinado se entiende en negro, funciona.
+"""),
+    dict(id="sculpt-unas-dientes-mascara", title="Sculpt: uñas, dientes y manos con la máscara",
+         envs=["sculpt"], categories=["ilustracion"], level="intermedio", minutes=15,
+         techniques=["máscaras", "detalle"], programs=["ZBrush", "Nomad Sculpt", "Blender"],
+         actions=["sculpt.brush.mask", "sculpt.mesh.subdivide", "sculpt.brush.inflate", "sculpt.brush.draw"],
+         summary="La máscara protege lo que no quieres mover. Con ella salen bordes limpios, como el de una uña.",
+         result="Una mano con sus uñas y una boca con sus dientes, sin estropear lo de alrededor.",
+         body_md="""## 1. La mano, por piezas
+Dibuja en Vector la palma, cada dedo en su capa y el puño de la manga. En Sculpt, ponlos todos **En su plano, sin apoyarse** y quita
+**Igual al otro lado** en el pulgar: una mano tiene uno.
+
+## 2. Una uña
+Elige un dedo y pulsa **Subdividir** dos veces: el borde de la uña necesita triángulos pequeños.
+1. Con **Máscara**, pinta la forma de la uña. Si te sales, Ctrl la borra.
+2. En la pestaña **Malla**, pulsa **Invertir la máscara**. Ahora está protegido todo el dedo menos la uña.
+3. Con **Inflar**, un pincel mayor que la uña y poca fuerza, dale una pasada. Sube solo la uña, con el borde limpio.
+4. **Quitar la máscara**.
+
+Repítelo en los demás dedos. El pincel mide lo que ves en pantalla: acércate siempre lo mismo y te saldrán iguales.
+
+## 3. Los dientes
+No hace falta hacerlos uno a uno. Dibuja el hueco de la boca, oscuro, y encima una sola banda blanca, cada cosa en su capa.
+Deja la banda plana: **Relieve** al 30 %.
+
+**Subdividir** dos veces y, con **Simetría X**, haz surcos finos con **Dibujar** y Ctrl: uno en el centro y los demás hacia los
+lados, cada vez más juntos. Los dientes se estrechan al alejarse.
+
+## 4. Otras cosas para la máscara
+- Tapa los ojos antes de suavizar la cara.
+- Tapa media boca para mover solo un labio.
+- Tapa lo que ya está bien antes de **Reducir**: no pierde detalle.
+
+## Consejo
+Si un pincel no hace nada, mira si te has dejado una máscara puesta. Se ve porque la zona está teñida.
+"""),
     dict(id="portrait-sesion-completa", title="Portrait: una sesión de retrato, de la idea a la entrega",
          envs=["events", "studio", "edits"], workspaces=["portrait"], categories=["fotografia.retrato"], level="inicial",
          minutes=12, techniques=["retrato", "selección", "retoque de piel", "entrega", "consentimiento"],

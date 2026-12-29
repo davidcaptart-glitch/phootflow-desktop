@@ -1,0 +1,41 @@
+{
+ "id": "sculpt-a-impresora",
+ "schema": 1,
+ "title": "Sculpt: de la figura a la impresora 3D",
+ "summary": "Ponle su medida, llévala a Impresión 3D, únela en una sola piel y mira qué puede fallar.",
+ "body_md": "## 1. Ponle su medida\nEn Sculpt, escribe la altura que quieres en **Alto**. La figura entera cambia con ella. Hazlo antes de salir: así ves si un dedo o una\noreja se quedan demasiado finos.\n\n## 2. Llévala\nPulsa **Llevar a IMPRESIÓN 3D**. La figura entera llega como una sola pieza a un trabajo nuevo. Queda enlazada: si la cambias en\nSculpt, allí te avisa.\n\n## 3. Únela\nPulsa **Revisar ›**. Una figura hecha por partes da siempre dos avisos: que la superficie se atraviesa a sí misma y que son varios\ncuerpos sueltos. Es normal, porque la cabeza se mete en el cuello y los brazos en el cuerpo.\n\nPulsa **Una sola piel**. Los une y quita lo que quedaba dentro. Al acabar, gira la figura y mira las zonas finas: ojos,\ncejas y dedos son lo que más puede cambiar. Tu figura de Sculpt no se toca.\n\n## 4. Lo que queda\n- Si alguna zona empieza en el aire, hará falta un soporte. **Ir al sitio** te la enseña.\n- Si apoya poco, puede volcar a media impresión. En **Ver posturas** hay otras maneras de ponerla.\n- **Completar la ficha…** pide los datos de tu impresora. Sin ellos no puede decirte si cabe, ni si las paredes son demasiado finas.\n\n## 5. Guárdala\nEn **Bandeja**, colócala y guarda el archivo, o ábrelo en tu programa de impresión.\n\n## Consejo\nQue no salga ningún aviso no asegura que salga bien. Si la figura es grande, imprime antes una pequeña.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Una figura revisada y unida, lista para tu programa de impresión.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [
+  "print3d"
+ ],
+ "actions": [
+  "sculpt.file.to_print",
+  "sculpt.file.export"
+ ],
+ "techniques": [
+  "impresión 3D",
+  "revisión de mallas"
+ ],
+ "programs": [
+  "Bambu Studio",
+  "PrusaSlicer",
+  "Cura"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

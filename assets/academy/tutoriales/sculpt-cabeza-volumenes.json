@@ -1,0 +1,42 @@
+{
+ "id": "sculpt-cabeza-volumenes",
+ "schema": 1,
+ "title": "Sculpt: una cabeza por volúmenes",
+ "summary": "Empieza por cinco formas sencillas y no por la cara: cráneo, mandíbula, cuello, nariz y orejas.",
+ "body_md": "## 1. Dibuja las formas\nEn Vector, pon cada cosa en su capa, de atrás hacia delante: cuello, una sola oreja, cráneo, mandíbula y nariz. Bastan formas\nredondas. El cráneo es casi un círculo; la mandíbula empieza a media altura del cráneo y se estrecha hacia la barbilla.\n\nTráelo a Sculpt con Ctrl+I.\n\n## 2. Mírala de lado\nDe frente todo parece bien. Pulsa **De lado** y ajusta cada parte, pasando de una a otra con **Siguiente ›**:\n- El cráneo es casi tan hondo como ancho: sube su **Grosor**.\n- La mandíbula puede salir montada encima del cráneo, como una máscara. Elige **En su plano, sin apoyarse** y dale algo de\n  **Adelanto**.\n- La oreja va fina, también en su plano, y con **Igual al otro lado** marcado.\n- La nariz se queda apoyada en la cara, y sale poco.\n\n## 3. Comprueba la silueta\nEn **Estilo**, elige **Silueta**: la cabeza entera en negro. Gírala. Si no se reconoce una cabeza así, los detalles no la van a\narreglar. Vuelve a **Mate** para seguir.\n\n## 4. Las cuencas y los pómulos\nPulsa **Así está bien: a esculpir** y comprueba que **Simetría X** está puesta. Usa un pincel grande, con poca fuerza:\n- **Arcilla** con Ctrl hunde las dos cuencas de los ojos.\n- **Inflar** saca los pómulos, y un toque de **Dibujar** la barbilla.\n- **Suavizar** une unas zonas con otras.\n\nCada trazo afecta a una sola parte, la que tocas primero.\n\n## Consejo\nGira la cabeza cada poco. Si solo trabajas de frente, los pómulos acaban saliendo como dos bolas, y no se nota hasta el final.",
+ "level": "inicial",
+ "minutes": 15,
+ "result": "Una cabeza bien proporcionada, vista de frente y de lado, lista para ponerle los ojos y la boca.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.file.vector",
+  "sculpt.part.depth",
+  "sculpt.brush.symmetry",
+  "sculpt.brush.clay",
+  "sculpt.view.style_shape"
+ ],
+ "techniques": [
+  "escultura digital",
+  "proporciones"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

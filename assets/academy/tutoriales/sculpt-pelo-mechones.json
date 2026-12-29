@@ -1,0 +1,41 @@
+{
+ "id": "sculpt-pelo-mechones",
+ "schema": 1,
+ "title": "Sculpt: pelo en mechones macizos",
+ "summary": "Un peinado de personaje con pocas piezas grandes: la nuca, el casco y cuatro mechones.",
+ "body_md": "## La idea\nNo se hace pelo a pelo. Se hace una masa y, encima, unos cuantos mechones gordos con su dirección.\n\n## 1. Dibújalo por capas\nEn Vector, delante de la cabeza y de atrás hacia delante:\n1. La nuca: una forma redonda, algo mayor que el cráneo.\n2. El casco: el contorno del peinado, con el hueco de la cara.\n3. Cuatro mechones, cada uno en su capa. Nacen todos del mismo punto, la raya, y acaban en punta.\n\nUsa dos tonos parecidos y altérnalos: así se separan sin tener que marcarlos.\n\n## 2. Dales sitio\n- Nuca y casco: **En su plano, sin apoyarse**, con más **Grosor** que el cráneo. A la nuca, además, **Adelanto** negativo, para que\n  tape por detrás y no por la frente.\n- Mechones: **Sobre otra, siguiendo su curva**. Ponle a cada uno un **Adelanto** algo mayor que al anterior, para que se monten.\n\n## 3. Mira por detrás\nGira la figura del todo. Es lo que más se olvida: sin la nuca, por detrás se ve la cabeza pelada.\n\n## 4. La dirección\nElige un mechón, **Subdividir**, y con **Dibujar** y Ctrl haz un surco largo desde la raya hasta la punta. Con uno o dos por\nmechón basta. Quita antes **Simetría X** si el peinado no es igual por los dos lados.\n\nCon **Estirar**, saca alguna punta. Un mechón que se escapa hace más natural todo el peinado.\n\n## Consejo\nPon la **Silueta** antes de hacer los surcos. Si el peinado se entiende en negro, funciona.",
+ "level": "intermedio",
+ "minutes": 20,
+ "result": "Un peinado que se entiende desde todos los lados y que también se puede imprimir.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.file.refresh",
+  "sculpt.part.depth",
+  "sculpt.mesh.subdivide",
+  "sculpt.brush.draw"
+ ],
+ "techniques": [
+  "pelo",
+  "personajes"
+ ],
+ "programs": [
+  "ZBrush",
+  "Blender",
+  "Nomad Sculpt"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

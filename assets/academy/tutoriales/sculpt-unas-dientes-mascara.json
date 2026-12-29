@@ -1,0 +1,41 @@
+{
+ "id": "sculpt-unas-dientes-mascara",
+ "schema": 1,
+ "title": "Sculpt: uñas, dientes y manos con la máscara",
+ "summary": "La máscara protege lo que no quieres mover. Con ella salen bordes limpios, como el de una uña.",
+ "body_md": "## 1. La mano, por piezas\nDibuja en Vector la palma, cada dedo en su capa y el puño de la manga. En Sculpt, ponlos todos **En su plano, sin apoyarse** y quita\n**Igual al otro lado** en el pulgar: una mano tiene uno.\n\n## 2. Una uña\nElige un dedo y pulsa **Subdividir** dos veces: el borde de la uña necesita triángulos pequeños.\n1. Con **Máscara**, pinta la forma de la uña. Si te sales, Ctrl la borra.\n2. En la pestaña **Malla**, pulsa **Invertir la máscara**. Ahora está protegido todo el dedo menos la uña.\n3. Con **Inflar**, un pincel mayor que la uña y poca fuerza, dale una pasada. Sube solo la uña, con el borde limpio.\n4. **Quitar la máscara**.\n\nRepítelo en los demás dedos. El pincel mide lo que ves en pantalla: acércate siempre lo mismo y te saldrán iguales.\n\n## 3. Los dientes\nNo hace falta hacerlos uno a uno. Dibuja el hueco de la boca, oscuro, y encima una sola banda blanca, cada cosa en su capa.\nDeja la banda plana: **Relieve** al 30 %.\n\n**Subdividir** dos veces y, con **Simetría X**, haz surcos finos con **Dibujar** y Ctrl: uno en el centro y los demás hacia los\nlados, cada vez más juntos. Los dientes se estrechan al alejarse.\n\n## 4. Otras cosas para la máscara\n- Tapa los ojos antes de suavizar la cara.\n- Tapa media boca para mover solo un labio.\n- Tapa lo que ya está bien antes de **Reducir**: no pierde detalle.\n\n## Consejo\nSi un pincel no hace nada, mira si te has dejado una máscara puesta. Se ve porque la zona está teñida.",
+ "level": "intermedio",
+ "minutes": 15,
+ "result": "Una mano con sus uñas y una boca con sus dientes, sin estropear lo de alrededor.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.brush.mask",
+  "sculpt.mesh.subdivide",
+  "sculpt.brush.inflate",
+  "sculpt.brush.draw"
+ ],
+ "techniques": [
+  "máscaras",
+  "detalle"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

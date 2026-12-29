@@ -1,0 +1,42 @@
+{
+ "id": "sculpt-color-vida",
+ "schema": 1,
+ "title": "Sculpt: color que da vida",
+ "summary": "Ojos con brillo, mejillas suaves y volúmenes que se leen mejor, pintando encima del dibujo.",
+ "body_md": "## 1. Un ojo en tres toques\nAbre la pestaña **Color** (B) y acércate a un ojo. Con la **Simetría X** puesta, el otro se pinta solo. Pon el **Borde** bajo,\npara que el pincel corte limpio, y da tres toques, cada uno más pequeño:\n1. El iris, del color que quieras.\n2. La pupila, casi negra.\n3. Un punto blanco arriba, a un lado del centro. Es lo que más vida le da.\n\n## 2. Mejillas y sombras suaves\nSube el **Borde** al 100 % y baja la **Fuerza** a un 35 %. Con un color algo más cálido que la piel, da dos pasadas en las mejillas.\nCon uno más oscuro del mismo tono, pasa por debajo del labio y de la barbilla.\n\nAlt + clic coge un color de la figura.\n\n## 3. Marca los relieves\nSi la parte tiene pliegues, bordes o surcos, elígela y baja hasta **Aristas y huecos**:\n- **Aclarar aristas** aclara lo que asoma.\n- **Oscurecer huecos** oscurece lo hundido.\n- **Ancho** dice lo grande que es el detalle que busca.\n\nEmpieza por un 50 %. Una parte lisa se queda igual, porque no tiene nada que marcar.\n\n## 4. Si no te gusta\n**Borrar lo pintado** quita solo donde pasas, y **Quitar todo lo pintado** deja la parte con su color de antes.\n\n## Consejo\nMírala de lejos. Si los ojos se leen en pequeño, están bien.",
+ "level": "inicial",
+ "minutes": 12,
+ "result": "La misma figura, con mirada y con los relieves marcados. El color de tu dibujo sigue debajo.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.color.paint",
+  "sculpt.color.fill",
+  "sculpt.color.pick",
+  "sculpt.color.erase",
+  "sculpt.color.edges",
+  "sculpt.mesh.subdivide"
+ ],
+ "techniques": [
+  "pintura de figuras",
+  "color"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

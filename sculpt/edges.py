@@ -15,7 +15,7 @@ from . import mesh as M
 from . import skin as SK
 from .progress import beat
 
-FLAT = 0.012                      # cuánto se aparta de lo liso, respecto al ancho: por debajo, no es arista
+FLAT = 0.025                      # cuánto se aparta de lo liso, respecto al ancho: por debajo, no es arista
 FULL = 0.06, 0.22                 # lo que ya cuenta del todo: lo más marcado de la parte, entre estos dos (así también valen los pliegues suaves)
 TURNS = 60                        # pasadas de alisado, como mucho
 WIDE, WIDEST = 12, 240            # lo de alrededor: tantas pasadas más, y como mucho

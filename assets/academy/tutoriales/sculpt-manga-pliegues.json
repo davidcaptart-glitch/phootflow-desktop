@@ -1,0 +1,42 @@
+{
+ "id": "sculpt-manga-pliegues",
+ "schema": 1,
+ "title": "Sculpt: tela y pliegues a mano, una manga",
+ "summary": "Dónde nacen los pliegues de una manga y cómo hacerlos con un cordón, un surco y un pellizco.",
+ "body_md": "## Dónde salen\nLa tela se arruga donde sobra y tira de donde está sujeta. En una manga son tres sitios: por dentro del codo, encima del puño\ny debajo del hombro. En lo demás, casi nada: una manga arrugada por todas partes no parece tela.\n\n## 1. La manga\nDibuja en Vector la manga, el puño y la mano, cada uno en su capa. Que la manga doble un poco por el codo.\n\nEn Sculpt, si te sale otra manga al otro lado, quita la marca de **Igual al otro lado** en cada parte. Pon el puño y la mano\n**En su plano, sin apoyarse**. Después elige la manga y pulsa **Subdividir**.\n\n## 2. Los cordones\nCon **Dibujar**, haz tres trazos en el codo. Empiezan juntos en la parte de dentro y se abren hacia fuera, como un abanico. Que no\nmidan todos lo mismo.\n\n## 3. Los surcos\nCon **Dibujar** y Ctrl, pasa entre un cordón y otro con un pincel más pequeño. Aquí es donde empieza a parecer tela.\n\n## 4. Los lomos\n**Pellizcar** por encima de cada cordón lo afina. Hazlo solo en la parte de dentro del codo: hacia fuera, el pliegue se deshace.\n\n## 5. Puño y hombro\nEncima del puño, dos pliegues cortos y casi rectos. En el hombro, dos largos y suaves, con menos fuerza. Con **Suavizar**, borra\nel final de cada uno: un pliegue nunca acaba de golpe.\n\n## 6. Márcalos con color\nEn **Color**, un poco de **Aclarar aristas** y de **Oscurecer huecos** los hace más claros a la vista sin tocar la forma.\n\n## Consejo\nSi te pasas, no los borres: suavízalos. Lo que queda debajo suele ser un pliegue mejor.",
+ "level": "intermedio",
+ "minutes": 20,
+ "result": "Una manga con pliegues creíbles en el codo, en el puño y en el hombro.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion",
+  "moda"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.mesh.subdivide",
+  "sculpt.brush.draw",
+  "sculpt.brush.pinch",
+  "sculpt.brush.smooth",
+  "sculpt.color.edges"
+ ],
+ "techniques": [
+  "pliegues",
+  "escultura digital"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

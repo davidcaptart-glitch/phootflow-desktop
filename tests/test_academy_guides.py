@@ -235,6 +235,10 @@ class Guides(unittest.TestCase):
         from actions import registry as R
         self._check_guide("forms-conjunto-peso-render", ("forms_panels.py", "forms_assembly_panels.py", "forms_materials_ui.py", "forms_open.py", "render_panels.py"))
         self._check_guide("sculpt-dibujo-a-figura", ("sculpt_panels.py", "sculpt_view.py"), skip=("cada cosa en su capa",))
+        for gid in ("cabeza-volumenes", "color-vida", "malla", "a-impresora", "cara", "manga-pliegues", "pelo-mechones", "unas-dientes-mascara"):
+            self._check_guide("sculpt-" + gid, ("sculpt_panels.py", "sculpt_view.py", "sculpt_color_ui.py", os.path.join("actions", "sculpt.py"),
+                                                *(os.path.join("print3d", f) for f in ("view.py", "pages.py", "tray_ui.py"))),
+                              skip=("Aristas y huecos",))     # en pantalla, en mayúsculas en el marco de siempre
         for aid, key in (("file.vector", "Ctrl+I"), ("brush.symmetry", "X"), ("mesh.subdivide", "Shift+D"), ("mesh.remesh", "Ctrl+R"),
                          ("brush.bigger", "]"), ("brush.smaller", "["), ("file.save_version", "Ctrl+S"), ("file.export", "Ctrl+E"),
                          ("edit.undo", "Ctrl+Z")):

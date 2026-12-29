@@ -1,0 +1,42 @@
+{
+ "id": "sculpt-cara",
+ "schema": 1,
+ "title": "Sculpt: ojos, nariz, boca y orejas",
+ "summary": "Los rasgos se dibujan como partes y se rematan con dos pinceles. Sigue a la guía de la cabeza por volúmenes.",
+ "body_md": "## 1. Dibuja los rasgos\nVuelve al dibujo de tu cabeza y añade capas por delante. Con dibujar un solo ojo vale:\n- El ojo: el blanco con forma de almendra, el iris y la pupila, los tres en la misma capa.\n- Párpado de arriba y párpado de abajo: dos líneas gruesas del color de la piel, cada una en su capa.\n- Labio de arriba y labio de abajo: dos formas, en dos capas.\n\nEl iris va algo tapado por el párpado de arriba. Si se ve entero, la mirada parece asustada.\n\nGuarda el dibujo, vuelve a Sculpt y pulsa **Añadir también las nuevas**. Lo que ya habías esculpido no se toca.\n\n## 2. Que se apoyen en la cara\nCada rasgo tiene que ir en **Sobre otra, siguiendo su curva**; en la lista de debajo, elige la mandíbula. Marca **Igual al otro lado** en el ojo y en los\npárpados. Dale al párpado de arriba más **Grosor** que al de abajo.\n\n## 3. La nariz\nElige la nariz y **Subdividir**: es una parte pequeña y viene con pocos triángulos.\n- Con **Inflar**, un toque a cada lado de la punta: las aletas.\n- Desde abajo, **Dibujar** con Ctrl y un pincel pequeño: los agujeros.\n\n## 4. Las orejas\n**Subdividir** también. Ponte de tres cuartos y, con **Dibujar** y Ctrl, haz un surco que siga el borde de la oreja por dentro. Un\n**Suavizar** corto y ya parece una oreja.\n\n## 5. La expresión\nCon **Estirar** y poca fuerza, sube o baja las comisuras y los párpados. Medio milímetro cambia la cara entera.\n\n## Consejo\n**Simetría X** ayuda hasta aquí. Para el último toque, quítala: ninguna cara es igual por los dos lados.",
+ "level": "intermedio",
+ "minutes": 25,
+ "result": "Una cara propia, con párpados, labios, aletas en la nariz y orejas con su hueco.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.part.depth",
+  "sculpt.mesh.subdivide",
+  "sculpt.brush.inflate",
+  "sculpt.brush.draw",
+  "sculpt.brush.symmetry"
+ ],
+ "techniques": [
+  "escultura digital",
+  "rostro"
+ ],
+ "programs": [
+  "ZBrush",
+  "Nomad Sculpt",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,41 @@
+{
+ "id": "sculpt-malla",
+ "schema": 1,
+ "title": "Sculpt: subdividir, remallar o reducir",
+ "summary": "Tres botones que cambian los triángulos de una parte. Para qué sirve cada uno y qué se pierde.",
+ "body_md": "## Primero, mira la malla\nEn **Estilo**, elige **Alambre**: verás los triángulos. Abajo, al lado, pone cuántos hay. Los tres botones están en la\npestaña **Malla** y cambian solo la parte elegida.\n\n## Subdividir: me falta detalle\n**Subdividir** (Mayús+D) parte cada triángulo en cuatro. La forma no cambia, y caben detalles más pequeños. Úsalo justo antes de\nhacer párpados, uñas o costuras.\n\nCuesta: dos veces seguidas son 16 veces más triángulos. Hazlo solo en la parte que lo necesita.\n\n## Remallar: he estirado mucho\nSi con **Estirar** sacas un cuerno o un ala de sombrero, ahí los triángulos quedan largos y el pincel deja marcas.\n**Remallar** (Ctrl+R) los reparte por igual. Con **Los mismos** basta casi siempre.\n\nQué se pierde: las puntas y los bordes muy finos se redondean un poco. Si pasa, Sculpt te lo dice. Deshaz y elige **El doble**.\n\n## Reducir: pesa demasiado\n**Reducir** quita triángulos y conserva la forma. Va bien al acabar, antes de compartir o de llevar la figura a otro programa.\nQué se pierde: los detalles más pequeños. Lo que tapes antes con **Máscara** no cambia.\n\n## Un orden que funciona\n1. Forma general, con pocos triángulos.\n2. **Remallar** si has estirado.\n3. **Subdividir** donde vayan los detalles.\n4. **Reducir** al final, solo si hace falta.\n\nLos tres se deshacen con Ctrl+Z.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Sabrás cuál toca en cada momento, y cómo mirar si hace falta.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion",
+  "produccion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.mesh.subdivide",
+  "sculpt.mesh.remesh",
+  "sculpt.mesh.reduce"
+ ],
+ "techniques": [
+  "malla",
+  "escultura digital"
+ ],
+ "programs": [
+  "ZBrush",
+  "Blender",
+  "Nomad Sculpt"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
