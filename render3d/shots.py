@@ -23,6 +23,7 @@ RATIOS = {"4:5": (4, 5), "1:1": (1, 1), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9
 MIN_PX, MAX_PX = 16, 8192
 SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "auto": True,
         "exposure": 0.0, "tone": "neutral", "transparent": False, "region": None}
+GLOW_RADIUS = 30.0                           # en milésimas del lado largo, como en `night_fx`
 MIN_REGION = 0.01                            # por lado, en partes del encuadre
 
 
@@ -44,6 +45,12 @@ def clean(s: dict) -> dict:
     s["tone"] = "filmic" if s["tone"] == "filmic" else "neutral"
     s["view"] = s["view"] if isinstance(s["view"], dict) else {}
     s["region"] = region(s["region"])
+    glow = _num(s.get("glow"), 0, 100, 0.0)              # el halo de lo que pasa del blanco (`still.Still.image`); sin él no se escribe nada
+    if glow > 0:
+        s["glow"], s["glow_radius"] = glow, _num(s.get("glow_radius"), 1, 200, GLOW_RADIUS)
+    else:
+        s.pop("glow", None)
+        s.pop("glow_radius", None)
     return s
 
 

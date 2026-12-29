@@ -240,8 +240,30 @@ def bloom(img: np.ndarray, amount: float, radius: float = 45.0, threshold: float
         return img
     lin = _lin(img)
     hl = highlight_mask(lin, threshold)
-    glow = _glow(lin * hl[..., None], radius) * (float(amount) / 100.0 * 1.8)
+    return _screen(lin, _veil(lin * hl[..., None], amount, radius))
+
+
+def _veil(light: np.ndarray, amount: float, radius: float) -> np.ndarray:
+    return _glow(light, radius) * (float(amount) / 100.0 * 1.8)
+
+
+def _screen(lin: np.ndarray, glow: np.ndarray) -> np.ndarray:
     return _srgb(1 - (1 - np.clip(lin, 0, 1)) * (1 - np.clip(glow, 0, 1)))
+
+
+def bloom_of(img: np.ndarray, light: np.ndarray, amount: float, radius: float = 45.0) -> np.ndarray:
+    """El mismo resplandor cuando se sabe qué luces hay (RENDER): `light` = lo que pasa del blanco, lineal y sin recortar. Un fondo
+    blanco no cuenta. Con canal alfa (de 0 a 1, sin multiplicar), el halo también se ve sobre lo transparente."""
+    if amount <= 0:
+        return img
+    glow = _veil(light, amount, radius)
+    if img.shape[2] == 3:
+        return _screen(_lin(img), glow)
+    a, g = img[..., 3:], np.clip(glow, 0, 1)
+    out = _srgb(1 - (1 - _lin(img[..., :3]) * a) * (1 - g))                    # sobre negro
+    alpha = np.maximum(1 - (1 - a) * (1 - _srgb(g.max(-1, keepdims=True))), out.max(-1, keepdims=True))
+    back = np.where(a >= 1, 1, alpha)
+    return np.concatenate([np.clip(out / np.maximum(back, 1e-4), 0, 1), np.where(a >= 1, a, alpha)], -1).astype(np.float32)
 
 
 def film_age(img: np.ndarray, amount: float, seed: int = 0) -> np.ndarray:

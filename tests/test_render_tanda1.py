@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 
 import export_formats as EF  # noqa: E402
+import night_fx as NF  # noqa: E402
 import render_panels as RP  # noqa: E402
 from render3d import gobo as GO  # noqa: E402
 from render3d import lights as LT  # noqa: E402
@@ -241,8 +242,66 @@ class Imagen(unittest.TestCase):
         self.assertGreater(np.abs(out[0][..., 0] - out[0][..., 2]).max(), 100)
 
 
+class Halo(unittest.TestCase):
+    def neon(self, back="#101010", strength=6.0):
+        sc = SC.new_scene()
+        sc["env"] = SC.environment({"strength": 0.0, "bg": back})
+        card(sc, "#FFFFFF", 20, emissive="#FF2E88", emissive_strength=strength)
+        return sc
+
+    def test_studio_bloom_is_the_same_as_before(self):
+        a = np.random.default_rng(3).random((60, 80, 3), np.float32)
+        lin = NF._lin(a)
+        hl = NF.highlight_mask(lin, 0.6)
+        glow = NF._glow(lin * hl[..., None], 45) * (40 / 100.0 * 1.8)
+        np.testing.assert_array_equal(NF.bloom(a, 40, 45, 0.6), NF._srgb(1 - (1 - np.clip(lin, 0, 1)) * (1 - np.clip(glow, 0, 1))))
+
+    def test_nothing_is_written_until_used(self):
+        self.assertNotIn("glow", SH.clean({}))
+        self.assertNotIn("glow_radius", SH.clean({"glow": 0, "glow_radius": 50}))
+        self.assertEqual(SH.clean({"glow": 400})["glow"], 100)
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
+    def test_a_neon_glows_with_its_colour(self):
+        sc = self.neon()
+        s = shot(sc, auto=False)
+        a, b = img(sc, s), img(sc, {**s, "glow": 60, "glow_radius": 40})
+        np.testing.assert_array_equal(a, img(sc, {**s, "glow": 0}))
+        near, far = b[100, 125, :3] - a[100, 125, :3], b[3, 3, :3] - a[3, 3, :3]
+        self.assertGreater(near[0], 40)
+        self.assertGreater(near[0], near[1] * 2)
+        self.assertLess(far.max(), near[0] / 4)
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
+    def test_a_white_background_does_not_glow(self):
+        sc = self.neon("#FFFFFF", 0.0)
+        s = shot(sc, auto=False)
+        np.testing.assert_array_equal(img(sc, s), img(sc, {**s, "glow": 100}))
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
+    def test_over_transparent_it_can_be_laid_on_anything(self):
+        sc = self.neon("#000000")
+        s = {**shot(sc, auto=False), "glow": 60, "glow_radius": 40}
+        a, b = img(sc, s), img(sc, {**s, "transparent": True})
+        self.assertGreater(b[100, 125, 3], 30)
+        self.assertLess(b[3, 3, 3], b[100, 125, 3] / 3)
+        np.testing.assert_allclose(b[..., :3] * b[..., 3:] / 255, a[..., :3], atol=30)
+        self.assertLess(np.abs(b[..., :3] * b[..., 3:] / 255 - a[..., :3]).mean(), 0.3)      # sobre negro, lo mismo que con fondo negro
+        self.assertEqual(b[100, 100, 3], 255)
+
+
 @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
 class Ventana(Base):
+    def test_the_halo_in_the_panel(self):
+        v = self.load()
+        v.ui.show_tab("camera")
+        self.assertTrue(v.ui.c_glow_r.isHidden())
+        v.edit_shot(glow=35)
+        self.assertFalse(v.ui.c_glow_r.isHidden())
+        self.assertEqual(v.shot()["glow_radius"], SH.GLOW_RADIUS)
+        v.edit_shot(glow=0)
+        self.assertNotIn("glow", v.shot())
+
     def test_your_image_as_a_shadow(self):
         v = self.load()
         v.ui.show_tab("light")

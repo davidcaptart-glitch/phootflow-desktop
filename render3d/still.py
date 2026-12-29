@@ -38,7 +38,7 @@ in vec2 vAt;
 out vec4 frag;
 uniform sampler2D uTex;
 uniform float uK;                        // entre cuántas muestras
-uniform int uWhat;                       // 0 sumar, 1 imagen, 2 luz (en escala logarítmica, para medir)
+uniform int uWhat;                       // 0 sumar, 1 imagen, 2 luz (en escala logarítmica, para medir), 3 lo que pasa del blanco
 uniform vec4 uBg;
 vec3 tone(vec3 c) {
     c *= 1.15;
@@ -51,6 +51,11 @@ void main() {
     if (uWhat == 0) { frag = c; return; }
     if (c.a > 1e-5) c.rgb /= c.a;
     if (uWhat == 2) { frag = vec4(vec3((log2(max(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3)) + 10.0) / 20.0), 1.0); if (c.a < 0.5) frag.rgb = vec3(0.0); return; }
+    if (uWhat == 3) {
+        float m = max(c.r, max(c.g, c.b)), e = max(m - 1.0, 0.0);
+        frag = vec4(c.rgb / max(m, 1e-6) * e / (e + 2.0) * clamp(c.a, 0.0, 1.0), 1.0);      // con 8 bits basta: luego se desenfoca
+        return;
+    }
     float a = clamp(c.a, 0.0, 1.0), A = a + uBg.a * (1.0 - a);
     vec3 back = uGA.w > 0.5 ? gradient(vAt * 2.0 - 1.0) : uBg.rgb;
     vec3 q = shown(c.rgb) * a + back * uBg.a * (1.0 - a);
@@ -255,14 +260,32 @@ class Still:
         bg = (0, 0, 0, 0) if self.shot["transparent"] else (c.redF(), c.greenF(), c.blueF(), 1)
         self._pass(self.sum.fbo.texture(), out.fbo, self.w, self.h, 1, 1.0 / self.k, bg, tone=self.shot["tone"],
                    grad=None if self.shot["transparent"] else self.sc["env"].get("grad"))
-        img = out.fbo.toImage()
-        return img.convertToFormat(QImage.Format_RGBA8888 if self.shot["transparent"] else QImage.Format_RGB888)
+        img = out.fbo.toImage().convertToFormat(QImage.Format_RGBA8888 if self.shot["transparent"] else QImage.Format_RGB888)
+        return self._halo(img, out) if self.shot.get("glow") else img
+
+    def _halo(self, img: QImage, out) -> QImage:
+        """El halo de lo que brilla más que el blanco: neones, luces en un metal. Con una zona, solo cuenta lo de dentro."""
+        import night_fx as NF
+        self._pass(self.sum.fbo.texture(), out.fbo, self.w, self.h, 3, 1.0 / self.k)
+        e = _pixels(out.fbo.toImage().convertToFormat(QImage.Format_RGB888), 3).astype(np.float32) / 255
+        if e.max() < 0.02:
+            return img
+        light = 2 * e / np.maximum(1 - e.max(-1, keepdims=True), 0.05)
+        n = 4 if img.hasAlphaChannel() else 3
+        r = self.shot.get("glow_radius", SH.GLOW_RADIUS) * max(self.full) / max(self.w, self.h)
+        a = NF.bloom_of(_pixels(img, n).astype(np.float32) / 255, np.minimum(light, 4.0), self.shot["glow"], r)
+        b = np.ascontiguousarray(np.uint8(np.clip(a * 255 + 0.5, 0, 255)))
+        return QImage(b.data, self.w, self.h, n * self.w, img.format()).copy()
 
     def release(self) -> None:
         self.one = self.sum = None
         self.vao.destroy()
         self.r.look_around(False)
         self.r.sample = None
+
+
+def _pixels(img: QImage, n: int) -> np.ndarray:
+    return np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :n * img.width()].reshape(img.height(), img.width(), n).copy()
 
 
 def background(sc: dict) -> bool:

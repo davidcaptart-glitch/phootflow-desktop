@@ -1215,8 +1215,11 @@ class Ui(QObject):
         self.c_ev = Num("Exposición", -5, 5, lambda x: v.edit_shot(exposure=x), 0.5, 1, " EV")
         self.c_tone = Pick("Color", [("neutral", "Fiel"), ("filmic", "De película")], lambda k: v.edit_shot(tone=k),
                            "Fiel: los colores salen como son. De película: con más contraste")
+        self.c_glow = Num("Halo", 0, 100, lambda x: v.edit_shot(glow=x), 5, 0, " %",
+                          tip="Resplandor alrededor de lo que brilla más que el blanco: neones, reflejos. Se ve en vivo y en la imagen")
+        self.c_glow_r = Num("Alcance", 1, 200, lambda x: v.edit_shot(glow_radius=x), 5, 0, " ‰", log=True, tip="Hasta dónde llega el halo, en milésimas del encuadre")
         self.c_alpha = check("Fondo transparente", lambda on: v.edit_shot(transparent=on), "En PNG, TIFF o WebP; el JPG no lo guarda")
-        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_alpha):
+        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_glow, self.c_glow_r, self.c_alpha):
             g.addWidget(w)
 
     def _thirds(self, on: bool) -> None:
@@ -1477,6 +1480,9 @@ class Ui(QObject):
         put(self.c_auto, s["auto"])
         self.c_ev.set(s["exposure"])
         self.c_tone.set(s["tone"])
+        self.c_glow.set(s.get("glow", 0))
+        self.c_glow_r.setVisible(bool(s.get("glow")))
+        self.c_glow_r.set(s.get("glow_radius", SH.GLOW_RADIUS))
         put(self.c_alpha, s["transparent"])
 
     # --- resultado

@@ -386,7 +386,7 @@ class RenderDeck(Stage):
         lay.addLayout(h)
         lay.addWidget(RP.label("La proporción, encima de la barra. Con otra, la cámara no se mueve."))
         lay.addStretch(1)
-        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_alpha))):
+        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha))):
             lay = self._page(key)
             for w in ws:
                 lay.addWidget(self.take(w))
@@ -412,7 +412,7 @@ class RenderDeck(Stage):
         lay.addWidget(self.all_btn)
         lay.addStretch(1)
         self.pages["results"] = self._old("result")
-        self.no_cam = [ui.c_name, ui.c_focal, ui.c_dist, ui.c_high, ui.c_lock, ui.c_thirds, *ui.c_size, ui.c_f, ui.c_dof, focus, ui.c_ev, ui.c_tone, ui.c_alpha, ui.c_auto,
+        self.no_cam = [ui.c_name, ui.c_focal, ui.c_dist, ui.c_high, ui.c_lock, ui.c_thirds, *ui.c_size, ui.c_f, ui.c_dof, focus, ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha, ui.c_auto,
                        ui.c_region, region]
         for w in self.pages.values():
             self.panel.box.addWidget(w, 1)

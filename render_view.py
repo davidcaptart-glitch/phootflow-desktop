@@ -1107,7 +1107,9 @@ class RenderView(QWidget):
         if "size" in kw:
             SH.set_size(s, *kw.pop("size"))
         s.update(kw)
-        s.update(SH.clean(s))
+        clean = SH.clean(s)
+        s.clear()                                      # lo que se apaga no se queda escrito
+        s.update(clean)
         if self.through:
             self.viewer.set_shot(s)
         self.commit(tr("Cámara"), key="shot" + s["id"] + "".join(kw))
