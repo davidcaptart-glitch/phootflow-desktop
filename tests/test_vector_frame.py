@@ -80,6 +80,33 @@ class Vector(FrameCase):
         run.assert_called_once_with("vector.bool.unite")
         self.assertEqual(d.value("combine"), "Unir")
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea y cada herramienta de la fila, con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import os
+
+        import shell_buttons as B
+        d, v = self.deck(), self.v
+        self.assertEqual((set(d.icons), set(VF.TOOL_ICON)), (set(d.bt), set(d.tb)))
+        names = {*d.icons.values(), *VF.TOOL_ICON.values()}
+        self.assertFalse([n for n in names if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        d.press("shapes")
+        v.canvas.set_tool("ellipse")
+        pump()
+        b = d.bt["shapes"]
+        self.assertEqual((b.icon_name, b._small(b.value()), b.accessibleName()), ("elipse", "", "Formas, Elipse"))
+        self.assertTrue(b.toolTip().startswith("Elipse\n"))
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump()
+            for task in ("draw", "shapes", "nodes", "text", "color", "combine"):
+                if d.task != task:
+                    d.press(task)
+                QTest.qWait(60)
+                shown = [x for x in (*d.bt.values(), *d.tb.values(), d.rest) if x.isVisible()]
+                self.assertFalse([x._word for x in shown if x.width() < x.sizeHint().width()], (mode, task))
+        self.sh.menus.input.set_mode("auto", emit=True)
+        d.press("select")
+
     def test_panels(self):
         d, v = self.deck(), self.v
         self.assertTrue(d.panel.isAncestorOf(v.tree) and v.tree.isVisible() and d.panel.isAncestorOf(v.vx_card))

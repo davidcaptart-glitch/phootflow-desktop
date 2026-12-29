@@ -18,7 +18,6 @@ import vector_model as VM
 import vector_studio as VST
 import vector_technical as VTE
 import vector_technical_ui as VTU
-from edits_frame import Tool
 from shell_frame import EDGE_GAP, Group
 
 tr = FT.tr
@@ -47,6 +46,16 @@ ROWS = {
     "tdraw": (("tool", "tec_line", "Línea"), ("tool", "tec_circle", "Círculo"), ("tool", "tec_arc", "Arco"), ("tool", "tec_ellipse", "Elipse"),
               ("tool", "tec_spline", "Curva libre"), ("tool", "tec_point", "Punto")),
     "tretouch": (("tool", "tec_trim", "Recortar"), ("tool", "tec_extend", "Alargar"), ("tool", "tec_fillet", "Redondear"), ("tool", "tec_split", "Partir"))}
+# el dibujo de cada herramienta de la fila (`assets/interfaz/barra/`)
+TOOL_ICON = {"pen": "pluma", "pencil": "lapiz", "brush": "pincel", "paint": "pintar", "erase": "borrador", "brushes": "pinceles",
+             "rect": "rect", "ellipse": "elipse", "polygon": "poligono", "line": "linea", "builder": "generador", "artboard": "mesa", "perspective": "perspectiva",
+             "direct": "directa", "width": "trazo_grosor", "object.simplify": "simplificar", "object.expand_stroke": "expandir_trazo",
+             "object.offset_path": "desplazar", "object.to_path": "a_trazado", "text": "texto", "text.on_path": "texto_trazado",
+             "text.on_path_options": "opciones", "text.release_path": "soltar_trazado", "eyedropper": "cuentagotas", "gradient": "degradado", "fill": "bote",
+             "style.swap": "intercambiar", "style.default": "por_defecto", "bool.unite": "unir", "bool.minus_front": "restar", "bool.intersect": "intersecar",
+             "bool.exclude": "excluir", "compound": "compuesto", "symbols": "simbolo", "warp": "deformar", "weave": "entrelazar", "pattern": "patron",
+             "symmetry": "simetria", "tec_line": "linea", "tec_circle": "circulo", "tec_arc": "arco", "tec_ellipse": "elipse", "tec_spline": "curva_libre",
+             "tec_point": "punto", "tec_trim": "retocar_tecnico", "tec_extend": "alargar", "tec_fillet": "redondear", "tec_split": "partir_linea"}
 TASK_OF = {it[1]: k for k, row in ROWS.items() for it in row if it[0] == "tool"}
 WORD = {it[1]: it[2] for row in ROWS.values() for it in row}
 # las páginas del panel y los paneles de siempre (`DockHost`) que enseña cada una
@@ -73,6 +82,8 @@ def _keys(aid: str) -> str:
 class VectorDeck(FT.Deck):
     env = "vector"
     parts = (("draw", "Dibujo", ("draw", "shapes", "nodes", "text", "combine")), ("tech", "Técnico", ("tdraw", "tretouch", "constr", "contours")))
+    icons = {"select": "elegir_2d", "tdraw": "dibujar_tecnico", "tretouch": "retocar_tecnico", "constr": "construccion", "contours": "contornos",
+             "draw": "pluma", "shapes": "formas", "nodes": "nodos", "text": "texto", "color": "color", "combine": "combinar", "layers": "capas", "more": "mas"}
     overflow = ("combine", "text", "nodes", "color", "contours", "constr", "tretouch")
     ready = False
     specs = (("select", "Elegir", "Elegir y mover lo que hay en el dibujo (V)", (), None), None,
@@ -133,10 +144,10 @@ class VectorDeck(FT.Deck):
             for it in row:
                 kind, k, word = it[:3]
                 key = _keys("tool." + k if kind == "tool" else k) if kind in ("tool", "do") else ""
-                b = self.tb[k] = Tool(tr(word), key, self.env, self._tip(kind, k, word))
+                b = self.tb[k] = B.ToolButton(TOOL_ICON[k], tr(word), key, self.env, self._tip(kind, k, word))
                 b.setParent(g)
                 b.clicked.connect(lambda _=False, t=task, it=it, b=b: self._pick(t, it, b))
-        self.rest = Tool("···", "", self.env, tr("Lo demás de esta tarea"))
+        self.rest = B.ToolButton("mas", tr("Más"), "", self.env, tr("Lo demás de esta tarea"))
         self.rest.setParent(g)
         self.rest.clicked.connect(lambda: self._pop(self._fill_rest, self.rest))
         self.left_out: list = []
@@ -462,6 +473,10 @@ class VectorDeck(FT.Deck):
             return tr(WORD[t]) if t else ""
         return ""
 
+    def short(self, key: str, value: str) -> str:
+        """La herramienta que tienes la marca su fila; junto al dibujo, solo lo que se cuenta."""
+        return "" if key in ROWS else value
+
     def _contours(self) -> str:
         if not self.tech():
             return ""
@@ -710,6 +725,12 @@ class VectorDeck(FT.Deck):
         for k, b in self.tb.items():
             b.set_key(self.env, self.fc.shade(self.env))
             b.set_on(k == c.tool or k == self.at)
+        for key in ("draw", "shapes", "tdraw", "tretouch"):               # el dibujo de la última herramienta usada; el nombre no cambia
+            k = c.tool if TASK_OF.get(c.tool) == key else self.used.get(key)
+            name, b = TOOL_ICON.get(k, self.icons[key]), self.bt[key]
+            if b.icon_name != name:
+                b.icon_name = name
+                b.update()
         for k, b in self.aid.items():
             b.setChecked(bool(c.view_opt(k)))
         self.tech_box.setVisible(self.tech())
