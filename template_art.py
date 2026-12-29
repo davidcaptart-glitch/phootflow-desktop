@@ -2390,5 +2390,81 @@ def siesta(sky, bands, sun, palm, trunk, net, skin, hat, w=1000, h=900) -> dict:
     return _vec(w, h, out + [line(smooth([(330 + i * 8, 706 + i * 30), (500, 752 + i * 22), (670 - i * 8, 706 + i * 30)], False), bands[1], 7) for i in range(2)])
 
 
+def sneaker(body, dark, sole, lace, stripe, w=1000, h=560) -> dict:
+    """Una zapatilla de lona de perfil."""
+    out = [fill(smooth([(70, 150), (120, 96), (300, 90), (360, 110), (470, 220), (640, 290), (860, 330), (930, 390), (936, 430), (930, 456), (500, 456), (76, 456), (62, 440), (54, 300)], k=9), body)]
+    out += [fill(smooth([(640, 290), (860, 330), (930, 390), (940, 430), (934, 456), (820, 456), (704, 456), (690, 360)], k=9), sole), fill(smooth([(70, 150), (120, 96), (190, 92), (204, 300), (190, 456), (130, 456), (76, 456), (62, 440), (54, 300)], k=9), dark)]
+    out += [fill(smooth([(300, 84), (396, 60), (430, 100), (520, 240), (470, 226), (360, 112)], k=8), dark)]
+    for i in range(5):
+        x, y = 346 + i * 62, 128 + i * 44
+        out += [line(poly([(x - 34, y + 40), (x + 50, y - 6)], False), lace, 13), fill(circle(x - 36, y + 42, 8), dark)]
+    out += [line(smooth([(236, 420), (340, 330), (420, 380), (560, 330)], False), stripe, 24)]
+    return _vec(w, h, out + [fill(_rr(40, 440, 916, 76, 34), sole), line(poly([(70, 474), (926, 474)], False), stripe, 8), fill(_rr(40, 498, 916, 22, 10), dark)])
+
+
+def yarn(c1, d1, c2, d2, needle, tip, w=1000, h=760) -> dict:
+    """Dos ovillos y un par de agujas de punto cruzadas."""
+    out = [line(poly([(150, 90), (700, 640)], False), needle, 20), line(poly([(850, 90), (330, 640)], False), needle, 20), fill(circle(146, 86, 30), tip), fill(circle(854, 86, 30), tip)]
+    for cx, cy, r, c, d in ((340, 460, 220, c1, d1), (700, 520, 180, c2, d2)):
+        out.append(fill(circle(cx, cy, r), c))
+        for a0, off in ((.5, (-.5, -.2, .1, .4, .68)), (-.75, (-.6, -.3))):
+            ux, uy = math.cos(a0), math.sin(a0)
+            for o in off:
+                half = r * math.sqrt(1 - o * o) * .94
+                mx, my = cx - uy * o * r, cy + ux * o * r
+                b = r * .22 * (1 - abs(o))
+                out.append(line(smooth([(mx - ux * half, my - uy * half), (mx + uy * b, my - ux * b), (mx + ux * half, my + uy * half)], False), d, r * .035))
+    return _vec(w, h, out + [line(smooth([(480, 640), (560, 716), (420, 740), (240, 716), (60, 730)], False), c1, 12)])
+
+
+def tote(cloth_, shade, stitch, w=800, h=1000) -> dict:
+    """Una bolsa de tela con asas largas."""
+    out = [line(smooth([(250, 330), (262, 120), (400, 40), (538, 120), (550, 330)], False), shade, 38), fill(poly([(90, 300), (710, 300), (750, 970), (50, 970)]), cloth_)]
+    out += [line(smooth([(220, 380), (240, 170), (400, 84), (560, 170), (580, 380)], False), cloth_, 38), fill(poly([(90, 300), (710, 300), (712, 344), (88, 344)]), shade)]
+    out += [fill(poly([(x, 330), (x + 44, 330), (x + 44, 410), (x, 410)]), cloth_) for x in (199, 557)]
+    out += [line(poly([(x + 6, 352), (x + 38, 352), (x + 38, 402), (x + 6, 402), (x + 6, 352), (x + 38, 402)], False), stitch, 4) for x in (199, 557)]
+    return _vec(w, h, out + [line(poly([(66, 940), (734, 940)], False), stitch, 4)])
+
+
+def roller(paint, wet, metal, grip, w=1000, h=1000) -> dict:
+    """Un rodillo que deja su pasada en la pared."""
+    out = [fill(poly([(140, 200), (720, 200), (720, 760), (660, 820), (640, 740), (560, 740), (540, 900), (480, 900), (470, 760), (380, 760), (360, 820), (300, 820), (290, 740), (200, 740), (180, 790), (140, 760)]), paint)]
+    out += [fill(_rr(110, 90, 640, 150, 40), wet), fill(_rr(740, 130, 40, 70, 8), metal), line(poly([(776, 165), (880, 165), (880, 420), (620, 480), (620, 560)], False), metal, 24)]
+    return _vec(w, h, out + [fill(_rr(584, 550, 72, 330, 32), grip), fill(_rr(600, 590, 40, 12, 6), metal)])
+
+
+def wheel(tyre, tread, rim, hub, w=900) -> dict:
+    """Una rueda de coche de frente."""
+    c = w / 2
+    out = [fill(circle(c, c, w * .49), tyre)]
+    for i in range(36):
+        a = i * math.pi / 18
+        out.append(line(poly([(c + w * .45 * math.cos(a), c + w * .45 * math.sin(a)), (c + w * .485 * math.cos(a + .05), c + w * .485 * math.sin(a + .05))], False), tread, w * .016))
+    out += [fill(circle(c, c, w * .34), rim), fill(circle(c, c, w * .30), tread)]
+    for i in range(5):
+        a = -math.pi / 2 + i * math.tau / 5
+        p = lambda r, t: (c + w * r * math.cos(a + t), c + w * r * math.sin(a + t))   # noqa: E731,B023
+        out.append(fill(poly([p(.07, -1), p(.32, -.2), p(.32, .2), p(.07, 1)]), rim))
+    out += [fill(circle(c + w * .078 * math.cos(-math.pi / 2 + i * math.tau / 5), c + w * .078 * math.sin(-math.pi / 2 + i * math.tau / 5), w * .012), tread) for i in range(5)]
+    return _vec(w, w, out + [fill(circle(c, c, w * .045), hub)])
+
+
+def people(kind, color, w=300, h=700) -> dict:
+    """Figuras de señal: man, woman, chair (silla de ruedas) o baby."""
+    out = [fill(circle(150, 70, 58), color)]
+    if kind == "man":
+        out.append(fill(_rr(62, 146, 176, 250, 44), color))
+        out += [fill(_rr(x, 330, 78, 350, 34), color) for x in (68, 154)]
+    elif kind == "woman":
+        out.append(fill(smooth([(110, 146), (190, 146), (216, 170), (286, 470), (14, 470), (84, 170)], k=11), color))
+        out += [fill(_rr(x, 440, 62, 240, 28), color) for x in (80, 158)]
+    elif kind == "chair":
+        out = [fill(circle(120, 70, 52), color), line(poly([(122, 170), (130, 360), (222, 360), (250, 540), (290, 528)], False), color, 50), line(poly([(128, 250), (220, 250)], False), color, 34),
+               line(smooth([(134 + 124 * math.cos(a), 474 + 124 * math.sin(a)) for a in np.linspace(math.radians(232), math.radians(35), 12)], False), color, 32)]
+    else:
+        out = [fill(circle(150, 90, 72), color), fill(_rr(74, 184, 152, 190, 60), color), fill(_rr(10, 210, 280, 56, 28), color)] + [fill(circle(x, 420, 44), color) for x in (92, 208)] + [fill(poly([(60, 330), (240, 330), (220, 420), (80, 420)]), color)]
+    return _vec(w, h, out)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
