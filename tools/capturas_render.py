@@ -7,6 +7,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from PySide6 import QtWidgets as QW  # noqa: E402
 from tools import capturas_forms as CF  # noqa: E402
 from tools import capturas_sculpt as CS  # noqa: E402
 from tools.recorrido_render import Render, RenderWalk, situations  # noqa: E402
@@ -41,7 +42,10 @@ def run(s: Shots, w: RenderWalk) -> None:
     only = next((a[5:] for a in sys.argv if a.startswith("solo=")), "")
     for name, kind, make in situations(w):
         key = name if name in ABOUT else name.partition(":")[0]
-        if key not in ABOUT or only and only not in name:
+        if key not in ABOUT:
+            continue
+        if only and only not in name:
+            s.n += 1                                                  # las demás conservan su número
             continue
         w.make_doc = lambda kind=kind: st.put(st.doc if kind else None)
         w.base()
@@ -49,12 +53,15 @@ def run(s: Shots, w: RenderWalk) -> None:
             v.edit_shot(mirror=35, glow=20)
         f, what = ABOUT[key]
         s.screen(f, what, make, key in MAIN)
-    if only:
+    if only and only != "ventanas":
         return
     w.make_doc = lambda: st.put(st.doc)
     w.base()
     s.window("Menú_Más", "Lo que no está en la barra", lambda: w.deck().press("more"))
-    s.window("Nombre", "Cambiar el nombre de la escena", v.rename)
+    st.wait(500)                                                      # que el menú acabe de cerrarse
+    s.screen("Nombre", "Cambiar el nombre de la escena, escribiéndolo encima", v.rename, ms=40)
+    if (box := QW.QApplication.focusWidget()) is not None:
+        box.clearFocus()
     s.window("Aviso", "Algo no ha salido: qué pasa y qué se puede hacer", lambda: v._warn("No se ha podido empezar: no queda sitio en el disco. Haz sitio y vuelve a renderizar; la escena sigue abierta."))
     import render_actions as RA
     s.window("Atajos", "Las teclas de RENDER", lambda: RA.show_help(v))

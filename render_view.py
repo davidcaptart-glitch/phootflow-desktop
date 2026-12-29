@@ -355,6 +355,7 @@ class RenderView(QWidget):
 
     def duplicate(self) -> None:
         if self.fresh:
+            self.ui.say("La escena aún está vacía: no hay nada que duplicar")
             return
         if not self.save_now():
             return
@@ -1157,6 +1158,8 @@ class RenderView(QWidget):
 
     def look_through(self, on: bool) -> None:
         s = self.shot()
+        if on and not s:
+            self.ui.say("Aún no hay ninguna cámara: trae antes un modelo")
         self.through = bool(on and s)
         self.viewer.set_shot(s if self.through else None)
         self.changed.emit()

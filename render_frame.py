@@ -51,7 +51,7 @@ QFrame#{pre}Empty {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border
 QLabel#{pre}Title {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
 QLabel#{pre}Hint, QLabel#{pre}Body {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
 QLabel#{pre}Lbl {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; letter-spacing: 0px; color: {T.TEXT_SOFT}; }}
-QPushButton#primary, QPushButton#primary:hover, QPushButton#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QPushButton#primary, QPushButton#primary:hover, QPushButton#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.INK}; font-weight: 700; }}
 QPushButton#primary:focus {{ border-color: {T.TEXT_STRONG}; }}
 QPushButton#chip {{ min-height: {IN.HIT[mode] - 2}px; max-height: {IN.HIT[mode] - 2}px; padding: 0 8px; }}
 """)
