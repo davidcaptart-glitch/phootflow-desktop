@@ -178,16 +178,17 @@ def depth_of_field(s: dict) -> tuple[float, float] | None:
 
 
 # ------------------------------------------------------------------ el marco en el visor
-def frame_rect(w: int, h: int, size, margin: float = 0.06) -> tuple[float, float, float, float]:
-    """(x, y, ancho, alto) en px del encuadre dentro de una vista de w×h."""
+def frame_rect(w: int, h: int, size, margin: float = 0.06, clear=(0, 0)) -> tuple[float, float, float, float]:
+    """(x, y, ancho, alto) en px del encuadre dentro de una vista de w×h. `clear` = lo que tapa por cada lado (x, y) lo que flota encima."""
     a = size[0] / size[1]
-    fh = min(h * (1 - margin * 2), w * (1 - margin * 2) / a)
+    mx, my = (max(v * margin, min(c, v * .4)) for v, c in ((w, clear[0]), (h, clear[1])))
+    fh = min(h - my * 2, (w - mx * 2) / a)
     return (w - fh * a) / 2, (h - fh) / 2, fh * a, fh
 
 
-def view_fov(s: dict, w: int, h: int) -> float:
+def view_fov(s: dict, w: int, h: int, clear=(0, 0)) -> float:
     """El ángulo que necesita la vista entera para que en el marco se vea justo la toma."""
-    k = h / frame_rect(w, h, s["size"])[3]
+    k = h / frame_rect(w, h, s["size"], clear=clear)[3]
     return min(150.0, math.degrees(2 * math.atan(math.tan(math.radians(fov(s["focal"], s["size"])) / 2) * k)))
 
 

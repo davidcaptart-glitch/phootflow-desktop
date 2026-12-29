@@ -98,7 +98,7 @@ class StudioViewer(SceneViewer):
         x, y, w, h = rect
         base = self.shot or self.shot_like or {}
         if self.shot:
-            a, b, w, h = SH.frame_rect(w, h, self.shot["size"])
+            a, b, w, h = SH.frame_rect(w, h, self.shot["size"], clear=self.clear)
             return {**self.shot, "view": self.shot_view()}, QRectF(x + a, y + b, w, h)
         size = [max(SH.MIN_PX, round(w)), max(SH.MIN_PX, round(h))]
         base = {**base, "region": None}                      # la zona es del encuadre: sin él no hay
@@ -221,7 +221,7 @@ class StudioViewer(SceneViewer):
         rect = self.layout3d.rects(self.width(), self.height()).get(self.layout3d.main)
         if not self.shot or rect is None or self.layout3d.cams[self.layout3d.main].ortho:
             return None
-        a, b, w, h = SH.frame_rect(rect[2], rect[3], self.shot["size"])
+        a, b, w, h = SH.frame_rect(rect[2], rect[3], self.shot["size"], clear=self.clear)
         return QRectF(rect[0] + a, rect[1] + b, w, h)
 
     def _paint_region(self, p: QPainter, accent: QColor) -> None:

@@ -128,9 +128,9 @@ def _guides(p: QPainter, d: GZ.Drag, cam, w: int, h: int) -> None:
                     p.drawLine(QPointF(*map(float, q[0])), QPointF(*map(float, q[1])))
 
 
-def _frame(p: QPainter, size, w: int, h: int, thirds: bool) -> None:
+def _frame(p: QPainter, size, w: int, h: int, thirds: bool, clear=(0, 0)) -> None:
     """El encuadre de la toma: lo de fuera, atenuado."""
-    r = QRectF(*SH.frame_rect(w, h, size))
+    r = QRectF(*SH.frame_rect(w, h, size, clear=clear))
     out = QPainterPath()
     out.addRect(QRectF(0, 0, w, h))
     out.addRect(r)
@@ -156,7 +156,7 @@ def paint(p: QPainter, v) -> None:
         p.setClipRect(x, y, w, h)
         p.translate(x, y)
         if v.shot and i == v.layout3d.main and not cam.ortho:
-            _frame(p, v.shot["size"], w, h, v.thirds)
+            _frame(p, v.shot["size"], w, h, v.thirds, v.clear)
         d, mine = v._drag, v._press and v._press.get("pane") == i
         if v._live and d.guides:
             _guides(p, d, cam, w, h)

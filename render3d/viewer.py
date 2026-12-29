@@ -84,6 +84,7 @@ class SceneViewer(QOpenGLWidget):
         self.env = ""                                 # el módulo, para leer sus atajos (`nav.install`)
         self.around_point: np.ndarray | None = None   # alrededor de qué se gira; None = el centro de la vista
         self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
+        self.clear = (0, 0)                          # px por lado que el encuadre de la toma deja libres: lo que flota encima no lo tapa
         self.cube, self.cube_off = True, (0, 0)       # lo que se aparta el cubo de su esquina, si algo flota encima
         self.shot: dict | None = None                 # la toma que se encuadra (`render3d.shots`), en la vista 3D
         self.thirds = True
@@ -280,7 +281,7 @@ class SceneViewer(QOpenGLWidget):
         m = self.layout3d.main
         if self.shot and only in (None, m):           # que quepa en el marco, no en toda la vista
             cam, (w, h) = self.layout3d.cams[m], self._rect(m)[2:]
-            fw, fh = SH.frame_rect(w, h, self.shot["size"])[2:]
+            fw, fh = SH.frame_rect(w, h, self.shot["size"], clear=self.clear)[2:]
             cam.fov = SH.fov(self.shot["focal"], self.shot["size"])
             cam.fit(self.bbox(), fw / fh)
 
@@ -305,7 +306,7 @@ class SceneViewer(QOpenGLWidget):
     def _frame(self) -> None:
         cam = self.layout3d.cams[self.layout3d.main]
         if self.shot and not cam.ortho:
-            cam.fov = SH.view_fov(self.shot, *self._rect(self.layout3d.main)[2:])
+            cam.fov = SH.view_fov(self.shot, *self._rect(self.layout3d.main)[2:], self.clear)
 
     def shot_view(self) -> dict:
         """La cámara de ahora como `view` de la toma: el módulo la guarda cuando llega `cameraChanged`."""

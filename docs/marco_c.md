@@ -220,3 +220,14 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - El modelo llega hasta los bordes y se encaja en el hueco libre. Con cuatro vistas, el desplegado o una tabla debajo, la zona de trabajo se queda entre los grupos.
 - FORMS tiene dos juegos de piezas (la pieza y el ensamblaje): `_mount` / `_unmount` prestan y devuelven las del que se ve.
 - El cubo de las vistas se aparta del panel con `Viewer.cube_off` (0, 0 sin el marco).
+
+## RENDER (trozo 15)
+
+- `render_frame.RenderDeck`. Selector: Escena (Elegir, Colocar, Piezas, Luces, Materiales, Entorno) · Imagen (Cámara, Tamaño, Enfoque, Exposición, Salida, Calidad, Resultados). Renderizar y Más, siempre.
+- Encima de la barra, la fila de Colocar (mover, girar, escalar, medir), la de proporciones y la de calidad; y, mientras se hace un render, el porcentaje con Pausar y Cancelar.
+- El panel «Escena», fijado de fábrica: el árbol y, debajo, lo elegido, sea pieza, luz, entorno o cámara. Las páginas son las de siempre, repartidas: las cajas `boxes` pasan de una a otra.
+- Planta, Alzado, Perfil e Isométrica salen antes de la cámara del render, que no se mueve; «3D» vuelve a ella (D-502).
+- Mirando por la cámara, el encuadre se ve entero entre los grupos: `Viewer.clear` (0, 0 sin el marco) solo cambia lo que se ve alrededor, nunca la toma.
+- Las vistas junto al nombre y cómo se encaja la escena en el hueco son las de `forms_frame`. Con cuatro vistas, la zona de trabajo se queda entre los grupos.
+- Dividida y estrecha: el panel tapa parte de la escena; se cierra con × o Tab.
+- Arreglado de paso, también sin el marco: `video_to_share` podía contestar varias veces con el equipo cargado.

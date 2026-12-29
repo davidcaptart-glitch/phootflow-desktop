@@ -1137,12 +1137,13 @@ class RenderView(QWidget):
         finally:
             self.output = old
         self.changed.emit()
-        jid = self.job_id
+        jid, told = self.job_id, []
 
         def look(i):
             j = self.queue.jobs.get(jid)
-            if i != jid or j is None or not j.is_final:
+            if told or i != jid or j is None or not j.is_final:
                 return
+            told.append(1)                                # con el equipo cargado llegan juntos varios avisos del mismo trabajo
             self.jobChanged.disconnect(look)
             ok = j.status == "done" and j.data["files"]
             done(j.data["files"][-1] if ok else "", "" if ok else tr("Se ha cancelado.") if j.status == "cancelled"
