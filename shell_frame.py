@@ -825,7 +825,8 @@ class Frame(QObject):
         """Deshacer o rehacer del módulo, el mismo de su tecla."""
         from actions import bind as AB
         self.close_pop()
-        own = getattr(FT.here(self), what, None)
+        page = getattr(self.shell.made(self.env), "flat_page", None) if self.env == "graphics" else None
+        own = getattr(page if page is not None and page.isVisible() else FT.here(self), what, None)      # repasando un cartel, lo suyo
         if own is not None:
             return own()
         AB.run(f"{self.env}.edit.{what}")
