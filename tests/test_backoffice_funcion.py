@@ -73,6 +73,8 @@ class BackofficeFuncion(unittest.TestCase):
             self.assertEqual(pg.sql("select to_regclass('identidad.retiradas') is not null"), "t")
             pg.apply("027_dos_pasos_ayuda_down.sql")          # sin ayudadas en marcha: vuelve atrás
             self.assertEqual(pg.sql("select to_regclass('licencia.dos_pasos_ayudas') is null"), "t")
+            self.assertIn("cerrar_otras", pg.sql(        # 027_down no quita el arreglo de G3 (P3)
+                "select pg_get_functiondef('identidad.retirada_completar(uuid,uuid)'::regprocedure)"))
         finally:
             pg.stop()
 

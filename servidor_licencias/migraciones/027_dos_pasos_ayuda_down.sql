@@ -33,6 +33,7 @@ begin
     update identidad.retiradas set completada = now() where id = r.id;
     insert into identidad.recuperaciones (uid, sesion, por) values (uid, sesion, 'retirada')
         on conflict on constraint recuperaciones_pkey do update set sesion = excluded.sesion, desde = now(), por = 'retirada';
+    perform identidad.cerrar_otras(uid, sesion);            -- G3: como la 023
     delete from identidad.codigos_recuperacion c where c.uid = retirada_completar.uid;
     perform identidad.evento(uid, 'retirada_hecha');
     return 'ok';
