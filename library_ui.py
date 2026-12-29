@@ -244,6 +244,7 @@ class ThumbLoader(QThread):
         super().__init__(parent)
         self.q: queue.Queue = queue.LifoQueue()      # lo último pedido (lo que se ve ahora) primero
         self.done: set[str] = set()
+        self.px = THUMB                              # lado de la miniatura; el marco nuevo las pide más grandes
         self._stop = False
 
     def want(self, aid: str, path: str) -> None:
@@ -271,7 +272,7 @@ class ThumbLoader(QThread):
             r.setAutoTransform(True)
             sz = r.size()
             if sz.isValid() and sz.width() > 0:
-                k = THUMB / max(sz.width(), sz.height())
+                k = self.px / max(sz.width(), sz.height())
                 r.setScaledSize(QSize(max(1, int(sz.width() * k)), max(1, int(sz.height() * k))))
             img = r.read()
             del r                                   # suelta el archivo (en Windows, abierto impide borrarlo)
@@ -308,6 +309,8 @@ class AssetGrid(QListWidget):
         self._kick.setInterval(60)
         self._kick.timeout.connect(self.want_visible)
         self.verticalScrollBar().valueChanged.connect(lambda _v: self._kick.start())
+        if getattr(win, "mc", None) is not None:     # el marco nuevo (`library_frame`): fichas grandes
+            win.mc.dress(self)
 
     def mimeTypes(self) -> list[str]:
         return ["text/uri-list", LK.MIME]
@@ -2132,6 +2135,7 @@ class LibraryScreen(QWidget):
         self._refreshed_at = 0.0
         self.thumbs: dict[str, QPixmap] = {}
         self._thumb_btns: dict[str, list] = {}
+        self.thumb_cache = THUMB_CACHE
         self.grids: list[AssetGrid] = []
         self.related: list[str] = []
         self.page = "entities"
@@ -2225,7 +2229,7 @@ class LibraryScreen(QWidget):
             return
         pm = QPixmap.fromImage(img)
         self.thumbs[aid] = pm
-        while len(self.thumbs) > THUMB_CACHE:        # la más antigua fuera (los dict guardan el orden)
+        while len(self.thumbs) > self.thumb_cache:        # la más antigua fuera (los dict guardan el orden)
             old = next(iter(self.thumbs))
             self.thumbs.pop(old)
             self.loader.forget(old)

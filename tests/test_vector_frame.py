@@ -24,7 +24,7 @@ class Rows(unittest.TestCase):
         ids = [a for row in VF.ROWS.values() for it in row for a in ([it[1]] if it[0] == "do" else it[3] if it[0] == "menu" else ()) if a and a[0] != "="]
         self.assertEqual([a for a in ids if R.get("vector." + a) is None], [])
         said = {"vector." + a for a in ids} | {"vector.tech.construction", "vector.tech.new_layer", "vector.tech.make", "vector.tech.make_normal",
-                                              "vector.tech.contours", "vector.file.open_dxf", "vector.file.save_dxf"}
+                                              "vector.tech.contours", "vector.tech.to_forms", "vector.file.open_dxf", "vector.file.save_dxf"}
         self.assertEqual([a for a in VD.action_ids() if a not in said], [])
 
 

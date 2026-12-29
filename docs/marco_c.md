@@ -188,3 +188,13 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Las reglas van por dentro de los grupos; sin reglas, el lienzo llega a los bordes. Encajar deja la mesa en el hueco libre (`VectorCanvas.pad`, a cero sin el marco).
 - El verde de lo activo pasa al color del módulo solo con el marco puesto.
 - No sale en la barra y sigue en Más: Objeto (fusión, máscaras y el resto), alinear, reglas de perspectiva, importar, PDF o AI, convertir en vector y Comprobar marca.
+
+## LIBRARY (trozo 12)
+
+- `library_frame.LibraryDeck`. No es un módulo: es la pantalla `shell.library_screen`, y `shell_frame_tasks._view` la busca ahí. Su color es el claro; el del módulo solo sale en «Abrir en…».
+- Las tareas cambian de página: Entidades, Explorar, Por decidir (con cuántas esperan) y Modelos 3D. Buscar y Filtros llevan a Explorar y abren su panel; al salir de Explorar se cierran.
+- El panel empieza fijado y enseña el archivo elegido (el `AssetPanel` de siempre). Sin archivo, una frase; en un hueco estrecho, nada.
+- La columna de la izquierda queda en el árbol y su buscador, solo en Entidades. «Dónde está» (con la nube en marcha) pasa a Filtros.
+- Fichas grandes (`Cards`): la imagen, el logo del módulo que lo abre, el nombre y qué es. Las miniaturas se leen a 420 px y se guardan 300 en memoria en vez de 1500 (parecida memoria); sin el marco, 132 px y 1500, como siempre.
+- En Más: Nueva entidad, Archivo elegido, Liberar espacio, Enlaces compartidos, Volver a leer y lo que no quepa en la barra.
+- Las barras de la nube encima de la rejilla, el tablero de la entidad y Por decidir se ven como hoy.
