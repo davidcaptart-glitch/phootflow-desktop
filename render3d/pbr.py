@@ -96,7 +96,7 @@ in vec3 vLNrm;
 out vec4 frag;
 const int NL = 8;
 uniform float uCatch;            // cuánto oscurece la sombra suelta; 0 = se está midiendo (`still`)
-uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta
+uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta, 4 lo lejos que está (uInk = hacia dónde, uFlat.xy = entre qué dos distancias)
 uniform vec4 uView;              // xyz = ojo (w = 1) o dirección hacia quien mira (w = 0, ortográfica)
 uniform vec4 uBase;              // lineal
 uniform float uMetal, uRough, uCoat, uCoatRough, uIor, uTrans, uCut, uNScale;
@@ -302,6 +302,7 @@ void main() {
     vec3 Ng = normalize(vNrm);
     float side = dot(Ng, V) < 0.0 ? -1.0 : 1.0;
     Ng *= side;
+    if (uMode == 4) { frag = vec4(vec3(clamp((uFlat.y - dot(vPos, uInk)) / max(uFlat.y - uFlat.x, 1e-6), 0.0, 1.0)), 1.0); return; }
     if (uMode == 2) {
         vec3 c = mix(uFlat, uSelC, uSel * uFill);
         // contorno de lo curvo: el ángulo con la vista al cuadrado crece de forma lineal desde el borde, en píxeles
@@ -957,7 +958,7 @@ class SceneRenderer:
             self._draw_photo(photo, cam, w / max(h, 1), o)
         if o["grid"] and o["mode"] != "shape":
             self._draw_grid(cam, vp, h, o)
-        mode = o["mode"] if o["mode"] in MODES else "shaded"
+        mode = "matte" if o.get("matte") is not None else o["mode"] if o["mode"] in MODES else "shaded"
         if mode != "wire" and todo:
             self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
             if o.get("catch"):
@@ -1177,6 +1178,12 @@ class SceneRenderer:
             f.glDepthMask(not glass)
             for nid, m, it, mat in part:
                 self._material(mat, mode)
+                if mode == "matte":                   # para `render3d.layers`: cada objeto, de su color plano; o lo lejos que está
+                    go, near, far = o.get("depth") or ((0, 0, 0), 0, 0)
+                    c = QVector3D(*map(float, o["matte"].get(nid, (0, 0, 0))))
+                    p.setUniformValue1i("uMode", 4 if o.get("depth") else 2)
+                    p.setUniformValue("uFlat", QVector3D(float(near), float(far), 0.0) if o.get("depth") else c)
+                    p.setUniformValue("uInk", QVector3D(*map(float, go)) if o.get("depth") else c)
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
                 self._wall(nid in plain)

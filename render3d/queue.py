@@ -22,12 +22,14 @@ from ai_core.jobs import CANCELLED, DONE, FAILED, Cancelled, Job, JobQueue
 
 import flow_store as FS
 from textos import claro
+from render3d import layers as LY
 from render3d import scene as SC
 from render3d import scene_doc as SD
 from render3d import still as ST
 
 REST = 0.3                                   # lo que se descansa, en partes de lo que ha costado cada muestra
 FORMATS = {"png": "PNG", "jpg": "JPG", "tif": "TIFF", "webp": "WebP"}
+OUT = {**FORMATS, LY.EXT: LY.NAME}           # con qué sale una imagen: además, por capas para retocarla
 KEEP = 60                                    # trabajos terminados que se recuerdan
 _NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -70,10 +72,28 @@ class Run:
 
     def __init__(self, off, sc: dict, t: dict, check, progress, preview):
         self.off, self.sc, self.task, self.check, self.progress, self.preview = off, sc, t, check, progress, preview
+        self._seen, self._owed = time.monotonic(), 0.0
+
+    def whole(self, s, progress, show: bool = True) -> None:
+        """Todas las muestras de una imagen, sin dejar al equipo sin tarjeta. Se puede parar entre muestra y muestra."""
+        more = True
+        while more:
+            self.check()
+            t = time.monotonic()
+            more = s.step()
+            now = time.monotonic()
+            progress(s.k)
+            if show and now - self._seen > 0.8:
+                self._seen = now
+                self.preview(s.image())
+            self._owed += (now - t) * REST
+            if self._owed > 0.03:                              # juntas: Windows redondea cada espera corta a 15 ms
+                time.sleep(min(0.25, self._owed))
+                self._owed = 0.0
 
     def stills(self, frames, n: int, samples: int, size=None):
         """Las imágenes de `n` pares (escena, toma), una a una. Se puede parar entre muestra y muestra."""
-        s, seen, owed = None, time.monotonic(), 0.0
+        s = None
         try:
             for i, (sc, shot) in enumerate(frames):
                 self.check()
@@ -81,20 +101,7 @@ class Run:
                     s = ST.Still(self.off.r, sc, shot, samples, size)
                 else:
                     s.again(sc, shot)
-                more = True
-                while more:
-                    self.check()
-                    t = time.monotonic()
-                    more = s.step()
-                    now = time.monotonic()
-                    self.progress(0.98 * (i + s.k / s.n) / n)
-                    if now - seen > 0.8:
-                        seen = now
-                        self.preview(s.image())
-                    owed += (now - t) * REST
-                    if owed > 0.03:                            # juntas: Windows redondea cada espera corta a 15 ms
-                        time.sleep(min(0.25, owed))
-                        owed = 0.0
+                self.whole(s, lambda k, i=i: self.progress(0.98 * (i + k / s.n) / n))
                 img = s.image()
                 if self.task.get("label"):                     # la marca puesta sobre algo que no existe: se dice en la imagen
                     from brand_core import mockups as MK
@@ -107,6 +114,8 @@ class Run:
 
 def _image(run: Run) -> str:
     t = run.task
+    if t["format"] == LY.EXT:
+        return LY.export(run)
     if t["format"] == "jpg":
         t["shot"]["transparent"] = False                       # un JPG no guarda transparencia
     (img,) = run.stills([(run.sc, t["shot"])], 1, ST.QUALITY[t["quality"]][1])

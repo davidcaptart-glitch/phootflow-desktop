@@ -1328,7 +1328,7 @@ class RenderView(QWidget):
             dst = Q.free_path(d, os.path.basename(r["path"]), "").rstrip(".")
             shutil.copytree(r["path"], dst)
             return dst
-        flt = "MP4 (*.mp4)" if ext == ".mp4" else ";;".join(f"{v} (*.{k})" for k, v in sorted(Q.FORMATS.items(), key=lambda t: t[0] != ext[1:]))
+        flt = "MP4 (*.mp4)" if ext == ".mp4" else "Photoshop (*.psd)" if ext == ".psd" else ";;".join(f"{v} (*.{k})" for k, v in sorted(Q.FORMATS.items(), key=lambda t: t[0] != ext[1:]))
         dst = self._save_path(tr("Guardar"), os.path.basename(r["path"]), flt)
         if not dst:
             return ""
@@ -1354,6 +1354,12 @@ class RenderView(QWidget):
 
     def send_render(self, r: dict, dest: str) -> None:
         if self.shell is None or not os.path.isfile(r["path"]):
+            return
+        if dest == "edits":                                    # el PSD, como documento nuevo de capas en su carpeta
+            if self.shell.switch("edits"):
+                import edits_psd_ui
+                self.shell.edits.open_folder(os.path.dirname(r["path"]))
+                edits_psd_ui.open_psd(self.shell.edits, r["path"])
             return
         if dest == "studio":
             self.shell.open_in("studio", r["path"], "render", True)

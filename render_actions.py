@@ -96,6 +96,7 @@ def handlers(v) -> dict:
         "view.focus": lambda: v.set_tool("focus"), "view.shine": lambda: v.set_tool("shine"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),
         "output.region": lambda: v.set_tool("region"), "output.region_off": lambda: v.set_region(None),
         "output.image": out("image"), "output.turntable": out("turntable"), "output.video": out("path"),
+        "output.layers": lambda: (v.set_output(kind="image", format="psd"), v.render()),
         "output.all": lambda: (v.output.update(kind="image"), v.render(all_shots=True)), "output.quality": quality,
         "window.help": lambda: show_help(v),
     }
@@ -128,7 +129,7 @@ def _entries(v, menu, ids) -> list:
 def fill_photo_menu(v, menu, shell=None) -> list:
     """Menú Foto del Shell en RENDER: la escena, lo que se trae y lo que se saca."""
     return _entries(v, menu, ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.garment", "file.vehicle", "file.piece", "file.figure",
-                              None, "edit.undo", "edit.redo", None, "output.image", "output.turntable", "output.video"))
+                              None, "edit.undo", "edit.redo", None, "output.image", "output.layers", "output.turntable", "output.video"))
 
 
 def fill_window_menu(v, menu) -> list:

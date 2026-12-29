@@ -21,6 +21,7 @@ from brand_core import mockups as BMK
 from render3d import glsl
 from render3d import lights as LT
 from render3d import link as LNK
+from render3d import layers as LY
 from render3d import queue as Q
 from render3d import scene as SC
 from render3d import shots as SH
@@ -915,9 +916,10 @@ class Ui(QObject):
         self.size_btn.clicked.connect(lambda: self.show_tab("camera"))
         h.addWidget(self.size_btn)
         self.fmt = QComboBox()
-        for k, t in Q.FORMATS.items():
+        for k, t in Q.OUT.items():
             self.fmt.addItem(t, k)
         self.fmt.setAccessibleName(tr("Formato"))
+        self.fmt.setItemData(self.fmt.count() - 1, tr("La imagen y, en capas apagadas, cada objeto recortado, cada luz, las sombras y la profundidad. Tarda varias veces más"), Qt.ToolTipRole)
         self.fmt.activated.connect(lambda i: v.set_output(format=self.fmt.itemData(i)))
         h.addWidget(self.fmt)
         self.turn = QComboBox()
@@ -1430,6 +1432,8 @@ class Ui(QObject):
                            button("Llevar a FLOW", lambda: v.send_render(self.chosen_render(), "flow")),
                            button("Retocar en STUDIO", lambda: v.send_render(self.chosen_render(), "studio")))
         g.addWidget(self.r_send)
+        self.r_edits = button("Abrir las capas en EDITS", lambda: v.send_render(self.chosen_render(), "edits"), "Un documento nuevo con la imagen, sus objetos y sus luces; el PSD no se toca")
+        g.addWidget(self.r_edits)
         g.addWidget(button("Volver a esta escena", lambda: v.back_to(self.chosen_render()), "Todo como estaba en ese render; se puede deshacer"))
         self._rows: list[dict] = []
         self._pend = ""
@@ -1704,7 +1708,9 @@ class Ui(QObject):
         self.r_cmp.setEnabled(can)
         self.compare = self.compare and can
         put(self.r_cmp, self.compare)
-        self.r_send.setVisible(r is not None and r["kind"] == "image" and self.v.shell is not None)
+        psd = r is not None and r["path"].lower().endswith("." + LY.EXT)
+        self.r_send.setVisible(r is not None and r["kind"] == "image" and self.v.shell is not None and not psd)
+        self.r_edits.setVisible(psd and self.v.shell is not None)
         if live and isinstance(j.data.get("preview"), QImage):
             self.picture.set(j.data["preview"])
         elif not live:
@@ -1756,6 +1762,14 @@ def thumb(path: str, side: int) -> QImage:
             return QImage()
         a = np.ascontiguousarray(a)
         img = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format_BGR888).copy()
+        return img.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation) if max(img.width(), img.height()) > side else img
+    if path.lower().endswith(".psd"):
+        from interchange.psd_read import open_psd
+        try:
+            a = np.ascontiguousarray(open_psd(path).merged()[..., :3])
+        except Exception:  # noqa: BLE001 — sin vista previa; el archivo sigue ahí
+            return QImage()
+        img = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format_RGB888).copy()
         return img.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation) if max(img.width(), img.height()) > side else img
     r = QImageReader(path)
     s = r.size()

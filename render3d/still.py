@@ -32,7 +32,7 @@ QUALITY = {"draft": ("Borrador", 24), "normal": ("Normal", 256)}
 RGBA16F, RGBA32F, RGBA8 = 0x881A, 0x8814, 0x8058
 GROUND = 0.35                                # lo que devuelve el suelo de la luz que le llega
 WHITE = 0.42                                 # lo que refleja la arcilla de `pbr`
-BASE = {"grid": False, "edges": False, "mode": "shaded", "xray": False, "bg": "", "env": ""}
+BASE = {"grid": False, "edges": False, "mode": "shaded", "xray": False, "bg": "", "env": "", "matte": None, "depth": None}
 
 OUT = """
 #version 330 core

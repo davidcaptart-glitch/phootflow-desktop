@@ -61,6 +61,7 @@ ACTIONS = [
     _a("output.region", "Renderizar solo una zona", ("R",), kind="tool", keywords="region recuadro trozo parte recorte"),
     _a("output.region_off", "Renderizar todo el encuadre", effect="document", undo="history", keywords="quitar zona region"),
     _a("output.image", "Renderizar la imagen", ("F12",), effect="disk", keywords="foto exportar png"),
+    _a("output.layers", "Renderizar por capas para EDITS", effect="disk", keywords="psd photoshop recortar objetos luces pases profundidad mascara retocar"),
     _a("output.all", "Renderizar todas las cámaras", effect="disk", keywords="lote cola"),
     _a("output.turntable", "Renderizar un giro de 360°", ("Shift+F12",), effect="disk", keywords="vuelta video mp4"),
     _a("output.video", "Renderizar el vídeo entre cámaras", ("Ctrl+F12",), effect="disk", keywords="recorrido mp4 animacion"),
