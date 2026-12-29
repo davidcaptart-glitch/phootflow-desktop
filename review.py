@@ -21,6 +21,7 @@ import bokeh as BK
 import engine as E
 import event_presets as EP
 import fx_engine as FX
+import shell_inside_old as OLD
 import theme as T
 
 ROLE = Qt.UserRole + 11
@@ -101,14 +102,15 @@ class StripDelegate(QStyledItemDelegate):
         p.setPen(QPen(QColor(col), 3 if opt.state & QStyle.State_Selected else 1.5))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(QRectF(r), 6, 6)
+        tone = OLD.tone(self.dlg)
         if self.dlg.is_studio(ph):
-            p.setPen(QColor(T.ACCENT))
+            p.setPen(QColor(tone))
             p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignRight | Qt.AlignTop, "S")
         if getattr(ph, "fav", False):
-            p.setPen(QColor(T.ACCENT))
+            p.setPen(QColor(tone))
             p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignHCenter | Qt.AlignTop, "★")
         if getattr(ph, "enhance", None) or getattr(ph, "fix", None):  # IA: elegida (color) o sugerida (gris)
-            p.setPen(QColor(T.ACCENT if ph.enhance else T.MUTED))
+            p.setPen(QColor(tone if ph.enhance else T.MUTED))
             p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignLeft | Qt.AlignTop, "IA")
         p.restore()
 
@@ -252,6 +254,7 @@ class ReviewDialog(QDialog):
         b_close.setIcon(I.icon("check", 16))
         self.b_export = _btn("Exportar aprobadas", "primary")
         self.b_export.setIcon(I.icon("export", 16, "#ffffff"))
+        self.b_export.setProperty("exports", True)
         self.b_export.clicked.connect(self._export)
         top.addWidget(self.title)
         top.addSpacing(12)
@@ -553,8 +556,15 @@ class ReviewDialog(QDialog):
         self.refresh_counts()
         if self.photos:
             self.strip.setCurrentRow(max(0, min(start, len(self.photos) - 1)))
+        OLD.wear(self)
 
     # ---------------------------------------------------------- tamaño
+    def retone(self, tone: str) -> None:
+        """Con el marco nuevo la letra es mayor: el panel, más ancho, y la barra de debajo de la foto se vuelve a medir."""
+        self.side.setFixedWidth(OLD.wide(self, 330, 400, 446) + self.side.verticalScrollBar().sizeHint().width())
+        self._tight = None
+        self._fit_dock()
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit_dock()
@@ -1370,6 +1380,7 @@ class CopyDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
+        OLD.wear(self)
 
     def groups(self):
         return {g for g, c in self.checks.items() if c.isChecked()}
@@ -1435,6 +1446,7 @@ class ApplyDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
+        OLD.wear(self)
 
     def targets(self):
         k = self.group.checkedId()
