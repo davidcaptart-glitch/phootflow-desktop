@@ -74,6 +74,26 @@ class Flow(FrameCase):
         d.open("pages")
         return d
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import os
+
+        import shell_buttons as B
+        d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        names = [*d.icons.values()]
+        self.assertFalse([n for n in names if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        b = d.bt["design"]
+        self.assertEqual((b._small(b.value()), b.accessibleName()), ("", "Diseño, Sin marca"))
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            QTest.qWait(60)
+            for part, _w, _t in d.parts:
+                d.choose(part)
+                QTest.qWait(60)
+                self.assertFalse([k for k, x in d.bt.items() if x.isVisible() and x.width() < x.sizeHint().width()], (mode, part))
+        self.sh.menus.input.set_mode("auto", emit=True)
+
     def test_a_home(self):
         """El inicio de Flow no lleva mandos encima; al abrir un documento, sí."""
         self.on()

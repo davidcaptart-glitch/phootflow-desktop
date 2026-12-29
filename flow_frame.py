@@ -51,6 +51,9 @@ class FlowDeck(FT.Deck):
     parts = (("lay", "Maquetar", ("select", "frame", "link", "photos", "text", "design")),
              ("print", "Imprenta", ("check", "maker", "tech", "sizes", "price")),
              ("share", "Compartir", ("gallery", "review", "notes", "present")))
+    icons = {"select": "elegir_2d", "frame": "marco_foto", "link": "conectar", "photos": "fotos", "text": "texto", "design": "diseno", "check": "revisar_hoja",
+             "maker": "taller", "tech": "tecnicas_corte", "sizes": "medida", "price": "precio", "gallery": "galeria", "review": "revision_cliente",
+             "notes": "comentarios", "present": "presentar", "pages": "paginas", "more": "mas"}
     overflow = ("price", "link", "frame", "present", "sizes", "review")
     whole = tr("La página entera")
     ready = tight = False
@@ -397,6 +400,10 @@ class FlowDeck(FT.Deck):
             s = self.share_of(key)
             return FT.DASH if s is None else tr("Publicada") if s.get("shared") else tr("Sin publicar")
         return ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, lo que se cuenta; la marca, el taller y lo publicado, en la ayuda."""
+        return "" if key in ("select", "design", "maker", "gallery", "review") else value
 
     def share_of(self, kind: str):
         import flow_share as SH
