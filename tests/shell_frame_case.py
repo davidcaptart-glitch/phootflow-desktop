@@ -30,6 +30,8 @@ class FrameCase(unittest.TestCase):
         for p in cls.ps:
             p.start()
         A.make_app()
+        import graphics_fonts
+        graphics_fonts.load()   # el Shell las carga al rato, y sin pantalla eso cambia la letra a mitad de una prueba
         QSettings("PhootFlow", "PhootFlow").remove("shell")
         cls.sh = A.Shell()
         cls.sh._ent = EN.Entitlements(None)
