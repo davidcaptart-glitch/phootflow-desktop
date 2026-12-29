@@ -39,6 +39,11 @@ _WIN = {32: "está abierto en otro programa", 33: "está abierto en otro program
         64: "se ha cortado la conexión con ese disco", 1117: "el disco no responde bien"}
 
 
+def cuantos(n: int, uno: str, varios: str) -> str:
+    """«1 foto», «3 fotos»: nunca «foto(s)»."""
+    return f"{n} {uno if n == 1 else varios}"
+
+
 def claro(e: BaseException) -> str:
     """El motivo de un fallo para enseñarlo a la persona."""
     import json

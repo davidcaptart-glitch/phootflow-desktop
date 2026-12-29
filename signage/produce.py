@@ -311,7 +311,7 @@ def report(doc: dict, variant: dict, v: dict, got: dict[str, Face], st: dict, pr
         out.append(f"== {f.name}: " + ("APTA PARA PRODUCCIÓN" if f.ready else MARK))
         if f.plan["ok"]:
             tall = "desde la izquierda" if f.plan["direction"] == "v" else "desde arriba"
-            out += [f"   {f.plan['count']} paño(s), " + ("tiras verticales" if f.plan["direction"] == "v" else "tiras horizontales") + (f", archivo a escala 1:{f.scale} (imprimir al {f.scale * 100} %)" if f.scale > 1 else ", a tamaño real")]
+            out += [f"   {f.plan['count']} {'paño' if f.plan['count'] == 1 else 'paños'}, " + ("tiras verticales" if f.plan["direction"] == "v" else "tiras horizontales") + (f", archivo a escala 1:{f.scale} (imprimir al {f.scale * 100} %)" if f.scale > 1 else ", a tamaño real")]
             for p in f.plan["panels"]:
                 out.append(f"   Paño {p['label']}: {p['w']:.0f} × {p['h']:.0f} mm, empieza a {(p['x'] if f.plan['direction'] == 'v' else p['y']):.0f} mm {tall}"
                            + (f"; el siguiente se monta a {p['join_after']:.0f} mm" if p["join_after"] is not None else ""))

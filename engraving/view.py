@@ -41,7 +41,7 @@ from engraving import operations as OP
 from engraving import products as PR
 from workspaces.strip_icons import LazyIcons, blank
 from engraving import store as ES
-from textos import claro, coma
+from textos import claro, coma, cuantos
 
 APP = "PhootFlow"
 TITLE = "ENGRAVING STUDIO"
@@ -1182,7 +1182,7 @@ class EngravingView(QWidget):
         if s["design"] in ("modified", "missing"):
             parts.append("⚠ " + LINK_TEXT[s["design"]])
         if s["exports"]:
-            parts.append(f"{s['exports']} exportación(es)")
+            parts.append(cuantos(s["exports"], "exportación", "exportaciones"))
         self.p_summary.setText("  ·  ".join(parts))
 
     def _fill_projects(self) -> None:

@@ -44,6 +44,9 @@ def age(date: str) -> int | None:
         return None
 
 
+ROW = 42                       # alto de cada fila de la tabla: el de un botón con su aire
+
+
 class Column(QFrame):
     """Un metal con todas sus cifras; se elige con un clic."""
     clicked = Signal()
@@ -71,7 +74,7 @@ class Column(QFrame):
         v.addWidget(t)
         self.cells = {}
         for key, cell in cells:
-            cell.setFixedHeight(40 if key == "total" else 36)
+            cell.setFixedHeight(ROW)
             v.addWidget(cell)
             self.cells[key] = cell
 
@@ -211,7 +214,7 @@ class CostPage(QStackedWidget):
 
     def _need(self, text: str, fn) -> QWidget:
         b = VK.button(text, "flat", tip="Escribirlo ahora")
-        b.setStyleSheet(f"QPushButton {{ color: {T.WARN}; border: 1px dashed {T.WARN}; border-radius: 6px; padding: 3px 4px; font-size: 11px; }}"
+        b.setStyleSheet(f"QPushButton {{ color: {T.WARN}; border: 1px dashed {T.WARN}; border-radius: 6px; padding: 0 5px; font-size: 11px; }}"
                         f"QPushButton:hover, QPushButton:focus {{ background: {T.SURFACE_3}; }}")
         b.clicked.connect(lambda _=False: fn())
         w = QWidget()
@@ -302,7 +305,7 @@ class CostPage(QStackedWidget):
         n.addSpacing(110)
         for k, t in self._rows():
             lab = U.strong(t) if k == "total" else U.plain(t)
-            lab.setFixedHeight(40 if k == "total" else 36)
+            lab.setFixedHeight(ROW)
             n.addWidget(lab)
         names.setFixedWidth(96)
         self.cols.addWidget(names)
@@ -316,7 +319,9 @@ class CostPage(QStackedWidget):
 
     def _side(self, now: str) -> None:
         v, c = self.v, self.cost(now)
-        out = [U.title("Elegido"), U.strong(ME.get(now)["name"], 16)]
+        name = U.strong(ME.get(now)["name"], 16)
+        name.setWordWrap(True)
+        out = [U.title("Elegido"), name]
         if c is None:
             out.append(U.Notice("info", "Calculando el peso" if v.busy() else "Sin peso todavía", v.trouble or "Unos segundos: lo mide el motor con la pieza de verdad."))
         else:

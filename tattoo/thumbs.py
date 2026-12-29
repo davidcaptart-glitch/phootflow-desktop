@@ -60,7 +60,15 @@ def _image(src: str, out: str) -> None:
 
 def icon(pm):
     """La miniatura como icono de lista, también con sus colores cuando está elegida (Qt la teñía de azul)."""
-    from PySide6.QtGui import QIcon
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    if not pm.isNull() and pm.hasAlphaChannel():             # la tinta negra sin fondo no se vería de noche: sobre papel blanco
+        paper = QPixmap(pm.size())
+        paper.fill(Qt.white)
+        p = QPainter(paper)
+        p.drawPixmap(0, 0, pm)
+        p.end()
+        pm = paper
     ic = QIcon(pm)
     ic.addPixmap(pm, QIcon.Selected)
     return ic

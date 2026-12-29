@@ -33,7 +33,7 @@ Distribución aprobada de cada espacio (docs/estilo_comun.md §6), opcional; pie
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
@@ -141,6 +141,38 @@ def note(text: str, kind: str = "muted") -> QLabel:
     if kind == "empty":
         lab.setAlignment(Qt.AlignCenter)
     return lab
+
+
+class Words(QLabel):
+    """Texto en varias líneas que siempre tiene el alto que necesita: dentro de una tarjeta, Qt cortaba la última."""
+
+    def __init__(self, text: str = "", kind: str = "", low: int = 0):
+        super().__init__(text)
+        self.low = low                                    # el alto que guarda aunque el texto sea corto
+        self.setObjectName(kind)
+        self.setWordWrap(True)
+        self.setMinimumHeight(low)
+
+    def hasHeightForWidth(self) -> bool:
+        return False                                      # el alto ya va puesto: un formulario montaba la fila siguiente encima
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        s.setHeight(max(self.low, self.minimumHeight()))
+        return s
+
+    def _fit(self) -> None:
+        h = max(self.low, self.heightForWidth(self.width()))
+        if h > 0 and h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self, self._fit)             # fuera del reparto en curso: dentro, Qt no volvía a colocar lo de debajo
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self._fit()
 
 
 def clear_layout(lay) -> None:

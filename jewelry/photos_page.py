@@ -44,6 +44,8 @@ class Shot(QAbstractButton):
 
     def set_pic(self, pix: QPixmap | None) -> None:
         self.pix = pix
+        if pix is not None and not pix.isNull():
+            self.back = pix.copy(0, 0, 1, 1).toImage().pixelColor(0, 0)
         self.update()
 
     def paintEvent(self, _e) -> None:
@@ -56,7 +58,8 @@ class Shot(QAbstractButton):
             p.save()
             p.setClipPath(path)
             s = self.pix.deviceIndependentSize()
-            k = max(r.width() / s.width(), r.height() / s.height())
+            p.fillPath(path, self.back)
+            k = min(r.width() / s.width(), r.height() / s.height())      # la joya entera, también en una celda apaisada
             p.drawPixmap(QRectF(r.center().x() - s.width() * k / 2, r.center().y() - s.height() * k / 2, s.width() * k, s.height() * k), self.pix, QRectF(self.pix.rect()))
             p.restore()
         f = p.font()

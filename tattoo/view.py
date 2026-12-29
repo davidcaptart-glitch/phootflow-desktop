@@ -315,7 +315,6 @@ class TattooView(QWidget):
         lrow.addWidget(self.b_relink)
         lrow.addStretch(1)
         pv.addLayout(lrow)
-        arow = QHBoxLayout()
         self.b_open = _btn("Abrir en su editor", "ghost", "open")
         self.b_open.clicked.connect(self.open_design)
         self.b_remove = _btn("Quitar del proyecto", "ghost", "x", "El archivo no se borra: solo deja de estar "
@@ -323,11 +322,7 @@ class TattooView(QWidget):
         self.b_remove.clicked.connect(self.remove_design)
         self.b_try = _btn("Probar en 3D", "ghost", "part3d", "Verlo a su tamaño real sobre un cuerpo, un escaneo o un objeto")
         self.b_try.clicked.connect(self.try_in_3d)
-        arow.addWidget(self.b_try)
-        arow.addWidget(self.b_open)
-        arow.addWidget(self.b_remove)
-        arow.addStretch(1)
-        pv.addLayout(arow)
+        pv.addWidget(UI.flow([self.b_try, self.b_open, self.b_remove]))      # en una pantalla de 1366 bajan de línea, sin cortarse
         pv.addStretch(1)
         props.setMinimumWidth(300)
         c_props.add(props, 1)

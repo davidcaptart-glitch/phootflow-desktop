@@ -891,7 +891,7 @@ class SignageView(QWidget):
         if not n:
             msg.append("El catálogo está vacío. Puedes añadir tus vehículos en «Carpeta de vehículos propios».")
         if self.catalog.errors:
-            msg.append(f"⚠ {len(self.catalog.errors)} ficha(s) no se pudieron leer: " +
+            msg.append(f"⚠ {_n(len(self.catalog.errors), 'ficha no se pudo', 'fichas no se pudieron')} leer: " +
                        "; ".join(f"{os.path.basename(d)} ({e})" for d, e in self.catalog.errors[:3]))
         self.cat_empty.setText("\n".join(msg))
         self.cat_empty.setVisible(bool(msg))

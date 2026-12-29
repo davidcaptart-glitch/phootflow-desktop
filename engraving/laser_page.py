@@ -276,8 +276,13 @@ class Piece(QWidget):
             g.setPen(QColor(theme.TEXT_STRONG))
             g.drawText(z, Qt.AlignCenter, fm.elidedText(self.tag, Qt.ElideRight, int(z.width()) - 8))
         if self.note:
-            g.setPen(QColor(theme.MUTED))
-            g.drawText(QRectF(self.rect()).adjusted(20, 20, -20, -20), Qt.AlignCenter | Qt.TextWordWrap, self.note)
+            box, how = QRectF(self.rect()).adjusted(30, 20, -30, -20), int(Qt.AlignCenter | Qt.TextWordWrap)
+            if self.product:                                       # sobre la madera o el cuero no se leería: con su placa
+                g.setPen(Qt.NoPen)
+                g.setBrush(QColor(theme.CHROME))
+                g.drawRoundedRect(QRectF(g.boundingRect(box.toRect(), how, self.note)).adjusted(-14, -9, 14, 9), 8, 8)
+            g.setPen(QColor(theme.TEXT_STRONG if self.product else theme.MUTED))
+            g.drawText(box, how, self.note)
 
     def mousePressEvent(self, e) -> None:
         if self.product and e.button() == Qt.LeftButton:

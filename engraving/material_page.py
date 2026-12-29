@@ -24,7 +24,7 @@ from engraving import materials as MT
 from engraving import model as EM
 from engraving import operations as OP
 from engraving import testgrid as TG
-from textos import claro, coma
+from textos import claro, coma, cuantos
 
 TITLE = "ENGRAVING STUDIO"
 LEVEL = {"error": "warn", "warn": "warn", "info": "muted"}
@@ -418,7 +418,7 @@ class MaterialPage(VK.Page):
         self.view.sync_operations()
         filled = OP.apply_material(self.doc, self.mat)
         self.view._changed(f"Material: {self.mat['name']}")
-        self.view.saved_lbl.setText(f"Material en el trabajo · {len(filled)} operación(es) con sus valores" if filled else
+        self.view.saved_lbl.setText(f"Material en el trabajo · {cuantos(len(filled), 'operación', 'operaciones')} con sus valores" if filled else
                                     "Material en el trabajo. Aún no tiene recetas: escribe sus valores o haz una prueba")
         self._refresh_job()
         self.view._refresh_project()
@@ -501,7 +501,7 @@ class OperationsPage(VK.Page):
         hh.setSectionResizeMode(QHeaderView.Fixed)
         hh.setSectionResizeMode(1, QHeaderView.Stretch)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
-        for c, w in ((0, 34), (2, 100), (3, 88), (4, 116), (5, 66), (6, 92)):
+        for c, w in ((0, 34), (2, 120), (3, 96), (4, 148), (5, 72), (6, 116)):
             self.table.setColumnWidth(c, w)
         self.table.setMinimumHeight(380)
         card.add(self.table, 1)
@@ -560,7 +560,7 @@ class OperationsPage(VK.Page):
             on.toggled.connect(lambda v, i=o["id"]: self._set(i, "enabled", v, "Activar operación"))
             self.table.setCellWidget(r, 0, on)
             e = self.found.get(o["key"])
-            n = f"{o['name']}" + (f"  ·  {e['count']} elemento(s)" if e else "  ·  ya no está en el diseño")
+            n = f"{o['name']}" + (f"  ·  {cuantos(e['count'], 'elemento', 'elementos')}" if e else "  ·  ya no está en el diseño")
             it = QTableWidgetItem(_swatch(e["color"] if e else None), n)
             it.setData(Qt.UserRole, o["id"])
             self.table.setItem(r, 1, it)
@@ -654,7 +654,7 @@ class OperationsPage(VK.Page):
         m = lib.get(self.doc["material"]["id"]) or self.doc["material"]
         filled = OP.apply_material(self.doc, m, overwrite=False)
         self.view._changed("Valores del material")
-        self.view.saved_lbl.setText(f"{len(filled)} operación(es) con los valores del material" if filled else
+        self.view.saved_lbl.setText(f"{cuantos(len(filled), 'operación', 'operaciones')} con los valores del material" if filled else
                                     "Este material no tiene recetas para estas operaciones: escríbelas en «Material»")
         self.refresh()
         self.view._refresh_project()

@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QMessageBox, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 import dither as DT
-import ui as UI
 import workspaces.view_kit as VK
 from engraving import imageprep as IP
 from engraving import model as EM
@@ -124,11 +123,12 @@ class ImagePage(VK.Page):
 
         left = QVBoxLayout(self.side)
         left.setContentsMargins(0, 0, 0, 0)
-        f = QFormLayout()
-        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        top = QVBoxLayout()                          # el nombre encima y sin formulario: QFormLayout montaba filas con texto de varias líneas
+        top.setSpacing(6)
         self.combo = QComboBox()
         self.combo.activated.connect(lambda _: self._pick())
-        f.addRow("Foto", self.combo)
+        top.addWidget(QLabel("Foto"))
+        top.addWidget(self.combo)
         prow = QHBoxLayout()
         self.preset = QComboBox()
         for k, (name, _) in DT.PRESETS.items():
@@ -138,24 +138,29 @@ class ImagePage(VK.Page):
         b_pre.clicked.connect(self._apply_preset)
         prow.addWidget(self.preset, 1)
         prow.addWidget(b_pre)
-        f.addRow("Punto de partida", prow)
+        top.addWidget(QLabel("Punto de partida"))
+        top.addLayout(prow)
         self.method = QComboBox()
         for k, (name, _) in DT.METHODS.items():
             self.method.addItem(name, k)
         self.method.activated.connect(lambda _: self._edit("method", "Método de tramado"))
-        f.addRow("Método", self.method)
-        self.m_help = _label("", "faint")
-        self.m_help.setMinimumHeight(46)            # hasta tres líneas, sin que se muevan los de abajo
+        top.addWidget(QLabel("Método"))
+        top.addWidget(self.method)
+        self.m_help = VK.Words("", "faint", 62)     # hasta cuatro líneas, sin que se muevan los de abajo
         self.m_help.setAlignment(Qt.AlignTop)
-        f.addRow(self.m_help)
+        top.addWidget(self.m_help)
         self.dpi = QDoubleSpinBox(decimals=0, minimum=DT.DPI_RANGE[0], maximum=DT.DPI_RANGE[1], suffix=" ppp")
         self.dpi.setKeyboardTracking(False)
         self.dpi.valueChanged.connect(lambda _: self._edit("dpi", "Resolución"))
         self.dpi.setToolTip("Líneas por pulgada de la máquina. 254 ppp = 0,1 mm entre líneas; con diodo, "
                             "habitualmente entre 200 y 400 según el punto del láser.")
-        self.dpi_mm = _label("", "faint")
-        f.addRow("Resolución", self.dpi)
-        f.addRow("", self.dpi_mm)
+        self.dpi_mm = VK.Words("", "faint")
+        top.addWidget(QLabel("Resolución"))
+        top.addWidget(self.dpi)
+        top.addWidget(self.dpi_mm)
+        left.addLayout(top)
+        f = QFormLayout()
+        f.setRowWrapPolicy(QFormLayout.DontWrapRows)
         self.sl = {}
         for key, name, lo, hi, sc, fmt in (("brightness", "Brillo", -100, 100, 1, "{:+.0f}"),
                                            ("contrast", "Contraste", -100, 100, 1, "{:+.0f}"),
@@ -191,7 +196,7 @@ class ImagePage(VK.Page):
         f.addRow("", self.invert)
         f.addRow("", self.mirror)
         left.addLayout(f)
-        brow = UI.FlowLayout()
+        brow = QVBoxLayout()                         # uno bajo otro: en Propiedades no caben los dos
         self.b_reset = _btn("Restablecer", "ghost", "refresh")
         self.b_reset.clicked.connect(self._reset)
         self.b_forget = _btn("Exportar sin tramar", "ghost",

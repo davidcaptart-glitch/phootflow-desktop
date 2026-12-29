@@ -380,9 +380,8 @@ class Notice(QFrame):
         a.setWordWrap(True)
         v.addWidget(a)
         if more:
-            b = QLabel(more)
+            b = VK.Words(more)
             b.setObjectName("muted")
-            b.setWordWrap(True)
             v.addWidget(b)
         self.buttons = {}
         if buttons:

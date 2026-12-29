@@ -22,7 +22,7 @@ from . import ui_kit as U
 from . import versions as V
 from .pages import Side, column
 
-KINDS = {"print": ("Archivo para imprimir", "La pieza en cera"), "shop": ("Ficha del taller", "Medidas, piedra y avisos"), "client": ("Ficha del cliente", "Sin costes ni avisos")}
+KINDS = {"print": ("Archivo para imprimir", "La pieza en cera"), "shop": ("Ficha del taller", "Medidas y avisos"), "client": ("Ficha del cliente", "Sin costes ni avisos")}
 
 
 class DeliverPage(QWidget):

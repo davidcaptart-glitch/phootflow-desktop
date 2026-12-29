@@ -29,6 +29,7 @@ import uuid
 
 import flow_assets as FA
 from engraving import products as PR
+from textos import cuantos
 
 FORMAT = "phootflow-engraving"
 VERSION = 1
@@ -486,13 +487,13 @@ def pipeline(doc: dict) -> list[dict]:
     detail = {"design": {"none": "Crea el diseño de la pieza", "ok": "Diseño listo",
                          "modified": "El diseño cambió fuera del trabajo", "missing": "No se encuentra el diseño"}[st],
               "image": ("Crea el diseño primero" if photos is None else "Sin fotos en el diseño" if not photos[0]
-                        else f"{photos[1]} de {photos[0]} foto(s) preparadas para grabar"),
+                        else f"{photos[1]} de {cuantos(photos[0], 'foto preparada', 'fotos preparadas')} para grabar"),
               "material": doc["material"]["name"] if doc["material"] else "Elige el material de la pieza",
               "operations": ("Abre la página para repartir el diseño por colores" if not doc["operations"]
-                             else f"{len(pending)} de {len(live)} operación(es) sin valores" if pending
-                             else f"{len(live)} operación(es) listas"),
+                             else f"{len(pending)} de {cuantos(len(live), 'operación', 'operaciones')} sin valores" if pending
+                             else cuantos(len(live), "operación lista", "operaciones listas")),
               "laser": "Mira cómo queda, revísalo y guarda el archivo para tu láser",
-              "export": f"{len(doc['exports'])} exportación(es)" if doc["exports"] else "SVG a tamaño real"}
+              "export": cuantos(len(doc["exports"]), "exportación", "exportaciones") if doc["exports"] else "SVG a tamaño real"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:
