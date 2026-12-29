@@ -437,6 +437,7 @@ class SurfaceViewer(QOpenGLWidget):
         self.views: dict = {}
         self._pending = None
         self._pending_faces: list = []
+        self._faces_up: dict = {}
         self._press = None
         self._moved = False
         self.setMinimumSize(320, 240)
@@ -484,6 +485,10 @@ class SurfaceViewer(QOpenGLWidget):
 
     # --- GL
     def initializeGL(self) -> None:
+        if self._pending is None and self.mesh is not None:          # otra ventana u otro panel: contexto nuevo, se vuelve a subir todo
+            self._pending = (self.mesh,)
+        self._pending_faces.insert(0, (self._faces_up, True))
+        RG.before_gone(self.context(), self.r)
         if not self.r.init(self.context()):
             self.glFailed.emit(self.r.err or "OpenGL 3.3 no disponible")
 
@@ -496,6 +501,7 @@ class SurfaceViewer(QOpenGLWidget):
         while self._pending_faces:
             fc, rep = self._pending_faces.pop(0)
             self.r.set_faces(fc, rep)
+            self._faces_up = {k: x for k, x in {**({} if rep else self._faces_up), **fc}.items() if x is not None}
         dpr = self.devicePixelRatioF()
         self.r.draw(self.cam, int(self.width() * dpr), int(self.height() * dpr), self.defaultFramebufferObject())
 

@@ -495,5 +495,64 @@ class Raton(unittest.TestCase):
         self.v.hide()
 
 
+class OtraVentana(unittest.TestCase):
+    """Pasar a otro panel u otra ventana estrena contexto: lo de antes se suelta con el suyo aún vivo (si no, el programa se cerraba)."""
+
+    def move(self, vw, first, tex, n=12):
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        ws = [QWidget(), QWidget()]
+        for w in ws:
+            w.setAttribute(Qt.WA_DontShowOnScreen, True)
+            QVBoxLayout(w)
+            w.resize(300, 300)
+        ws[0].layout().addWidget(vw)
+        for w in ws:
+            w.show()
+        QTest.qWait(60)
+        if not vw.r.ok:
+            self.skipTest("sin OpenGL 3.3 en pantalla")
+        first()
+        vw.update()
+        QTest.qWait(60)
+        for i in range(n):
+            old = tex()
+            self.assertTrue(old.isCreated())
+            ws[(i + 1) % 2].layout().addWidget(vw)
+            QTest.qWait(30)
+            vw.grabFramebuffer()
+            self.assertFalse(old.isCreated())
+            self.assertTrue(tex().isCreated())                           # y se ha vuelto a subir
+        last = tex()
+        for w in ws:
+            w.deleteLater()
+        QTest.qWait(30)
+        self.assertFalse(last.isCreated())                               # también al cerrar la ventana
+
+    def test_the_scene_viewer(self):
+        img = QImage(8, 8, QImage.Format_RGBA8888)
+        img.fill(Qt.blue)
+        b = QBuffer()
+        b.open(QIODevice.WriteOnly)
+        img.save(b, "PNG")
+        sc = one()
+        key = SC.add_texture(sc, bytes(b.data()))
+        next(iter(sc["materials"].values()))["maps"] = {"base": key}
+        vw = SceneViewer()
+        self.move(vw, lambda: vw.set_scene(sc), lambda: vw.r.textures[key][1])
+
+    def test_the_surface_viewer(self):
+        from render3d.surface import SurfaceViewer
+        vw, mesh = SurfaceViewer(), cube(100)
+        pid = next(iter(mesh["pieces"]))
+        img = QImage(8, 8, QImage.Format_RGBA8888)
+        img.fill(Qt.blue)
+
+        def first():
+            vw.set_scene(mesh)
+            vw.set_faces({pid: {"art": img, "mat": None, "rect": (0, 0, 1, 1)}})
+        self.move(vw, first, lambda: vw.r.faces[pid]["art"])
+
+
 if __name__ == "__main__":
     unittest.main()

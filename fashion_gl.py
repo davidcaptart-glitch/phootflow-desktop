@@ -27,6 +27,7 @@ from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFr
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 import fashion_mesh as FM
+import render3d.gl as RG
 
 from render3d.glsl import FBM, GOBO, NOISE  # noqa: E402  (las sombras proyectadas son comunes)
 from render3d.camera import Camera, look_at, ortho, perspective  # noqa: F401  (común: render3d)
@@ -412,10 +413,6 @@ class SceneRenderer:
         self.ok = self.prog is not None and self.dprog is not None
         return self.ok
 
-    def forget(self) -> None:
-        """El contexto de antes ya no existe: se sueltan sus recursos sin tocar la GPU."""
-        self.items, self.mann, self.floor, self.backdrop, self.shadow_fbo, self.art = [], None, None, None, None, {}
-
     def _program(self, vs, fs):
         p = QOpenGLShaderProgram()
         if not p.addShaderFromSourceCode(QOpenGLShader.Vertex, vs) or \
@@ -753,10 +750,10 @@ class GarmentViewer(QOpenGLWidget):
     # --- GL
     def initializeGL(self) -> None:
         if self._scene is not None:       # otra ventana u otro panel: Qt estrena contexto y lo de antes ya no vale (se cerraba el programa)
-            self.r.forget()
             if self._pending is None:
                 self._pending = (self._scene[0], self.r.looks if self._scene[0] else self._scene[1], self._scene[2])
             self._pending_art.insert(0, (self._art_up, True))
+        RG.before_gone(self.context(), self.r)
         if not self.r.init(self.context()):
             self.glFailed.emit(self.r.err or "OpenGL 3.3 no disponible")
 

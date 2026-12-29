@@ -384,6 +384,7 @@ class SceneViewer(QOpenGLWidget):
     # --- GL
     def initializeGL(self) -> None:
         self.r = self._fresh()
+        RG.before_gone(self.context(), self.r)
         if not self.r.init(self.context()):
             self.glFailed.emit(self.r.err or "OpenGL 3.3 no disponible")
 

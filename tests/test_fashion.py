@@ -240,11 +240,13 @@ class Render(unittest.TestCase):
         vw.r.draw = lambda *_a: None
         vw.update()
         QTest.qWait(80)
-        old = vw.r.items[0]["vao"]
+        old, tex = vw.r.items[0]["vao"], vw.r.art["front"]["tex"]
+        self.assertTrue(tex.isCreated())
         b.layout().addWidget(vw)
         QTest.qWait(120)
         self.assertEqual((len(vw.r.items), list(vw.r.art)), (1, ["front"]))
         self.assertIsNot(vw.r.items[0]["vao"], old)
+        self.assertFalse(tex.isCreated() or old.isCreated())             # soltados con su contexto aún vivo
 
     def test_offscreen_render(self):
         from PySide6.QtWidgets import QApplication

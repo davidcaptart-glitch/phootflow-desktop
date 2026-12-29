@@ -7,6 +7,7 @@ OpenGL se crea y se destruye en el hilo principal.
 from __future__ import annotations
 
 import numpy as np
+import shiboken6
 from PySide6.QtGui import QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat,
                               QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject)
@@ -143,6 +144,27 @@ def offscreen_surface() -> QOffscreenSurface:
     s.setFormat(surface_format(0))
     s.create()
     return s
+
+
+def before_gone(ctx: QOpenGLContext, r) -> None:
+    """`r` (con `release()` y `ok`) suelta lo suyo justo antes de que `ctx` desaparezca, con él activo.
+
+    Un visor estrena contexto al pasar a otra ventana u otro panel. Soltarlo después no vale: una textura mira su contexto de entonces al
+    destruirse, y si ya no existe el programa se cierra de golpe (0xC0000005), unas veces sí y otras no."""
+    at = shiboken6.getCppPointer(ctx)[0]
+
+    def go():
+        if not r.ok:
+            return
+        surf = offscreen_surface()
+        c = ctx if shiboken6.isValid(ctx) else shiboken6.wrapInstance(at, QOpenGLContext)      # al cerrar, la ficha muere antes que él
+        try:
+            if c.makeCurrent(surf):
+                r.release()
+                c.doneCurrent()
+        finally:
+            r.ok = False
+    ctx.aboutToBeDestroyed.connect(go)
 
 
 class Offscreen:
