@@ -65,7 +65,7 @@ class Pieza(TW.Ventana):
         g = C.groups(w.part)[0]
         self.assertEqual((g["name"], len(g["ops"]), w.group), (self.name, 4, g["id"]))      # cada agujero con su croquis
         it = self.row(gid=g["id"])
-        self.assertEqual((it.text(0), it.text(1), it.childCount(), it.isExpanded(), t.currentItem() is it), (self.name, "4", 4, True, True))
+        self.assertEqual((it.text(0), it.text(1), it.childCount(), it.isExpanded(), t.currentItem() is it), (self.name, "4", 2, True, True))      # cada croquis, dentro de su agujero
         self.assertEqual(ui.color_box.title.text(), "COLOR DEL GRUPO")
         n = w.s.result
         ui.color_box.dots[VIOLET].click()

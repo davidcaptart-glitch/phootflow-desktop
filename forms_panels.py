@@ -27,6 +27,7 @@ import forms_relief_card as RC
 import forms_hole_card as HC
 import forms_move_card as MC
 import forms_prefs as FPR
+import icons
 import render_icons as RI
 import settings_link as SL
 import theme as T
@@ -38,6 +39,8 @@ from forms import export as X
 from forms import holes as HO
 from forms import importer as IM
 from forms import params as PA
+from forms import solve as FSV
+from forms import tree as TR
 import forms_mass_ui as MSU
 from forms_canvas import ACCENT, FormsViewer, title
 from render3d.gizmo import show
@@ -47,6 +50,7 @@ from trip_band import TripBand
 
 tr = SL.tr
 SOON = "Próximamente"
+EYE = 3                                       # en el árbol: la columna del ojo
 GROUP = Qt.UserRole + 3                       # en el árbol: el id del grupo de operaciones de la fila
 # (grupo, [(clave, nombre, ayuda, tecla, ¿ya se puede?)]); los que faltan se ven y no se pulsan
 GROUPS = (
@@ -746,6 +750,14 @@ class Ui(QObject):
         self.place()
 
     def eventFilter(self, o, e) -> bool:
+        t = getattr(self, "tree", None)
+        if t is not None and o is t.viewport() and e.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and e.button() == Qt.LeftButton:
+            at = e.position().toPoint()
+            it = t.itemAt(at)
+            fid = it.data(EYE, Qt.UserRole) if it and t.columnAt(at.x()) == EYE else ""
+            if fid:                                            # el ojo no cambia lo elegido
+                QTimer.singleShot(0, self, lambda: self.v.toggle_off(fid))
+                return True
         if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
             self.threads()
@@ -1038,7 +1050,9 @@ class Ui(QObject):
         lay.addWidget(self.ops_lbl)
         t = self.tree = QTreeWidget()
         t.setObjectName("fmTree")
-        t.setColumnCount(3)
+        t.setColumnCount(4)
+        t.viewport().installEventFilter(self)                  # el ojo de la fila
+        self.shut_ops: set[str] = set()                        # operaciones con su croquis plegado
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setHeaderHidden(True)
         t.setIndentation(14)
@@ -1050,13 +1064,15 @@ class Ui(QObject):
         t.header().setMinimumSectionSize(20)
         t.header().setSectionResizeMode(2, QHeaderView.Fixed)
         t.header().resizeSection(2, 24)
+        t.header().setSectionResizeMode(EYE, QHeaderView.Fixed)
+        t.header().resizeSection(EYE, 26)
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         t.setContextMenuPolicy(Qt.CustomContextMenu)
         t.customContextMenuRequested.connect(self._tree_menu)
         t.currentItemChanged.connect(lambda i, _o: i and (self.weld and self.weld.tree_click(i) or self._tree_pick(i)))
         t.itemSelectionChanged.connect(lambda: QTimer.singleShot(0, self, self._tree_more))
         for sig, shut in ((t.itemCollapsed, True), (t.itemExpanded, False)):
-            sig.connect(lambda it, shut=shut: it.data(0, GROUP) and (self.v.shut.add if shut else self.v.shut.discard)(it.data(0, GROUP)))
+            sig.connect(lambda it, shut=shut: self._folded(it, shut))
         t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.v.open_split(i.data(0, Qt.UserRole)) or self.v.open_sketch(i.data(0, Qt.UserRole)) or self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
@@ -1107,6 +1123,12 @@ class Ui(QObject):
             self.v.select_many(ids)
         elif self.v.picked and len(ids) == 1:
             self.v.select(ids[0])
+
+    def _folded(self, it, shut: bool) -> None:
+        if it.data(0, GROUP):
+            (self.v.shut.add if shut else self.v.shut.discard)(it.data(0, GROUP))
+        elif it.data(0, Qt.UserRole):
+            (self.shut_ops.add if shut else self.shut_ops.discard)(it.data(0, Qt.UserRole))
 
     def fold_group(self, gid: str) -> None:
         self.v.shut ^= {gid}
@@ -1168,6 +1190,7 @@ class Ui(QObject):
         now, many, under = root, [], {}
         hang = {k: h for h, x in ((v.s.result or {}).get("helpers") or {}).items() if x["lost"] and any(f["id"] == h for f in v.part["features"]) for k in D.uses(v.part, h)}
         gs = CO.groups(v.part)
+        home, rows = TR.homes(v.part, gs), {}                  # cada croquis, dentro de lo que sale de él
         for f in v.part["features"]:
             g = next((g for g in gs if f["id"] in g["ops"]), None)
             if g and g["id"] not in under:
@@ -1190,7 +1213,12 @@ class Ui(QObject):
                     it.setForeground(0, QColor(T.DANGER))
                 up.addChild(it)
                 now = it if g["id"] == v.group else now
-            it = QTreeWidgetItem([v.op_name(f["id"]), self.note(f)])
+            it = rows[f["id"]] = QTreeWidgetItem([v.op_name(f["id"]), self.note(f)])
+            if f["id"] not in home:
+                off = bool(f.get("off"))
+                it.setIcon(EYE, icons.icon("eye_off" if off else "eye", 16, *[T.FAINT if off else T.TEXT_SOFT] * 2))
+                it.setData(EYE, Qt.UserRole, f["id"])
+                it.setToolTip(EYE, tr("Activar" if off else "Desactivar"))
             it.setIcon(2, CUI.dot(CUI.op_color(v.part, f["id"])))
             it.setData(0, Qt.UserRole, f["id"])
             it.setIcon(0, RI.icon(self.icon_of(f), ACCENT if not f.get("off") else T.FAINT, 18))
@@ -1212,11 +1240,17 @@ class Ui(QObject):
             elif f.get("off"):
                 it.setForeground(0, QColor(T.FAINT))
                 it.setText(1, tr("apagada"))
-            (under[g["id"]] if g else up).addChild(it)
+            if f["id"] not in home:
+                (under[g["id"]] if g else up).addChild(it)
             now = it if f["id"] == v.sel else now
             many += [it] * (f["id"] in v.picked)
+        for k, h in home.items():
+            rows[h].addChild(rows[k])
+        for h in {*home.values()}:
+            kids = [rows[k] for k, x in home.items() if x == h]
+            rows[h].setExpanded(h not in self.shut_ops or now in kids or any(k in many for k in kids))
         for k, it in under.items():
-            it.setExpanded(k not in v.shut or now is not it and now.parent() is it)
+            it.setExpanded(k not in v.shut or now is not it and it in (now.parent(), now.parent() and now.parent().parent()))
         if self.flange and self.flange.edges() and not v.busy:
             it = QTreeWidgetItem([tr("Pestaña"), tr("sin aplicar")])
             it.setIcon(0, RI.icon("flange", ACCENT, 18))
@@ -1261,6 +1295,11 @@ class Ui(QObject):
                 return tr("en ") + self.v.op_name(on["helper"])
             if len(ds) == 1 and ds[0]["type"] == "diameter":
                 return f"Ø {self.worth(ds[0].get('value'))}"
+            kind, much = TR.shape(f["sketch"])
+            if kind == "rect":
+                kind, much = TR.shape(self._sketch_now(f))
+            if kind:
+                return tr("{} círculos").format(*much) if kind == "circles" else " × ".join(show(x, "") for x in much)
             return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
         if t == "helper":
             return AX.note(self.v, f)
@@ -1286,6 +1325,13 @@ class Ui(QObject):
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
         return "×" + self.worth(f["count"]) if "count" in f else ""
+
+    def _sketch_now(self, f: dict) -> dict:
+        """El croquis con sus cotas ya resueltas, o como está escrito si no se puede."""
+        try:
+            return FSV.solve(f["sketch"], D.values(self.v.part, self.v.s.doc["params"]))[0]
+        except (ValueError, KeyError):
+            return f["sketch"]
 
     def _tree_menu(self, pos) -> None:
         it = self.tree.itemAt(pos)

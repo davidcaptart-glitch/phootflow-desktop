@@ -328,9 +328,11 @@ class Ventana(unittest.TestCase):
         self.idle()
         self.assertEqual((self.types[-1], w.s.failed), ("linear", []))
         self.assertAlmostEqual(before - self.vol, 2 * math.pi * 4 * 8, delta=1e-3)
-        # el árbol: una fila por operación, y la propiedad se cambia escribiendo
+        # el árbol: una fila por operación, con su croquis dentro, y la propiedad se cambia escribiendo
         root = w.ui.tree.topLevelItem(0)
-        self.assertEqual(root.childCount(), len(self.types))
+        rows = [root.child(k) for k in range(root.childCount())]
+        self.assertEqual(sum(1 + r.childCount() for r in rows), len(self.types))
+        self.assertEqual(sum(r.childCount() for r in rows), self.types.count("sketch"))
         self.assertEqual(root.child(root.childCount() - 1).text(1), "×3")
         e = w.ui.fields["count"]
         e.setText("2")

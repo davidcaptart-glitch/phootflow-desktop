@@ -67,6 +67,11 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   ahí y dice por qué. Cuentas en `forms/grips.py`; ventana y lienzo en `forms_grip_card.py`.
 - En una pieza soldada, la línea elegida enseña el asa de su largo en la punta que se movería (`grips.of_line`): va con lo mismo que al escribir su cota. Si esa
   línea no tiene cota, tirar no se la pone.
+- En un ensamblaje, la unión cara con cara elegida (pestaña «Unir») enseña el asa de su separación en la pieza que no está quieta (`grips.of_joint`,
+  `forms_grip_card.JoinMixin`). Puede ser cero o negativa. Las de eje, ángulo y fija no tienen asa.
+- **El árbol** (`forms/tree.py`, sin Qt): cada croquis, dentro de la primera operación que sale de él (suelto si un grupo tiene una y no el otro); el ojo de la
+  fila activa y desactiva sin cambiar lo elegido. En un ensamblaje, las copias iguales van juntas y las uniones dentro; debajo solo se ve la elegida, las de la
+  pieza elegida y las que no se cumplen. Reordenar arrastrando no está (por encargo).
 - Sin asa: lo pasante (no tiene altura), el diámetro de un agujero con rosca (lo dice la rosca), girar alrededor de un auxiliar y las copias en círculo de la
   pieza entera.
 

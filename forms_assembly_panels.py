@@ -19,6 +19,7 @@ import forms_mass_ui as MSU
 from forms import assembly as A
 from forms import mass as MA
 from forms import importer as IM
+from forms import tree as TR
 from forms_assembly_canvas import JOIN, TYPED, AssemblyCanvas
 from forms_pictures import plain
 from forms_panels import ACCENT, Ui, button, label, put, tr, written
@@ -41,6 +42,7 @@ TOOLS = (
 ACTION = {"select": "edit.select", "move": "edit.move", "rotate": "edit.rotate", "add": "asm.add", "copy": "asm.copy", "fixed": "asm.fixed",
           "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "laser": "asm.laser"}
 TABS = (("piezas", "Piezas"), ("unir", "Unir"), ("choques", "Choques"), ("materiales", "Materiales"))
+JOINT, COPIES, FOLD = (Qt.UserRole + k for k in (1, 2, 3))      # en el árbol: la unión de la fila, las copias que junta y con qué nombre se pliega
 MANY = 60                                                      # uniones que se enseñan de una vez
 ASK = {"fixed": ("una pieza", "Toca la primera pieza", "Ahora, la otra pieza"),
        "faces": ("una cara", "Toca una cara plana de la primera pieza", "Ahora, una cara plana de la otra pieza"),
@@ -576,8 +578,11 @@ class AssemblyUi(Ui):
         t.setColumnCount(2)
         t.setHeaderHidden(True)
         t.setRootIsDecorated(False)
-        t.setIndentation(0)
+        t.setIndentation(14)
         t.setIconSize(QSize(16, 16))
+        self.shut_rows: set[str] = set()                       # copias o uniones plegadas
+        for sig, shut in ((t.itemCollapsed, True), (t.itemExpanded, False)):
+            sig.connect(lambda it, shut=shut: (self._folded(it.data(0, FOLD), shut)))
         t.setUniformRowHeights(True)
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.header().setStretchLastSection(False)
@@ -586,8 +591,8 @@ class AssemblyUi(Ui):
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         t.setContextMenuPolicy(Qt.CustomContextMenu)
         t.customContextMenuRequested.connect(self._tree_menu)
-        t.itemSelectionChanged.connect(lambda: self.v.select([i.data(0, Qt.UserRole) for i in t.selectedItems()]))
-        t.itemDoubleClicked.connect(lambda i, _c: QTimer.singleShot(0, self, lambda k=i.data(0, Qt.UserRole): self.v.edit_here(k)))
+        t.itemSelectionChanged.connect(self._tree_picked)
+        t.itemDoubleClicked.connect(lambda i, _c: i.data(0, Qt.UserRole) and QTimer.singleShot(0, self, lambda k=i.data(0, Qt.UserRole): self.v.edit_here(k)))
         t.setAccessibleName(tr("Piezas del ensamblaje"))
         lay.addWidget(t)
         area = self.area = QScrollArea()
@@ -607,9 +612,38 @@ class AssemblyUi(Ui):
     def _chosen(self, *_a) -> None:
         pass                                                  # lo elegido lo dice `did`
 
+    def _folded(self, key: str, shut: bool) -> None:
+        if key:
+            (self.shut_rows.add if shut else self.shut_rows.discard)(key)
+            self._tree_high()
+
+    def _tree_picked(self) -> None:
+        """Una copia, todas las de una pieza o una unión."""
+        its = self.tree.selectedItems()
+        js = [i.data(0, JOINT) for i in its if i.data(0, JOINT)]
+        ids = [k for i in its for k in ([i.data(0, Qt.UserRole)] if i.data(0, Qt.UserRole) else i.data(0, COPIES) or [])]
+        if js and not ids:
+            QTimer.singleShot(0, self, lambda: self._pick_joint(js[-1]))
+        elif ids or not its:
+            want = list(dict.fromkeys(ids))
+            QTimer.singleShot(0, self, lambda: self.v.select([k for k in want if any(c["id"] == k for c in self.v.doc["copies"])]))      # rehace el árbol: no mientras Qt elige la fila
+
+    def _pick_joint(self, jid: str) -> None:
+        if any(j["id"] == jid for j in self.v.doc["joints"]):
+            if self.v.tab != "unir":
+                self.v.set_tab("unir")
+            self.v.select([], jid)
+
+    def _joint_menu(self, jid: str) -> QMenu:
+        m = QMenu(self.tree)
+        m.addAction(tr("Quitar esta unión"), lambda: self.v.remove_joint(jid))
+        return m
+
     def _tree_menu(self, pos) -> None:
         it = self.tree.itemAt(pos)
-        if it is not None:
+        if it is not None and it.data(0, JOINT):
+            self._joint_menu(it.data(0, JOINT)).exec(self.tree.viewport().mapToGlobal(pos))
+        elif it is not None and it.data(0, Qt.UserRole):
             self.copy_menu(it.data(0, Qt.UserRole)).exec(self.tree.viewport().mapToGlobal(pos))
 
     def copy_menu(self, cid: str) -> QMenu:
@@ -733,7 +767,22 @@ class AssemblyUi(Ui):
         t.blockSignals(True)
         t.clear()
         say = {"changed": ("ha cambiado", T.WARN), "missing": ("falta el archivo", T.WARN), "damaged": ("no se puede leer", T.DANGER)}
-        for c in v.doc["copies"]:
+        heads, now = {}, None
+
+        def head(text, note, key, name="component"):
+            it = QTreeWidgetItem([text, note])
+            it.setIcon(0, plain(RI.pixmap(name, 16, ACCENT)))
+            it.setForeground(1, QColor(T.MUTED))
+            it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            it.setData(0, FOLD, key)
+            t.addTopLevelItem(it)
+            return it
+        same = dict(TR.copies(v.doc))
+        for c in sorted(v.doc["copies"], key=lambda c: list(same).index(c["part"])):
+            mine = same[c["part"]]
+            if len(mine) > 1 and c["part"] not in heads:       # las copias iguales, juntas
+                heads[c["part"]] = head(of[c["part"]]["name"], tr("{} copias").format(len(mine)), c["part"])
+                heads[c["part"]].setData(0, COPIES, mine)
             st = v.got["states"].get(c["part"], "ok")
             text, col = say.get(st, ("quieta" if c.get("fixed") else "", T.MUTED))
             if st == "missing" and (of[c["part"]].get("link") or {}).get("kind") == "form":
@@ -747,12 +796,46 @@ class AssemblyUi(Ui):
             if c.get("fixed"):
                 it.setIcon(1, plain(RI.pixmap("asm_pin", 16, ACCENT)))
                 it.setToolTip(1, tr("Quieta: las demás se colocan respecto a ella"))
-            t.addTopLevelItem(it)
+            up = heads.get(c["part"])
+            up.addChild(it) if up else t.addTopLevelItem(it)
             it.setSelected(c["id"] in v.sel)
-            if v.sel and c["id"] == v.sel[-1]:
-                t.scrollToItem(it)
-        t.setFixedHeight(max(1, min(8, len(v.doc["copies"]))) * 32 + 6)
+            now = it if v.sel and c["id"] == v.sel[-1] else now
+        for k, it in heads.items():
+            it.setExpanded(k not in self.shut_rows or any(x in v.sel for x in same[k]))
+        js = v.doc["joints"]
+        if js:                                                 # y las uniones, dentro
+            r, kinds = v.got["report"], A.joint_names(v.doc)
+            up = head(tr("Uniones"), str(len(js)), "joints", "asm_faces")
+            for j in js:
+                it = QTreeWidgetItem([f"{names[j['a']['copy']]} {tr('y')} {names[j['b']['copy']]}", self._joint_note(j, r)])
+                it.setData(0, JOINT, j["id"])
+                it.setForeground(1, QColor(T.DANGER if j["id"] in r.failed else T.MUTED))
+                it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+                it.setToolTip(0, r.failed.get(j["id"]) or kinds[j["id"]])
+                up.addChild(it)
+                it.setSelected(j["id"] == v.joint)
+                now = it if j["id"] == v.joint else now
+            up.setExpanded("joints" not in self.shut_rows or bool(v.joint))
+        t.setRootIsDecorated(bool(heads or js))                # las flechas de plegar, solo si hay algo que plegar
+        self._tree_high()
+        if now:
+            t.scrollToItem(now)
         t.blockSignals(False)
+
+    def _tree_high(self) -> None:
+        """Alto para lo desplegado, hasta diez filas."""
+        t = self.tree
+        tops = [t.topLevelItem(k) for k in range(t.topLevelItemCount())]
+        n = sum(1 + (it.childCount() if it.isExpanded() else 0) for it in tops)
+        t.setFixedHeight(max(1, min(10, n)) * 32 + 6)
+
+    def _joint_note(self, j: dict, r) -> str:
+        if j["id"] in r.failed:
+            return tr("no se cumple")
+        if j["type"] == "fixed":
+            return tr("fija")
+        key = A.VALUE.get(j["type"])
+        return written(j.get(key)) + (" mm" if key == "distance" else "°") if key else tr("eje")
 
     # --- la pieza elegida y sus avisos
     def _piece(self) -> None:
@@ -821,15 +904,15 @@ class AssemblyUi(Ui):
             self.p_lay.addWidget(label("Aún no hay ninguna. Añade otra pieza y elige cómo se unen." if len(v.doc["copies"]) < 2
                                        else "Aún no hay ninguna. Elige cómo se unen dos piezas."))
             return
+        js = [j for j in js if j["id"] in r.failed or j["id"] == v.joint or {j["a"]["copy"], j["b"]["copy"]} & set(v.sel)]      # las demás, en el árbol
+        if not js:
+            self.p_lay.addWidget(label("Elige una en el árbol para cambiar su medida."))
         more = len(js) - MANY
-        if more > 0 and v.sel:
-            js = [j for j in js if {j["a"]["copy"], j["b"]["copy"]} & set(v.sel)] or js
-            more = len(js) - MANY
         names = A.joint_names(v.doc)
         for j in js[:MANY]:
             self._joint(j, names, r)
         if more > 0:
-            self.p_lay.addWidget(label(tr("Hay {} más. Elige una pieza para ver las suyas.").format(more)))
+            self.p_lay.addWidget(label(tr("Hay {} más: están en el árbol, en «Uniones».").format(more)))
 
     def _joint(self, j: dict, names: dict, r) -> None:
         v, jid = self.v, j["id"]
