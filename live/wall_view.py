@@ -589,7 +589,9 @@ class WallPage(VK.Page):
             sw.blockSignals(False)
             sw.update()
         self.sw_logo.setEnabled(self.logo is not None)
+        self.sw_logo.setToolTip("" if self.logo is not None else tr("Tu marca activa no tiene un logotipo: se pone en Graphics › Marca"))
         self.sw_qr.setEnabled(bool(self.stage.link))
+        self.sw_qr.setToolTip("" if self.stage.link else tr("Solo con la galería de invitados abierta"))
         self.logo_text.setText(tr("{n} · de tu marca").format(n=self.logo["name"]) if self.logo else
                                tr("Tu marca activa no tiene un logotipo. Se pone en Graphics › Marca"))
         self.logo_text.show()
@@ -666,6 +668,7 @@ class WallPage(VK.Page):
             o.setChecked(bool(got) and o.property("sid") == got["id"])
         self.no_screen.setVisible(not free)
         self.b_on.setEnabled(self.s is not None and (bool(free) or self.state != OFF))
+        self.b_on.setToolTip("" if self.b_on.isEnabled() else tr("Conecta antes otra pantalla o un proyector"))
 
     def set_screen(self, sid: str) -> None:
         if self.s is None:

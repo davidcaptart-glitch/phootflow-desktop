@@ -872,6 +872,7 @@ class SharePage(Bits, VK.Page):
         self.missing.setVisible(bool(lost))
         self.b_open.setText(tr("Guardar los cambios") if st["open"] else tr("Abrir para los invitados"))
         self.b_open.setEnabled(not lost and not self.linking and not st.get("closing"))
+        self.b_open.setToolTip(lost if isinstance(lost, str) else "")
         self.open_text.setText((tr("Cambiar el preset o la marca vuelve a preparar las copias. Si cambias la wifi, imprime otro cartel.") if self.way == WIFI else
                                 tr("Cambiar el preset o la marca vuelve a subir las copias. El código sigue siendo el mismo.")) if st["open"] else
                                tr("Nada sale de este PC a internet.") if self.way == WIFI else tr("Nada sale a internet hasta que pulses aquí."))

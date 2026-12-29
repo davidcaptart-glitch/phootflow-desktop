@@ -452,6 +452,7 @@ class LiveView(QWidget):
         o1.setChecked(True)
         o2 = Option(tr("Controlar la cámara desde PhootFlow"), tr("Sony primero"), tr("Próximamente"))
         o2.setEnabled(False)
+        o2.setToolTip(tr("Próximamente"))
         for o in (o1, o2):
             c.add(o)
         c.add(VK.note(tr("RAW + JPG gemelos = una foto. Nunca se mueve ni se borra nada."), "faint"))

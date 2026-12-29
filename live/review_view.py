@@ -281,6 +281,7 @@ class ReviewPage(NowPage):
         self.pill.setVisible(not st["closed"])
         self.b_filter.setText(tr("Ver todas") if self.filter else tr("Ver solo las nuevas"))
         self.b_filter.setEnabled(bool(self.filter or self.news))
+        self.b_filter.setToolTip("" if self.b_filter.isEnabled() else tr("No ha llegado ninguna nueva desde que miraste"))
         self.b_close.setVisible(bool(self.total) and not self.pending)
         a = st["alert"]
         words = A.words(a, st) if a else None
