@@ -730,7 +730,7 @@ class BrandStudioView(QWidget):
         self.d_type.setText(f"Títulos: {f['title'] or '—'}    ·    Texto: {f['body'] or '—'}")
         self.d_logos.clear()
         for lg in b["logos"]:
-            it = QListWidgetItem(self._thumb_icon(lg["asset"]), BM.LOGO_VARIANTS[lg["variant"]])
+            it = QListWidgetItem(self._logo_icon(lg), BM.LOGO_VARIANTS[lg["variant"]])
             self.d_logos.addItem(it)
         self.d_warn.setText("\n".join("• " + w for w in self.warnings()) or "Sin avisos.")
         self._ask_used()
@@ -1023,15 +1023,33 @@ class BrandStudioView(QWidget):
         m.addAction(I.icon("trash", 16), "Quitar de la marca", self.remove_logo)
         m.exec(pos)
 
+    def _logo_bg(self, lg: dict) -> str:
+        """El fondo para el que está hecho el logotipo: sobre el del programa, uno oscuro o uno claro no se leerían."""
+        pal = BM.palette(self.b)
+        return {"dark": "#14161B", "color": pal[0] if pal else "#14161B"}.get(lg["background"], "#FFFFFF")
+
+    def _logo_icon(self, lg: dict, w: int = 120, h: int = 80) -> QIcon:
+        got = self._thumb_icon(lg["asset"])
+        if not lg["asset"].get("path") or FA.link_status(lg["asset"]) == "missing":
+            return got
+        pm = QPixmap(w * 2, h * 2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self._logo_bg(lg)[:7]))
+        p.drawRoundedRect(pm.rect(), 16, 16)
+        got.paint(p, pm.rect().adjusted(16, 14, -16, -14))
+        p.end()
+        return QIcon(pm)
+
     def _show_stage(self) -> None:
         lg = self._cur_logo()
         if lg is None:
             self.l_stage.show_logo("", "#FFFFFF", "Aquí se ve el logotipo que elijas a la izquierda.")
             return
         png = BA.logo_png(self.cfg, self.b, lg)
-        pal = BM.palette(self.b)
-        bg = {"dark": "#14161B", "color": pal[0] if pal else "#14161B"}.get(lg["background"], "#FFFFFF")
-        self.l_stage.show_logo(png[0] if png else "", bg, "Este archivo no se puede ver aquí.")
+        self.l_stage.show_logo(png[0] if png else "", self._logo_bg(lg), "Este archivo no se puede ver aquí.")
 
     def _cur_logo(self) -> dict | None:
         it = self.l_list.currentItem()
@@ -1043,7 +1061,7 @@ class BrandStudioView(QWidget):
         cur = select or (self.l_list.currentItem().data(Qt.UserRole) if self.l_list.currentItem() else None)
         ids = [lg["id"] for lg in self.b["logos"]]
         self.strip.set_items([(lg["id"], lg["asset"].get("name", ""), BM.LOGO_VARIANTS[lg["variant"]],
-                               self._thumb_icon(lg["asset"]),
+                               self._logo_icon(lg),
                                not lg["asset"].get("path") or FA.link_status(lg["asset"]) == "missing")
                               for lg in self.b["logos"]], cur if cur in ids else (ids or [""])[0])
         self._load_logo()
@@ -1971,6 +1989,7 @@ class BrandStudioView(QWidget):
         self._changed("Logotipo", key=f"logo-{lg['id']}-{hist or field}")
         if field in ("variant", "background"):
             self.l_list.currentItem().setData(VL.SUB_ROLE, BM.LOGO_VARIANTS[lg["variant"]])
+            self.l_list.currentItem().setIcon(self._logo_icon(lg))
             self._show_stage()
 
     # ------------------------------------------------------------------ Manual de marca

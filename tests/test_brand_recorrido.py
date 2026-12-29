@@ -124,6 +124,24 @@ class RecorridoTest(unittest.TestCase):
         QColorDialog.getColor = staticmethod(lambda *_a, **_k: QColor(hex_))
         self.v.add_color()
 
+    def test_cada_logotipo_se_ve_sobre_su_fondo(self):
+        """Uno oscuro no se lee sobre el programa de noche, ni uno en negativo de día."""
+        v = self.open()
+        QInputDialog.getText = staticmethod(lambda *_a, **_k: ("Mirlo", True))
+        v.new_brand()
+        self.assertEqual(v.doc["name"], "Mirlo")                  # el nombre que enseña la barra de arriba
+        path = self.png("blanco.png", "#FFFFFF")
+        QFileDialog.getOpenFileNames = staticmethod(lambda *_a, **_k: ([path], ""))
+        v.add_logo_files()
+
+        def corner():
+            img = v.l_list.item(0).icon().pixmap(120, 80).toImage()
+            return img.pixelColor(img.width() // 2, 3).name().upper()
+        v._logo_set("background", "light")
+        self.assertEqual(corner(), "#FFFFFF")
+        v._logo_set("background", "dark")
+        self.assertEqual(corner(), "#14161B")
+
     def recolor(self, hex_):
         self.v.frame.go("colors")
         self.v.c_list.setCurrentRow(0)
