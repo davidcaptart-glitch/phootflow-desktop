@@ -13,6 +13,7 @@ import settings_link as SL
 import shell_buttons as B
 import shell_open as SO
 import shell_shortcuts as K
+import theme as T
 
 tr = SL.tr
 
@@ -123,6 +124,47 @@ def place_note(frame) -> None:
     g.setGeometry(x0 + max(0, x1 - x0 - w) // 2, frame.top, w, frame.d["group"])
     g.setVisible(bool(text) and not frame.tucked)
     g.raise_()
+
+
+def band_css(fill: str) -> str:
+    """La banda propia de un módulo, con la letra del marco y su color: el magenta es de Exportar."""
+    text = T.ui_css(T.UI_TEXT)
+    return f"""QFrame#banner {{ background: transparent; border: 0; }}
+QFrame#banner QLabel, QFrame#banner QPushButton {{ {text} font-size: 14px; }}
+QFrame#banner QLabel {{ color: {T.TEXT_STRONG}; }}
+QFrame#banner QPushButton {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; padding: 0 12px; min-height: 30px; }}
+QFrame#banner QPushButton#primary {{ background: {fill}; border-color: {fill}; color: {B.on_fill(fill)}; font-weight: 700; }}"""
+
+
+def place_band(note, text, top: int, x0: int, x1: int, high: int) -> None:
+    """La banda propia de un módulo («Editando … para Events»): centrada entre lo que haya a los lados, nunca debajo de un panel.
+    Si no cabe entera, se queda en lo que va en negrita (lo demás, al pasar por encima); sus botones se ven siempre."""
+    whole = text.property("mcWhole") or ""
+    if text.text() not in (whole, text.property("mcShort")):
+        whole = text.text()
+        text.setProperty("mcWhole", whole)
+        text.setProperty("mcShort", whole.split("</b>")[0] + "</b>" if "</b>" in whole else whole)
+    text.setText(whole)
+    text.setToolTip("")
+    mid, y1 = (x0 + x1) // 2, top + high
+    for g in note.parentWidget().findChildren(type(note), options=Qt.FindDirectChildrenOnly):
+        r = g.geometry()
+        if g is note or g.isHidden() or r.bottom() < top or r.top() > y1:
+            continue
+        if r.center().x() > mid:
+            x1 = min(x1, r.left() - 8)
+        else:
+            x0 = max(x0, r.right() + 9)
+    text.parentWidget().layout().activate()
+    note.layout().activate()
+    if note.sizeHint().width() > x1 - x0:
+        text.setText(text.property("mcShort"))
+        text.setToolTip(whole)
+        text.parentWidget().layout().activate()
+        note.layout().activate()
+    z = note.sizeHint()
+    w = min(z.width(), x1 - x0)
+    note.setGeometry(x0 + (x1 - x0 - w) // 2, top, w, max(z.height(), high))
 
 
 def _decks(shell):

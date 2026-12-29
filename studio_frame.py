@@ -7,6 +7,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+import shell_frame_back as FBK
 import shell_frame_tasks as FT
 import studio as ST
 import studio_layout as SL
@@ -274,7 +275,7 @@ class StudioDeck(FT.Deck):
         v.banner.setVisible(not shown)
         self.hide_for_now(box)
         css = v.banner.styleSheet()
-        v.banner.setStyleSheet("QFrame#banner { background: transparent; border: 0; }")      # el fondo ya es el del grupo
+        v.banner.setStyleSheet(FBK.band_css(self.fc.color(self.env)))      # el fondo ya es el del grupo
 
         def back():
             v.banner.setStyleSheet(css)
@@ -562,9 +563,7 @@ class StudioDeck(FT.Deck):
         self.nav.setVisible(nav)
         note = not v.banner.isHidden() and v.isVisible()          # espera respuesta: Tab no la esconde
         if note:
-            z = self.note.sizeHint()
-            w = min(z.width(), r.width() - 2 * EDGE_GAP)
-            self.note.setGeometry(r.left() + (r.width() - w) // 2, d["top"], w, max(z.height(), self.fc.d["group"]))
+            FBK.place_band(self.note, v.banner_txt, d["top"], d["left"], r.right() + 1 - EDGE_GAP, self.fc.d["group"])
         self.note.setVisible(note)
         if v.survey.isVisible() and show:                # varias fotos a la vez: ninguna debajo de los mandos
             m[1] = max(0, d["top"] - r.top())

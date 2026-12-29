@@ -373,6 +373,21 @@ class Studio(FrameCase):
             self.assertIn(next(t[1] for t in SF.TASKS if t and t[0] == k), words)
         self.assertFalse(d.bar.geometry().intersects(self.f.low_right.geometry()) or d.bar.geometry().intersects(self.f.low_left.geometry()))
 
+    def test_the_way_back_to_events_is_never_under_a_panel(self):
+        d = self.deck()
+        self.v.edit_for_events(self.v.items[0].path, {}, lambda *a: None, lambda *a: None)
+        self.addCleanup(lambda: (self.v.banner.hide(), setattr(self.v, "_events_cb", None)))
+        for mode in ("mouse", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            d.toggle("light") if not d.at else None
+            pump(8)
+            self.assertFalse(d.note.isHidden())
+            for g in d.note.parentWidget().findChildren(type(d.note), options=Qt.FindDirectChildrenOnly):
+                if g is not d.note and not g.isHidden():
+                    self.assertFalse(g.geometry().intersects(d.note.geometry()), (mode, g.accessibleName()))
+            for b in (self.v.b_use, self.v.b_back):
+                self.assertGreaterEqual(b.width(), b.minimumSizeHint().width())
+
     def test_only_the_focused_pane_shows_its_tasks(self):
         d = self.deck()
         self.sh.tabs.view_buttons["split"].click()

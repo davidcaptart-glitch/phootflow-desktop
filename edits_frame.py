@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabe
 
 import edits_layout as EDL
 import shell_buttons as B
+import shell_frame_back as FBK
 import shell_frame_tasks as FT
 import theme as T
 from shell_frame import EDGE_GAP, Group
@@ -213,7 +214,7 @@ class EditsDeck(FT.Deck):
             self._undo.append(lambda w=w: (w.hide(), w.setParent(None), w.deleteLater()))
         self.take(v.opt_hint)
         v.opt_hint.setWordWrap(True)
-        self._undo.append(lambda: v.opt_hint.setWordWrap(False))
+        self._undo.append(lambda: (v.opt_hint.setWordWrap(False), v.opt_hint.setMinimumHeight(0)))
         t.addWidget(v.opt_hint)
         # las propiedades de la capa elegida (y el historial de la foto, plegado al final)
         self.p_head, p = self._section("props")
@@ -348,7 +349,7 @@ class EditsDeck(FT.Deck):
         lay.addWidget(w)
         w.setVisible(on)
         css = v.banner.styleSheet()
-        v.banner.setStyleSheet("QFrame#banner { background: transparent; border: 0; }")      # el fondo ya es el del grupo
+        v.banner.setStyleSheet(FBK.band_css(self.fc.color(self.env)))      # el fondo ya es el del grupo
 
         def back():
             v.banner.setStyleSheet(css)
@@ -573,6 +574,8 @@ class EditsDeck(FT.Deck):
             w.setVisible(k == v.ed_group)
         v.ed_portrait.setVisible(v.ed_group == "retouch")
         v.opt_hint.setVisible(bool(v.opt_hint.text()))
+        w = v.opt_hint.width()
+        v.opt_hint.setMinimumHeight(v.opt_hint.heightForWidth(w) if v.opt_hint.text() and w > 100 else 0)   # en dos líneas, entera
         name = {k: tip.split(":")[0] for k, _, tip, _, _ in EDL.ED.TOOLS}[v.tool]
         lay = v._layer()
         for h, text in ((self.t_head, tr(name)), (self.p_head, lay["name"] if lay else tr("Fondo"))):
@@ -614,9 +617,7 @@ class EditsDeck(FT.Deck):
         self.strip.setVisible(show and self.film_on)
         note = not v.banner_wrap.isHidden() and v.isVisible()
         if note:
-            z = self.note.sizeHint()
-            w = min(z.width(), r.width() - 2 * EDGE_GAP)
-            self.note.setGeometry(r.left() + (r.width() - w) // 2, d["top"], w, max(z.height(), self.fc.d["group"]))
+            FBK.place_band(self.note, v.banner_txt, d["top"], d["left"], r.right() + 1 - EDGE_GAP, self.fc.d["group"])
         self.note.setVisible(note)
         self.sync_blank()
         self._card(getattr(self, "card_on", False))
