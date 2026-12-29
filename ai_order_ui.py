@@ -65,7 +65,7 @@ QPushButton#aoBtn:disabled {{ color: {T.FAINT}; }}
 QPushButton#aoStop {{ min-height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid {T.DANGER};
   background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; font-size: 9.5pt; font-weight: 700; }}
 QPushButton#aoMain {{ min-height: 32px; padding: 0 14px; border-radius: 7px; border: 0; color: white; font-weight: 700;
-  font-size: 9.5pt; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+  font-size: 9.5pt; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 QPushButton#aoMain:hover {{ background: {T.ACCENT_HOVER}; }}
 QPushButton#aoMain:disabled {{ background: {T.SURFACE_3}; color: {T.FAINT}; }}
 QPushButton#aoChip {{ min-height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid {T.EDGE};

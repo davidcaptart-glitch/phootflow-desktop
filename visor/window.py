@@ -36,7 +36,7 @@ QWidget#vBar QPushButton:hover {{ background: {T.SURFACE_3}; color: {T.TEXT_STRO
 QWidget#vBar QPushButton:focus {{ border-color: {T.VIOLET_LIGHT}; }}
 QWidget#vBar QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {T.ACCENT}; color: {T.TEXT_STRONG}; }}
 QWidget#vBar QPushButton:disabled {{ color: {T.FAINT}; }}
-QWidget#vBar QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); color: {T.WHITE};
+QWidget#vBar QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); color: {T.WHITE};
                                     font-weight: 600; padding: 7px 14px; }}
 QLabel#vZoom {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
 QToolButton#vArrow {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 21px; }}

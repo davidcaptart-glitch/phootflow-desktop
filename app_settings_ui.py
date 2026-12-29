@@ -13,7 +13,7 @@ import sys
 import threading
 
 from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSlider, QStackedWidget, QToolButton, QVBoxLayout,
@@ -30,7 +30,7 @@ PINK, VIOLET = T.ACCENT, T.VIOLET
 WHITE = "#FFFFFF"
 # Sin token en theme.py todavía (los mismos tonos que el carril y las maquetas). Lista para la fase de temas:
 PANEL_DEEP, FIELD, EDGE, SELECTED = T.either("#0B0E15", "SURFACE"), T.SURFACE_2, T.EDGE, T.SURFACE_3
-EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = T.either("#34405A", "EDGE_HOVER"), T.EDGE_HOVER, T.TEXT_SOFT, T.either("#5A6278", "FAINT")
+EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = T.either("#34405A", "EDGE_HOVER"), T.EDGE_HOVER, T.TEXT_SOFT, T.FAINT
 PINK_SOFT, VIOLET_SOFT = T.either("#FF6BB0", "ACCENT"), T.either("#B886FF", "VIOLET")
 
 ICONS = {
@@ -124,7 +124,7 @@ QFrame#ajSeg QPushButton {{ border: 0; border-radius: 6px; padding: 5px 11px; co
 QFrame#ajSeg QPushButton:checked {{ background: {SELECTED}; color: {WHITE}; border: 1px solid {EDGE_HI}; }}
 QSlider#ajSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {EDGE}; }}
 QSlider#ajSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {PINK}, stop:1 {VIOLET}); }}
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {VIOLET}); }}
 QSlider#ajSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
     background: {WHITE}; }}
 QSlider#ajSlider:disabled::sub-page:horizontal {{ background: {EDGE}; }}
@@ -173,11 +173,12 @@ class Toggle(QAbstractButton):
             g.setColorAt(1, QColor(OLD.tone(self, VIOLET)))
             p.setBrush(g)
         else:
-            p.setBrush(QColor(EDGE))
-        p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.SURFACE_4))          # apagado: hueco y con borde, que no parezca encendido
+        p.setPen(Qt.NoPen if self.isChecked() else QPen(QColor(EDGE), 1))
         if not self.isEnabled():
             p.setOpacity(0.45)
-        p.drawRoundedRect(r, 10, 10)
+        p.drawRoundedRect(r if self.isChecked() else r.adjusted(.5, .5, -.5, -.5), 10, 10)
+        p.setPen(Qt.NoPen)
         p.setBrush(QColor(T.CHROME if self.isChecked() and OLD.frame_of(self) is not None else WHITE))
         p.drawEllipse(QRectF(18 if self.isChecked() else 2, 2, 16, 16))
         p.end()

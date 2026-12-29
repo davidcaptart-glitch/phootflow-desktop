@@ -58,7 +58,7 @@ class Card(QPushButton):
         top.addWidget(t)
         if badge:
             b = QLabel(badge)
-            b.setStyleSheet(f"color: white; background: {T.ACCENT}; border-radius: 4px; padding: 1px 6px;"
+            b.setStyleSheet(f"color: white; background: {T.ACCENT_FILL}; border-radius: 4px; padding: 1px 6px;"
                             "font-size: 10px;")
             top.addWidget(b)
         top.addStretch(1)

@@ -35,7 +35,7 @@ QLabel#ccTitle {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 600; }}
 QLabel#ccCtx {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#ccWhen {{ color: {T.FAINT}; font-size: 11px; }}
 QLabel#ccHead {{ color: {T.TEXT_STRONG}; font-size: 14px; font-weight: 700; }}
-QLabel#ccCount {{ color: {T.WHITE}; background: {T.ACCENT}; border-radius: 9px; padding: 1px 7px; font-size: 11px;
+QLabel#ccCount {{ color: {T.WHITE}; background: {T.ACCENT_FILL}; border-radius: 9px; padding: 1px 7px; font-size: 11px;
     font-weight: 700; }}
 QLabel#ccCount[soft="true"] {{ background: {T.SURFACE_3}; color: {T.TEXT_SOFT}; }}
 QLabel#ccUnv {{ color: {T.WARN}; font-size: 11px; }}

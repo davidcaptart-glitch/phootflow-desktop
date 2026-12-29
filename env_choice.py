@@ -104,7 +104,7 @@ class Card(QAbstractButton):
         if on:
             r = QRectF(self.width() - 42, 16, 24, 24)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(T.ACCENT))
+            p.setBrush(QColor(T.ACCENT_FILL))
             p.drawRoundedRect(r, 6, 6)
             p.setPen(QPen(QColor("#ffffff"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             for a, b in (((6.5, 12.5), (10.5, 16.5)), ((10.5, 16.5), (17.5, 8))):

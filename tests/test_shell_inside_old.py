@@ -18,7 +18,7 @@ import shell_inside_old as OLD  # noqa: E402
 import theme as T  # noqa: E402
 
 TONE = "#F2913D"
-PINK = re.compile(r"F50D8A|FF3DA3|C90A71|7B2FF7|245\s*,\s*13\s*,\s*138", re.I)
+PINK = re.compile(r"F50D8A|F6309B|DE0A7C|FF3DA3|C90A71|7B2FF7|245\s*,\s*13\s*,\s*138", re.I)
 
 
 class Frame:
@@ -142,7 +142,7 @@ class Pantalla(unittest.TestCase):
                 if PINK.search(rule):
                     self.assertIn("exports", rule)
         self.assertEqual(self.ok.grab().toImage().pixelColor(4, self.ok.height() // 2).name().lower(), TONE.lower())
-        self.assertEqual(self.out.grab().toImage().pixelColor(4, self.out.height() // 2).name().lower(), T.ACCENT.lower())
+        self.assertEqual(self.out.grab().toImage().pixelColor(4, self.out.height() // 2).name().lower(), T.ACCENT_FILL.lower())
         self.assertGreaterEqual(self.ok.height(), 34)
         self.assertEqual(OLD.tone(self.own), TONE)
         self.fc.on = False

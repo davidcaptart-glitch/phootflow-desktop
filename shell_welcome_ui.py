@@ -117,7 +117,7 @@ def icon_pixmap(name: str, size: int = 28, dim: bool = False, env: str = "") -> 
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     g = QLinearGradient(0, 0, size, size)
-    a, b = (("#3A4258", "#5A6278") if dim else (T.ACCENT, T.VIOLET))
+    a, b = (("#3A4258", "#5A6278") if dim else (T.ACCENT_FILL, T.VIOLET))
     g.setColorAt(0, QColor(a))
     g.setColorAt(1, QColor(b))
     p.setBrush(g)

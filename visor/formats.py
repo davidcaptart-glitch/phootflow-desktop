@@ -13,7 +13,7 @@ QDialog {{ background: {T.SURFACE}; }}
 QLabel {{ background: transparent; }}
 QFrame#vGroup {{ background: {T.CHROME}; border: 1px solid {T.EDGE}; border-radius: 8px; }}
 QFrame#vGroup[on="true"] {{ border-color: {T.ACCENT}; }}
-QLabel#vStep {{ background: {T.ACCENT}; color: {T.WHITE}; border-radius: 11px; font-weight: 700; }}
+QLabel#vStep {{ background: {T.ACCENT_FILL}; color: {T.WHITE}; border-radius: 11px; font-weight: 700; }}
 QLabel#vChip {{ border: 1px solid {T.EDGE}; border-radius: 6px; padding: 5px 9px; color: {T.TEXT_SOFT}; }}
 QLabel#vChip[on="true"] {{ border-color: {T.OK}; color: {T.OK}; }}
 """

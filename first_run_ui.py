@@ -33,7 +33,7 @@ QLabel#frStep {{ color: {T.FAINT}; font-size: 12px; }}
 QLabel#frStep[on="true"] {{ color: {T.TEXT_STRONG}; font-weight: 700; }}
 QLabel#frStep[done="true"] {{ color: {T.OK}; }}
 QFrame#frDot {{ background: {T.LINE}; border-radius: 4px; }}
-QFrame#frDot[on="true"] {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+QFrame#frDot[on="true"] {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 QFrame#frChoice {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 12px; }}
 QFrame#frChoice:hover {{ border-color: {T.FAINT}; }}
 QFrame#frChoice[on="true"] {{ border: 2px solid {T.ACCENT}; }}

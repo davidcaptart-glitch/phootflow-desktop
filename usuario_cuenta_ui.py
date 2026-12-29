@@ -34,7 +34,7 @@ QLabel#usBig {{ color: {T.TEXT_STRONG}; font-size: 21px; font-weight: 600; backg
 QPushButton#usChoice, QPushButton#usChoiceMain {{ text-align: left; border-radius: 8px; border: 1px solid {T.EDGE};
     background: {T.SURFACE}; }}
 QPushButton#usChoice:hover, QPushButton#usChoice:focus {{ border: 1px solid {T.ACCENT}; }}
-QPushButton#usChoiceMain {{ border: 0; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT},
+QPushButton#usChoiceMain {{ border: 0; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL},
     stop:1 {T.VIOLET}); }}
 QPushButton#usChoiceMain:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
 QPushButton#usPerson {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 10px; }}

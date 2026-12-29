@@ -24,7 +24,7 @@ import shell_buttons as B
 import shell_inside as IN
 import theme as T
 
-PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6", T.ACCENT, T.ACCENT_HOVER, T.ACCENT_PRESS)          # el magenta de antes y sus vecinos
+PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6", T.ACCENT, T.ACCENT_FILL, T.ACCENT_HOVER, T.ACCENT_PRESS)          # el magenta de antes y sus vecinos
 VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF", T.VIOLET, T.VIOLET_LIGHT)
 TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22|1a0b1c|120b22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
 _HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
@@ -143,7 +143,7 @@ QDialogButtonBox QPushButton {{ padding: 0 16px; font-weight: 600; }}
 QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.INK}; }}
 QDialogButtonBox QPushButton:default:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QPushButton#primary[exports="true"]:enabled, QPushButton#primary[exports="true"]:enabled:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
-    background: {T.ACCENT}; border-color: {T.ACCENT}; color: white; }}
+    background: {T.ACCENT_FILL}; border-color: {T.ACCENT_FILL}; color: white; }}
 QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}

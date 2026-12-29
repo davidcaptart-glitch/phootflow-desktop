@@ -36,7 +36,7 @@ QFrame#enTile:hover {{ border-color: {T.FAINT}; }}
 QFrame#enTile[on="true"] {{ border: 2px solid {T.ACCENT}; }}
 QLabel#enTileTitle {{ color: #FFFFFF; font-size: 13px; font-weight: 700; }}
 QLabel#enTileText {{ color: {T.MUTED}; font-size: 11.5px; }}
-QLabel#enBadge {{ color: #FFFFFF; background: {T.ACCENT}; border-radius: 4px; padding: 1px 6px; font-size: 10px; }}
+QLabel#enBadge {{ color: #FFFFFF; background: {T.ACCENT_FILL}; border-radius: 4px; padding: 1px 6px; font-size: 10px; }}
 QFrame#enRow {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#enNotice {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 12px; }}
 QPushButton#enMore {{ background: transparent; border: 0; color: {T.MUTED}; text-align: left; padding: 0; }}

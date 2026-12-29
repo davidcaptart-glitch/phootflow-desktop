@@ -20,7 +20,7 @@ QPushButton#aiModeBtn {{ height: 24px; padding: 0 10px; border: 0; border-radius
     color: {T.MUTED}; font-size: 11.5px; }}
 QPushButton#aiModeBtn:hover {{ color: {T.TEXT_STRONG}; }}
 QPushButton#aiModeBtn:checked {{ color: #FFFFFF; font-weight: 600;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 """
 
 

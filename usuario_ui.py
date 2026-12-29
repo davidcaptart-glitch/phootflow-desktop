@@ -46,7 +46,7 @@ def paint_avatar(p: QPainter, r: QRectF, initial: str) -> None:
     p.setPen(Qt.NoPen)
     if initial:
         g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, QColor(T.ACCENT))
+        g.setColorAt(0, QColor(T.ACCENT_FILL))
         g.setColorAt(1, QColor(T.VIOLET))
         p.setBrush(g)
         p.drawEllipse(r)

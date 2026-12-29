@@ -48,7 +48,7 @@ QToolButton#spPin {{ border: 0; background: transparent; color: #5A6278; font-si
 QToolButton#spPin:hover {{ color: #FFFFFF; }}
 QToolButton#spPin:checked {{ color: {T.ACCENT}; }}
 QPushButton#spOpen {{ height: 30px; padding: 0 12px; border: 0; border-radius: 8px; color: #FFFFFF; font-weight: 600;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 """
 
 

@@ -17,21 +17,21 @@ LINE = "#1f2534"        # líneas finas y bordes de cristal
 TEXT = "#d9dce6"
 TEXT_STRONG = "#f5f6fa"
 MUTED = "#8a90a2"
-FAINT = "#555b6e"
+FAINT = "#80879D"
 ICON = "#aeb3c2"
-ACCENT = "#F50D8A"      # magenta PhootFlow
+ACCENT = "#F6309B"      # magenta PhootFlow
 ACCENT_HOVER = "#FF3DA3"
 ACCENT_PRESS = "#C90A71"
-ACCENT_FILL = "#F50D8A"  # el magenta como relleno, con letra blanca encima (Exportar); hoy es ACCENT
+ACCENT_FILL = "#DE0A7C"  # el magenta como relleno, con letra blanca encima (Exportar): 4,7 de contraste (D-525)
 VIOLET = "#7B2FF7"      # final del degradado de la acción principal
 OK = "#4cc38a"
 WARN = "#e8b04a"
-DANGER = "#e5484d"
+DANGER = "#E7555A"
 DANGER_TEXT = "#FF6B66"          # el rojo como letra: 6,0 sobre foto blanca (DANGER se queda en 4,2)
 # Tonos de las maquetas aprobadas que aún no tenían nombre (sin cambiar nada de lo que se ve; para la fase de temas)
 WHITE = "#ffffff"
-EDGE = "#2a3144"        # borde de campos y botones
-EDGE_HOVER = "#3a4258"  # el mismo borde con el ratón encima
+EDGE = "#5A6A93"        # borde de campos y botones
+EDGE_HOVER = "#707DA1"  # el mismo borde con el ratón encima
 TEXT_SOFT = "#c3c7d3"   # texto de botones y chips
 VIOLET_LIGHT = "#9b6bff"  # violeta de lo elegido en barras y chips
 TECH = "#5FB4FF"        # tinta y distintivo de la capa técnica de VECTOR (D-216)
@@ -187,7 +187,7 @@ QPushButton:hover {{ background: {either('#222839', 'SURFACE_4')}; border-color:
 QPushButton:pressed {{ background: {either('#151a26', 'SURFACE_3')}; }}
 QPushButton:checked {{ background: {either('#242b3d', 'SURFACE_4')}; border-color: {either('#3a4257', 'EDGE_HOVER')}; color: {TEXT_STRONG}; }}
 QPushButton:disabled {{ color: {FAINT}; border-color: {either('#161b27', 'LINE')}; background: {either('#10141e', 'SURFACE_2')}; }}
-QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {VIOLET});
+QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_FILL}, stop:1 {VIOLET});
                        border: none; color: white; font-weight: 600; padding: 7px 16px; }}
 QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 {either('#9150ff', 'VIOLET')}); }}
 QPushButton#primary:pressed {{ background: {ACCENT_PRESS}; }}
@@ -243,7 +243,7 @@ QPushButton#approve:hover {{ background: rgba(76, 195, 138, 0.32); }}
 QPushButton#approve:checked {{ background: {either('#2f9e6c', 'OK')}; border-color: {either('#4cc38a', 'OK')}; color: white; }}
 QPushButton#reject {{ background: rgba(229, 72, 77, 0.14); border: 1px solid rgba(229, 72, 77, 0.7); color: {either('#fbe3e4', 'DANGER_TEXT')}; }}
 QPushButton#reject:hover {{ background: rgba(229, 72, 77, 0.30); }}
-QPushButton#reject:checked {{ background: {either('#c4373c', 'DANGER')}; border-color: {either('#e5484d', 'DANGER')}; color: white; }}
+QPushButton#reject:checked {{ background: {either('#c4373c', 'DANGER')}; border-color: {DANGER}; color: white; }}
 /* selector de módulos en píldora */
 QFrame#modulePill {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 17px; }}
 QPushButton#pill {{ background: transparent; border: none; border-radius: 13px; padding: 5px 14px; color: {MUTED};
@@ -255,7 +255,7 @@ QPushButton#pill:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, 
 QPushButton#step {{ background: transparent; border: 1px solid {LINE}; border-radius: 16px; padding: 6px 14px;
                     color: {MUTED}; }}
 QPushButton#step:hover {{ color: {TEXT_STRONG}; border-color: {either('#34405a', 'EDGE_HOVER')}; }}
-QPushButton#stepNext {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {VIOLET});
+QPushButton#stepNext {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_FILL}, stop:1 {VIOLET});
                         border: none; border-radius: 16px; padding: 7px 16px; color: white; font-weight: 600; }}
 QPushButton#stepNext:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT_HOVER}, stop:1 {either('#9150ff', 'VIOLET')}); }}
 QPushButton#stepDone {{ background: rgba(76, 195, 138, 0.10); border: 1px solid rgba(76, 195, 138, 0.45);

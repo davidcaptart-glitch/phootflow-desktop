@@ -367,7 +367,7 @@ class FrameButton(QAbstractButton):
         hot = self.underMouse() and ok
         if self.primary and ok:
             g = QLinearGradient(r.topLeft(), r.topRight())
-            g.setColorAt(0, QColor(T.ACCENT_HOVER if hot else T.ACCENT))
+            g.setColorAt(0, QColor(T.ACCENT_HOVER if hot else T.ACCENT_FILL))
             g.setColorAt(1, QColor(T.VIOLET_LIGHT if hot else T.VIOLET))
             p.setBrush(g)
             p.drawPath(path)
@@ -560,7 +560,7 @@ class WordButton(QAbstractButton):
         if self.primary and ok:
             g = QLinearGradient(r.topLeft(), r.topRight())
             hot = self.underMouse()
-            g.setColorAt(0, QColor(T.ACCENT_HOVER if hot else T.ACCENT))
+            g.setColorAt(0, QColor(T.ACCENT_HOVER if hot else T.ACCENT_FILL))
             g.setColorAt(1, QColor(T.VIOLET_LIGHT if hot else T.VIOLET))
             fill = g
         elif on:

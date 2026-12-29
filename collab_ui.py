@@ -60,7 +60,7 @@ QPushButton#cbBtn {{ height: 24px; min-height: 24px; padding: 0 10px; border-rad
 QPushButton#cbBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#cbBtn:checked {{ border-color: {T.ACCENT}; background: {T.SURFACE_3}; color: {T.WHITE}; }}
 QPushButton#cbBtn[off="true"] {{ color: {T.FAINT}; }}
-QLabel#cbBadge {{ background: {T.ACCENT}; color: {T.WHITE}; border-radius: 8px; font-size: 10.5px; font-weight: 700;
+QLabel#cbBadge {{ background: {T.ACCENT_FILL}; color: {T.WHITE}; border-radius: 8px; font-size: 10.5px; font-weight: 700;
     padding: 0 5px; min-width: 6px; }}
 QLabel#cbDot {{ background: {T.ACCENT}; border-radius: 4px; }}
 """

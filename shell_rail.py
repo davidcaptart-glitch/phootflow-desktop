@@ -49,7 +49,7 @@ QToolButton#railSettings:hover {{ border-color: {T.EDGE_HOVER}; color: #FFFFFF; 
 QToolButton#railSettings[active="true"] {{ background: {T.SURFACE_3}; border: 1px solid {T.ACCENT}; color: #FFFFFF; }}
 QToolButton#railExport {{ min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 0; border-radius: 10px; color: #FFFFFF; font-size: 10.5px; font-weight: 600;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 QToolButton#railExport:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF2C9C, stop:1 #8E49FF); }}
 QToolButton#railExport:disabled {{ background: {T.SURFACE_3}; color: #5A6275; }}
 QFrame#railLine {{ background: {T.LINE}; max-height: 1px; min-height: 1px; }}

@@ -54,7 +54,7 @@ QPushButton#shBtn:disabled {{ color: {T.FAINT}; }}
 QPushButton#shDanger {{ min-height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(229,72,77,0.4);
   background: transparent; color: {T.DANGER}; font-size: 12.5px; }}
 QPushButton#shPrimary {{ min-height: 34px; padding: 0 18px; border-radius: 9px; border: 0; color: white;
-  font-size: 13px; font-weight: 600; background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT},
+  font-size: 13px; font-weight: 600; background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL},
   stop:1 {T.VIOLET}); }}
 QPushButton#shPrimary:disabled {{ background: {ASU.SELECTED}; color: {T.FAINT}; }}
 QPushButton#shLink {{ border: 0; background: transparent; color: {ASU.PINK_SOFT}; font-size: 12px; text-align: left;

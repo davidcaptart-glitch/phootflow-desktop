@@ -118,7 +118,7 @@ QPushButton#flMore {{ border: 0; background: transparent; color: {T.MUTED}; font
 QPushButton#flMore:hover {{ color: #FFFFFF; }}
 QPushButton#flExport {{ height: 44px; min-height: 44px; border: 0; border-radius: 10px; color: #FFFFFF;
     font-weight: 600; font-size: 13px;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); }}
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 QPushButton#flExport:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FF2A9C, stop:1 #8C47FF); }}
 QFrame#flRail {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
 QFrame#flRailR {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}

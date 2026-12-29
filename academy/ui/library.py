@@ -639,7 +639,7 @@ def _logo_pixmap(size: int) -> QPixmap:
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     g = QLinearGradient(0, 0, size, size)
-    g.setColorAt(0, QColor(T.ACCENT))
+    g.setColorAt(0, QColor(T.ACCENT_FILL))
     g.setColorAt(1, QColor(T.VIOLET))
     path = QPainterPath()
     path.addRoundedRect(0, 0, size, size, 6, 6)

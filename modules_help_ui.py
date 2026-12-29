@@ -54,14 +54,14 @@ QFrame#mhSegBox {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-ra
 QPushButton#mhChip {{ background: transparent; border: 1px solid {T.EDGE}; border-radius: 11px; padding: 4px 12px;
     color: {T.TEXT_SOFT}; font-size: 12px; }}
 QPushButton#mhChip:hover {{ border-color: {T.EDGE_HOVER}; color: {T.WHITE}; }}
-QPushButton#mhChip:checked {{ background: {T.ACCENT}; border-color: {T.ACCENT}; color: {T.WHITE}; }}
+QPushButton#mhChip:checked {{ background: {T.ACCENT_FILL}; border-color: {T.ACCENT_FILL}; color: {T.WHITE}; }}
 QPushButton#mhLink {{ background: transparent; border: 0; color: {T.ACCENT}; font-size: 12.5px; padding: 0; text-align: left; }}
 QPushButton#mhLink:hover {{ color: {T.ACCENT_HOVER}; }}
 QPushButton#mhSide {{ background: transparent; border: 0; border-radius: 8px; padding: 6px 8px; text-align: left;
     color: {T.ICON}; font-size: 12.5px; }}
 QPushButton#mhSide:hover {{ background: {T.SURFACE_2}; color: {T.TEXT}; }}
 QPushButton#mhSide:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; font-weight: 700; }}
-QPushButton#mhPrimary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT}, stop:1 {T.VIOLET});
+QPushButton#mhPrimary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET});
     color: {T.WHITE}; border: 0; border-radius: 9px; padding: 8px 18px; font-weight: 700; }}
 QPushButton#mhPrimary:disabled {{ background: {T.SURFACE_3}; color: {T.FAINT}; }}
 QPushButton#mhBtn {{ background: {T.SURFACE}; color: {T.TEXT_SOFT}; border: 1px solid {T.EDGE}; border-radius: 9px;
