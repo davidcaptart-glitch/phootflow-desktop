@@ -55,6 +55,44 @@ def _go(aid: str) -> None:
     AB.run(aid)
 
 
+def near_spot(box: QRect, hole: QRect, rest: list, w: int, h: int, up: int) -> QRect | None:
+    """Dónde poner la barra de lo elegido (`box`) sin tapar nada: encima; si ahí hay otra cosa (`rest`), debajo, a un lado o en el hueco libre más
+    cercano. Si no lo hay, donde menos tape: antes una raya que un texto."""
+    def clip(x: int) -> int:
+        return max(hole.left() + 4, min(x, hole.right() - w - 4))
+
+    def cost(q: QRect) -> float:
+        hit = 0.0
+        for z in rest:
+            k = q & z
+            if not k.isEmpty():
+                thin = min(z.width(), z.height()) < 12                         # una raya: se sigue viendo por los lados
+                graze = min(k.width(), k.height()) <= 6                          # le roza el borde: ahí las letras ya no llegan
+                core = k.intersects(z.adjusted(z.width() // 3, z.height() // 4, -z.width() // 3, -z.height() // 4))      # el centro de una foto, la cara
+                hit += (.05 if thin else 0 if graze else .5 if core else .3) + k.width() * k.height() / (z.width() * z.height()) * (.1 if thin else 1)
+        if q.intersects(box):                                                    # sobre lo elegido, solo si es grande
+            hit += .25 if box.height() > 3 * h else 2
+        return hit
+    mid, top, low = clip(box.center().x() - w // 2), box.top() - h - up, box.bottom() + 12
+    first = QRect(mid, top, w, h)
+    if hole.contains(first) and cost(first) == 0:
+        return first
+    close = sorted(rest, key=lambda z: abs(z.center().y() - box.center().y()))[:12]
+    ys = [top, low, box.center().y() - h // 2, min(box.bottom(), hole.bottom()) - h - 12, hole.bottom() - h] + [y for z in close for y in (z.top() - h - 8, z.bottom() + 9)]
+    xs = [mid, clip(box.left()), clip(box.right() - w), clip(box.right() + 12), clip(box.left() - w - 12)]
+    best = None
+    for n, (y, x) in enumerate((y, x) for y in ys for x in xs):
+        q = QRect(x, y, w, h)
+        if y < hole.top() or q.bottom() > hole.bottom():
+            continue
+        dx = max(0, box.left() - q.right(), q.left() - box.right())
+        dy = max(0, box.top() - q.bottom(), q.top() - box.bottom())
+        s = (round(cost(q), 2) + (dx + dy) / 2000, abs(x - mid), n)              # lejos no: a 600 puntos ya vale más tapar un poco
+        if best is None or s < best[0]:
+            best = s, q
+    return best[1] if best else None
+
+
 class SizeRow(QStyledItemDelegate):
     """Una medida: su forma, su nombre y, a la derecha, cuánto mide. El título de cada grupo se lee como título."""
 
@@ -892,21 +930,10 @@ class GraphicsDeck(FT.Deck):
         h = max(tb.height(), self.b_wide.sizeHint().height()) + 8
         x = max(hole.left() + 4, min(box.center().x() - w // 2, hole.right() - w - 4))
         up = 30 if len(items) == 1 else 12                                 # el asa de girar va encima
-        spots = [box.top() - h - up, box.bottom() + 12]                    # encima; si tapa algo, debajo
-        if box.height() > 3 * h:
-            spots.append(min(box.bottom(), hole.bottom()) - h - 12)          # algo grande: dentro, abajo, antes que tapar a otro
         page = v.d["w"] * v.d["h"]
         rest = [seen(it) for it in c.sc.items() if hasattr(it, "el") and not it.isSelected() and it.isVisible() and it.el["w"] * it.el["h"] < .6 * page]
-        rest = [q for q in rest if q.width() * q.height() > 0 and not q.contains(box)]
-        best = None
-        for n, y in enumerate(spots):
-            q = QRect(x, y, w, h)
-            if y < hole.top() or q.bottom() > hole.bottom():
-                continue
-            hit = max([(q & z).width() * (q & z).height() / (z.width() * z.height()) for z in rest if q.intersects(z)] or [0])
-            if best is None or hit < best[0] - .02:
-                best = (hit, q)
-        at = best[1] if best else QRect(x, hole.top() + 4, w, h)
+        rest = [q for q in rest if q.width() > 0 and q.height() > 0 and not q.contains(box)]
+        at = near_spot(box, hole, rest, w, h, up) or QRect(x, hole.top() + 4, w, h)
         if g.geometry() != at:
             g.setGeometry(at)
         if g.isHidden():

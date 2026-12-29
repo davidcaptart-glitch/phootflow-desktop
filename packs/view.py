@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QEvent, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-                               QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import graphics_engine as G
+import shell_buttons as B
+import shell_inside_old as OLD
+import theme as T
 import sports.match as SM
 from packs import engine as PE
 from packs import kinds as K
@@ -31,9 +34,11 @@ import sistema
 
 STEPS = (("data", "Datos"), ("photos", "Fotos"), ("pieces", "Piezas"), ("export", "Exportar"))
 PHOTO_PIECES = (("previa", "Previa"), ("resultado", "Resultado"), ("mvp", "Mejor jugador"), ("resumen", "Resumen"))
+STRIP = (592, 140)               # las cinco piezas de un estilo, una al lado de otra
 THUMB = 150                      # ancho de cada pieza en la rejilla de «Las cinco piezas»
-MANUAL_FIELDS = (("club", "Tu equipo"), ("rival", "Rival"), ("date", "Cuándo (texto)"), ("time", "Hora"),
-                 ("place", "Dónde"), ("competition_line", "Competición y jornada"), ("score", "Resultado (3-1)"))
+MANUAL_FIELDS = (("club", "Tu equipo", "Ribera"), ("rival", "Rival", "Villar Norte"), ("date", "Cuándo", "Sábado 16 de mayo"),
+                 ("time", "Hora", "18:00"), ("place", "Dónde", "Campo de La Ribera"),
+                 ("competition_line", "Competición y jornada", "Liga · Jornada 24"), ("score", "Resultado", "3-1"))      # clave, rótulo, un ejemplo
 
 
 def jornadas_dir(cfg_dir: str) -> str:
@@ -76,6 +81,7 @@ class PackWindow(QWidget):
         self.cache = G.ImageCache()
         self._build()
         self.refresh()
+        OLD.wear(self)
 
     # ------------------------------------------------------------------ pack
     def _data(self) -> dict:
@@ -235,19 +241,26 @@ class PackWindow(QWidget):
                 c2.add(QLabel(line))
         else:
             self.manual_edits = {}
-            for key, label in MANUAL_FIELDS:
+            for key, label, example in MANUAL_FIELDS:
                 e = QLineEdit(d.get(key, "") if isinstance(d.get(key), str) else "")
-                e.setPlaceholderText(label)
+                e.setPlaceholderText("Por ejemplo: " + example)
+                e.setAccessibleName(label)
                 e.editingFinished.connect(lambda k=key, w=e: self.set_manual(k, w.text()))
                 c1.add(QLabel(label, objectName="faint"))
                 c1.add(e)
                 self.manual_edits[key] = e
             c2.add(VK.note("Sin SPORTS también funciona: escribe lo que quieras que salga. La alineación y los "
-                           "goleadores, uno por línea.", "muted"))
-            for key, label in (("lineup", "Alineación (dorsal y nombre)"), ("scorers_us", "Goleadores")):
-                e = QLineEdit(", ".join(x["label"] if isinstance(x, dict) else str(x) for x in d.get(key) or []))
-                e.setPlaceholderText(label + ", separados por comas")
+                           "goleadores, separados por comas.", "muted"))
+            for key, label, example in (("lineup", "Alineación (dorsal y nombre)", "1 Nora, 4 Leo, 10 Vega"),
+                                        ("scorers_us", "Goleadores", "Vega 12', Soler 77'"), ("mvp", "Mejor jugador", "10 Vega")):
+                val = d.get(key) or []
+                if key == "mvp":
+                    val = [{"number": d.get("mvp_number"), "label": val}] if val else []
+                e = QLineEdit(", ".join(f"{x.get('number') or ''} {x['label']}".strip() if isinstance(x, dict) else str(x) for x in val))
+                e.setPlaceholderText(example)
+                e.setAccessibleName(label)
                 e.editingFinished.connect(lambda k=key, w=e: self.set_manual(k, w.text()))
+                self.manual_edits[key] = e
                 c2.add(QLabel(label, objectName="faint"))
                 c2.add(e)
         self.club_colors = QCheckBox("Los colores cambian con el club")
@@ -279,6 +292,9 @@ class PackWindow(QWidget):
             pos = SM.formation(d[key])
             for p, (x, y) in zip(d[key], pos):
                 p["x"], p["y"] = x, y
+        elif key == "mvp":
+            n, _, name = text.strip().partition(" ")
+            d["mvp_number"], d["mvp"] = (n, name.strip()) if n.isdigit() else ("", text.strip())
         elif key == "scorers_us":
             d[key] = [t.strip() for t in text.split(",") if t.strip()]
         else:
@@ -442,16 +458,13 @@ class PackWindow(QWidget):
                                                                 "retocarla en GRAPHICS.")
         self.piece_cards = page.row("", "Antes de exportar", stretches=(6, 2))
         self.sel_piece = "resultado"
-        row = QHBoxLayout()
         self.style_box = QComboBox()
         self.style_box.currentIndexChanged.connect(lambda _i: self.set_style(self.style_box.currentData()))
-        row.addWidget(QLabel("Estilo"))
-        row.addWidget(self.style_box)
-        row.addStretch(1)
-        nxt = page.primary("Exportar…")
+        nxt = page.primary("Seguir: exportar")                      # como «Seguir: las fotos»: aún no exporta nada
         nxt.clicked.connect(lambda: self.go("export"))
-        row.addWidget(nxt)
-        page.add(row)
+        at = page.head_row.indexOf(nxt)
+        page.head_row.insertWidget(at, self.style_box)
+        page.head_row.insertWidget(at, QLabel("Estilo"))
         return page
 
     def _fill_pieces(self) -> None:
@@ -898,6 +911,72 @@ def sports_matches(cfg_dir: str) -> list[tuple[dict, dict]]:
     return sorted(out, key=lambda de: de[1].get("date", ""), reverse=True)
 
 
+class _StyleCard(QStyledItemDelegate):
+    """Un estilo: sus cinco piezas a lo ancho, el nombre y su frase. Todas las tarjetas miden lo mismo; la elegida, con el borde del módulo."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def sizeHint(self, _o, _i) -> QSize:     # noqa: N802
+        room = self.view.maximumViewportSize().width() - self.view.verticalScrollBar().sizeHint().width() - 4     # con la barra, la haya o no
+        n = max(1, room // 300)
+        w = room // n
+        return QSize(w, round((w - 34) * STRIP[1] / STRIP[0]) + 34 + 3 * QFontMetrics(self.view.font()).height())
+
+    def paint(self, p, o, i) -> None:
+        on, tone = bool(o.state & QStyle.State_Selected), B.tone_of(OLD.tone(self.view))
+        r = QRectF(o.rect).adjusted(4, 4, -4, -4)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        hot = bool(o.state & (QStyle.State_MouseOver | QStyle.State_HasFocus))
+        p.setPen(QPen(QColor(tone), 2) if on else QPen(QColor(T.EDGE_HOVER if hot else T.EDGE), 1))
+        p.setBrush(QColor(T.SURFACE_3))
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 10, 10)
+        w = r.width() - 26
+        pic = QRectF(r.x() + 13, r.y() + 13, w, w * STRIP[1] / STRIP[0])
+        i.data(Qt.DecorationRole).paint(p, pic.toRect())
+        name, _, what = str(i.data(Qt.DisplayRole)).partition("\n")
+        f = QFont(self.view.font())
+        h = QFontMetrics(f).height()
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(T.TEXT_STRONG))
+        y = pic.bottom() + 6
+        p.drawText(QRectF(pic.x(), y, w, h), Qt.AlignLeft | Qt.AlignVCenter, name)
+        f.setBold(False)
+        p.setFont(f)
+        p.setPen(QColor(T.TEXT_SOFT))
+        p.drawText(QRectF(pic.x(), y + h, w, 2 * h), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, what)
+        p.restore()
+
+
+class StyleList(QListWidget):
+    """Los estilos en tarjetas iguales, dos o más por fila según el ancho."""
+
+    def __init__(self):
+        super().__init__()
+        self.setViewMode(QListWidget.IconMode)
+        self.setMovement(QListWidget.Static)
+        self.setResizeMode(QListWidget.Adjust)
+        self.setUniformItemSizes(True)
+        self.setSpacing(0)
+        self.setMouseTracking(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.setItemDelegate(_StyleCard(self))
+        self.setMinimumHeight(338)
+
+    def resizeEvent(self, e) -> None:     # noqa: N802
+        super().resizeEvent(e)
+        self.scheduleDelayedItemsLayout()
+
+    def retone(self, _tone: str) -> None:
+        self.scheduleDelayedItemsLayout()
+
+
 class SourceDialog(QWidget):
     """«Packs» de GRAPHICS (lámina, pantalla 2): eliges estilo y de dónde salen los datos."""
     chosen = Signal(object)
@@ -913,10 +992,7 @@ class SourceDialog(QWidget):
         page = VK.Page("Packs", "Escribes los datos una vez y salen todas las piezas, en todas las medidas.")
         lay.addWidget(page)
         st_card = page.card("Jornada de partido · elige un estilo")
-        self.styles = QListWidget()
-        self.styles.setViewMode(QListWidget.IconMode)
-        self.styles.setIconSize(QSize(300, 150))
-        self.styles.setMinimumHeight(200)
+        self.styles = StyleList()
         sample = PE.new_pack("match", "grada", _sample_data())
         cache = G.ImageCache()
         for s in ST.all_styles(cfg_dir):
@@ -926,9 +1002,9 @@ class SourceDialog(QWidget):
             self.styles.addItem(it)
         self.styles.setCurrentRow(0)
         st_card.add(self.styles)
-        src = page.card("¿De dónde salen los datos?")
+        src, start = page.row("¿De dónde salen los datos?", "Partir de", stretches=(3, 2))
         self.matches = sports_matches(cfg_dir)
-        self.r_sports = QRadioButton("De un partido de SPORTS")
+        self.r_sports = QRadioButton("De un partido de SPORTS" if self.matches else "De un partido de SPORTS · aún no hay ninguno")
         self.r_manual = QRadioButton("Los escribo yo · sin SPORTS también funciona")
         self.r_table = QRadioButton("Desde una tabla · Próximamente")
         self.r_table.setEnabled(False)
@@ -937,19 +1013,39 @@ class SourceDialog(QWidget):
             self.match_box.addItem(f"{doc['name']} – {e.get('rival', '')} · {MD.date_text(e.get('date', ''))}")
         (self.r_sports if self.matches else self.r_manual).setChecked(True)
         self.r_sports.setEnabled(bool(self.matches))
+        self.match_box.setVisible(bool(self.matches))
+        self.r_sports.toggled.connect(self.match_box.setEnabled)
+        self.match_box.setEnabled(self.r_sports.isChecked())
+        self.options = QWidget()
+        opts = QVBoxLayout(self.options)
+        opts.setContentsMargins(0, 0, 0, 0)
+        opts.setSpacing(6)
+        src.add(self.options)
         for w in (self.r_sports, self.match_box, self.r_manual, self.r_table):
-            src.add(w)
+            opts.addWidget(w)
         mine = PE.list_templates(cfg_dir, "match")
         self.tpl_box = QComboBox()
         self.tpl_box.addItem("Empezar de cero", None)
         for t in mine:
             self.tpl_box.addItem(f"Mis packs · {t['name']}", t)
-        src.add(QLabel("PARTIR DE", objectName="cardTitle"))
-        src.add(self.tpl_box)
-        page.add(VK.note("Después vendrán más: boda, noche, mini sesión.", "faint"))
+        start.add(self.tpl_box)
+        start.add(VK.note("Lo que guardes con «Guardar como pack…» sale aquí. Después vendrán más: boda, noche, mini sesión.", "faint"))
+        for c in (src, start):
+            c.lay.addStretch(1)
         go = page.primary("Usar este")
         go.clicked.connect(self.accept)
-        self.resize(900, 670)
+        self.resize(1120, 730)
+        OLD.wear(self)
+
+    def retone(self, tone: str) -> None:
+        """Con el marco nuevo, cada origen en su caja: la elegida, con el borde del color del módulo; la que no se puede, apagada."""
+        self.options.setStyleSheet("" if not tone else f"""
+QRadioButton {{ padding: 3px 12px; border: 1px solid {T.EDGE}; border-radius: 9px; background: {T.SURFACE_2}; }}
+QRadioButton:hover {{ background: {T.SURFACE_3}; }}
+QRadioButton:checked {{ border: 2px solid {B.tone_of(tone)}; padding: 2px 11px; background: {T.SURFACE_3}; font-weight: 600; }}
+QRadioButton:focus {{ border-color: {T.TEXT_STRONG}; text-decoration: none; }}
+QRadioButton:disabled {{ color: {T.MUTED}; background: transparent; border-style: dashed; }}
+QRadioButton::indicator:disabled {{ border-color: {T.EDGE}; background: transparent; }}""")
 
     def choice(self) -> dict:
         it = self.styles.currentItem()
@@ -976,14 +1072,13 @@ def _sample_data() -> dict:
 
 def _strip(pack: dict, st: dict, cache) -> QPixmap:
     """Las cinco piezas de un estilo en pequeño, una al lado de otra (con datos de muestra)."""
-    from PySide6.QtGui import QPainter
-    w, h = 56, 70
-    out = QPixmap(5 * (w + 4), h)
+    w, h = 112, 140                              # al doble: en la tarjeta se ve reducida y nítida
+    out = QPixmap(5 * (w + 8) - 8, h)
     out.fill(Qt.transparent)
     p = QPainter(out)
     for i, pc in enumerate(K.kind("match")["pieces"]):
         d, _ = PR.design(pack, pc["id"], "post", st)
-        p.drawImage(i * (w + 4), 0, G.render_image(d, cache, w / d["w"], True))
+        p.drawImage(i * (w + 8), 0, G.render_image(d, cache, w / d["w"], True))
     p.end()
     return out
 

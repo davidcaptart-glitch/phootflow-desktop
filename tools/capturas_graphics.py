@@ -1,6 +1,6 @@
 """Todas las pantallas de GRAPHICS para verlas de una vez, de noche y de día, con la ventana entera y contenido inventado.
 
-    python tools/capturas_graphics.py <carpeta> graphics [1920x1080] [noche|dia]
+    python tools/capturas_graphics.py <carpeta> graphics [1920x1080] [noche|dia] [solo=13,35]
 
 Deja `NN_pantalla_<aspecto>.png` (a 1366, solo las principales, con `_1366`) y apunta cada una en `indice.csv`. El diseño sale del catálogo de
 plantillas, con sus figuras dibujadas; los datos van a una carpeta de usar y tirar y nada sale a internet."""
@@ -23,6 +23,7 @@ from PySide6.QtGui import QColor, QPainter, QPen  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMessageBox, QPushButton  # noqa: E402
 
 SMALL = W < 1900
+ONLY = {int(n) for a in sys.argv if a.startswith("solo=") for n in a[5:].split(",")}      # solo=13,35: solo esas (el recorrido es el mismo)
 TEMPLATE = "retrato-sesion-arco"
 
 
@@ -33,7 +34,7 @@ class Shots:
 
     def save(self, name: str, what: str, main: bool = False) -> None:
         self.n += 1
-        if SMALL and not main:
+        if SMALL and not main or ONLY and self.n not in ONLY:
             return
         pump(.35)
         pm = self.sh.grab()
@@ -341,7 +342,24 @@ class Shots:
         w = self.v.open_packs()
         self.window(w, "packs_elegir", "Elegir el estilo de los diseños de una jornada y de dónde salen los datos")
         w = PV.open_window(cfg, self.v, style="grada")
-        self.window(w, "packs_preparar", "Escribir los datos una vez y ver salir todas las piezas", True)
+        for k, x in PV._sample_data().items():
+            if k in ("club", "rival", "date", "time", "place", "competition_line", "score"):
+                w.set_manual(k, x)
+        w.set_manual("scorers_us", "Vega 12', Vega 58', Soler 77'")
+        w.set_manual("lineup", "1 Nora, 2 Bruno, 3 Aitana, 4 Leo, 5 Gael, 6 Irene, 7 Soler, 8 Marco, 9 Lucía, 10 Vega, 11 Hugo")
+        pics = [e["path"] for d in self.made for e in d["elements"] if e["type"] == "image" and e.get("path")]
+        for k, p in zip(("previa", "resultado", "mvp", "resumen"), pics * 4):
+            PV.PE.set_photos(w.pack, k, [p])
+        w.set_manual("mvp", "10 Vega")
+        w.pack["folder"] = os.path.join("D:" + os.sep, "Trabajos", "Ribera", "Jornada 24")
+        pics = sorted(set(pics), key=pics.index)
+        w.rows = [{"path": p, "name": os.path.basename(p), "ok": True, "why": "", "names": []} for p in pics]
+        for i, (key, name, what) in enumerate((("data", "datos", "Escribir los datos una vez"), ("photos", "fotos", "Elegir la foto de cada pieza"),
+                                               ("pieces", "piezas", "Ver las cinco piezas en las tres medidas"), ("export", "exportar", "Elegir qué sale y dónde se guarda"))):
+            self.n -= i > 0                                                # los cuatro pasos, con el mismo número
+            w.go(key)
+            w.show()
+            self.window(w, f"packs_preparar_{i + 1}_{name}", what, True)
 
     def series(self, cfg: str) -> None:
         """La misma serie inventada de las pruebas: cuatro equipos de monigotes."""

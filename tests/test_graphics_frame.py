@@ -26,6 +26,44 @@ def path_of(w, top):
     return out
 
 
+def _spot(*rest):
+    from PySide6.QtCore import QRect
+    import graphics_frame as GF
+    box, hole = QRect(500, 700, 620, 110), QRect(120, 80, 1500, 880)
+    q = GF.near_spot(box, hole, [QRect(*r) for r in rest], 600, 60, 30)
+    assert hole.contains(q) and not q.intersects(box), q
+    return q, box
+
+
+class NearBar(unittest.TestCase):
+    """La barra de lo elegido no tapa lo que hay alrededor."""
+
+    def test_above_when_free(self):
+        q, box = _spot()
+        self.assertLess(q.bottom(), box.top())
+
+    def test_it_never_covers_another_text(self):
+        from PySide6.QtCore import QRect
+        text, line, foot, photo = (500, 560, 180, 130), (500, 840, 620, 2), (500, 860, 460, 30), (700, 180, 420, 500)
+        for rest in ((text,), (text, line), (text, line, foot, photo)):
+            q, _box = _spot(*rest)
+            self.assertFalse(any(q.intersects(QRect(*r)) for r in rest), (rest, q))
+
+    def test_on_a_small_screen_not_over_the_face(self):
+        """1366 × 768 con el panel de capas abierto: medidas de verdad."""
+        from PySide6.QtCore import QRect
+        rest = [QRect(*r) for r in ((354, 602, 408, 25), (354, 593, 408, 2), (354, 404, 132, 88), (354, 352, 129, 51), (354, 123, 125, 47), (489, 120, 273, 367))]
+        q = GF.near_spot(QRect(353, 503, 409, 71), QRect(114, 78, 886, 598), rest, 603, 54, 30)
+        self.assertFalse(any(q.intersects(z) for z in rest[1:]), q)
+        self.assertLessEqual((q & rest[0]).height(), 6)
+
+    def test_with_no_room_a_line_before_a_text(self):
+        from PySide6.QtCore import QRect
+        text = (120, 80, 1500, 615)
+        q, _box = _spot(text, (120, 840, 1500, 2), (120, 900, 1500, 60))
+        self.assertFalse(q.intersects(QRect(*text)))
+
+
 class Graphics(FrameCase):
     @classmethod
     def setUpClass(cls):
