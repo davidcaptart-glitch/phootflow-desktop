@@ -342,5 +342,57 @@ class Frame(FrameCase):
         self.sh.switch("events")
 
 
+class Off(FrameCase):
+    """Apagado (como viene de fábrica), MOTION no se nombra en ningún sitio."""
+    @classmethod
+    def setUpClass(cls):
+        cls.env = mock.patch.dict(os.environ)
+        cls.env.start()
+        os.environ.pop(VS.ENV_VAR, None)
+        VS.turn(False)
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls.env.stop()
+
+    def names_nothing(self, where, texts):
+        texts = [str(t) for t in texts]
+        self.assertTrue(texts, where)
+        bad = [t for t in texts if "motion" in t.lower() or ".pfmotion" in t.lower()]
+        self.assertEqual(bad, [], where)
+
+    def test_nowhere(self):
+        import shell_open as SO
+        import shell_panes as SP
+        import shell_welcome as SW
+        import ui as UI
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QAbstractButton, QLabel
+        sh = self.sh
+        self.assertFalse(VS.on())
+        self.names_nothing("carril", sh.env_btn)
+        seen = []
+        with mock.patch.object(UI, "CommandPalette", lambda _p, acts: seen.extend(acts) or mock.Mock()):
+            sh.command_palette()
+        self.names_nothing("Ctrl+K", [a[1] for a in seen])
+        for q in ("motion", "animar un logo", "rótulo animado"):
+            self.names_nothing("bienvenida: " + q, [*SW.search(q), "nada"])
+        self.names_nothing("destinos", (SO.ENVS, SP.ENVS, SP.CHOICES))
+        sh.switch("motion")                                           # apagado, quien lo pida se queda en Events
+        self.assertEqual(sh.env, "events")
+        self.assertIsNone(sh.made("motion"))
+
+        def words():
+            return [w.text() + " " + w.toolTip() for k in (QAbstractButton, QLabel) for w in sh.findChildren(k)] + [a.text() for a in sh.findChildren(QAction)]
+        self.names_nothing("ventana de siempre", words())
+        f = self.on()
+        self.names_nothing("marco nuevo", words())
+        self.names_nothing("marco: módulos", f.bar.buttons_)
+        self.names_nothing("marco: Ctrl+K", f._palette())
+        self.assertNotIn("PF-VID", f.env_rows if hasattr(f, "env_rows") else ())
+
+
 if __name__ == "__main__":
     unittest.main()
