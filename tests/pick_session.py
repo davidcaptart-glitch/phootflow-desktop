@@ -108,6 +108,12 @@ class FakePeople:
             out.setdefault(PE.photo_of(k), set()).add(p)
         return out
 
+    def photos_of(self, pid):
+        return {k.split('#')[0] for k in self.members(pid)}
+
+    def sample(self, pid):
+        return next(iter(self.members(pid)), '')
+
     def members(self, pid):
         return [k for k, p in self.assign.items() if p == pid]
 

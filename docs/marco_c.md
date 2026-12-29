@@ -115,6 +115,15 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - Capturas: `python tools/captura_adelanto.py <carpeta> marco 1366x768` y `python tools/captura_entregame.py <carpeta> marco 1366x768`.
   Pruebas en `tests/test_shell_inside.py` y `tests/test_events_frame.py`.
 
+### Las ventanas de antes (`shell_inside_old.py`)
+
+- `OLD.wear(self)` al final del `__init__` de una ventana de antes la pone en la dirección C sin tocar su código: letra, campos de 34 (36 con lápiz, 46-48 con el dedo), títulos en
+  minúscula y el color del módulo desde el que se abre, con tinta oscura encima. Con el marco apagado no hace nada; al apagarlo, todo vuelve a como estaba.
+- Lo que cada ventana pinta con código o mide con un ancho fijo va en su `retone(tono)` (`""` = apagado), con `OLD.wide(self, antes, ahora, dedo)` y `OLD.tone(w)`. El botón que exporta lleva
+  `setProperty("exports", True)`: es el único que sigue en magenta.
+- Hechas en Events: revisión, abrir carpeta (perfiles, reglas, lo aprendido), «¿Cómo quieres editar?», personas, progreso, compartir y enlaces, Drive, hoja ⚙ y «Aprender mi estilo».
+- Capturas: `python tools/captura_interiores.py <carpeta> <módulo> [1366x768] [touch|pen]`. Pruebas en `tests/test_shell_inside_old.py`.
+
 ### «Antes y después», junto a la foto (`compare_dock.py`, D-511)
 
 - La misma pieza en EVENTS, STUDIO y EDITS, en el mismo sitio: arriba a la derecha de la foto, a la izquierda del panel. «Antes» (pulsado = mientras

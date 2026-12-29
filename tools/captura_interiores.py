@@ -1,0 +1,250 @@
+"""Inventario de interiores con el marco nuevo encendido: abre de verdad las pantallas y los diálogos de un módulo y los fotografía.
+Un diálogo que se abre se fotografía y se cancela: no exporta, no envía ni borra nada (las acciones que no se deshacen no se pulsan).
+
+    python tools/captura_interiores.py <carpeta> events|studio|edits|graphics|flow|vector|fashion|library|shell|ws:<id> [1366x768]
+"""
+import faulthandler
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QDesktopServices  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox  # noqa: E402
+
+LIMIT = 50          # segundos en total: lo que falte se dice
+SKIP = ("quit", "close_window", "revoke", "sign", "publish", "upload", "demo", "restart", "update_check", "fullscreen")
+
+
+def pump(s: float = .15) -> None:
+    t = time.time() + s
+    while time.time() < t:
+        QCoreApplication.processEvents()
+        time.sleep(.004)
+
+
+class Shots(QObject):
+    """Fotografía cada diálogo y lo cancela."""
+
+    def __init__(self, dest: str, tag: str, size=(1366, 768)):
+        super().__init__()
+        self.dest, self.tag, self.rows, self.now, self.seen, self.size = dest, tag, [], "", set(), size
+
+    def take(self, w, kind: str = "diálogo") -> None:
+        name = type(w).__name__
+        key = (kind, name, w.windowTitle() if kind == "diálogo" else self.now)
+        if key in self.seen:
+            return
+        self.seen.add(key)
+        if w.windowState() & Qt.WindowMaximized:
+            w.setWindowState(Qt.WindowNoState)
+            w.resize(*self.size)
+        if type(w).__name__ == "SideSheet":
+            w.resize(w._w, self.size[1] - 48)
+        pump(.35)
+        file = f"{self.tag.replace(':', '_')}_{len(self.rows):02d}_{re.sub('[^0-9A-Za-z]+', '_', name)}.png"
+        w.grab().save(os.path.join(self.dest, file))
+        self.rows.append({"kind": kind, "class": f"{type(w).__module__}.{name}", "title": w.windowTitle(), "from": self.now, "size": [w.width(), w.height()],
+                          "dressed": bool(w.property("inTone")), "file": file})
+
+    def eventFilter(self, o, e):     # noqa: N802
+        if e.type() == QEvent.Show and isinstance(o, QDialog) and o.isWindow() and not o.property("shot"):
+            o.setProperty("shot", True)
+            QTimer.singleShot(0, lambda: self.later(o))
+        elif e.type() == QEvent.Show and isinstance(o, QMenu):       # un menú espera un clic: se cierra solo
+            QTimer.singleShot(40, o.close)
+        return False
+
+    def later(self, o) -> None:
+        try:
+            if o.isVisible():
+                self.take(o)
+                o.reject()
+        except RuntimeError:
+            pass
+
+
+def quiet(shots: Shots) -> None:
+    def run(self, *_a):
+        self.setProperty("shot", True)
+        self.show()
+        shots.take(self)
+        self.hide()
+        return 0
+    QDialog.exec = run
+    QMessageBox.exec = run
+    for n in ("question", "warning", "information", "critical", "about"):
+        setattr(QMessageBox, n, staticmethod(lambda *a, n=n, **k: (shots.rows.append({"kind": "mensaje", "class": "QMessageBox", "title": str(a[2] if len(a) > 2 else "")[:90], "from": shots.now}),
+                                                                 QMessageBox.Cancel)[1]))
+    for n in ("getOpenFileName", "getSaveFileName"):
+        setattr(QFileDialog, n, staticmethod(lambda *a, **k: ("", "")))
+    QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
+    QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: "")
+    for n, v in (("getText", ("", False)), ("getItem", ("", False)), ("getInt", (0, False)), ("getDouble", (0.0, False)), ("getMultiLineText", ("", False))):
+        setattr(QInputDialog, n, staticmethod(lambda *a, v=v, **k: v))
+    QDesktopServices.openUrl = staticmethod(lambda *a: False)
+    os.startfile = lambda *a, **k: None
+    import webbrowser
+    webbrowser.open = lambda *a, **k: False
+
+
+def events_extra(m, shots: Shots, folder: str) -> None:
+    """Lo que en Events solo se abre con una sesión analizada o a mitad de un trabajo."""
+    import app as A
+    import people_ui as PU
+    import progress_panel as PP
+    import share_core as SC
+    import share_ui as SU
+
+    def do(name, fn):
+        shots.now = name
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+        pump(.1)
+
+    m.worker = None
+    for ph in m.photos:
+        ph.thumb = ph.thumb or open(ph.path, "rb").read()
+    do("revisar", m.open_review)
+    do("¿cómo quieres editar?", lambda: m.open_setup(True))
+    do("abrir carpeta", lambda: A.ModeDialog(m, folder, None, None).exec())
+    pk = A.ModeDialog(m, folder, None, None)
+    for name in ("manage_profiles", "manage_rules", "manage_memory"):
+        do(name, getattr(pk.picker, name))
+    pid = m.people_bar.people.groups()[0]
+    do("caras de una persona", lambda: PU.FacesDialog(m.people_bar, pid).exec())
+    do("exportar unas personas", lambda: PU.ExportPeopleDialog(m.people_bar, [pid]).exec())
+    do("compartir la entrega", lambda: SU.ShareDialog(m, SC.DELIVERY, "Torneo", len(m.photos), SU.events_images(m), A.CFG_DIR).exec())
+    do("compartir una galería", lambda: SU.ShareDialog(m, "gallery", "Torneo", len(m.photos), SU.events_images(m), A.CFG_DIR).exec())
+    do("conectar Drive", lambda: A.DriveSetupDialog(m).exec())
+    pp = PP.ExportProgress(m, "Exportando la sesión")
+    pp.set_plan([("edit", "Revelar y guardar", len(m.photos)), ("zip", "Originales en un ZIP", None), ("drive", "Subir a la nube", None)])
+    pp.set_step("edit", "active", "")
+    pp.set_progress(7, len(m.photos), "7 de 24 · quedan ~3 min")
+    for ph in m.photos[:8]:
+        pp.on_item("edit", "start", ph.path)
+    for ph in m.photos[:6]:
+        pp.on_item("edit", "done", ph.path)
+    pp.setProperty("shot", True)
+    pp.show()
+    do("progreso", lambda: shots.take(pp))
+
+
+def main(dest: str, what: str, size=(1366, 768)) -> None:
+    import app as A
+    import entitlements as EN
+    import settings_link as SL
+    SL.notices = lambda *a, **k: []
+    os.makedirs(dest, exist_ok=True)
+    tmp = tempfile.mkdtemp()
+    A.CFG_DIR = os.path.join(tmp, "cfg")
+    A.Main.load_models = lambda self: None
+    A.Main.check_update = lambda self, manual: None
+    app = A.make_app()
+    A.Shell.remember_start = False
+    shots = Shots(dest, what, size)
+    quiet(shots)
+    faulthandler.dump_traceback_later(LIMIT + 15, exit=True)       # una ventana de otra parte que se quede esperando: dice dónde
+    sh = A.Shell()
+    sh._ent = EN.Entitlements(None)
+    sh.apply_rights()
+    sh.resize(*size)
+    sh.show()
+    sh.frame_c.set_on(True)
+    if os.environ.get("CAPTURA_MODO", "mouse") != "mouse":
+        sh.menus.input.set_mode(os.environ["CAPTURA_MODO"], emit=True)
+    app.installEventFilter(shots)
+    pump(.4)
+    end = time.time() + LIMIT
+    from tools.captura_antes import draw
+    from actions import bind as AB
+    from actions import registry as R
+    env = "shell" if what in ("shell", "library") else what
+
+    def shot(name):
+        shots.now = name
+        shots.take(sh, "pantalla")
+
+    if what == "events":
+        import tests.pick_session as PS
+        sh.switch("events", quiet=True)
+        PS.open_in(sh.events, os.path.join(tmp, "Torneo"), 24)
+        sh.events.grid.setCurrentRow(1)
+        events_extra(sh.events, shots, os.path.join(tmp, "Torneo"))
+    elif what in ("studio", "edits"):
+        draw(os.path.join(tmp, "Paseo"))
+        sh.switch(what, quiet=True)
+        v = sh.view(what)
+        v.open_folder(os.path.join(tmp, "Paseo"))
+        t = time.time() + 12
+        while v.canvas.pm is None and time.time() < t:
+            pump(.1)
+            if what == "edits" and v.cur is None:
+                v.film.setCurrentRow(0)
+    elif what == "library":
+        import shell_wiring as SW
+        SW.show_library(sh)
+        pump(1.5)
+        shot("Library")
+    elif what != "shell":
+        sh.switch(what, quiet=True)
+        pump(.6)
+        v = sh.view(what) if not what.startswith("ws:") else sh.stack.currentWidget()
+        shot("al entrar")
+        if what == "graphics":
+            import graphics_engine as G
+            d = G.new_design(1080, 1350, name="Prueba")
+            G.apply_template(d, "Post de evento")
+            v.load_design(d)
+            v.open_editor()
+        elif what == "flow":
+            import flow_model as FM
+            v.load_doc(FM.new_document("Prueba", FM.PRESETS[0][1], FM.PRESETS[0][0]), "")
+        frame = getattr(v, "frame", None)
+        for key in list(getattr(frame, "_index", {})):
+            try:
+                frame.go(key)
+                pump(.2)
+                shot("página " + str(key))
+            except Exception:
+                traceback.print_exc()
+    pump(.6)
+    R.load_builtin()
+    left = []
+    acts = [a for a in R.actions(env) if a.id in AB._HANDLERS and a.effect != "destructive" and not a.external and a.cost == "local" and not any(s in a.id for s in SKIP)]
+    if what == "library":
+        acts = [a for a in acts if a.id.startswith("library.")]
+    elif what == "shell":
+        acts = [a for a in acts if not a.id.startswith(("library.", "shell.open_in", "shell.send"))]
+    for a in acts:
+        if time.time() > end:
+            left.append(a.id)
+            continue
+        shots.now = a.id
+        n = len(shots.rows)
+        try:
+            AB.run(a.id)
+        except Exception as e:
+            traceback.print_exc()
+            shots.rows.append({"kind": "error", "class": type(e).__name__, "title": str(e)[:120], "from": a.id})
+        pump(.05)
+        if what == "shell" and len(shots.rows) == n and a.kind in ("navigate", "panel", "command") and a.effect in ("view", "none"):
+            shots.take(sh, "pantalla")
+    json.dump({"rows": shots.rows, "left": left, "tried": len(acts)}, open(os.path.join(dest, what.replace(":", "_") + ".json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(what, "vistos", len(shots.rows), "de", len(acts), "acciones; sin tiempo", len(left))
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    s = next((x for x in sys.argv[3:] if x[0].isdigit()), "1366x768")
+    os.environ["CAPTURA_MODO"] = next((x for x in sys.argv[3:] if x in ("touch", "pen")), "mouse")
+    main(sys.argv[1], sys.argv[2], tuple(int(n) for n in s.split("x")))

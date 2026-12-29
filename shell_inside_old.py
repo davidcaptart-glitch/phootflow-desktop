@@ -1,0 +1,341 @@
+"""Una pantalla o un diálogo de antes, con la cara de la dirección C. La pieza TRADUCE su hoja de estilo; no toca qué hace ni dónde está cada cosa.
+
+`wear(w)` en la pantalla (al final de su `__init__`): con el marco encendido la viste con la letra, las medidas y el color del módulo que se ve;
+apagado no hace nada. Se repasa sola cada vez que se enseña, así que vale también para lo que no se cierra (Ajustes, Library, un espacio).
+
+Qué cambia al traducir (`modern`): el magenta y el violeta pasan al color del módulo, con letra oscura encima si el fondo va lleno; la letra es la
+nueva y nunca por debajo de 13; los rótulos en mayúsculas espaciadas pasan a títulos normales; botones y campos, a 34 de alto y esquinas de 9.
+Lo que se pinta con código (un icono, una barra) lo cambia su clase en `retone(tono)`, si lo tiene. Un botón que de verdad exporta sigue magenta:
+`w.setProperty("exports", True)`.
+
+El color y la forma son de `shell_inside` y `shell_buttons` (NORMAS_C.md §2 bis y §3)."""
+from __future__ import annotations
+
+import functools
+import re
+
+from PySide6.QtCore import QEvent, QObject, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter
+from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QLabel, QPushButton, QScrollArea, QWidget
+
+import shell_buttons as B
+import shell_inside as IN
+import theme as T
+
+PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6")          # el magenta de antes y sus vecinos
+VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF")
+_HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
+_RGBA = re.compile(r"rgba\(\s*(?:245\s*,\s*13\s*,\s*138|123\s*,\s*47\s*,\s*247)\s*,\s*([\d.]+%?)\s*\)")
+_GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
+_SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
+_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_WHITE = re.compile(r"(?<![-\w])color:\s*(?:white|#fff(?:fff)?|#f5f6fa)", re.I)
+_ACRONYMS = {"ia", "xmp", "zip", "raw", "lut", "jpg", "png", "pdf", "svg", "dxf", "dtf", "3d", "2d", "b/n", "cmyk", "rgb", "icc", "qr", "sku", "html", "hdr", "uv",
+             "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj"}
+_NAMES = {"events", "studio", "edits", "graphics", "vector", "fashion", "flow", "library", "academy", "forms", "sculpt", "render", "video", "motion", "phootflow",
+          "drive", "google", "lightroom", "photoshop"}
+
+
+def _size(m) -> str:
+    """12 y menos era el texto normal de antes: hoy 14; lo que era grande crece igual."""
+    px = float(m[1]) * (4 / 3 if m[2] == "pt" else 1)
+    return f"font-size: {13 if px < 11 else 14 if px < 12.8 else 15 if px < 15 else 19 if px < 19 else round(px)}px"
+
+
+def _full(block: str, tone: str) -> bool:
+    """El fondo va lleno del color del módulo (no un velo)."""
+    m = re.search(r"background(?:-color)?:\s*([^;]+)", block)
+    return bool(m) and tone.lower() in m[1].lower() and "rgba" not in m[1]
+
+
+@functools.lru_cache(maxsize=512)
+def modern(css: str, tone: str, mode: str = "mouse") -> str:
+    """La hoja de una pantalla de antes, con las letras, medidas y colores de ahora. Una hoja sin selectores («color: red») vale también."""
+    hit = IN.HIT.get(mode, 34)
+    r, g, b, _a = QColor(tone).getRgb()
+    veil = f"rgba({r}, {g}, {b}, "
+
+    def body(sel: str, block: str) -> str:
+        def grad(m):
+            s = m[0]
+            if _RGBA.search(s):
+                return veil + (_RGBA.search(s)[1]) + ")"
+            return tone if _HEX.search(s) else s
+        block = _GRAD.sub(grad, block)
+        block = _RGBA.sub(lambda m: veil + m[1] + ")", _HEX.sub(tone, block))
+        caps = "letter-spacing" in block and "QPushButton" not in sel
+        block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
+        if caps:
+            block = re.sub(r"(?<![-\w])color:[^;]*;?", "", re.sub(r"font-(?:size|weight):[^;]*;?", "", block))
+            block += f" {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; color: {T.TEXT_SOFT};"
+        elif "font-size: 19px" in block or re.search(r"font-size: (?:2\d|3\d)px", block):
+            block += f" {T.ui_css(T.UI_TITLE)} font-weight: 600;"
+        if _full(block, tone):
+            block = _WHITE.sub(f"color: {T.CHROME}", block)
+            if not re.search(r"(?<![-\w])color:", block) and "Button" in sel:
+                block += f" color: {T.CHROME};"
+        if re.search(r"Button|LineEdit|ComboBox|SpinBox", sel) and "::" not in sel:
+            block = re.sub(r"border-radius:\s*(?:[4-9]|1\d)px", "border-radius: 9px", block)
+            for k in ("min-height", "max-height"):
+                block = re.sub(k + r":\s*(\d+)px", lambda m, k=k: f"{k}: {max(int(m[1]), hit - 2) if int(m[1]) >= 18 else int(m[1])}px", block)
+        # lo gris sobre negro que no se lee: un punto más claro
+        block = re.sub(rf"(?<![-\w])color:\s*{T.MUTED}", f"color: {T.TEXT_SOFT}", block, flags=re.I)
+        return re.sub(rf"(?<![-\w])color:\s*{T.FAINT}", f"color: {T.MUTED}", block, flags=re.I)
+
+    if "{" not in css:
+        return body("", css)
+    return _RULE.sub(lambda m: m[1] + "{" + body(m[1], m[2]) + "}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+
+
+def sentence(s: str) -> str:
+    """«CÓMO LO VERÁ EL CLIENTE» → «Cómo lo verá el cliente», respetando siglas y nombres."""
+    if not s.isupper() or len(s) < 3:
+        return s
+
+    def word(w: str, first: bool) -> str:
+        bare = w.strip(".,:;()«»¿?¡!·…").lower()
+        if bare in _ACRONYMS or any(c.isdigit() for c in bare):
+            return w
+        low = w.lower()
+        if first or bare in _NAMES:
+            i = next((i for i, c in enumerate(low) if c.isalpha()), 0)
+            return low[:i] + low[i:i + 1].upper() + low[i + 1:]
+        return low
+    return " ".join(word(w, i == 0) for i, w in enumerate(s.split(" ")))
+
+
+def _names(tone: str, mode: str) -> str:
+    """Lo que la traducción no puede saber: cómo son ahora los botones, campos y listas con los nombres de siempre."""
+    hit = IN.HIT.get(mode, 34)
+    text = T.ui_css(T.UI_TEXT)
+    veil = "rgba(%d, %d, %d, .16)" % QColor(tone).getRgb()[:3]
+    return f"""
+QDialog {{ background: {T.SURFACE}; }}
+* {{ {text} }}
+QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QFontComboBox {{ {text} font-size: 15px; min-height: {hit - 2}px; padding: 0 8px; border: 1px solid {T.EDGE_HOVER};
+    border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.CHROME}; }}
+QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:focus {{ min-height: 0; border: 0; padding: 0; background: transparent; }}
+QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
+QPlainTextEdit, QTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG};
+    selection-background-color: {tone}; selection-color: {T.CHROME}; }}
+QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
+QLabel#muted, QLabel#meta, QLabel#version, QLabel#empty {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
+QLabel#faint {{ font-size: 14px; color: {T.MUTED}; }}
+QLabel#h1 {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; }}
+QPushButton#primary, QPushButton#stepNext {{ min-height: {hit - 2}px; padding: 0 16px; border: 1px solid {tone}; border-radius: 9px; background: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QPushButton#primary:hover, QPushButton#stepNext:hover {{ background: {QColor(tone).lighter(112).name()}; }}
+QPushButton#primary:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
+QPushButton#primary:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
+QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QDialogButtonBox QPushButton:default:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
+QPushButton#primary[exports="true"], QPushButton#primary[exports="true"]:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
+    background: {T.ACCENT}; border-color: {T.ACCENT}; color: white; font-weight: 700; }}
+QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
+QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}
+QPushButton#flat:checked {{ color: {B.ink_of(tone)}; }}
+QPushButton#small {{ min-height: {hit - 6}px; padding: 0 9px; }}
+QPushButton#seg {{ min-height: {hit - 6}px; border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 11px; font-weight: 600; }}
+QPushButton#seg:checked, QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; }}
+QFrame#segBar {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; }}
+QPushButton#chip, QCheckBox#chip {{ {text} font-size: 14px; min-height: {hit - 6}px; padding: 0 11px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3};
+    color: {T.TEXT_STRONG}; font-weight: 600; }}
+QPushButton#chip:hover, QCheckBox#chip:hover {{ background: {T.SURFACE_4}; }}
+QPushButton#chip:checked:hover {{ background: {tone}; }}
+QPushButton#chip:disabled {{ color: {T.MUTED}; background: {T.SURFACE_2}; border-color: {T.EDGE}; }}
+QPushButton#iconBtn, QToolButton#iconBtn {{ min-width: {hit - 12}px; min-height: {hit - 12}px; padding: 4px; border: 1px solid transparent; border-radius: 9px; background: transparent; }}
+QPushButton#iconBtn:hover, QToolButton#iconBtn:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#iconBtn:checked, QToolButton#iconBtn:checked, QToolButton#personChip:checked {{ background: {veil}; border-color: {tone}; }}
+QListWidget::item:selected {{ background: {T.SURFACE_3}; }}
+QAbstractItemView::indicator {{ width: 17px; height: 17px; border-radius: 5px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
+QAbstractItemView::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{IN.TICK}"); }}
+QTabBar::tab {{ {text} font-size: 15px; min-height: {hit - 6}px; padding: 0 12px; color: {T.TEXT_SOFT}; }}
+QTabBar::tab:selected {{ color: {T.TEXT_STRONG}; border-bottom: 2px solid {tone}; }}
+QTableWidget, QTableView, QTreeView {{ {text} font-size: 14px; border-color: {T.EDGE}; selection-background-color: {veil}; }}
+QHeaderView::section {{ {text} font-size: 14px; color: {T.TEXT_SOFT}; }}
+QProgressBar {{ background: {T.SURFACE_3}; max-height: 6px; border-radius: 3px; }}
+QProgressBar::chunk {{ background: {tone}; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.EDGE_HOVER}; }}
+QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.TEXT_STRONG}; }}
+QToolTip {{ {text} font-size: 14px; }}
+"""
+
+
+@functools.lru_cache(maxsize=32)
+def sheet(tone: str, mode: str) -> str:
+    return modern(T.QSS, tone, mode).replace("QMainWindow, QDialog", "QDialog") + IN.css(tone, mode) + _names(tone, mode)
+
+
+def frame_of(w: QWidget | None):
+    """El marco nuevo encendido de la ventana de la que cuelga (un diálogo es su propia ventana: se sube por su padre)."""
+    while w is not None:
+        fc = getattr(w, "frame_c", None)
+        if fc is not None:
+            return fc if fc.on else None
+        w = w.parentWidget()
+    return None
+
+
+def look_of(w: QWidget, key: str = "") -> tuple[str, str] | None:
+    """(color, modo) con los que va; None = el marco está apagado."""
+    fc = frame_of(w)
+    if fc is None:
+        return None
+    return fc.color(key or fc.key()), fc.mode or "mouse"
+
+
+def _dark(ic: QIcon, size) -> QIcon:
+    """El mismo dibujo en la tinta oscura: va sobre el color del módulo."""
+    pm = ic.pixmap(size)
+    p = QPainter(pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(pm.rect(), QColor(T.CHROME))
+    p.end()
+    out = QIcon(pm)
+    out.addPixmap(ic.pixmap(size, QIcon.Disabled), QIcon.Disabled)
+    return out
+
+
+def _lit(ic: QIcon, size, tone: str) -> QIcon:
+    """Un botón que se marca: su dibujo marcado, en el color del módulo (`icons.icon` lo pinta en magenta)."""
+    out = QIcon(ic)
+    pm = ic.pixmap(size, QIcon.Normal, QIcon.On)
+    p = QPainter(pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(pm.rect(), QColor(tone))
+    p.end()
+    for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
+        out.addPixmap(pm, mode, QIcon.On)
+    return out
+
+
+def _pink(ic: QIcon, size) -> bool:
+    """¿El dibujo marcado es el magenta de siempre? Uno con sus propios colores no se toca."""
+    im = ic.pixmap(size, QIcon.Normal, QIcon.On).toImage()
+    seen = [im.pixelColor(x, y) for x in range(im.width()) for y in range(im.height())]
+    seen = [c for c in seen if c.alpha() > 200]
+    own = [QColor(T.ACCENT), QColor(T.ACCENT_HOVER)]
+    near = sum(any(abs(c.red() - o.red()) + abs(c.green() - o.green()) + abs(c.blue() - o.blue()) < 40 for o in own) for c in seen)
+    return bool(seen) and near > len(seen) * .8
+
+
+class _Keeper(QObject):
+    """Mientras viva la pantalla: la repasa al enseñarse, y viste lo que se le añade después."""
+
+    def __init__(self, w: QWidget, key: str):
+        super().__init__(w)
+        self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.seen = w, key, None, {}, {}, {}, {}, set()
+        self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
+        self.soon.timeout.connect(lambda: self.now is not None and self.fresh())
+        w.installEventFilter(self)
+        self.sync()
+
+    def eventFilter(self, _o, e):     # noqa: N802
+        if e.type() == QEvent.Show:
+            self.sync()
+        elif self.now is not None and e.type() in (QEvent.StyleChange, QEvent.LayoutRequest):
+            self.soon.start()
+        return False
+
+    def sync(self) -> None:
+        new = look_of(self.w, self.key)
+        if new != self.now:
+            if self.now is not None:
+                self._off()
+            self.now = new
+            if new is not None:
+                self.was[self.w] = self.w.styleSheet()
+                self.w.setProperty("inTone", new[0])
+                self.w.setProperty("inMode", new[1])
+                self.w.setStyleSheet(sheet(*new) + modern(self.was[self.w], *new))
+        if new is not None:
+            self.fresh()
+
+    def fresh(self) -> None:
+        """Los de dentro que traen su propia hoja, rótulos en mayúsculas o algo pintado con código."""
+        tone, mode = self.now
+        for c in [self.w, *self.w.findChildren(QWidget)]:
+            css = c.styleSheet() if c is not self.w else ""
+            if css and c.property("inTone") is None and (c not in self.was or css != modern(self.was[c], tone, mode)):
+                self.was[c] = css
+                c.setStyleSheet(modern(css, tone, mode))
+                self._watch(c)
+            if isinstance(c, QScrollArea) and c.widget() is not None:
+                self._watch(c.widget())
+            if isinstance(c, QLabel) and c.text().isupper() and sentence(c.text()) != c.text():
+                self.words[c] = c.text()
+                c.setText(sentence(c.text()))
+            elif isinstance(c, QPushButton) and c.property("exports") and not c.property("inLit"):
+                c.setProperty("inLit", True)
+                c.style().unpolish(c)
+                c.style().polish(c)
+            elif isinstance(c, QPushButton) and c.objectName() in ("primary", "stepNext", "shPrimary") and not c.icon().isNull() and not c.property("exports") \
+                    and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1]:
+                own = c.icon()
+                c.setIcon(_dark(own, c.iconSize()))
+                self.icons[c] = own, c.icon().cacheKey()
+            elif isinstance(c, QAbstractButton) and c.isCheckable() and not c.icon().isNull() \
+                    and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1] and _pink(c.icon(), c.iconSize()):
+                own = c.icon()
+                c.setIcon(_lit(own, c.iconSize(), tone))
+                self.icons[c] = own, c.icon().cacheKey()
+            elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
+                self.pads[c] = c.lineEdit().textMargins()
+                c.lineEdit().setTextMargins(7, 0, 0, 0)
+            fn = getattr(c, "retone", None)
+            if callable(fn) and c.property("inDone") != tone:
+                c.setProperty("inDone", tone)
+                fn(tone)
+
+    def _watch(self, c: QWidget) -> None:
+        if c not in self.seen:
+            self.seen.add(c)
+            c.installEventFilter(self)
+
+    def _off(self) -> None:
+        import shiboken6
+        for c, css in self.was.items():
+            if shiboken6.isValid(c):
+                c.setStyleSheet(css)
+        for c, s in self.words.items():
+            if shiboken6.isValid(c) and c.text() == sentence(s):
+                c.setText(s)
+        for c, m in self.pads.items():
+            if shiboken6.isValid(c):
+                c.lineEdit().setTextMargins(m)
+        for c, (own, key) in self.icons.items():
+            if shiboken6.isValid(c) and c.icon().cacheKey() == key:
+                c.setIcon(own)
+        for c in [self.w, *self.w.findChildren(QWidget)]:
+            for k in ("inTone", "inMode") if c is self.w else ():
+                c.setProperty(k, None)
+            fn = getattr(c, "retone", None)
+            if callable(fn) and c.property("inDone"):
+                c.setProperty("inDone", None)
+                fn("")
+        self.was, self.words, self.icons, self.pads = {}, {}, {}, {}
+
+
+def wear(w: QWidget, key: str = "") -> None:
+    """Viste `w` si el marco nuevo está encendido (y cada vez que se enseñe). `key` = de qué módulo; vacío, el que se ve."""
+    old = getattr(w, "_in_old", None)
+    if old is None:
+        w._in_old = _Keeper(w, key)
+    else:
+        old.sync()
+
+
+def wide(w: QWidget, before: int, now: int, touch: int = 0) -> int:
+    """Un ancho fijo de una pantalla de antes: `now` con la letra nueva (`touch` con el dedo, que trae barras más anchas); apagado, el de siempre."""
+    m = w.property("inMode")
+    return before if not m else touch or now if m == "touch" else now
+
+
+def tone(w: QWidget, before: str = T.ACCENT) -> str:
+    """El color con el que pinta un widget de una pantalla de antes: el del módulo, o el de siempre (`before`) con el marco apagado."""
+    while w is not None:
+        t = w.property("inTone")
+        if t:
+            return t
+        w = w.parentWidget()
+    return before
