@@ -175,6 +175,9 @@ class Ventana(V.Ventana):
         self.assertEqual((len(self.gears()), w.s.failed, w.op_name(w.sel)), (1, [], "Engranaje cónico 1"))
         self.assertTrue(math.isfinite(self.vol))
         self.assertEqual(GA.name_of(self.gears()[0]), "Engranaje cónico")
+        w.change("Pareja", lambda p: GP.put(p, GP.fresh("bevel")), True)
+        self.idle()
+        self.assertEqual([w.ui.note(f) for f in self.gears()[1:]], ["20 dientes", "40 dientes"])
 
 
 if __name__ == "__main__":

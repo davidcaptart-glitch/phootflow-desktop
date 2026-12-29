@@ -1365,6 +1365,8 @@ class Ui(QObject):
             return AX.note(self.v, f)
         if t == "gear":
             z = f.get("starts", 1) if f.get("gear") == "worm" else f.get("teeth")
+            if z is None:                                      # un cónico hecho para otro: sus dientes los guarda el primero
+                z = next((g.get("other") for g in self.v.part["features"] if g["id"] == f.get("mate")), None)
             return f"{self.worth(z)} {tr('dientes' if f.get('gear') != 'worm' else 'entrada' if self.worth(z) == '1' else 'entradas')}"
         if t == "import":
             return tr("referencia") if f.get("ref") else ""

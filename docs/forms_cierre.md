@@ -116,7 +116,7 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - «Engranajes», en Volumen: rectos, cremallera, sinfín y cónicos. Una pareja, una rueda sola o una más que engrana con otra que ya está (se elige o se toca).
   `forms_gear_card.py` (tarjeta y lienzo), `forms/gear_pair.py` (cuentas, sin Qt) sobre `forms/gears.py`.
 - La distancia entre ejes se ve en la pieza y en la tarjeta. En los rectos se puede escribir: cambia el módulo y se quedan los dientes.
-- Las cuentas se comprueban al momento, sin el motor: lo que no sale se dice antes de calcular. Los cónicos se hacen cara a cara, sin recortar: la pareja de fábrica sale en unos 3 s (antes, 11).
+- Las cuentas se comprueban al momento, sin el motor: lo que no sale se dice antes de calcular. Los cónicos se hacen cara a cara, sin recortar: la pareja de fábrica la hace el motor en unos 3 s (antes, 11) y en la ventana está en unos 5.
 - Hechos: doble clic los cambia; asas de ancho, dientes y de qué lado va la segunda. Al borrar la primera, la segunda dice que no encuentra su pareja.
 - La holgura sale con la de partida de FORMS (0,2 mm) y así se dice. Falta: que giren juntos en un ensamblaje.
 - Los botones con dibujo de Barrido, Transición y Partir salían aplastados en el marco nuevo: arreglado.
