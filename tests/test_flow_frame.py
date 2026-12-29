@@ -107,7 +107,7 @@ class Flow(FrameCase):
         self.sh.resize(1093, 614)                                       # 1366×768 al 125 %
         QTest.qWait(150)
         self.assertEqual((self.sh.width(), d.cols), (1093, 2))
-        self.sh.resize(1500, 900)
+        self.sh.resize(1800, 900)                                      # la letra nueva es más ancha: de tres en tres, desde 1700
         QTest.qWait(150)
         self.assertEqual(d.cols, 3)
         self.assertFalse(d.bar.isVisible() or d.panel.isVisible())

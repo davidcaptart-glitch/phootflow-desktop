@@ -329,6 +329,12 @@ class FlowDeck(FT.Deck):
         self.cols = 3
         h.installEventFilter(self)
         self._undo.append(lambda: h.removeEventFilter(self))
+        import shell_inside_old as OLD
+        big = [w for _at, w in self.tiles if w.objectName() == "stepNext"]      # ninguna tarjeta está elegida: todas iguales
+        for b in big:
+            b.setObjectName("step")
+        OLD.wear(h, "flow")
+        self._undo.append(lambda: ([b.setObjectName("stepNext") for b in big], OLD.take_off(h)))
         self._home_fit()
 
     def _tiles(self, cols: int) -> None:

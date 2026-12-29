@@ -3068,6 +3068,7 @@ class FlowView(QWidget):
         f.addRow(_label("PDF/X: no se ofrece hasta poder validarlo de forma independiente. El PDF de imprenta "
                         "lleva TrimBox/BleedBox, fuentes incrustadas y se comprueba al escribirlo.", "muted"))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setProperty("exports", True)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         f.addRow(bb)
