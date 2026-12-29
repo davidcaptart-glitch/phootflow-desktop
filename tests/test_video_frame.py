@@ -87,6 +87,31 @@ class Video(FrameCase):
         ask.assert_not_called()
         self.assertTrue(d.bar.isVisible())
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea de VIDEO y de MOTION, con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import shell_buttons as B
+        d = self.deck()
+        self.assertTrue(self.sh.switch("motion"))
+        QTest.qWait(120)
+        self.f.refresh()
+        pump(12)
+        two = (("video", d), ("motion", self.sh.made("motion").mc))
+        for _env, d in two:
+            self.assertEqual(set(d.icons), set(d.bt))
+            self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            for env, d in two:
+                self.sh.switch(env)
+                QTest.qWait(80)
+                for part, *_r in d.parts or ((None,),):
+                    if part:
+                        d.choose(part)
+                        QTest.qWait(40)
+                    self.assertFalse([k for k, x in d.bt.items() if x.isVisible() and x.width() < x.sizeHint().width()], (mode, env, part))
+        self.sh.menus.input.set_mode("auto", emit=True)
+        self.sh.switch("video")
+
     def test_tasks_panel_and_line(self):
         d, v = self.deck(), self.v
         from video.view import TASKS

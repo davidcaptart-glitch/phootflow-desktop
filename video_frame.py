@@ -16,6 +16,9 @@ GAP = 12
 
 class VideoDeck(FT.Deck):
     env, rest = "video", "Lo demás de Video"
+    icons = {"add": "anadir", "music": "musica", "text": "texto", "split": "partir_clip", "remove": "quitar", "clip": "trozo", "step": "paso", "color": "color",
+             "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas"}
+    words = ("step", "color", "clean", "level")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
     overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level")
 
     def __init__(self, fc, view):
@@ -75,6 +78,9 @@ class VideoDeck(FT.Deck):
     # ------------------------------------------------------------ las tareas
     def value(self, key: str) -> str:
         return "" if key == "more" else self.view.bt[key].value()
+
+    def short(self, key: str, value: str) -> str:
+        return "" if key in self.words else value
 
     def title(self, key: str) -> str:
         return tr(self.names[key])
@@ -217,6 +223,9 @@ class VideoDeck(FT.Deck):
 
 class MotionDeck(VideoDeck):
     env, rest = "motion", "Lo demás de Motion"
+    icons = {"add": "anadir", "text": "texto", "shape": "formas", "move": "movimiento", "keys": "puntos_clave", "ease": "curva_tiempo", "time": "duracion",
+             "bg": "fondo", "editor": "al_editor", "more": "mas"}
+    words = ("move", "ease", "bg", "editor")
     overflow = ("ease", "time", "bg", "shape", "keys", "text")
 
     def paint(self, tone: str) -> None:
