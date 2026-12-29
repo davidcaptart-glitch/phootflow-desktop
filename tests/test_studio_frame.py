@@ -340,7 +340,7 @@ class Studio(FrameCase):
         self.wait(lambda: v.canvas.pm)
         try:
             v._on_proxy("ERROR:" + v.cur.path + "|No se pudo abrir")
-            self.assertEqual((v.canvas.pm, v.canvas.before, v.canvas.msg), (None, None, "No se pudo abrir"))
+            self.assertEqual((v.canvas.pm, v.canvas.before, v.canvas.msg, v.st_histo.bars), (None, None, "No se pudo abrir", None))
             v.canvas.grab()                                # el aviso se pinta entero, en varias líneas si hace falta
         finally:
             v.request(draft=False)

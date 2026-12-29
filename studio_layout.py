@@ -31,6 +31,8 @@ import studio as ST
 import theme as T
 
 GOLD = "#E8B04A"
+WHITE = T.either("#FFFFFF", "TEXT_STRONG")          # de día, blanco sobre blanco no se leía
+GLASS = {a: T.either(f"rgba(13,16,24,{a})", "SURFACE") for a in (230, 235, 240)}      # lo que flota sobre la foto, con su transparencia
 _BaseRow = ST.SliderRow  # el de siempre (Edits lo sigue usando tal cual)
 
 GROUPS = [("light", "Luz"), ("color", "Color"), ("effects", "Efectos"), ("detail", "Detalle"),
@@ -70,15 +72,15 @@ QLabel#stLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-sp
 QFrame#stSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#stGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: none; border-radius: 7px;
     font-size: 13px; font-weight: 600; background: transparent; color: {T.ICON}; }}
-QPushButton#stGroup:hover {{ color: #FFFFFF; }}
+QPushButton#stGroup:hover {{ color: {WHITE}; }}
 QPushButton#stGroup:checked {{ background: {GOLD}; color: #05070F; }}
 QPushButton#stChip {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid {T.EDGE}; border-radius: 8px;
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#stChip:hover {{ color: #FFFFFF; border-color: #34405A; }}
-QPushButton#stChip:checked {{ color: #FFFFFF; border-color: {GOLD}; }}
+QPushButton#stChip:hover {{ color: {WHITE}; border-color: #34405A; }}
+QPushButton#stChip:checked {{ color: {WHITE}; border-color: {GOLD}; }}
 QPushButton#stChip:disabled {{ color: {T.FAINT}; }}
 QPushButton#stChipHot {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid {T.ACCENT}; border-radius: 8px;
-    background: {T.SURFACE_2}; color: #FFFFFF; font-size: 12px; }}
+    background: {T.SURFACE_2}; color: {WHITE}; font-size: 12px; }}
 QPushButton#stChipHot:disabled {{ color: {T.FAINT}; border-color: {T.EDGE}; }}
 QFrame#stPanel {{ background: {T.SURFACE}; border: none; border-left: 1px solid {T.LINE}; }}
 QFrame#stPanel QScrollArea, QFrame#stPanel QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
@@ -89,31 +91,31 @@ QFrame#stPanel QPushButton#section {{ background: transparent; border: none; col
 QFrame#stPanel QPushButton#section:hover {{ color: {T.TEXT}; }}
 QPushButton#stAdd {{ height: 40px; min-height: 40px; border-radius: 9px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2};
     color: {T.TEXT_SOFT}; font-size: 12px; padding: 0 4px; }}
-QPushButton#stAdd:hover {{ color: #FFFFFF; border-color: {GOLD}; }}
-QLabel#stMHead {{ color: #FFFFFF; font-size: 12.5px; font-weight: 600; }}
+QPushButton#stAdd:hover {{ color: {WHITE}; border-color: {GOLD}; }}
+QLabel#stMHead {{ color: {WHITE}; font-size: 12.5px; font-weight: 600; }}
 QLabel#stLink {{ color: {T.MUTED}; font-size: 11px; }}
-QLabel#stLink:hover {{ color: #FFFFFF; }}
+QLabel#stLink:hover {{ color: {WHITE}; }}
 QFrame#stZone {{ background: {T.SURFACE_2}; border: none; border-radius: 8px; }}
 QFrame#stZone[sel="true"] {{ background: {T.SURFACE_3}; }}
 QFrame#stZone QLabel {{ color: {T.TEXT_SOFT}; font-size: 12.5px; }}
-QFrame#stZone[sel="true"] QLabel {{ color: #FFFFFF; }}
+QFrame#stZone[sel="true"] QLabel {{ color: {WHITE}; }}
 QFrame#stZone[off="true"] QLabel {{ color: {T.FAINT}; }}
 QPushButton#stOp {{ font-size: 11px; padding: 2px 7px; border-radius: 4px; border: 1px solid #34405A; color: {T.ICON};
     background: transparent; min-height: 0; }}
-QPushButton#stOp:hover {{ color: #FFFFFF; border-color: {GOLD}; }}
+QPushButton#stOp:hover {{ color: {WHITE}; border-color: {GOLD}; }}
 QFrame#stOther {{ background: transparent; border: none; }}
 QFrame#stOther QLabel {{ color: {T.MUTED}; font-size: 12px; }}
-QFrame#stOther:hover QLabel {{ color: #FFFFFF; }}
-QFrame#stTools {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#stOther:hover QLabel {{ color: {WHITE}; }}
+QFrame#stTools {{ background: {GLASS[235]}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#stTool {{ width: 48px; height: 48px; min-height: 48px; border: none; border-radius: 10px;
     background: transparent; padding: 0; }}
 QPushButton#stTool:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#stTool:checked {{ background: {T.SURFACE_4}; }}
-QFrame#stHisto {{ background: rgba(13,16,24,230); border: 1px solid {T.EDGE}; border-radius: 10px; }}
-QFrame#stPill {{ background: rgba(13,16,24,240); border: 1px solid {GOLD}; border-radius: 18px; }}
-QLabel#stPillMain {{ color: #FFFFFF; font-size: 13px; font-weight: 600; }}
+QFrame#stHisto {{ background: {GLASS[230]}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
+QFrame#stPill {{ background: {GLASS[240]}; border: 1px solid {GOLD}; border-radius: 18px; }}
+QLabel#stPillMain {{ color: {WHITE}; font-size: 13px; font-weight: 600; }}
 QLabel#stPillSub {{ color: {T.MUTED}; font-size: 13px; }}
-QLabel#stToast {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 10px; color: {T.TEXT};
+QLabel#stToast {{ background: {GLASS[240]}; border: 1px solid {T.EDGE}; border-radius: 10px; color: {T.TEXT};
     font-size: 12px; padding: 8px 14px; }}
 QProgressBar#stProg {{ background: transparent; border: none; max-height: 3px; }}
 QProgressBar#stProg::chunk {{ background: {GOLD}; }}
@@ -216,7 +218,7 @@ class BarSlider(_BaseRow):
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(QPointF(at[0], y), knob + 1, knob + 1)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.TEXT_STRONG if not self._hot else "#FFFFFF"))
+        p.setBrush(QColor(T.TEXT_STRONG if not self._hot else WHITE))
         p.drawEllipse(QPointF(at[0], y), knob, knob)
         p.end()
 
@@ -303,7 +305,7 @@ class BarSlider(_BaseRow):
             self.val.setGeometry(self.width() - 96, 7, 82, self.H - 14)
             self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.val.setStyleSheet(f"QLineEdit {{ background: {T.SURFACE}; border: 1px solid {self.ACCENT}; border-radius: 6px;"
-                                   " color: #FFFFFF; padding: 0 8px; font-size: 13px; }")
+                                   f" color: {WHITE}; padding: 0 8px; font-size: 13px; }}")
             self.val.setText(f"{self.value():.{self.dec}f}".replace(".", ","))
             self.val.show()
             self.val.setFocus()

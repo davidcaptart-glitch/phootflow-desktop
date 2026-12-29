@@ -324,7 +324,7 @@ class Canvas(QWidget):
             p.setFont(self.msg_font)
         pm = self.pm
         if pm is None:
-            p.setPen(QColor(T.MUTED))
+            p.setPen(QColor(T.TEXT_SOFT))
             p.drawText(self._area(), Qt.AlignCenter | Qt.TextWordWrap, self.msg)
             return
         area = self._area()
@@ -854,7 +854,7 @@ class StudioView(QWidget):
         v.addLayout(top)
         self.film = QListWidget()
         self.film.setObjectName("grid")
-        self.film.setStyleSheet("QListWidget#grid { background: #111111; }")
+        self.film.setStyleSheet(f"QListWidget#grid {{ background: {T.either('#111111', 'CHROME')}; }}")
         self.film.setViewMode(QListView.IconMode)
         self.film.setFlow(QListView.LeftToRight)
         self.film.setWrapping(False)
@@ -2501,6 +2501,7 @@ class StudioView(QWidget):
                 self.canvas.pm = self.canvas.before = None        # la de antes no se queda puesta como si fuera esta
                 self.hist.h = None
                 self.hist.update()
+                self.st_histo.feed() if hasattr(self, "st_histo") else None
                 self.canvas.set(msg=msg)
             return
         if self.cur and self.cur.path == path:
