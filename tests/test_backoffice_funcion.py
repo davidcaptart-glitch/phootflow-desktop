@@ -67,6 +67,10 @@ class BackofficeFuncion(unittest.TestCase):
             r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_ayuda.test.mjs")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
             self.assertIn("pass 5", r.stdout)
+            with self.assertRaises(Exception) as e:            # la 023 no se deshace con la 027 puesta
+                pg.apply("023_dos_pasos_down.sql")
+            self.assertIn("antes_027_down", str(e.exception))
+            self.assertEqual(pg.sql("select to_regclass('identidad.retiradas') is not null"), "t")
             pg.apply("027_dos_pasos_ayuda_down.sql")          # sin ayudadas en marcha: vuelve atrás
             self.assertEqual(pg.sql("select to_regclass('licencia.dos_pasos_ayudas') is null"), "t")
         finally:

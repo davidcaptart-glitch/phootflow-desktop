@@ -1,8 +1,8 @@
 # Orden de despliegue de LICENSING e IDENTITY (para hacerlo con David)
 
 Estado de la base real (lo dio la coordinación el 29/12/2026): **004, 005, 008, 010–015, 017–019 y 021** aplicadas;
-**faltan 016, 020, 022, 023, 024, 025, 026 y 027**. Nada de esto se ha aplicado ni desplegado: cada paso, con el sí
-de David en ese momento. Nunca se toca la 003 ni la tabla `ajustes`. Las claves (Stripe, Brevo, secretos) las pone
+**faltan 016, 020, 022, 023, 024, 025, 026, 027 y 028**. Nada de esto se ha aplicado ni desplegado: cada paso, con el
+sí de David en ese momento. Nunca se toca la 003 ni la tabla `ajustes`. Las claves (Stripe, Brevo, secretos) las pone
 David en el panel de Supabase: no pasan por ningún mensaje ni registro.
 
 Antes de empezar: una copia de la base (el repo privado de copias o la exportación del panel) y
@@ -11,23 +11,66 @@ Antes de empezar: una copia de la base (el repo privado de copias o la exportaci
 Regla para volver atrás: **primero la función** (volver a desplegar la versión anterior, que Supabase guarda), **luego
 la migración** con su `_down.sql`. Cada `_down` se para solo si hay datos que perdería (lo dice abajo).
 
+`verify_jwt` de cada función: `cuenta`, `tienda` y `admin` = **true**; `licencias` y `pagos` = **false** (la app no
+lleva clave de Supabase; a `pagos` la llama Stripe y la seguridad es la firma).
+`SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` los pone Supabase solo (son reservados: no se
+añaden a mano).
+
+## Lo que se puede encender mañana y lo que espera
+
+| Se puede ya (no necesita los dos pasos) | Espera |
+|---|---|
+| Paso 0 (028) y paso 1 (020 + `cuenta`): entrar con contraseña desde el programa. | Paso 2, los dos pasos (023): hasta que se decida el G6 (aviso de intentos con el código, abajo) y la coordinación dé el visto bueno a la revisión. |
+| Paso 4 sin la 027: backoffice con Inicio, Usuarios, Pagos e Historial. | La 027 (ayuda con los dos pasos) necesita la 023: va detrás del paso 2. |
+| Paso 5 apagado (la 022 nace apagada; `licencias` nueva vale con y sin ella). | Encender el paso 5: cuando el programa publicado traiga el selector. |
+| | Paso 3 (venta): cuando se abra la venta. |
+
+## Paso 0 · Sin lectura directa: 028
+
+| | |
+|---|---|
+| Qué | Aplicar `028_sin_lectura_directa.sql`: quita a las sesiones la lectura de `perfiles`, `dispositivos` y `eventos_seguridad` por la API de la base (hoy, con solo la contraseña, también en una cuenta con móvil: G8). Nada la usa: todo pasa por `cuenta`. No depende de la 023. |
+| Comprobar | La web de cuenta: Perfil, Dispositivos y Seguridad se ven igual (los da `cuenta`). |
+| Volver atrás | `028_sin_lectura_directa_down.sql` (sin datos). |
+| Probado en local | `tests.test_identidad_028`. |
+
 ## Paso 1 · Que entrar con contraseña funcione: 020 y la función `cuenta`
 
 | | |
 |---|---|
-| Qué | Aplicar `020_limite_ver.sql`. Después, desplegar `cuenta` y poner `SUPABASE_ANON_KEY` en sus secretos. |
-| Por qué en este orden | La `cuenta` nueva usa `limite_ver` (020) para el tope de intentos. **Sin la 020 ya no se rompe**: responde 409 `entrar_no_disponible` y el programa manda al navegador (con CAPTCHA) en lugar de dar «sin conexión». Pero sin la 020 nadie entra con contraseña desde el programa. |
+| Secretos antes de desplegar | `CUENTA_SECRETO`, `CUENTA_ORIGENES` (los de la web de cuenta), `CUENTA_WEB`, `BREVO_API_KEY` y `CORREO_REMITENTE` (los avisos de seguridad y, en el paso 2, los de la retirada; sin ellos no salen correos, no da error). `CUENTA_CRON` si se programa la limpieza. |
+| Qué | Aplicar `020_limite_ver.sql`. Después, desplegar `cuenta`. |
+| Por qué en este orden | La `cuenta` nueva usa `limite_ver` (020) para los topes de intentos. **Sin la 020 no se rompe**: responde 409 `entrar_no_disponible` y el programa manda al navegador (con CAPTCHA) en lugar de dar «sin conexión». Pero sin la 020 nadie entra con contraseña desde el programa. |
+| Topes de intentos | Por correo solo cuentan los fallos (G5): saber el correo de alguien no le deja fuera. Estricto por correo + IP (5 en 15 min); por correo desde cualquier IP, alto (50 por hora, 200 al día); por IP, todos los intentos (20 en 15 min); y el tope global de fallos. El vale del código sirve una sola vez (G7). |
 | Comprobar | Entrar en el programa con una cuenta de pruebas y una contraseña mala: «contraseña incorrecta» (401), no «sin conexión». Con la buena, dentro. El panel de registros de `cuenta` sin 500. |
-| Volver atrás | Redesplegar la `cuenta` anterior; `020_limite_ver_down.sql` (sin datos que perder: el tope vuelve a contar desde cero). |
-| Probado en local | `tests.test_cuenta_funcion.CuentaContraLaBaseReal` (la base de hoy y la de hoy + 020/023) y `tests.test_identidad_sql`. |
+| Volver atrás | Redesplegar la `cuenta` anterior; `020_limite_ver_down.sql` (sin datos que perder: los topes vuelven a contar desde cero). |
+| Probado en local | `tests.test_cuenta_funcion` (también `CuentaContraLaBaseReal`: la base de hoy y la de hoy + 020/023), `tests.test_identidad_sql`, `tests.test_cuenta_e2e`. |
 
-## Paso 2 · Dos pasos (23) y su ayuda (27): solo cuando se vaya a encender
+## Paso 2 · Dos pasos (023): solo cuando se vaya a encender
 
 | | |
 |---|---|
-| Qué | `023_dos_pasos.sql` (nace con `modo` = `con_factor`: solo a quien ya tiene factor; nadie más nota nada). La 027 necesita la 023 **y la 024** (permisos del backoffice): va en el paso 4. |
-| Comprobar | Una cuenta sin factor entra igual que antes. `dos_pasos_estado` da `paso: ok`. Una cuenta de pruebas con factor: pide el código. |
-| Volver atrás | `023_dos_pasos_down.sql`: se para si hay recuperaciones (retiradas) en marcha (`hay_recuperaciones`). La `cuenta` desplegada sigue valiendo sin la 023 (todo como antes). |
+| Antes | Los secretos del correo del paso 1 puestos (`CUENTA_WEB`, `BREVO_API_KEY`, `CORREO_REMITENTE`): la retirada sin móvil manda un correo con «parar», y sin correo nadie se entera. La web de cuenta y el programa con los arreglos de la revisión (abajo). Y el gancho del G6, si se decide. |
+| Qué | `023_dos_pasos.sql` nace con `modo` = `con_factor` (solo a quien ya tiene factor; nadie más nota nada). **Si los dos pasos no se van a encender aún, en la misma vez**: `update identidad.dos_pasos_config set v = '"apagado"' where k = 'modo'`. La `cuenta` del paso 1 ya trae lo de la revisión (G1–G5, G7): no hay que redesplegarla. |
+| Comprobar | Una cuenta sin factor entra igual que antes; `dos_pasos_estado` da `paso: ok`. Una cuenta de pruebas con factor: pide el código en la web y en el programa; «Permitir» en el navegador una segunda vez no cierra la cuenta en el programa. |
+| Volver atrás | Apagar (inmediato): `update identidad.dos_pasos_config set v = '"apagado"' where k = 'modo'`. Del todo: `023_dos_pasos_down.sql`, que se niega si la 027 sigue puesta (`antes_027_down`: primero `027_down`) o si alguien tiene códigos de recuperación, una retirada o una recuperación en marcha (`hay_recuperaciones`); en la práctica, una vez que alguien tiene códigos solo vale apagar. La `cuenta` desplegada sigue valiendo sin la 023. |
+| Probado en local | `tests.test_dos_pasos_sql`, `tests.test_dos_pasos_funcion`, `tests.test_cuenta_e2e` (el recorrido del navegador con el servidor falso, que imita la aprobación automática de Auth). |
+
+### G6 · Avisar de los intentos con el código (diseñado, sin hacer: lo decide David)
+
+Auth no frena bien a quien prueba códigos del móvil (acepta el de antes y el de después y no recuerda los usados).
+Supabase ofrece un gancho, **«MFA verification attempt»** (Auth › Hooks), que recibe cada intento con `user_id`,
+`factor_id`, `valid` y la hora, pero **no** la sesión. Propuesta:
+
+1. Una función de Postgres `identidad.mfa_intento(evento jsonb) returns jsonb` (migración nueva, la 029) que cuenta los
+   fallos por persona en `public.limites` (como `limite`), apunta `codigo_fallo` en `eventos_seguridad` y, desde el
+   quinto fallo en 15 minutos, devuelve `{"decision": "reject", "message": "demasiados intentos"}`. Ojo: un «reject»
+   cierra **todas** las sesiones de la persona, también las buenas; por eso solo actúa con fallos seguidos, y se avisa
+   por correo (el aviso, desde `cuenta` con `CUENTA_CRON`, que lee los eventos nuevos).
+2. David: en el panel, Auth › Hooks › «MFA verification attempt» → tipo Postgres → `identidad.mfa_intento`, y dar
+   `execute` a `supabase_auth_admin`. Volver atrás: quitar el gancho en el panel (inmediato) y la 029 con su `_down`.
+3. Sin el gancho los dos pasos funcionan; lo que falta es el aviso y el freno en la web a quien ya sabe la contraseña
+   (en el programa ya hay tope: 5 intentos cada 5 minutos en `entrar_codigo`).
 
 ## Paso 3 · Precios y venta: 016, `tienda`, `pagos` y el webhook
 
@@ -37,13 +80,14 @@ la migración** con su `_down.sql`. Cada `_down` se para solo si hay datos que p
 | Comprobar | Modo de pruebas de Stripe primero: comprar con la tarjeta de prueba, el aviso llega una vez aunque se repita, aparece en «Mis licencias». `accion: prueba` = 410. Las pruebas en marcha siguen hasta su fin. |
 | Volver atrás | Redesplegar `tienda` anterior; `016_publicar_tarifa_down.sql` (vuelve a «Próximamente»; lo comprado se queda). Quitar el webhook en Stripe. |
 
-## Paso 4 · Backoffice: 024, 025, 026, 027, `admin` y la web de admin
+## Paso 4 · Backoffice: 024, 025, 026, `admin` y la web de admin (la 027, después del paso 2)
 
 | | |
 |---|---|
-| Qué | `024`, `025`, `026` y (con la 023 ya puesta) `027`, **antes** de desplegar `admin`: la `admin` nueva llama a sus funciones y sin ellas daría 500 en Usuarios, Pagos, Inicio y Ayuda con los dos pasos. Secretos `ADMIN_SECRETO`, `ADMIN_ORIGENES`, `BREVO_API_KEY`, `CORREO_REMITENTE`. Publicar la web de admin. |
-| Comprobar | Entrar con el rol de dueño: Inicio, Usuarios (ficha sin claves), Pagos, Historial. Ayuda con los dos pasos: proponer con una persona y aprobar con **otra** (la misma da `misma_persona`); llega el correo con «parar». |
-| Volver atrás | Redesplegar `admin` anterior y luego, en orden inverso, `027_down` (se para si hay retiradas ayudadas en marcha), `026_down`, `025_down`, `024_down`. |
+| Qué | `024`, `025` y `026` **antes** de desplegar `admin`: la `admin` nueva llama a sus funciones y sin ellas daría 500 en Usuarios, Pagos e Inicio. Secretos `ADMIN_SECRETO`, `ADMIN_ORIGENES`, `CUENTA_WEB`, `BREVO_API_KEY`, `CORREO_REMITENTE`. Publicar la web de admin. **Sin la 023, la 027 no se aplica**: la sección «Ayuda con los dos pasos» se queda sin usar. |
+| La 027 | Cuando la 023 esté (paso 2) y con la 024: aplicar `027_dos_pasos_ayuda.sql`. |
+| Comprobar | Entrar con el rol de dueño: Inicio, Usuarios (ficha sin claves), Pagos, Historial. Con la 027: proponer una ayuda con una persona y aprobar con **otra** (la misma da `misma_persona`); llega el correo con «parar». |
+| Volver atrás | Redesplegar `admin` anterior y luego, en orden inverso, `027_down` (se para si hay retiradas ayudadas en marcha; borra el historial de ayudas), `026_down`, `025_down`, `024_down`. |
 | Probado en local | `tests.test_backoffice_funcion` (con la base, el recorrido de la ayuda y su vuelta atrás). |
 
 ## Paso 5 · Un solo entorno gratuito: 022 y `licencias` (apagado hasta tener el selector)
@@ -58,8 +102,12 @@ la migración** con su `_down.sql`. Cada `_down` se para solo si hay datos que p
 
 ## Lo que no es de este despliegue
 
-- Programa: publicar una versión con `license.choose_environment`, sin pedir la prueba (5962d73), y con la IA que no
-  trabaja en módulos cerrados (8626881). Los programas antiguos siguen funcionando: piden la prueba y no la reciben.
+- Programa: publicar una versión con `license.choose_environment`, sin pedir la prueba (5962d73), con la IA que no
+  trabaja en módulos cerrados (8626881) y con `programa_vincular` al entrar por el navegador (G2, 6d06ab7: sin ella,
+  con los dos pasos encendidos, un programa con móvil puesto recibe 403 hasta volver a entrar). Los programas antiguos
+  siguen funcionando: piden la prueba y no la reciben.
+- Web de cuenta: publicarla con los arreglos de la revisión (e066ccb «Permitir» por `cuenta`, 6950a9d salida a mitad
+  de una recuperación) **antes** del paso 2.
 - Enganches que hace la sesión de diseño (no se tocan aquí): `entorno_gratuito_ui.pick` en `shell_frame._pick_env`,
   y `cuenta_codigo_ui.attach(self)` al final de `cuenta_entrar_ui.LoginForm.__init__` (el código de los dos pasos).
 - La web de cuenta aún dice en «Gratis o de pago» que la gratuita trae todos los módulos: cambiarla al encender el

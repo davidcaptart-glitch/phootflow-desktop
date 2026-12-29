@@ -1,6 +1,9 @@
--- Deshace la 023. Se niega si alguien tiene códigos de recuperación o una retirada en marcha: los perdería.
+-- Deshace la 023. Se niega si la 027 sigue puesta (antes, 027_down) y si alguien tiene códigos de recuperación o una retirada en marcha: los perdería.
 do $$
 begin
+    if to_regclass('licencia.dos_pasos_ayudas') is not null then
+        raise exception 'antes_027_down';          -- la 027 usa estas tablas: deshacerla primero
+    end if;
     if exists (select 1 from identidad.codigos_recuperacion where usado is null)
        or exists (select 1 from identidad.retiradas where parada is null and completada is null)
        or exists (select 1 from identidad.recuperaciones) then

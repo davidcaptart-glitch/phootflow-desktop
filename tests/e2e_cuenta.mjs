@@ -272,7 +272,8 @@ async function main() {
       out.pasos = [];
       await ir(args.web + "/licencias");
       await verTexto("Versión gratuita");
-      out.pasos.push(["gratuita", (await texto()).includes("Probar 30 días")]);
+      { const t = await texto();                                   // sin la prueba con todo abierto (D-486)
+        out.pasos.push(["gratuita", !t.includes("Probar 30 días") && !t.includes("Pruébalo todo")]); }
       await captura("t01_licencias_gratuita");
       await ir(args.web + "/precios");                             // sin elegir: Photography marcada
       await verTexto("Elige lo que usas");
