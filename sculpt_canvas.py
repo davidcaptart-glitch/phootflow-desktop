@@ -28,7 +28,7 @@ from sculpt import tube as TB
 from sculpt import warp as WP
 
 ACCENT = BI.ACCENT["sculpt"]
-AXIS = QColor("#E5484D")
+AXIS = QColor(T.DANGER)
 VERTEX = 48                                   # bytes por esquina en `render3d.gl.upload`
 MIN_PX, MAX_PX = 6, 400
 COLOR_TOOLS = ("paint", "pick", "fill", "erase")

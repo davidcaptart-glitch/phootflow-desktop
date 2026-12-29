@@ -36,7 +36,7 @@ TOP = 52                                     # la barra de arriba no se tapa
 STEPS = ("Quitar el fondo", "Imaginar la figura", "Darle forma y alisarla", "Ponerle el color y comprobar que está cerrada")
 AT = {"Sacar la forma": 2, "Limpiar la figura": 2, "Poner el color": 3}
 QSS = f"""
-QWidget#scShade {{ background: rgba(5,7,15,158); }}
+QWidget#scShade {{ background: #9E{T.INK[1:]}; }}
 QFrame#scCard {{ background: {T.SURFACE}; border: 1px solid {T.EDGE_HOVER}; border-radius: 16px; }}
 QLabel#scHead {{ color: {T.WHITE}; font-size: 18px; font-weight: 700; }}
 QLabel#scText {{ color: {T.TEXT_SOFT}; font-size: 13px; }}

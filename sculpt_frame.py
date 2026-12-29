@@ -203,7 +203,7 @@ class SculptDeck(Stage):
         from actions import bind as AB
         from actions import sculpt as AS
         aid = {k: a for k, (a, *_r) in {**AS.BRUSHES, **AS.COLOURS, **AS.LINES}.items()}
-        tips = {k: t for _g, ts in PN.GROUPS for k, _n, t, _ok in ts}
+        tips = {k: t for _g, ts in PN.GROUPS for k, _n, t in ts}
 
         def key(a):
             return AB.display_keys(AB.keys_for("sculpt." + a)[:1]) if a else ""

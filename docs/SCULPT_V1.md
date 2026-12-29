@@ -139,7 +139,7 @@ Pruebas: `tests/test_sculpt_view.py`, `test_sculpt_window.py`, `test_sculpt_prop
   y lo dice.
 - **Enviar a RENDER**: guarda la figura y la lleva enlazada a su proyecto, con vuelta. Si cambia aquí, allí avisa; nada se actualiza solo. Si la escena ya la
   tiene, se pone al día en vez de llegar otra.
-- **«Próximamente»**, desactivado: Pose.
+- **Pose** (articular la figura) no está hecha: su botón apagado se quitó el 29/12.
 
 **Del gesto a la imagen** (`python tools/medir_sculpt_ventana.py`, con la tarjeta de este PC; mediana y, entre paréntesis, el 95 %):
 

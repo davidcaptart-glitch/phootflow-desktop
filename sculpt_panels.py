@@ -23,7 +23,7 @@ import settings_link as SL
 import shell_inside_old as OLD
 import theme as T
 from forms_canvas import ACCENT as _FORMS
-from forms_panels import SOON, button, label, put
+from forms_panels import button, label, put
 from render3d import model_import as MI
 from render3d.gizmo import show
 from render3d.pbr import grid_step
@@ -40,46 +40,46 @@ from sculpt_jewel import JewelCard
 from trip_band import TripBand
 
 tr = SL.tr
-# (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
+# (grupo, [(clave, nombre, ayuda)])
 GROUPS = (
-    ("Color", (("paint", "Pincel de color", "Pinta sobre la figura; con Ctrl, borra lo pintado", 1),
-               ("pick", "Cuentagotas", "Coge un color de la figura. Con el pincel, Alt + clic hace lo mismo", 1),
-               ("fill", "Rellenar", "Cambia de color la zona que tocas, hasta donde empieza otro color", 1),
-               ("erase", "Borrar lo pintado", "Vuelve a verse el color de debajo", 1))),
-    ("Pinceles", (("clay", "Arcilla", "Añade una capa: rellena lo hundido y queda llana; con Ctrl, la quita", 1),
-                  ("draw", "Dibujar", "Saca un cordón por donde pasas; con Ctrl, un surco", 1),
-                  ("smooth", "Suavizar", "Quita bultos. Con Mayús suaviza cualquier pincel", 1),
-                  ("grab", "Estirar", "Coge la zona y llévala con el ratón", 1),
-                  ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde", 1), 
-                  ("flatten", "Aplanar", "Alisa hasta dejar la zona plana; con Ctrl, marca más el relieve", 1),
-                  ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), 
-                  ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1),
-                  ("texture", "Textura", "Escamas, poros, cuero… o el relieve de una foto tuya; con Ctrl, hacia dentro", 1))),
-    ("Colocar", (("move", "Mover", "Lleva la parte a su sitio con el asa; puedes escribir los milímetros", 1),
-                 ("rotate", "Girar", "Gira la parte por sus aros, de 15 en 15 grados; con Ctrl, libre", 1),
-                 ("scale", "Escalar", "Más grande o más pequeña; por un solo eje, la estira", 1),
-                 ("bend", "Doblar", "Toca por dónde y arrastra: un codo, una rodilla, una cola. Se ven los grados", 1),
-                 ("twist", "Retorcer", "Toca y arrastra de lado: gira un extremo respecto al otro", 1),
-                 ("copy", "Duplicar", "Una copia al lado, con lo que lleva encima", 1),
-                 ("flip", "Al otro lado", "Una copia reflejada al otro lado del eje: el otro ojo, el otro brazo", 1))),
-    ("Por una línea", (("tube", "Tubo", "Dibuja una línea sobre la figura y sale un tubo: un cable, un ribete, una manga", 1),
-                       ("lock", "Mechón", "Pelo macizo: dibuja el mechón desde la raíz y acaba en punta. Los siguientes se juntan en la misma parte", 1),
-                       ("rope", "Cuerda", "Tres cabos retorcidos a lo largo de la línea", 1),
-                       ("braid", "Trenza", "Tres mechones que se cruzan a lo largo de la línea", 1),
-                       ("beads", "Cuentas", "Bolas una detrás de otra: un collar, unos remaches, unos botones", 1))),
-    ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje", 1),
-                          ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita", 1),
-                          ("remesh", "Remallar", "Reparte la malla de la parte para seguir esculpiendo", 1),
-                          ("subdivide", "Subdividir", "Más detalle: cada triángulo de la parte, en cuatro", 1),
-                          ("reduce", "Reducir", "Menos triángulos, la misma forma. Lo tapado con la máscara no cambia", 1))),
-    ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte", 1),
-                      ("lathe", "Tornear un perfil", "Un perfil girado alrededor de un eje: un jarrón, una seta, un sombrero", 1),
-                      ("ribbon", "Extruir un trazo", "Un trazo con grosor: cada capa, una parte llana", 1))),
+    ("Color", (("paint", "Pincel de color", "Pinta sobre la figura; con Ctrl, borra lo pintado"),
+               ("pick", "Cuentagotas", "Coge un color de la figura. Con el pincel, Alt + clic hace lo mismo"),
+               ("fill", "Rellenar", "Cambia de color la zona que tocas, hasta donde empieza otro color"),
+               ("erase", "Borrar lo pintado", "Vuelve a verse el color de debajo"))),
+    ("Pinceles", (("clay", "Arcilla", "Añade una capa: rellena lo hundido y queda llana; con Ctrl, la quita"),
+                  ("draw", "Dibujar", "Saca un cordón por donde pasas; con Ctrl, un surco"),
+                  ("smooth", "Suavizar", "Quita bultos. Con Mayús suaviza cualquier pincel"),
+                  ("grab", "Estirar", "Coge la zona y llévala con el ratón"),
+                  ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde"), 
+                  ("flatten", "Aplanar", "Alisa hasta dejar la zona plana; con Ctrl, marca más el relieve"),
+                  ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre"), 
+                  ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él"),
+                  ("texture", "Textura", "Escamas, poros, cuero… o el relieve de una foto tuya; con Ctrl, hacia dentro"))),
+    ("Colocar", (("move", "Mover", "Lleva la parte a su sitio con el asa; puedes escribir los milímetros"),
+                 ("rotate", "Girar", "Gira la parte por sus aros, de 15 en 15 grados; con Ctrl, libre"),
+                 ("scale", "Escalar", "Más grande o más pequeña; por un solo eje, la estira"),
+                 ("bend", "Doblar", "Toca por dónde y arrastra: un codo, una rodilla, una cola. Se ven los grados"),
+                 ("twist", "Retorcer", "Toca y arrastra de lado: gira un extremo respecto al otro"),
+                 ("copy", "Duplicar", "Una copia al lado, con lo que lleva encima"),
+                 ("flip", "Al otro lado", "Una copia reflejada al otro lado del eje: el otro ojo, el otro brazo"))),
+    ("Por una línea", (("tube", "Tubo", "Dibuja una línea sobre la figura y sale un tubo: un cable, un ribete, una manga"),
+                       ("lock", "Mechón", "Pelo macizo: dibuja el mechón desde la raíz y acaba en punta. Los siguientes se juntan en la misma parte"),
+                       ("rope", "Cuerda", "Tres cabos retorcidos a lo largo de la línea"),
+                       ("braid", "Trenza", "Tres mechones que se cruzan a lo largo de la línea"),
+                       ("beads", "Cuentas", "Bolas una detrás de otra: un collar, unos remaches, unos botones"))),
+    ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje"),
+                          ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita"),
+                          ("remesh", "Remallar", "Reparte la malla de la parte para seguir esculpiendo"),
+                          ("subdivide", "Subdividir", "Más detalle: cada triángulo de la parte, en cuatro"),
+                          ("reduce", "Reducir", "Menos triángulos, la misma forma. Lo tapado con la máscara no cambia"))),
+    ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte"),
+                      ("lathe", "Tornear un perfil", "Un perfil girado alrededor de un eje: un jarrón, una seta, un sombrero"),
+                      ("ribbon", "Extruir un trazo", "Un trazo con grosor: cada capa, una parte llana"))),
 )
-NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
+NAMES = {k: n for _g, ts in GROUPS for k, n, _t in ts}
 PLACE = ("move", "rotate", "scale")
 BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "texture", "mask")
-TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("color", "Color", 1), ("vector", "Crear", 1), ("pose", "Pose", 0))
+TABS = (("brush", "Pinceles"), ("mesh", "Malla"), ("color", "Color"), ("vector", "Crear"))
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"), ("shape", "Silueta"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, "Muy fina"))
@@ -109,7 +109,6 @@ QWidget#scTool QToolButton:hover {{ border-color: {T.EDGE_HOVER}; background: {T
 QWidget#scTool QToolButton:checked {{ border: 2px solid {ACCENT}; background: {T.SURFACE_4}; }}
 QWidget#scTool QToolButton:disabled {{ background: transparent; border-color: {T.LINE}; }}
 QLabel#scName {{ color: {T.TEXT_SOFT}; font-size: 10.5px; }}
-QLabel#scOff {{ color: {T.FAINT}; font-size: 10.5px; }}
 QFrame#scStep {{ background: {T.SURFACE_2}; border: 1px solid {ACCENT}; border-radius: 12px; }}
 QToolButton#scTex {{ border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 13px; padding: 2px; }}
 QToolButton#scTex:hover {{ border-color: {T.EDGE_HOVER}; }}
@@ -119,7 +118,7 @@ QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
 QLabel#scBig {{ color: {T.WHITE}; font-size: 13px; font-weight: 600; }}
 QSlider::handle:horizontal {{ background: {ACCENT}; }}
 QPushButton#scAi {{ border-color: {ACCENT}; }}
-QFrame#scWell {{ background: rgba(13,16,24,240); border: 1px solid {T.OK}; border-radius: 10px; }}
+QFrame#scWell {{ background: #F0{T.SURFACE[1:]}; border: 1px solid {T.OK}; border-radius: 10px; }}
 QPushButton#scGo {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; text-align: left; }}
 QPushButton#scGo:hover, QPushButton#scGo:focus {{ border-color: {ACCENT}; }}
 """ + AI_QSS
@@ -310,11 +309,9 @@ class Ui(QObject):
         s.setContentsMargins(3, 3, 3, 3)
         s.setSpacing(2)
         self.tabs = {}
-        for k, t, ok in TABS:
+        for k, t in TABS:
             b = QPushButton(tr(t))
             b.setCheckable(True)
-            b.setEnabled(bool(ok))
-            b.setToolTip("" if ok else tr(SOON))
             b.clicked.connect(lambda _=0, k=k: self.v.pick_tab(k))
             s.addWidget(b)
             self.tabs[k] = b
@@ -623,20 +620,19 @@ class Ui(QObject):
             g.addWidget(lb, row, 0, 1, 2)
             mine = []
             self.groups.append((title, lb, mine))
-            for i, (k, name, tip, ok) in enumerate(items):
+            for i, (k, name, tip) in enumerate(items):
                 row += 2 * (i % 2 == 0) - (i == 0)
                 b = QToolButton()
                 b.setCheckable(True)
                 b.setIcon(RI.icon({"pick": "dropper", "fill": "bucket", "copy": "asm_copy", "flip": "mirror"}.get(k, k), ACCENT, 22))
                 b.setIconSize(QSize(22, 22))
-                b.setEnabled(bool(ok))
                 b.setCursor(Qt.PointingHandCursor)
-                b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
+                b.setAccessibleName(tr(name))
                 b.clicked.connect(lambda _=0, k=k: self.v.press(k))
-                b.tip = f"<b>{tr(name)}</b>%s<br>{tr(tip if ok else SOON)}"
+                b.tip = f"<b>{tr(name)}</b>%s<br>{tr(tip)}"
                 b.setToolTip(b.tip % "")
                 g.addWidget(b, row, i % 2, Qt.AlignHCenter)
-                n = label(name, "scName" if ok else "scOff")
+                n = label(name, "scName")
                 n.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
                 g.addWidget(n, row + 1, i % 2)
                 self.tool_btn[k] = b
