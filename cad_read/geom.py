@@ -140,6 +140,44 @@ def surface_points(s, uv):
 ANALYTIC = ("plane", "cylinder", "cone", "sphere", "torus")
 
 
+def fit(at, breaks, tol: float, most: int) -> tuple[dict, float]:
+    """B-spline cúbica de una curva `at(t)`, tramo a tramo con sus puntos y sus tangentes: en `breaks` puede haber una esquina.
+    Parte cada tramo hasta quedar a menos de `tol`. Devuelve la curva y el error medido."""
+    todo, done, gap = [(a, b) for a, b in zip(breaks, breaks[1:]) if b > a], [], 0.0
+    s = np.array([0.25, 0.5, 0.75])
+    while todo:
+        a, b = np.array(todo).T
+        h = b - a
+        e = 1e-4 * h
+        p = [at(q) for q in (a, a + e, a + 2 * e, b - 2 * e, b - e, b)]
+        k = (h / (6 * e))[:, None]                      # la tangente por diferencias hacia dentro del tramo, por un tercio de su largo
+        z = np.stack([p[0], p[0] + (4 * p[1] - 3 * p[0] - p[2]) * k, p[5] - (3 * p[5] - 4 * p[4] + p[3]) * k, p[5]], 1)
+        w = np.stack([(1 - s) ** 3, 3 * s * (1 - s) ** 2, 3 * s ** 2 * (1 - s), s ** 3], 1)
+        real = at((a[:, None] + h[:, None] * s).ravel()).reshape(len(a), 3, 3)
+        off = np.linalg.norm(np.einsum("qk,nkd->nqd", w, z) - real, axis=2).max(1)
+        full = len(done) + 2 * len(todo) > most
+        todo = []
+        for i in range(len(a)):
+            if off[i] <= tol or full:
+                done.append((a[i], b[i], z[i]))
+                gap = max(gap, float(off[i]))
+            else:
+                m = (a[i] + b[i]) / 2
+                todo += [(a[i], m), (m, b[i])]
+    done.sort(key=lambda q: q[0])
+    poles, knots, mults = [done[0][2][0]], [done[0][0]], [4]
+    for i, (a, b, z) in enumerate(done):
+        poles += [z[1], z[2]]
+        knots.append(b)
+        last = i == len(done) - 1
+        d = 0 if last else np.linalg.norm((z[3] - z[2]) / (b - a) - (done[i + 1][2][1] - done[i + 1][2][0]) / (done[i + 1][1] - b)) * (b - a)
+        smooth = not last and d < 1e-7                 # sin esquina, el punto de unión sobra
+        if not smooth:
+            poles.append(z[3])
+        mults.append(4 if last else 2 if smooth else 3)
+    return {"degree": 3, "poles": [q.tolist() for q in poles], "weights": None, "knots": [float(k) for k in knots], "mults": mults}, gap
+
+
 def nearest(c, pts):
     """El parámetro del punto más cercano de una B-spline a cada punto."""
     f = flat_knots(c)
@@ -194,7 +232,7 @@ def _free(s, pts):
         det = np.maximum(a * c - b * b, EPS * (a * c + EPS))
         step = np.stack([(c * e - b * f) / det, (a * f - b * e) / det], 1)
         new = np.clip(uv + step, lo, hi)
-        done = np.abs(new - uv).max() < 1e-12 * max(u1 - u0, v1 - v0)
+        done = np.abs(new - uv).max() < 1e-9 * max(u1 - u0, v1 - v0)     # la derivada numérica no da para más
         uv = new
         if done:
             break

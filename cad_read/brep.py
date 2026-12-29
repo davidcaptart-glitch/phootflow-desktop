@@ -18,6 +18,7 @@ from .xt import NULL
 MM = 1000.0                             # XT va en metros
 TOL = 1e-5                              # mm: la precisión con que guarda el archivo sus puntos (1e-8 m)
 FIT = 2e-4                              # mm: lo más que se admite de error al pasar algo a B-spline
+NEAR = 5e-3                             # mm: lo más que un punto de cruce del archivo puede estar fuera de sus superficies
 MAX_FACES = 200_000
 MAX_FIT = 800                           # puntos de una B-spline afinada
 
@@ -278,6 +279,9 @@ class _Geo:
         """B-spline por los puntos del archivo, afinada hasta que lo de en medio también está donde toca. `off` = a cuánto están
         unos puntos de sus superficies: donde las dos casi se rozan, llevarlos (`exact`) los mueve mucho sin acercarlos."""
         far = off(pts)
+        if 10 * TOL < far.max() <= NEAR:            # el archivo los guarda con menos precisión que las superficies: se bajan a ellas
+            pts = exact(pts)
+            far = off(pts)
         if far.max() > 10 * TOL:
             raise CadError("mismatch", f"los puntos de un cruce están a {far.max():.3g} mm de sus superficies")
         for _ in range(8):
@@ -312,18 +316,9 @@ class _Geo:
 
         def at(t):
             return G.surface_points(s, G.spline_points(c, t) * scale)
-        t = np.unique(np.concatenate([np.linspace(a, b, 5) for a, b in zip(c["knots"], c["knots"][1:]) if lo <= a and b <= hi]))
-        for _ in range(8):
-            p = at(t)
-            out = {"type": "bspline", **G.interpolate(p, t)}
-            mid = (t[1:] + t[:-1]) / 2
-            gap = np.linalg.norm(G.spline_points(out, mid) - at(mid), axis=1)
-            if gap.max() < TOL or len(t) > MAX_FIT:
-                break
-            t = np.sort(np.concatenate([t, mid[gap >= TOL]]))
-        self._note(n, float(gap.max()), "curva sobre una superficie")
-        return {"type": "bspline", "degree": out["degree"], "poles": out["poles"].tolist(), "weights": None,
-                "knots": out["knots"].tolist(), "mults": out["mults"]}
+        out, gap = G.fit(at, [k for k in c["knots"] if lo <= k <= hi], TOL, MAX_FIT)
+        self._note(n, gap, "curva sobre una superficie")
+        return {"type": "bspline", **out}
 
 
 def _uv_scale(s) -> np.ndarray:

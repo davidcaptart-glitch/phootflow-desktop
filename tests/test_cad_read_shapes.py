@@ -134,6 +134,17 @@ class TestCurvesOnSurfaces(unittest.TestCase):
         self.assertLess(np.abs(geom.curve_points(c, t) - want).max(), 2e-5)
         self.assertTrue(0 < err <= 1e-5)
 
+    def test_a_corner_in_the_middle_stays_a_corner(self):
+        def at(t):
+            t = np.atleast_1d(t)
+            return np.column_stack([t, np.abs(t - 1), np.sin(3 * t)])
+        c, gap = geom.fit(at, [0.0, 1.0, 2.5], 1e-5, 800)
+        t = np.linspace(0, 2.5, 501)
+        self.assertLessEqual(gap, 1e-5)
+        self.assertLess(np.abs(geom.curve_points({"type": "bspline", **c}, t) - at(t)).max(), 1.2e-5)
+        self.assertEqual([m for k, m in zip(c["knots"], c["mults"]) if k == 1.0], [3])
+        self.assertEqual(sum(c["mults"]), len(c["poles"]) + 4)
+
     def test_on_a_plane_it_is_exact(self):
         c, err = self.curve(("PLANE", {"pvec": (0, 0, 0.01), "normal": Z, "x_axis": Y}), ((0, 0), (0.003, 0.004)))
         np.testing.assert_allclose(geom.curve_points(c, [0, 1]), [[0, 0, 10], [-4, 3, 10]], atol=1e-12)
