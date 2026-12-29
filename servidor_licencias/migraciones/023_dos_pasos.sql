@@ -185,6 +185,8 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare paso text := identidad.segundo_paso(uid, sesion);
 begin
     if paso <> 'ok' then return paso; end if;
+    -- `apagado` es la vuelta atrás de emergencia: lo abre todo, también «Permitir» (sin código ni apunte)
+    if coalesce(identidad._dp('modo') #>> '{}', 'con_factor') = 'apagado' then return 'ok'; end if;
     if identidad.factor_verificado(uid) then
         if not exists (select 1 from auth.sessions x where x.id = sesion and x.user_id = uid and x.aal::text = 'aal2') then
             return 'codigo';                                 -- una sesión abierta antes del factor no da permiso
@@ -226,7 +228,8 @@ declare
     r record;
 begin
     select * into r from identidad.retiradas x where x.uid = dos_pasos_estado.uid and x.parada is null
-       and x.completada is null;
+       and x.completada is null                               -- la de una sesión perdida no cuenta: se pide otra (P4)
+       and (x.sesion is null or identidad._sesion_viva(x.sesion));
     d := identidad._dp('obligatorio_desde');
     return jsonb_build_object(
         'paso', identidad.segundo_paso(uid, sesion),
@@ -274,6 +277,15 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------------------------------- B: retirada sin nada
+-- ¿Sigue en uso esa sesión? Auth la renueva cada hora mientras está abierta (`updated_at`): un día sin renovarla =
+-- perdida (se borró el navegador, se cerró). Para que una retirada pedida desde ella no se quede atascada (P4).
+create or replace function identidad._sesion_viva(sesion uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+    select exists (select 1 from auth.sessions x where x.id = sesion
+                    and coalesce(x.updated_at, x.created_at) > now() - interval '1 day');
+$$;
+revoke all on function identidad._sesion_viva(uuid) from public, anon, authenticated;
+
 create or replace function identidad.retirada_pedir(uid uuid, sesion uuid, huella_parar text) returns timestamptz
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -285,6 +297,11 @@ begin
        and not exists (select 1 from identidad.recuperaciones r where r.uid = retirada_pedir.uid) then
         raise exception 'no_existe';
     end if;
+    -- una pedida desde una sesión que ya no existe (se cerró, se borró el navegador) no se queda atascada: se
+    -- para y se pide otra, con su plazo entero y su correo con «parar» (P4). Las de una sesión viva, no.
+    update identidad.retiradas r set parada = now(), parada_por = 'sesion_perdida'
+     where r.uid = retirada_pedir.uid and r.parada is null and r.completada is null and r.sesion is not null
+       and not identidad._sesion_viva(r.sesion);
     if exists (select 1 from identidad.retiradas r where r.uid = retirada_pedir.uid and r.parada is null
                 and r.completada is null) then
         raise exception 'pendiente_decision';                  -- ya hay una en marcha

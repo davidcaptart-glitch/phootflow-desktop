@@ -23,6 +23,7 @@ create table if not exists auth.sessions (
 );
 -- Verificación en dos pasos (023): el nivel de la sesión y los factores, como los guarda GoTrue (allí son enums).
 alter table auth.sessions add column if not exists aal text not null default 'aal1';
+alter table auth.sessions add column if not exists updated_at timestamptz default now();   -- la renueva Auth
 alter table auth.users add column if not exists last_sign_in_at timestamptz;   -- 024: «visto»
 create table if not exists auth.mfa_factors (
     id uuid primary key default gen_random_uuid(),

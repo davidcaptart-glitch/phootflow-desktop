@@ -6,7 +6,7 @@ import json
 import unittest
 import uuid
 
-from tests.licencias_pg import Pg
+from tests.licencias_pg import PgError, Pg
 
 H = lambda: uuid.uuid4().hex + uuid.uuid4().hex        # una huella de 64
 
@@ -261,6 +261,34 @@ class DosPasos023(unittest.TestCase):
         self.assertEqual(self.paso(u, s), "poner_movil")
         self.assertEqual(self.sql(f"select count(*) from auth.sessions where id = '{otra}'"), "0")   # cerrada (G3)
         self.assertEqual(self.paso(u, self.sesion(u)), "recuperar")
+
+    def test_p2_apagado_abre_tambien_permitir(self):
+        """`apagado` es la vuelta atrás de emergencia: con el móvil perdido, «Permitir» ha de valer sin código."""
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        s = self.sesion(u)
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{s}')"), "codigo")
+        self.sql("update identidad.dos_pasos_config set v = '\"apagado\"' where k = 'modo'")
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{s}')"), "ok")
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{s}', '{H()}')"), "ok")
+        self.assertEqual(self.sql(f"select count(*) from identidad.consentimientos where uid = '{u}'"), "0")
+
+    def test_p4_retirada_de_una_sesion_perdida_no_se_atasca(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        s = self.sesion(u)
+        self.sql(f"select identidad.retirada_pedir('{u}', '{s}', '{H()}')")
+        viva = self.sesion(u)
+        with self.assertRaises(PgError):                       # la de una sesión viva sigue mandando
+            self.sql(f"select identidad.retirada_pedir('{u}', '{viva}', '{H()}')")
+        self.sql(f"update auth.sessions set updated_at = now() - interval '2 days' where id = '{s}'")   # borró el navegador
+        self.assertEqual(self.sql(f"select identidad.dos_pasos_estado('{u}', '{viva}') ->> 'retirada'"), "")
+        self.assertTrue(self.sql(f"select identidad.retirada_pedir('{u}', '{viva}', '{H()}')"))
+        self.assertEqual(self.sql(f"select string_agg(coalesce(parada_por, '-'), ',' order by id) "
+                                  f"from identidad.retiradas where uid = '{u}'"), "sesion_perdida,-")
+        self.sql(f"update identidad.retiradas set efectiva = now() - interval '1 minute' where uid = '{u}' "
+                 f"and parada is null")
+        self.assertEqual(self.sql(f"select identidad.retirada_completar('{u}', '{viva}')"), "ok")
 
     def test_entrar_con_codigo_para_la_retirada(self):
         u = self.pg.user()

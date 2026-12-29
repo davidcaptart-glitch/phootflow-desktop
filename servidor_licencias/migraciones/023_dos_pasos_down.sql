@@ -17,6 +17,7 @@ drop function if exists identidad.retirada_completar(uuid, uuid);
 drop function if exists identidad.retirada_parar_mia(uuid);
 drop function if exists identidad.retirada_parar(text);
 drop function if exists identidad.retirada_pedir(uuid, uuid, text);
+drop function if exists identidad._sesion_viva(uuid);
 drop function if exists identidad.codigo_usar(uuid, uuid, text);
 drop function if exists identidad.codigos_guardar(uuid, text[]);
 drop function if exists identidad.dos_pasos_estado(uuid, uuid);
