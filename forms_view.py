@@ -1274,7 +1274,12 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
                 f[name_][int(k)] = value
             elif key.startswith("pt:"):
                 _, i, k = key.split(":")
-                next(e for e in f["sketch"]["entities"] if e["id"] == i)["p"][int(k)] = PA.number(value, D.values(p))
+                x = PA.number(value, D.values(p))
+                next(e for e in f["sketch"]["entities"] if e["id"] == i)["p"][int(k)] = x
+                c = next((c for c in f["sketch"]["constraints"] if c["type"] == "fixed" and c["of"] == [i]), None)
+                if c is not None:                              # una cuenta se guarda: el punto la sigue si cambian sus parámetros
+                    at = {n: a for n, a in (c.get("at") or {}).items() if n != k} | ({k: [value, x]} if isinstance(value, str) else {})
+                    c.update(at=at) if at else c.pop("at", None)
             elif value is None and key != "depth":
                 f.pop(key, None)
             else:

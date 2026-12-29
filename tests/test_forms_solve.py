@@ -127,6 +127,20 @@ class Resolver(unittest.TestCase):
         self.assertLess(min(t), 0.25)                            # el umbral (50 ms) se mide aparte: aquí, sin sobresaltos
 
 
+class SitioConNombre(unittest.TestCase):
+    def test_a_fixed_point_follows_its_formula(self):
+        sk = M.new_sketch()
+        p = M.add_point(sk, 40, 7)
+        c = M.add_constraint(sk, "fixed", [p])
+        next(x for x in sk["constraints"] if x["id"] == c)["at"] = {"0": ["largo / 2", 40.0]}
+        got, rep = SO.solve(sk, {"largo": 120.0})
+        self.assertEqual((rep.ok, M.get(got, p)["p"], got["constraints"][0]["at"]), (True, [60, 7], {"0": ["largo / 2", 60]}))
+        self.assertEqual(M.get(SO.solve(got, {"largo": 100.0})[0], p)["p"], [50, 7])
+        M.get(got, p)["p"] = [33, 7]                                                       # lo han movido a mano: ahí se queda
+        self.assertEqual(M.get(SO.solve(got, {"largo": 100.0})[0], p)["p"], [33, 7])
+        self.assertFalse(SO.solve(sk, {})[1].ok)                                            # falta el parámetro: se dice
+
+
 def big_sketch(n: int = 25):
     """Escalera de n peldaños: 8 restricciones o cotas por peldaño."""
     sk = M.new_sketch()

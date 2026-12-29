@@ -53,6 +53,11 @@ def _len(x, y):
     return cmath.sqrt(x * x + y * y)
 
 
+def follows(a, now: float) -> bool:
+    """¿Sigue el punto donde lo dejó su cuenta?"""
+    return abs(a[1] - now) < 1e-6
+
+
 class _System:
     def __init__(self, sk: dict, values: dict):
         self.sk, self.values = sk, values
@@ -76,7 +81,7 @@ class _System:
                                     - _len(u - a, v - b)))
         for c in sk["constraints"]:
             if c.get("driving", True):
-                self.add(c["id"], c["type"], c["of"], c.get("value"))
+                self.add(c["id"], c["type"], c["of"], c.get("value"), c.get("at"))
         for d in sk["dims"]:
             if d.get("driving"):
                 if d["type"] not in DIMS:
@@ -88,6 +93,10 @@ class _System:
 
     def _at(self, i) -> float:
         return float(self.x[i])
+
+    def where(self, a, now: float) -> float:
+        """Lo que da la cuenta de un punto fijo ([cuenta, lo que daba]); si lo han movido después, se queda donde está."""
+        return PA.number(a[0], self.values) if follows(a, now) else now
 
     def line(self, e) -> list[int]:
         return self.p(e["a"]) + self.p(e["b"])
@@ -104,7 +113,7 @@ class _System:
             start = fn(*[complex(self._at(i)) for i in vars_]).real
         self.eqs.append(_Eq(cid, vars_, fn, target, start))
 
-    def add(self, cid, kind, of, value) -> None:
+    def add(self, cid, kind, of, value, at=None) -> None:
         E = [self.ents[i] for i in of]
         T = [e["type"] for e in E]
         val = PA.number(value, self.values) if value is not None else None
@@ -124,6 +133,10 @@ class _System:
 
         if kind == "fixed":
             for e in E:
+                if at and e["type"] == "point":                  # su sitio sigue a una cuenta con parámetros
+                    for k, i in enumerate(self.p(e["id"])):
+                        self.put(cid, [i], lambda v, to=self._at(i) if str(k) not in at else self.where(at[str(k)], self._at(i)): v - to)
+                    continue
                 pts = [e["id"]] if e["type"] == "point" else [e[k] for k in M.POINT_REFS.get(e["type"], ())]
                 for i in [i for q in pts for i in self.p(q)] + ([self.idx[(e["id"], "r")]]
                                                                if e["type"] == "circle" else []):
@@ -207,7 +220,7 @@ class _System:
         elif kind in ("radius", "diameter") and len(E) == 1 and T[0] in rounds:
             _, rv, rf = self.round_(E[0])
             if need() <= 0:
-                raise PA.ParamError(f"{cid}: el radio tiene que ser mayor que cero")
+                raise PA.ParamError("el radio tiene que ser mayor que cero")
             self.put(cid, rv, rf, val if kind == "radius" else val / 2)
         elif kind == "angle" and T == ["line", "line"]:
             v = self.line(E[0]) + self.line(E[1])
@@ -226,7 +239,7 @@ class _System:
                     self.put(cid, [v[k], v[k + 2]], lambda a, b: s * (b - a), need())
                 else:
                     if need() <= 0:
-                        raise PA.ParamError(f"{cid}: la distancia tiene que ser mayor que cero")
+                        raise PA.ParamError("la distancia tiene que ser mayor que cero")
                     self.put(cid, v, lambda a, b, c, d: _len(c - a, d - b), val)
             elif kind == "distance" and sorted(T) == ["line", "point"] or kind == "distance" and T == ["line", "line"]:
                 a, ln = (E[0], E[1]) if T[1] == "line" else (E[1], E[0])
@@ -449,7 +462,10 @@ def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Repor
     for e in out["entities"]:
         if e["type"] == "point":
             i, j = s.p(e["id"])
-            e["p"] = [float(x[i]), float(x[j])]
+            old, e["p"] = e["p"], [float(x[i]), float(x[j])]
+            for c in out["constraints"]:
+                if c.get("at") and c["type"] == "fixed" and c["of"] == [e["id"]]:
+                    c["at"] = {k: [a[0], e["p"][int(k)]] for k, a in c["at"].items() if follows(a, old[int(k)])}
         elif e["type"] == "circle":
             e["r"] = float(x[s.idx[(e["id"], "r")]])
             if e["r"] <= 0:

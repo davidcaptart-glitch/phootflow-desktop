@@ -1685,8 +1685,10 @@ class Ui(QObject):
         fixed = [c["of"][0] for c in sk["constraints"] if c["type"] == "fixed" and ents.get(c["of"][0], {}).get("type") == "point"]
         if len(fixed) == 1:
             round_ = any(e["type"] == "circle" and e["c"] == fixed[0] for e in sk["entities"]) or len(sk["entities"]) == 1
+            at = next(c for c in sk["constraints"] if c["type"] == "fixed" and c["of"] == fixed).get("at") or {}
             for k, ax in enumerate("XY"):
-                self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", ents[fixed[0]]["p"][k])
+                now, a = ents[fixed[0]]["p"][k], at.get(str(k))
+                self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", a[0] if a and FSV.follows(a, now) else now)
         self.p_lay.addWidget(label("Se apoya en una cara y la sigue si cambia." if isinstance(f.get("plane"), dict) else "Dibujado en un plano fijo."))
 
     def _f_move(self, f: dict) -> None:
@@ -1759,7 +1761,7 @@ class Ui(QObject):
 
     def _f_fillet(self, f: dict) -> None:
         self._field("radius", "Radio", f["radius"])
-        self.p_lay.addWidget(label(f"{len(f['edges'])} aristas"))
+        self.p_lay.addWidget(label("Una arista" if len(f["edges"]) == 1 else tr("{} aristas").format(len(f["edges"]))))
 
     def _f_fix(self, f: dict) -> None:
         x = next((x for x in FX.done({"features": [{**f, "off": False}]})), None)
@@ -1781,7 +1783,7 @@ class Ui(QObject):
 
     def _f_shell(self, f: dict) -> None:
         self._field("thickness", "Pared", f["thickness"])
-        self.p_lay.addWidget(label(f"Abierta por {len(f['open'])} caras" if f.get("open") else "Hueca y cerrada"))
+        self.p_lay.addWidget(label("Hueca y cerrada" if not f.get("open") else "Abierta por una cara" if len(f["open"]) == 1 else tr("Abierta por {} caras").format(len(f["open"]))))
 
     def _f_skim(self, f: dict) -> None:
         self._field("distance", "Lo que se quita", f["distance"])

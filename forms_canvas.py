@@ -338,6 +338,8 @@ class FormsViewer(SceneViewer):
         """Lo que hay que encuadrar: la pieza y sus croquis."""
         sc = {**self.sc, "nodes": [n for n in self.sc["nodes"] if not str(n["id"]).startswith(AROUND)]} if self.sc and self.around else self.sc
         pts = [np.array(SC.bbox(sc))] if sc and SC.bbox(sc) else []
+        if not pts:                                                        # sin pieza aún, también los planos en los que se va a dibujar
+            pts += [np.array(g["quad"], float) @ UP.T for g in self.aux if "quad" in g]
         for s in self.sketches.values():
             if s["free"] or not pts:
                 pts += [self._lift(s["frame"], ln) @ UP.T for ln, _c in s["lines"]]
