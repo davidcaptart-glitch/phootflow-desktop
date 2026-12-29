@@ -70,6 +70,11 @@ def contrast(a, b) -> float:
     return (x + .05) / (y + .05)
 
 
+def on_fill(color: str) -> str:
+    """La tinta que se lee sobre ese color lleno: la oscura de siempre; sobre uno oscuro (Inicio y Ajustes, de día), la clara."""
+    return T.INK if contrast(T.INK, color) >= 4.5 else T.SURFACE
+
+
 def under(photo: int, alpha: float = .94) -> QColor:
     """Lo que se ve de un grupo sobre una foto toda blanca (1) o toda negra (0)."""
     c = QColor(T.SURFACE)

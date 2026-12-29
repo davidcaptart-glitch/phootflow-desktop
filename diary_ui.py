@@ -157,7 +157,16 @@ class _Chips(QWidget):
             c.setParent(self)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setMinimumWidth(more.sizeHint().width())
-        self.setFixedHeight(max(c.sizeHint().height() for c in (*chips, more)))
+        self._tall()
+
+    def _tall(self) -> None:
+        self.setFixedHeight(max(max(c.sizeHint().height(), c.minimumHeight()) for c in (*self.chips, self.more)))
+
+    def event(self, e):                 # con otra letra o con el dedo, los botones crecen: su fila, con ellos
+        if e.type() in (QEvent.LayoutRequest, QEvent.Show):
+            self._tall()
+            self.resizeEvent(None)
+        return super().event(e)
 
     def resizeEvent(self, _e):
         x, room = 0, self.width() - self.more.sizeHint().width() - 8

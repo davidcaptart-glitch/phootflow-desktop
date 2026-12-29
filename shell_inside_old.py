@@ -60,7 +60,7 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
 
     def body(sel: str, block: str) -> str:
         if "#chip:checked" in sel and "background" in block:               # la opción elegida de un espacio: llena de su color, como en los módulos
-            return f" background: {tone}; border: 1px solid {tone}; color: {T.INK}; "
+            return f" background: {tone}; border: 1px solid {tone}; color: {B.on_fill(tone)}; "
         def grad(m):
             s = m[0]
             if _RGBA.search(s):
@@ -79,9 +79,9 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
         elif "font-size: 19px" in block or re.search(r"font-size: (?:2\d|3\d)px", block):
             block += f" {T.ui_css(T.UI_TITLE)} font-weight: 600;"
         if _full(block, tone):
-            block = _WHITE.sub(f"color: {T.INK}", block)
+            block = _WHITE.sub(f"color: {B.on_fill(tone)}", block)
             if not re.search(r"(?<![-\w])color:", block) and "Button" in sel:
-                block += f" color: {T.INK};"
+                block += f" color: {B.on_fill(tone)};"
         if re.search(r"Button|LineEdit|ComboBox|SpinBox", sel) and "::" not in sel:
             block = re.sub(r"border-radius:\s*(?:[4-9]|1\d)px", "border-radius: 9px", block)
             for k in ("min-height", "max-height"):
@@ -126,21 +126,21 @@ def _names(tone: str, mode: str) -> str:
 QDialog {{ background: {T.SURFACE}; }}
 * {{ {text} }}
 QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QFontComboBox {{ {text} font-size: {px}px; min-height: {hit - 2}px; padding: 0 8px; border: 1px solid {T.EDGE_HOVER};
-    border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.INK}; }}
+    border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {B.on_fill(tone)}; }}
 QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:focus {{ min-height: 0; border: 0; padding: 0; background: transparent; }}
 QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
 QPlainTextEdit, QTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG};
-    selection-background-color: {tone}; selection-color: {T.INK}; }}
+    selection-background-color: {tone}; selection-color: {B.on_fill(tone)}; }}
 QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
 QLabel#muted, QLabel#meta, QLabel#version, QLabel#empty {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
 QLabel#faint {{ font-size: 14px; color: {T.MUTED}; }}
 QLabel#h1 {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; padding-top: 4px; qproperty-indent: 0; }}
-QPushButton#primary, QPushButton#stepNext {{ min-height: {hit - 2}px; padding: 0 16px; border: 1px solid {tone}; border-radius: 9px; background: {tone}; color: {T.INK}; font-weight: 700; }}
+QPushButton#primary, QPushButton#stepNext {{ min-height: {hit - 2}px; padding: 0 16px; border: 1px solid {tone}; border-radius: 9px; background: {tone}; color: {B.on_fill(tone)}; font-weight: 700; }}
 QPushButton#primary:hover, QPushButton#stepNext:hover {{ background: {QColor(tone).lighter(112).name()}; }}
 QPushButton#primary:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
 QPushButton#primary:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QDialogButtonBox QPushButton {{ padding: 0 16px; font-weight: 600; }}
-QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {T.INK}; }}
+QDialogButtonBox QPushButton:default {{ background: {tone}; border-color: {tone}; color: {B.on_fill(tone)}; }}
 QDialogButtonBox QPushButton:default:disabled {{ background: {T.SURFACE_2}; border-color: {T.EDGE}; color: {T.MUTED}; }}
 QPushButton#primary[exports="true"]:enabled, QPushButton#primary[exports="true"]:enabled:hover, QDialogButtonBox QPushButton[exports="true"]:enabled {{
     background: {T.ACCENT_FILL}; border-color: {T.ACCENT_FILL}; color: white; }}
@@ -153,7 +153,7 @@ QPushButton#step, QPushButton#stepDone {{ min-height: {hit - 2}px; font-size: {p
 QPushButton#small {{ min-height: {hit - 6}px; padding: 0 9px; }}
 QPushButton:checked {{ font-weight: 500; }}
 QPushButton#seg {{ min-height: {hit - 6}px; border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 11px; font-weight: 600; }}
-QPushButton#seg:checked, QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.INK}; }}
+QPushButton#seg:checked, QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {tone}; border-color: {tone}; color: {B.on_fill(tone)}; }}
 QFrame#segBar {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; }}
 QPushButton#chip, QCheckBox#chip {{ {text} font-size: 14px; min-height: {hit - 6}px; padding: 0 11px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3};
     color: {T.TEXT_STRONG}; font-weight: 600; }}
@@ -165,7 +165,7 @@ QPushButton#iconBtn:hover, QToolButton#iconBtn:hover {{ background: {T.SURFACE_3
 QPushButton#iconBtn:checked, QToolButton#iconBtn:checked, QToolButton#personChip:checked {{ background: {veil}; border-color: {B.tone_of(tone)}; }}
 QListWidget::item:selected {{ background: {T.SURFACE_3}; }}
 QAbstractItemView::indicator {{ width: 17px; height: 17px; border-radius: 5px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
-QAbstractItemView::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{IN.TICK}"); }}
+QAbstractItemView::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{IN.tick(tone)}"); }}
 QTabBar::tab {{ {text} font-size: 15px; min-height: {hit - 6}px; padding: 0 12px; color: {T.TEXT_SOFT}; }}
 QTabBar::tab:selected {{ color: {T.TEXT_STRONG}; border-bottom: 2px solid {B.tone_of(tone)}; }}
 QTableWidget, QTableView, QTreeView {{ {text} font-size: 14px; border-color: {T.EDGE}; selection-background-color: {veil}; }}
@@ -208,12 +208,12 @@ def look_of(w: QWidget, key: str = "") -> tuple[str, str] | None:
     return fc.color(key or fc.key()), fc.mode or "mouse"
 
 
-def _dark(ic: QIcon, size) -> QIcon:
-    """El mismo dibujo en la tinta oscura: va sobre el color del módulo."""
+def _dark(ic: QIcon, size, tone: str) -> QIcon:
+    """El mismo dibujo en la tinta que se lee sobre el color del módulo."""
     pm = ic.pixmap(size)
     p = QPainter(pm)
     p.setCompositionMode(QPainter.CompositionMode_SourceIn)
-    p.fillRect(pm.rect(), QColor(T.INK))
+    p.fillRect(pm.rect(), QColor(B.on_fill(tone)))
     p.end()
     out = QIcon(pm)
     out.addPixmap(ic.pixmap(size, QIcon.Disabled), QIcon.Disabled)
@@ -413,18 +413,18 @@ class _Keeper(QObject):
             elif isinstance(c, QPushButton) and c.objectName() in ("primary", "stepNext", "shPrimary") and not c.icon().isNull() and not c.property("exports") \
                     and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1]:
                 own = c.icon()
-                c.setIcon(_dark(own, c.iconSize()))
+                c.setIcon(_dark(own, c.iconSize(), tone))
                 self.icons[c] = own, c.icon().cacheKey()
             elif isinstance(c, QCheckBox) and c.objectName() == "chip" and not c.icon().isNull():
                 if c not in self.boxes:
                     own = c.icon()
-                    self.boxes[c] = own, _dark(own, c.iconSize())
+                    self.boxes[c] = own, _dark(own, c.iconSize(), tone)
                     c.toggled.connect(self._box)
                 self._box(c.isChecked(), c)
             elif isinstance(c, QAbstractButton) and c.isCheckable() and not c.icon().isNull() \
                     and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1] and _pink(c.icon(), c.iconSize()):
                 own = c.icon()
-                c.setIcon(_lit(own, c.iconSize(), T.INK if c.objectName() == "chip" else B.tone_of(tone)))       # la opción elegida va llena: su dibujo, en tinta
+                c.setIcon(_lit(own, c.iconSize(), B.on_fill(tone) if c.objectName() == "chip" else B.tone_of(tone)))       # la opción elegida va llena: su dibujo, en tinta
                 self.icons[c] = own, c.icon().cacheKey()
             elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
                 self.pads[c] = c.lineEdit().textMargins()

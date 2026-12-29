@@ -119,7 +119,7 @@ CARD_QSS = f"""
 QFrame#mascotCard {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 14px; }}
 QFrame#mascotCard:hover {{ border-color: {T.FAINT}; }}
 QFrame#mascotCard[on="true"] {{ border: 2px solid {T.ACCENT}; }}
-QLabel#mcName {{ color: #FFFFFF; font-size: 16px; font-weight: 800; }}
+QLabel#mcName {{ color: {T.either("#FFFFFF", "TEXT_STRONG")}; font-size: 16px; font-weight: 800; }}
 QLabel#mcLead {{ color: {T.MUTED}; font-size: 12px; }}
 QLabel#mcOn {{ color: {T.OK}; background: rgba(76,195,138,0.14); border-radius: 9px; padding: 1px 8px; font-size: 11px; }}
 QLabel#mcPrep {{ color: {T.WARN}; background: rgba(232,176,74,0.15); border-radius: 9px; padding: 1px 8px;

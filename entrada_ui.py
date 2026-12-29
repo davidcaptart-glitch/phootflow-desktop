@@ -23,18 +23,18 @@ import theme as T
 
 QSS = f"""
 QWidget#entrada {{ background: {T.SURFACE}; }}
-QLabel#enTitle {{ color: #FFFFFF; font-size: 24px; font-weight: 800; }}
+QLabel#enTitle {{ color: {T.either("#FFFFFF", "TEXT_STRONG")}; font-size: 24px; font-weight: 800; }}
 QLabel#enLead {{ color: {T.MUTED}; font-size: 12.5px; }}
 QLabel#enSection {{ color: {T.TEXT_STRONG}; font-size: 12.5px; font-weight: 700; }}
 QLabel#enHint {{ color: {T.FAINT}; font-size: 11.5px; }}
 QLabel#enOk {{ color: {T.OK}; font-size: 11.5px; }}
 QLabel#enStep {{ color: {T.FAINT}; font-size: 11.5px; padding: 3px 9px; border-radius: 10px; }}
-QLabel#enStep[on="true"] {{ color: #FFFFFF; font-weight: 700; background: rgba(245,13,138,0.18); }}
+QLabel#enStep[on="true"] {{ color: {T.either("#FFFFFF", "TEXT_STRONG")}; font-weight: 700; background: rgba(245,13,138,0.18); }}
 QLabel#enStep[done="true"] {{ color: {T.OK}; }}
 QFrame#enTile {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#enTile:hover {{ border-color: {T.FAINT}; }}
 QFrame#enTile[on="true"] {{ border: 2px solid {T.ACCENT}; }}
-QLabel#enTileTitle {{ color: #FFFFFF; font-size: 13px; font-weight: 700; }}
+QLabel#enTileTitle {{ color: {T.either("#FFFFFF", "TEXT_STRONG")}; font-size: 13px; font-weight: 700; }}
 QLabel#enTileText {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#enBadge {{ color: #FFFFFF; background: {T.ACCENT_FILL}; border-radius: 4px; padding: 1px 6px; font-size: 10px; }}
 QFrame#enRow {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
@@ -46,6 +46,7 @@ QPushButton#enEqual {{ min-width: 150px; padding: 8px 14px; border-radius: 8px; 
     border: 1px solid {T.LINE}; color: {T.TEXT_STRONG}; font-weight: 600; }}
 QPushButton#enEqual:checked {{ border: 2px solid {T.ACCENT}; }}
 """
+
 
 LOOK = (("cards", "Tarjetas", "Eliges qué hacer con dibujos grandes"),
         ("list", "Lista, en grande", "Todo en listas, rápida de leer"),
@@ -257,6 +258,12 @@ class EntryScreen(QWidget):
             self.go(self.keys[0])
 
     # ================================================================ armazón
+
+    def showEvent(self, e):         # noqa: N802
+        super().showEvent(e)
+        import shell_inside_old as OLD
+        OLD.wear(self, "inicio")                 # con el marco nuevo: su letra y sin magenta en lo elegido
+
     def _steps_bar(self) -> QHBoxLayout:
         h = QHBoxLayout()
         h.setSpacing(4)

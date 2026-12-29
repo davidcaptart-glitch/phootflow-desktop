@@ -25,6 +25,12 @@ SIDE_W, SIDE_LOW, SIDE_TOUCH = 320, 300, 340       # el panel de una pantalla en
 GAP = 8                           # entre fotos y entre piezas
 HIT = {"mouse": 34, "pen": 36, "touch": 48}
 TICK = os.path.join(B.SIGNS, "casilla.svg").replace("\\", "/")
+
+
+def tick(tone: str) -> str:
+    """La marca de una casilla encendida: la oscura, o la clara si el color lleno es oscuro."""
+    return TICK if B.on_fill(tone) == T.INK else TICK.replace("casilla.svg", "casilla_clara.svg")
+
 MARKS = {"warn": T.WARN, "error": T.DANGER, "ok": T.OK}
 
 
@@ -97,14 +103,14 @@ QPushButton {{ min-height: {hit - 2}px; padding: 0 12px; border: 1px solid {T.ED
     color: {T.TEXT_STRONG}; font-weight: 500; }}
 QPushButton:hover {{ background: {T.SURFACE_4}; border-color: {T.EDGE_HOVER}; }}
 QPushButton:focus {{ border-color: {T.TEXT_STRONG}; }}
-QPushButton:checked, QPushButton#inMain {{ background: {tone}; border-color: {tone}; color: {T.INK}; font-weight: 700; }}
+QPushButton:checked, QPushButton#inMain {{ background: {tone}; border-color: {tone}; color: {B.on_fill(tone)}; font-weight: 700; }}
 QPushButton#inMain:focus {{ border-color: {T.TEXT_STRONG}; }}
 QPushButton:disabled {{ color: {T.MUTED}; background: {T.SURFACE_2}; border-color: {T.EDGE}; }}
 QPushButton#inQuiet {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; text-align: left; padding: 0 4px; }}
 QPushButton#inQuiet:hover {{ color: {T.TEXT_STRONG}; background: {T.SURFACE_3}; }}
 QPushButton#inQuiet:focus {{ border-color: {T.TEXT_STRONG}; }}
 QLineEdit, QComboBox {{ min-height: {hit - 2}px; padding: 0 11px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3};
-    color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.INK}; }}
+    color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {B.on_fill(tone)}; }}
 QLineEdit:focus, QComboBox:focus {{ border: 1px solid {T.TEXT_STRONG}; }}
 QLineEdit:disabled, QComboBox:disabled {{ color: {T.MUTED}; }}
 QLineEdit#inName {{ background: transparent; border-color: transparent; font-weight: 600; padding: 0 6px; }}
@@ -112,7 +118,7 @@ QLineEdit#inName:hover {{ border-color: {T.EDGE_HOVER}; }}
 QLineEdit#inName:focus {{ background: {T.SURFACE_3}; border-color: {T.TEXT_STRONG}; }}
 QCheckBox, QRadioButton {{ spacing: 9px; min-height: {hit - 8}px; color: {T.TEXT_STRONG}; background: transparent; }}
 QCheckBox::indicator {{ width: 17px; height: 17px; border-radius: 5px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
-QCheckBox::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{TICK}"); }}
+QCheckBox::indicator:checked {{ background: {tone}; border-color: {tone}; image: url("{tick(tone)}"); }}
 QRadioButton::indicator {{ width: 15px; height: 15px; border-radius: 8px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
 QRadioButton::indicator:checked {{ background: {tone}; border-color: {T.TEXT_STRONG}; }}
 QCheckBox:focus, QRadioButton:focus {{ color: {T.TEXT_STRONG}; text-decoration: underline; }}

@@ -27,7 +27,8 @@ from textos import claro
 import sistema
 
 PINK, VIOLET = T.ACCENT, T.VIOLET
-WHITE = "#FFFFFF"
+WHITE = T.either("#FFFFFF", "TEXT_STRONG")
+KNOB = T.either("#FFFFFF", "MUTED")            # la bolita del interruptor
 # Sin token en theme.py todavía (los mismos tonos que el carril y las maquetas). Lista para la fase de temas:
 PANEL_DEEP, FIELD, EDGE, SELECTED = T.either("#0B0E15", "SURFACE"), T.SURFACE_2, T.EDGE, T.SURFACE_3
 EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = T.either("#34405A", "EDGE_HOVER"), T.EDGE_HOVER, T.TEXT_SOFT, T.FAINT
@@ -179,7 +180,7 @@ class Toggle(QAbstractButton):
             p.setOpacity(0.45)
         p.drawRoundedRect(r if self.isChecked() else r.adjusted(.5, .5, -.5, -.5), 10, 10)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.CHROME if self.isChecked() and OLD.frame_of(self) is not None else WHITE))
+        p.setBrush(QColor(T.CHROME if self.isChecked() and OLD.frame_of(self) is not None else KNOB))
         p.drawEllipse(QRectF(18 if self.isChecked() else 2, 2, 16, 16))
         p.end()
 
@@ -494,7 +495,7 @@ def work_note() -> QFrame:
     ic.setPixmap(svg_pixmap("gear", 16, T.MUTED))
     h.addWidget(ic, 0, Qt.AlignTop)
     f.setProperty("assistantAvoid", True)       # la mascota no tapa la nota
-    t = label("<b style='color:#fff'>Aquí, cómo funciona PhootFlow.</b> Cómo se edita cada trabajo (LUT, revelado, "
+    t = label(f"<b style='color:{WHITE}'>Aquí, cómo funciona PhootFlow.</b> Cómo se edita cada trabajo (LUT, revelado, "
               "B/N, formatos, qué exportar) sigue en ⚙ de su sesión, con sus perfiles.", "ajNoteText", True)
     h.addWidget(t, 1)
     return f

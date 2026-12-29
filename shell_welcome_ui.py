@@ -132,6 +132,14 @@ def icon_pixmap(name: str, size: int = 28, dim: bool = False, env: str = "") -> 
     return pm
 
 
+class _Line(QLabel):
+    """Una nota que pide sitio para ir en una línea; si no lo hay, se parte."""
+
+    def sizeHint(self) -> QSize:        # noqa: N802
+        s = super().sizeHint()
+        return QSize(max(s.width(), self.fontMetrics().horizontalAdvance(self.text()) + 6), s.height() if not self.wordWrap() else self.heightForWidth(9999))
+
+
 def _label(text: str, name: str, wrap: bool = False) -> QLabel:
     lb = QLabel(text)
     lb.setObjectName(name)
@@ -321,7 +329,8 @@ class WelcomeScreen(QWidget):
         self.settings_link = SL.link(SL.tr("Cambiar en Ajustes ›"), "general", "welcome_style",
                                      SL.tr("Estilo de la bienvenida y pantalla al abrir, en Ajustes de PhootFlow"))
         h.addWidget(self.settings_link)
-        where = _label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint")
+        where = _Line("· se cambia en ⚙ › Pantalla al abrir PhootFlow")
+        where.setObjectName("wcFaint")
         h.addWidget(where)
         self.modules_link = QPushButton(SL.tr("¿Qué hace cada módulo? ›"))   # la pantalla de ayuda (aprobada A)
         self.modules_link.setObjectName("wcModules")
