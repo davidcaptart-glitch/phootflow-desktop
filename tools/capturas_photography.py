@@ -328,13 +328,30 @@ def idle(ok, secs: float = 40) -> None:
         CP.pump(.2)
 
 
-def _hdr(v) -> None:
-    v.show_section("hdr")
+def _settle(key: str):
+    """El apartado, cuando ya ha terminado de calcular lo que enseña."""
+    def f(v) -> None:
+        v.show_section(key)
+        CP.pump(.8)
+        idle(lambda: not v.jobs)
+    return f
+
+
+def _match(v) -> None:
+    """Deporte › Eventos: el primer partido elegido, con sus sesiones."""
+    v.show_section("events")
+    v.tables["events"].t.selectRow(0) if hasattr(v, "tables") else None
+
+
+def _athlete(v) -> None:
+    """Deporte › Buscar fotos: quien más fotos tiene."""
+    v.show_section("finder")
     CP.pump(.5)
-    idle(lambda: not v.jobs)
+    v.finder.list.setCurrentRow(2)
+    CP.pump(1)
 
 
-CE.PAGE.update({("real-estate", "hdr"): _hdr, ("portrait", "selection"): _pick("s_grid", 2), ("portrait", "retouch"): _retouch, ("portrait", "light"): _light})
+CE.PAGE.update({("sports", "events"): _match, ("sports", "finder"): _athlete, ("real-estate", "hdr"): _settle("hdr"), ("real-estate", "lighting"): _settle("lighting"), ("portrait", "selection"): _pick("s_grid", 2), ("portrait", "retouch"): _retouch, ("portrait", "light"): _light})
 CE.WHAT.update({("portrait", k): t for k, t in {
     "panel": "Cómo va la sesión, de un vistazo", "plan": "Las tomas, el vestuario y la luz antes de disparar", "photos": "Las carpetas de fotos de la sesión",
     "selection": "Elegir las fotos buenas", "assistant": "Lo que PhootFlow propone en cada foto; nada se hace sin aceptarlo", "retouch": "Retocar la piel sin que se note",
