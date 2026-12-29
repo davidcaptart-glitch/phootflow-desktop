@@ -30,7 +30,7 @@ def clean(s: dict | None) -> dict:
             "drawing": bool(s.get("drawing", True))}
 
 
-def _label(txt: str, x: float, y: float, size=34.0, weight=400, align="center") -> dict:
+def _label(txt: str, x: float, y: float, size=42.0, weight=400, align="center") -> dict:
     return VM.text(txt, x, y, VM.style(fill=INK if weight > 500 else "#5B6070"), "", size=size, weight=weight, align=align)
 
 
@@ -54,9 +54,10 @@ def build(name: str, char: dict | None, sheet: dict, drawing: str = "") -> dict:
         from PIL import Image
         with Image.open(drawing) as im:
             iw, ih = im.size
-        k = (h * 1.05) / ih
-        g = VM.group([VM.image(drawing, -iw * k / 2, -ih * k, iw * k, ih * k, "Mi dibujo")], "Mi dibujo")
-        figs.insert(0, (g, (-iw * k / 2, -ih * k, iw * k / 2, 0)))
+            x0, y0, x1, y1 = (im.getchannel("A").getbbox() if "A" in im.getbands() else None) or (0, 0, iw, ih)
+        k = (h * 1.05) / (y1 - y0)                                 # del alto de lo dibujado, no del papel vacío de alrededor
+        g = VM.group([VM.image(drawing, -(x0 + x1) / 2 * k, -y1 * k, iw * k, ih * k, "Mi dibujo")], "Mi dibujo")
+        figs.insert(0, (g, (-(x1 - x0) * k / 2, -(y1 - y0) * k, (x1 - x0) * k / 2, 0)))
     if figs:                                                       # en fila, todos a la misma escala, para que quepan
         total = sum(b[2] - b[0] for _g, b in figs)
         room = W - 2 * GAP - 50 * (len(figs) - 1)
@@ -67,7 +68,7 @@ def build(name: str, char: dict | None, sheet: dict, drawing: str = "") -> dict:
         floor = (230 + 1370 + tall * k) / 2                        # la fila, centrada en su hueco
         for g, b in figs:
             g["transform"] = VG.mul([k, 0, 0, k, x - b[0] * k, floor], g["transform"])
-            row += [g, _label(g["name"], x + (b[2] - b[0]) * k / 2, floor + 75)]
+            row += [g, _label(g["name"], x + (b[2] - b[0]) * k / 2, floor + 84)]
             x += (b[2] - b[0]) * k + gap
     faces = []
     if char:
@@ -87,7 +88,7 @@ def build(name: str, char: dict | None, sheet: dict, drawing: str = "") -> dict:
         step = min(118, (W - GAP - x0) / len(cs))
         for i, (_k, n, c) in enumerate(cs):
             cols += [box(x0 + i * step, 1690, step - 18, step - 18, 20, c, 3, n, mix(c, "#000000", .3)),
-                     _label(n, x0 + i * step + (step - 18) / 2, 1690 + step + 26, 24)]
+                     _label(n, x0 + i * step + (step - 18) / 2, 1690 + step + 26, 28)]
     vd["root"]["children"] = [title] + [VM.group(k, n, layer=True) for k, n in ((row, "Posturas"), (faces, "Caras"), (cols, "Colores")) if k]
     return VM.normalize(vd)
 

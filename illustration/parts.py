@@ -224,6 +224,12 @@ class PicCard(QAbstractButton):
             m = 8 if self.sub else 3
             t = QRectF(r.left() + m, r.bottom() - foot, r.width() - 2 * m, foot)
             fm = p.fontMetrics()
+            px = fm.height() and p.fontInfo().pixelSize()
+            while px > 10 and fm.horizontalAdvance(self.title) > t.width():       # antes más pequeño que cortado
+                px -= 1
+                f.setPixelSize(px)
+                p.setFont(f)
+                fm = p.fontMetrics()
             wide = fm.horizontalAdvance(self.title)
             room = bool(self.sub) and wide + 16 + fm.horizontalAdvance(self.sub) < t.width()
             p.drawText(t, (Qt.AlignLeft if self.sub else Qt.AlignHCenter) | Qt.AlignVCenter, fm.elidedText(self.title, Qt.ElideRight, int(t.width())))

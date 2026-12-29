@@ -25,7 +25,7 @@ USES = (("Boceto", "Boceto", (("pf.pencil", "Lápiz"), ("pf.graphite", "Grafito"
                                 ("pf.colored_pencil", "Lápiz de color"))),
         ("Sombras y luz", "Sombras", (("pf.airbrush", "Aerógrafo"), ("pf.smudge", "Difuminar"))),
         ("Textura", "", (("pf.charcoal", "Carboncillo"), ("pf.dry_brush", "Pincel seco"), ("pf.splatter", "Salpicadura"))),
-        ("Borrar", "", (("pf.eraser", "Borrador"), ("pf.eraser_soft", "Borrador suave"))))
+        ("Borrar", "", (("pf.eraser", "Borrador"), ("pf.eraser_soft", "Suave"))))
 SAMPLE = {"pf.colored_pencil": "#C2412E", "pf.oil": "#B7472A", "pf.watercolor": "#2F7BE0", "pf.airbrush": "#7A55C7", "pf.marker": "#E0567E"}
 SIZE = {"pf.ink": 12, "pf.ink_speed": 14, "pf.pencil": 8, "pf.graphite": 14, "pf.colored_pencil": 14, "pf.airbrush": 160}
 STEADY = 5
@@ -145,9 +145,10 @@ class PaintPage(QWidget):
         self.b_turn.setContextMenuPolicy(Qt.CustomContextMenu)
         self.b_turn.customContextMenuRequested.connect(lambda _p: self.view and self.view.canvas.set_rotation(0))
         self.b_more = self._chip("Herramientas", "La barra y las herramientas de Vector: formas, nodos, texto…", self._tools)
+        self.b_layers = self._chip("Capas", "Las capas del dibujo: verlas, ocultarlas, ordenarlas y su opacidad", self._see_layers)
         self.b_next = VK.button("Hoja ›", "primary", None, "Siguiente paso: la hoja del personaje")
         self.b_next.clicked.connect(self.next_step.emit)
-        for w in (self.size_lab, self.size, self.b_color, self.b_sym, self.b_steady, self.b_turn, self.b_more, self.b_next):
+        for w in (self.size_lab, self.size, self.b_color, self.b_sym, self.b_steady, self.b_turn, self.b_layers, self.b_more, self.b_next):
             self.band.option(w)
         self.empty = VK.note("Abre o empieza un personaje para dibujar.", "empty")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -167,9 +168,18 @@ class PaintPage(QWidget):
     def view(self):
         return self.band.view
 
+    @property
+    def deck(self):
+        """Los mandos de Vector en el marco nuevo, o None sin él."""
+        return getattr(self.view, "mc", None)
+
+    def lends(self) -> bool:
+        """Mandan las herramientas de Vector: los pasos de Ilustración se apartan hasta volver a los pinceles."""
+        return self.view is not None and self.b_more.isChecked()
+
     def _enable(self) -> None:
         on = self.view is not None
-        for w in (*self.cards.values(), self.size, self.b_color, self.b_sym, self.b_steady, self.b_turn, self.b_more, self.b_next):
+        for w in (*self.cards.values(), self.size, self.b_color, self.b_sym, self.b_steady, self.b_turn, self.b_layers, self.b_more, self.b_next):
             w.setEnabled(on)
         self.empty.setVisible(not on)
 
@@ -181,6 +191,7 @@ class PaintPage(QWidget):
         self.empty.hide()
         for w in self._parts(view):                                # antes de ponerla: enseñarla entera ensancharía la ventana
             w.hide()
+        view.vx_quiet = True
         self.band.attach(view)
         view.canvas.set_selection([])
         view._color_from_panel("fill", INK, "")
@@ -196,7 +207,7 @@ class PaintPage(QWidget):
         v = self.view
         if v is not None:
             v.canvas.fit_artboard(0)
-            if v.canvas.width() > 700:                             # a la izquierda del panel de capas
+            if self.deck is None and v.canvas.width() > 700:                             # a la izquierda del panel de capas
                 v.canvas.pan[0] -= 140
                 v.canvas.update()
 
@@ -211,6 +222,15 @@ class PaintPage(QWidget):
             return
         on = self.b_more.isChecked()
         self.side.setVisible(not on)                               # las dos cosas a la vez no caben en un portátil
+        self.b_more.setText("‹ Pinceles" if on else "Herramientas")
+        self.b_more.setToolTip("Volver a los pinceles y a los pasos de Ilustración" if on else "La barra y las herramientas de Vector: formas, nodos, texto…")
+        if self.deck is not None:
+            if self.view.vx_quiet == on:
+                self.view.vx_quiet = not on
+                self.deck.sync()
+                if (own := getattr(self.owner, "mc", None)) is not None:
+                    own.sync()
+            return
         for w in self._parts():
             if w.isHidden() == on:
                 w.setVisible(on)
@@ -220,6 +240,19 @@ class PaintPage(QWidget):
 
     def _layers(self, on: bool) -> None:
         """El panel Capas de Vector, abierto mientras se pinta (sin tocar cómo lo tiene cada uno en Vector)."""
+        d = self.deck
+        if d is not None:
+            s, key = d.fc.shell.s, d._key("open")
+            if on:
+                self._was_open = (d.at, s.value(key, "layers"))
+                d.open("layers")
+            else:
+                if not isinstance(self._was_open, tuple):          # el marco se puso con la pintura ya abierta
+                    return
+                at, kept = self._was_open
+                d.open(at) if at else d.close()
+                s.setValue(key, kept)
+            return
         f = getattr(self.view, "vx_fold", None)
         if f is None:
             return
@@ -231,11 +264,23 @@ class PaintPage(QWidget):
             f.__dict__.pop("touch", None)
             f.set_open(self._was_open)
 
+    def _see_layers(self) -> None:
+        d, f = self.deck, getattr(self.view, "vx_fold", None)
+        if d is not None:
+            d.open("layers") if self.b_layers.isChecked() else d.close()
+        elif f is not None:
+            f.set_open(self.b_layers.isChecked())
+
+    def _layers_seen(self) -> bool:
+        d, f = self.deck, getattr(self.view, "vx_fold", None)
+        return d.at == "layers" if d is not None else f is not None and f.is_open()
+
     def detach(self) -> None:
         self._poll.stop()
         view = self.view
         if view is not None:
             self._layers(False)
+            view.vx_quiet = False
             parts = self._parts()
             self.band.detach()                                     # fuera antes de enseñarlo todo: si no, ensancha la ventana
             self.band.layout().activate()
@@ -247,6 +292,7 @@ class PaintPage(QWidget):
                 VLA.refresh(view)
         self.side.show()
         self.b_more.setChecked(False)
+        self.b_more.setText("Herramientas")
         self._enable()
 
     # ---------------------------------------------------------------- pincel y capa
@@ -292,6 +338,8 @@ class PaintPage(QWidget):
         self.size.setValue(n)
         self.size.blockSignals(False)
         self.size_lab.setText(f"Grosor {n}")
+        if self.b_layers.isChecked() != self._layers_seen():
+            self.b_layers.setChecked(not self.b_layers.isChecked())
         self.b_sym.setChecked(bool(lay and (lay.get("symmetry") or {}).get("mode")))
         q = QColor(c.brush_color() if isinstance(c.brush_color(), str) else c.raster.color)
         if getattr(self, "_shown", None) != q.name():

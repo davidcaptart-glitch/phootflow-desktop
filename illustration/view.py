@@ -8,11 +8,12 @@ import copy
 import os
 import time
 
-from PySide6.QtCore import QRectF, QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
+import brand_icons as BI
 import flow_history as FH
 import icons as I
 import ui as UI
@@ -255,9 +256,10 @@ class IllustrationView(QWidget):
             r.addWidget(c)
         r.addStretch(1)
         v.addLayout(r)
-        s = QScrollArea()
+        s = self.grid_area = QScrollArea()
         s.setWidgetResizable(True)
         s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        s.viewport().installEventFilter(self)
         box = QWidget()
         self.grid = QGridLayout(box)
         self.grid.setContentsMargins(0, 0, 8, 0)
@@ -273,6 +275,7 @@ class IllustrationView(QWidget):
         side.addWidget(c, 1)
         self.d_pic = PicCard("", size=(240, 176))
         self.d_pic.setEnabled(False)
+        self.d_pic.setAccessibleName("Cómo queda")
         self.d_pic.setMinimumHeight(96)                            # en pantallas bajas cede sitio a los botones
         self.d_pic.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.d_pic.setMaximumHeight(176)
@@ -289,16 +292,17 @@ class IllustrationView(QWidget):
         self.b_look.setMenu(self.look_menu)
         d.addWidget(self.b_look)
         self.d_back = QWidget()
-        x = QHBoxLayout(self.d_back)
+        x = QVBoxLayout(self.d_back)
         x.setContentsMargins(0, 0, 0, 0)
         x.setSpacing(6)
         x.addWidget(_head("Fondo"))
-        x.addStretch(1)
+        y = UI.FlowLayout(spacing=6)
+        x.addLayout(y)
         self.back_chips, gb = {}, QButtonGroup(w)
         for k, n in (("puntos", "Puntos"), ("liso", "Liso"), ("nada", "Ninguno")):
             c = self.back_chips[k] = _chip(n, "Para dibujar encima. La imagen sale sin fondo, salvo que lo pidas al guardar", False, lambda k=k: self._backdrop(k))
             gb.addButton(c)
-            x.addWidget(c)
+            y.addWidget(c)
         d.addWidget(self.d_back)
         self.d_with = _head("Empezar con")
         d.addWidget(self.d_with)
@@ -346,8 +350,22 @@ class IllustrationView(QWidget):
             self.grid.addWidget(t, i // 5, i % 5)
         if not rows:
             self.grid.addWidget(VK.note("Aún no has guardado ninguno. En «Mis personajes», «Guardar en “Los míos”…».", "empty"), 0, 0, 1, 5)
+        self._tile_height()
         self.grid.setRowStretch(len(rows) // 5 + 1, 1)
         self.choose(self.chosen if self.chosen in self.tiles else next(iter(self.tiles), self.chosen))
+
+    def _tile_height(self) -> None:
+        """Las tarjetas, altas como anchas: en una pantalla grande no quedan aplastadas ni sobra media página."""
+        h = max(178, min(290, round((self.grid_area.viewport().width() - 48) / 5 * .98)))
+        for t in self.tiles.values():
+            t.base.setHeight(h)
+            t.updateGeometry()
+        self.grid.parentWidget().setMinimumHeight((h + 10) * -(-len(self.tiles) // 5))      # al rehacerse, Qt no vuelve a medir la lista
+
+    def eventFilter(self, o, e) -> bool:
+        if e.type() == QEvent.Resize and o is self.grid_area.viewport() and hasattr(self, "tiles"):
+            self._tile_height()
+        return super().eventFilter(o, e)
 
     def style(self) -> str:
         """El estilo que se está mirando en la galería."""
@@ -612,9 +630,6 @@ class IllustrationView(QWidget):
         for c in (self.c_guide2, self.c_floor, self.c_keep):
             w.bar.addWidget(c)
         w.bar.addStretch(1)
-        self.b_undo2 = VK.button("Deshacer", "ghost", None, "Ctrl+Z")
-        self.b_undo2.clicked.connect(self.undo)
-        w.bar.addWidget(self.b_undo2)
         w.mid.addWidget(self.st_pose, 1)
         self.j_hint = _lab("", "muted", False)
         w.mid.addWidget(self.j_hint, 0, Qt.AlignHCenter)
@@ -794,9 +809,6 @@ class IllustrationView(QWidget):
         r.addWidget(self.c_before)
         r.addWidget(self.c_pieces)
         r.addStretch(1)
-        self.b_undo3 = VK.button("Deshacer", "ghost", None, "Ctrl+Z")
-        self.b_undo3.clicked.connect(self.undo)
-        r.addWidget(self.b_undo3)
         v.addLayout(r)
         r = QHBoxLayout()
         r.setSpacing(10)
@@ -806,6 +818,7 @@ class IllustrationView(QWidget):
             x.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             r.addWidget(x, 1)
         r.addWidget(self.k_pieces)
+        self.k_pieces.setProperty("assistantAvoid", True)
         v.addLayout(r, 1)
         h.addLayout(v, 1)
         side = QVBoxLayout()
@@ -903,7 +916,6 @@ class IllustrationView(QWidget):
         self.k_draw.setVisible(comic)
         self.b_ink.set(c["look"]["ink"])
         self.b_shade.set(c["look"]["shade"])
-        self.b_undo3.setEnabled(bool(self.hist and self.hist.can_undo()))
 
     def _face(self, new: dict, label: str, commit: bool = True) -> None:
         self._edit({"face": F.clean(dict(self.doc["character"]["face"], **new))}, label)
@@ -976,7 +988,8 @@ class IllustrationView(QWidget):
         r = UI.FlowLayout()
         self.b_use = {}
         for k in ("graphics", "flow", "fashion"):
-            b = self.b_use[k] = VK.button(k.upper(), "ghost", None, "Ponerlo en lo que tengas abierto allí")
+            b = self.b_use[k] = VK.button(k.capitalize(), "ghost", None, "Ponerlo en lo que tengas abierto allí")
+            b.setIcon(BI.qicon(k, 18))
             b.clicked.connect(lambda _=False, k=k: self.use_in(k))
             r.addWidget(b)
         d.addLayout(r)
@@ -1127,8 +1140,6 @@ class IllustrationView(QWidget):
         paint = self.paint.view is not None
         self.b_undo.setEnabled(paint or bool(self.hist and self.hist.can_undo()))
         self.b_redo.setEnabled(paint or bool(self.hist and self.hist.can_redo()))
-        for b in (self.b_undo2, self.b_undo3):
-            b.setEnabled(bool(self.hist and self.hist.can_undo()))
 
     def undo(self) -> None:
         if self.paint.view is not None:                            # dibujando: lo último que se ha dibujado

@@ -405,7 +405,46 @@ def _sign_offer(v) -> None:
         time.sleep(.02)
 
 
-MAKE = {"dtf": dtf, "brand": brand, "signage": signage, "engraving": engraving, "tattoo": tattoo, "jewelry": jewelry}
+def illustration(_sh, v, _cfg, _tmp) -> None:
+    """Un personaje de cómic, ya con su postura, su cara y algo pintado encima."""
+    v.style_chips["comic"].click()
+    v.choose("exploradora")
+    v.start()
+    v.name.setText("Vera, la exploradora")
+    v.name.editingFinished.emit()
+    v._face({"mood": "alegre" if "alegre" in v.moods else next(k for k in v.moods if k != "normal"), "amount": .8}, "Cambiar el gesto")
+    v.frame.go("paint")
+    _ink(v)
+    v.save_now()
+    v.frame.go("panel")
+
+
+def _ink(v) -> None:
+    """Trazos de verdad, a mano: hierba a los pies y unos pájaros."""
+    from draw.input import Sample
+    c = v.paint.view.canvas
+    b = v.paint.view.doc["artboards"][0]
+    x0, y0, w, h = b["x"], b["y"], b["w"], b["h"]
+
+    def line(brush, color, size, pts):
+        v.paint.use(brush)
+        v.paint.set_color(color)
+        c.raster.set_size(size)
+        for i in range(41):
+            k = i / 40 * (len(pts) - 1)
+            a, f = min(int(k), len(pts) - 2), k - min(int(k), len(pts) - 2)
+            x, y = (x0 + w * (pts[a][0] * (1 - f) + pts[a + 1][0] * f), y0 + h * (pts[a][1] * (1 - f) + pts[a + 1][1] * f))
+            (c.raster.press if i == 0 else c.raster.move)(x, y, Sample(x, y, .25 + .7 * math.sin(math.pi * i / 40), t=i * .01))
+        c.raster.release()
+    for i in range(26):
+        x = .08 + .84 * i / 25 + .012 * math.sin(i * 5)
+        up = .025 + .03 * abs(math.sin(i * 2.3))
+        line("pf.ink", "#1F6B3A" if i % 3 else "#2F9B52", 16, [(x, .945), (x + .006 * math.sin(i), .945 - up * .6), (x + .02 * math.sin(i * 1.7), .945 - up)])
+    for x, y, k in ((.16, .16, 1), (.24, .12, .7), (.83, .2, .9)):
+        line("pf.ink", "#20243A", 9, [(x - .035 * k, y - .012 * k), (x - .015 * k, y - .02 * k), (x, y), (x + .015 * k, y - .02 * k), (x + .035 * k, y - .012 * k)])
+
+
+MAKE = {"illustration": illustration, "dtf": dtf, "brand": brand, "signage": signage, "engraving": engraving, "tattoo": tattoo, "jewelry": jewelry}
 
 
 def _painted(v) -> None:
@@ -449,7 +488,11 @@ PAGE = {("signage", "look3d"): _sign_3d, ("signage", "production"): _sub("produc
         ("tattoo", "body_mapping"): _tattoo_3d, **{("jewelry", k): _ring_ready for k in ("design", "stones", "check", "cost")}, ("jewelry", "photos"): _ring_sheets, ("jewelry", "deliver"): _ring_sheets,
         ("brand", "mockups"): _painted, ("brand", "consistency"): _brand_check, ("dtf", "designs"): _dtf_design(0), ("dtf", "prep"): _dtf_design(2), ("dtf", "white"): _dtf_design(0), ("dtf", "cut"): _dtf_cut,
         ("dtf", "preflight"): lambda v: v.preflight.run()}
-WHAT = {("engraving", "panel"): "Los trabajos de grabado", ("engraving", "piece"): "Qué pieza se graba y sus medidas", ("engraving", "design"): "El dibujo sobre la pieza",
+WHAT = {("illustration", "panel"): "Elegir con qué personaje se empieza", ("illustration", "measures"): "Cambiar las proporciones tirando de los puntos",
+        ("illustration", "poses"): "Poner una postura o mover el muñeco", ("illustration", "face"): "La cara, lo que siente y las manos",
+        ("illustration", "colors"): "Los colores, con su sombra", ("illustration", "model"): "Un modelo 3D vestido, para calcar encima",
+        ("illustration", "paint"): "Pintar encima con pinceles de verdad", ("illustration", "sheet"): "La hoja del personaje y guardarla",
+        ("engraving", "panel"): "Los trabajos de grabado", ("engraving", "piece"): "Qué pieza se graba y sus medidas", ("engraving", "design"): "El dibujo sobre la pieza",
         ("engraving", "image"): "Preparar una foto para grabarla", ("engraving", "material"): "Los materiales del taller y sus pruebas",
         ("engraving", "operations"): "Qué hace el láser con cada color", ("engraving", "preview"): "Cómo quedará y por dónde pasa el láser",
         ("engraving", "laser"): "La máquina y el archivo que se le lleva", ("engraving", "export"): "Guardar el dibujo a su tamaño",

@@ -122,10 +122,16 @@ class SpaceDeck(FT.Deck):
             if menu is None and hasattr(w, "menu"):
                 menu = w.menu()
         if name is not None and menu is not None:
-            a = menu.addAction(tr("Cambiar el nombre…"), lambda: self._rename(name))
-            seen = lambda: a.setEnabled(name.isEnabled() and bool(name.text()))  # noqa: E731
+            import shiboken6
+            its = []
+
+            def seen():                                                       # hay menús que se rehacen al abrirse y se llevan la entrada
+                if not its or not shiboken6.isValid(its[0]):
+                    its[:] = [menu.addAction(tr("Cambiar el nombre…"), lambda: self._rename(name))]
+                its[0].setEnabled(name.isEnabled() and bool(name.text()))
+            seen()
             menu.aboutToShow.connect(seen)
-            self._undo.append(lambda: (menu.aboutToShow.disconnect(seen), menu.removeAction(a)))
+            self._undo.append(lambda: (menu.aboutToShow.disconnect(seen), its and shiboken6.isValid(its[0]) and menu.removeAction(its[0])))
         self.hide_for_now(fr.header)
         import assistant_ui as AU
         g.setProperty(AU.AVOID, True)

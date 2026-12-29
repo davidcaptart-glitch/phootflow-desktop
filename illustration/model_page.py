@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, Q
 
 import icons as I
 import theme as T
+import ui as UI
 import workspaces.view_kit as VK
 from body3d import bodies as BB
 from body3d import figure as BF
@@ -275,7 +276,7 @@ class ModelPage(QWidget):
         v.addStretch(1)
         self.miss_title = self.V._lab("Falta el cuerpo 3D", "h1", False)
         self.miss_text = self.V._lab("", "muted")
-        self.miss_text.setMaximumWidth(520)
+        self.miss_text.setFixedWidth(460)                          # a su ancho natural Qt la cortaba en la primera línea
         self.miss_text.setAlignment(Qt.AlignHCenter)
         self.miss_bar = QProgressBar()
         self.miss_bar.setMaximumWidth(360)
@@ -290,6 +291,7 @@ class ModelPage(QWidget):
     def _miss(self, title: str, text: str, get: bool = False) -> None:
         self.miss_title.setText(title)
         self.miss_text.setText(text)
+        self.miss_text.setMinimumHeight(self.miss_text.heightForWidth(460))
         self.b_get.setVisible(get)
         self.root.setCurrentIndex(0)
 
@@ -490,15 +492,13 @@ class ModelPage(QWidget):
             w.left.addWidget(b)
         self.like_head = V._head("Proporciones")
         w.left.addWidget(self.like_head)
-        r, g = QHBoxLayout(), QButtonGroup(w)
-        r.setSpacing(6)
+        r, g = UI.FlowLayout(spacing=6), QButtonGroup(w)
         self.likes = {}
         for k, n, tip in ((True, "De mi personaje", "La cabeza, los hombros, los brazos y las piernas miden lo que en tu dibujo"),
                           (False, "De persona", "Las de una persona de verdad")):
             c = self.likes[k] = V._chip(n, tip, False, lambda k=k: self._like(k))
             g.addButton(c)
             r.addWidget(c)
-        r.addStretch(1)
         w.left.addLayout(r)
         w.left.addStretch(1)
         self.l_adult = V._lab("Solo personas adultas.", "faint")
@@ -613,6 +613,7 @@ class ModelPage(QWidget):
         w.right.addWidget(V._head("Así queda"))
         self.lit = PicCard("", size=(200, 190))
         self.lit.setEnabled(False)
+        self.lit.setAccessibleName("Así queda la luz")
         w.right.addWidget(self.lit)
         w.right.addStretch(1)
         w.primary.setText("Siguiente: el calco")
@@ -628,12 +629,12 @@ class ModelPage(QWidget):
 
     # ---------------------------------------------------------------- 3 · ropa y calco
     def _trace_step(self) -> QWidget:
-        V, w = self.V, self._shell(214, 250, "trace")
+        V, w = self.V, self._shell(244, 250, "trace")
         w.left.addWidget(V._head("Ropa del modelo"))
         self.wear_card = PicCard("Ropa interior", size=(180, 190))
         self.wear_card.clicked.connect(lambda: self.wear_card.setChecked(True))
         w.left.addWidget(self.wear_card)
-        b = self.b_fashion = VK.button("De FASHION · Próximamente", "ghost", None, "FASHION aún no viste a este cuerpo: solo a los suyos, por tallas")
+        b = self.b_fashion = VK.button("De Fashion · Próximamente", "ghost", None, "FASHION aún no viste a este cuerpo: solo a los suyos, por tallas")
         b.setEnabled(False)
         w.left.addWidget(b)
         w.left.addWidget(V._lab("FASHION aún no viste a este cuerpo. Cuando pueda, elegirás la prenda aquí.", "muted"))
