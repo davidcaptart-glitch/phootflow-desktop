@@ -90,8 +90,32 @@ funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la vent
 - Fuentes: con `fonts` (familias instaladas) se dicen las que faltan; sin ella, lo que diga `Fonts.xml`.
 - En FLOW: Abrir… acepta «InDesign o Affinity (IDML)»; `FlowView.import_idml` crea el documento nuevo, lo guarda en
   los documentos de FLOW y enseña el informe.
-- **No se ha probado con archivos exportados por InDesign ni Affinity**: las pruebas
-  (`tests/test_interchange_idml.py`) escriben el IDML a mano según la especificación de Adobe.
+- **Probado con archivos de verdad (29/12/2026)**, de proyectos con licencia libre en
+  `C:\Proyectos\PhootFlow Pruebas Formatos` (solo en local, nunca en el repositorio): los 39 IDML de SimpleIDML (BSD)
+  e idml-to-pdf (MIT). **Abren los 39** (antes 32: los 7 que no traen «[No paragraph style]» caían, 8b6ac9fb).
+  Comparados con su PDF (página pintada con PDFium al mismo tamaño; diferencia media 0–255 y % de píxeles que se
+  apartan más de 32):
+
+  | Archivo (idml-to-pdf) | PDF de referencia | Medida | Dif. media | % > 32 | Lo que se ve |
+  |---|---|---|---|---|---|
+  | 4pages (4 páginas) | el de **InDesign** | 210 × 297 igual | 2,2–2,3 | 4,4 | igual; el texto con otra fuente (la del archivo no está instalada) |
+  | rectangle | el de idml-to-pdf | igual | 6,3 | 7,7 | igual de forma |
+  | font_loading | idml-to-pdf | igual | 7,6 | 13,0 | fuentes sustituidas |
+  | open_path | idml-to-pdf | igual | 9,4 | 9,9 | forma igual; **arreglado**: los trazados abiertos perdían el relleno (0f285b36) |
+  | textframe | idml-to-pdf | igual | 13,8 | 14,8 | ver abajo |
+  | basic_shapes | idml-to-pdf | igual | 21,0 | 8,1 | ver abajo |
+  | plain_text | — (no trae PDF) | — | — | — | abre |
+
+  Ojo: los PDF «expected» de idml-to-pdf los pinta ese programa, no InDesign, y a veces se equivoca: en open_path el
+  IDML dice trazo rojo oscuro de 4 pt y relleno naranja (como sale en FLOW); su PDF lo pinta azul y fino. Lo único
+  pintado por InDesign es 4pages. Lo que falta en FLOW, visto en las imágenes:
+  - **Mayúsculas de estilo** (`Capitalization="AllCaps"`) no se aplican: el texto sale como está escrito.
+  - **Relleno y borde de los marcos de texto** no llegan (textframe: el marco amarillo con borde marrón sale vacío).
+  - **Un grupo de formas no sale** (basic_shapes, «Grouped Shapes (united)»: el primero de los dos grupos).
+  - Los títulos de dos líneas se quedan en una (basic_shapes): falta el salto de línea forzado.
+  - El color de fondo de la página sale con otro tono (CMYK sin perfil, fórmula simple).
+  - Sin partición de palabras ni el interlineado exacto de InDesign.
+  SimpleIDML no trae PDF: de esos 32 solo se ha comprobado que abren.
 
 ## 4 bis. PDF y AI → VECTOR (hecha, 25/12/2026)
 
@@ -104,8 +128,16 @@ funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la vent
 - GRAPHICS y FLOW: la página elegida se guarda como dibujo de VECTOR nuevo y se coloca.
 - No se puede: AI sin PDF dentro, EPS, lo propio de Illustrator (efectos «en vivo», mallas), tintas planas y CMYK (entran
   en RGB), miter de los trazos y regla de relleno de los recortes (PDFium no los da).
-- **No se ha probado con archivos de Illustrator, InDesign, Affinity ni Corel**: solo con PDF escritos a mano y los que
-  exporta PhootFlow (`tests/pdf_samples.py`).
+- **Probado con dos AI de verdad (29/12/2026)**: `android/components.ai` y `ios/components.ai` de nativeBaseSketch (MIT),
+  una mesa de 3995 × 3009 px cada uno, con su PDF dentro. Comparados con su propia vista (la página pintada por PDFium):
+
+  | Archivo | Abrir | Objetos | Igual (`same`) | Dif. media | Lo dibujado que coincide (`ink`) | Informe |
+  |---|---|---|---|---|---|---|
+  | android | 6,7 s | 222 trazados, 245 rect., 315 textos, 155 imágenes, 332 grupos | 98,6 % | 1,7 | 98,3 % | 23 cambios |
+  | ios | 24,3 s | 510 trazados, 155 rect., 16 textos, 168 imágenes | 98,5 % | 1,8 | 97,9 % | 474 cambios |
+
+  Mirado al lado: igual salvo **las miniaturas redondas, que salen cuadradas** (se pierde el recorte circular de la
+  imagen) y textos con otra fuente. Sin archivos de InDesign, Affinity ni Corel exportados a PDF todavía.
 
 ## 5. Siguiente
 
