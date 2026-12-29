@@ -19,7 +19,7 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
-ENVS = ("studio", "events", "edits", "flow")            # los módulos ya repartidos
+ENVS = ("studio", "events", "edits", "flow", "graphics")            # los módulos ya repartidos
 DASH = "–"
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
 
@@ -707,8 +707,14 @@ def _makers() -> dict:
     import edits_frame as DF
     import events_frame as EF
     import flow_frame as LF
+    import graphics_frame as GF
     import studio_frame as SF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck}
+
+
+def _mounted(env: str, v) -> bool:
+    """Su distribución ya está puesta (Graphics no lleva `st_ready`: se le conoce por sus últimas piezas)."""
+    return getattr(v, "st_ready", False) or env == "graphics" and hasattr(v, "gl_left") and hasattr(v, "refs_fold")
 
 
 def decks(shell) -> list:
@@ -718,7 +724,7 @@ def decks(shell) -> list:
 def sync(fc) -> None:
     for k in ENVS:
         v = fc.shell.made(k)
-        if v is None or not getattr(v, "st_ready", False):
+        if v is None or not _mounted(k, v):
             continue
         if getattr(v, "mc", None) is None:
             _makers()[k](fc, v)

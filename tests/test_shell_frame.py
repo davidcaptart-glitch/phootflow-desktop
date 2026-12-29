@@ -457,7 +457,7 @@ class Window(FrameCase):
         s.menus.input.set_mode("auto", emit=True)
 
     def test_only_one_thing_open_and_a_click_outside_closes_it(self):
-        self.sh.switch("graphics")                                     # uno sin repartir: solo los grupos del marco
+        self.sh.switch("vector")                                     # uno sin repartir: solo los grupos del marco
         f = self.on()
         f.toggle("view")
         f.toggle("mode")
@@ -609,7 +609,7 @@ class Window(FrameCase):
 
     def test_nothing_overlaps_or_grows_the_window(self):
         """Franja: ningún grupo pisa la zona de trabajo ni a otro, también en 1366 y en táctil."""
-        self.sh.switch("graphics")                                     # los repartidos flotan: test_studio_frame, test_events_frame y test_edits_frame
+        self.sh.switch("vector")                                     # los repartidos flotan: test_studio_frame, test_events_frame y test_edits_frame
         s, f = self.sh, self.on()
         f.set_pinned(True)
         for mode in ("mouse", "touch"):

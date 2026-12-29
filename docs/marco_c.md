@@ -154,3 +154,15 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Doble página, Cuadrícula, Imán y Vista previa, en Vista (`view_marks`). El inicio de Flow no lleva mandos; sus tarjetas van de dos en dos si no caben tres.
 - Arreglado, también con el marco apagado: «Dentro del sangrado» decía siempre «correcto».
 - Sin arreglar, con el marco apagado: al volver de Táctil a Ratón, los botones de alto fijo (la paleta de Flow) se quedan aplastados hasta reabrir el módulo.
+
+## GRAPHICS (trozo 9)
+
+`graphics_frame.GraphicsDeck` (`v.mc`). Un solo módulo nuevo: no cambia ningún `graphics*.py`; presta sus piezas y las devuelve.
+
+- Arriba, **Diseñar** (Plantillas, Elementos, Texto, Fotos, Dibujar) · **Estilo** (Marca, Estilos, Fondo, Efectos) · **Adaptar** (Medida, Versiones, Serie, Animar, Vista previa). Siempre Elegir, Páginas, Capas y Más.
+- A la derecha, un panel. Las bibliotecas son las de siempre (`view.tabs`) con lo que les falta debajo; Fondo, Efectos, Medida, Animar y Páginas son páginas propias; Versiones y Serie, sus bandas puestas en columna; Capas lleva debajo las Propiedades.
+- Junto a lo elegido, su barra corta (`near`: la de contexto de `graphics_layout.build_ctx`); «···» enseña el resto y en un hueco estrecho guarda lo que no cabe. Va encima; si no cabe, debajo; nunca detrás del panel ni de las barras.
+- La página se encaja en el hueco libre (`fit_page`); si la has ampliado tú, no se mueve. El inicio de Graphics no lleva mandos.
+- «Equipo», «Llevar a una prenda…», Retícula, Pantalla completa, Atajos e Información de la capa, en Más. Imán, en Vista. «Vista avanzada» sigue en el menú Archivo de la P, sin sitio propio.
+- Lo que Graphics abre por su cuenta (`GL.select`, `toggle_right`, `show_pages`) abre la tarea que le toca.
+- Sin arreglar, con el marco apagado: «+ Añadir una página» está siempre a la vista, porque `v.gl_pagebar` apunta a la tira de versiones (`mid.itemAt(1)`, de antes de que entraran las bandas).
