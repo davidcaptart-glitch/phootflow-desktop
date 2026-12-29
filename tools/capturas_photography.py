@@ -409,6 +409,32 @@ CE.WHAT.update({("portrait", k): t for k, t in {
     "delivery": "Galería para elegir y entrega final"}.items()})
 CP.ENV.update({k: "Photography" for k in ("portrait", "celebration", "sports", "product", "real-estate", "nightlife", "live")})
 
+def outside(sh) -> list[str]:
+    """Lo que en una pantalla estrecha queda fuera por la derecha de su zona (hay que desplazar de lado para verlo)."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QAbstractButton, QAbstractItemView, QComboBox, QScrollArea
+    out = []
+    for sa in sh.findChildren(QScrollArea):
+        if not sa.isVisible() or sa.widget() is None:
+            continue
+        for w in sa.widget().findChildren(QAbstractButton) + sa.widget().findChildren(QComboBox):
+            p = w.parentWidget()
+            while p is not None and p is not sa and not isinstance(p, (QAbstractItemView, QScrollArea)):
+                p = p.parentWidget()
+            if p is sa and w.isVisible() and w.mapTo(sa.viewport(), QPoint(0, 0)).x() + w.width() > sa.viewport().width() + 3:
+                out.append(CP.Shots.name(w))
+    return out
+
+
+def _save(self, name, what, over=None):
+    if CP.SMALL and over is None and (bad := outside(self.sh)):
+        print("SE SALE", name, bad[:6], flush=True)
+    return _saved(self, name, what, over)
+
+
+_saved, CP.Shots.save = CP.Shots.save, _save
+
+
 def leave(code: int) -> None:
     """`main` acaba con `os._exit`, que no pasa por la limpieza: sin esto queda la carpeta de prueba entera, y a las 1024 no hay modelos."""
     import aislar

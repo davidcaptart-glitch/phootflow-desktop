@@ -202,7 +202,7 @@ class Walk:
         for i, (a, sa, ra) in enumerate(ctrls):
             if sa is None and not root.rect().adjusted(-2, -2, 2, 2).contains(ra):
                 out.append(f"se sale: {self.name(a)} {ra.getRect()}")
-            if sa is not None and hasattr(sa, "horizontalScrollBar") and not sa.horizontalScrollBar().isVisible():
+            if sa is not None and hasattr(sa, "horizontalScrollBar") and not isinstance(sa, QAbstractItemView):
                 x = a.mapTo(sa.viewport(), QPoint(0, 0)).x() if sa.viewport().isAncestorOf(a) else 0
                 if x + a.width() > sa.viewport().width() + 3:
                     out.append(f"se sale por la derecha: {self.name(a)}")
