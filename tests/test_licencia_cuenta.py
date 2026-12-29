@@ -1,4 +1,4 @@
-"""Licencia con la cuenta PHOOTFLOW (fase 5, D-290) en el programa: entrar sin clave, la prueba una vez por PC (la
+"""Licencia con la cuenta PHOOTFLOW (fase 5, D-290) en el programa: entrar sin clave, sin prueba (D-486; antes, una por PC (la
 decide el servidor), la versión gratuita que sigue sin conexión, la señal 2 del equipo (la placa) y el reloj
 congelado. Con un servidor de licencias simulado y una cuenta simulada (sin navegador ni red de verdad)."""
 from __future__ import annotations
@@ -32,6 +32,9 @@ class Servidor(http.server.BaseHTTPRequestHandler):
     pagado = False
     caido = False
     rechazar = 0                    # cuántas veces contestar 401 antes de aceptar el token
+    gratuito = None                 # el entorno gratuito elegido (D-484); None = sin regla (como siempre)
+    regla = False                   # ¿aplica el servidor la regla de un solo entorno?
+    pronto = None                   # epoch hasta el que no se puede cambiar
 
     def _json(self, code, obj):
         b = json.dumps(obj).encode()
@@ -51,7 +54,7 @@ class Servidor(http.server.BaseHTTPRequestHandler):
         datos = {"v": 2, "clave": "PF-CUENT-00000-00000-00001", "huella": body["huella"], "estado": "activa",
                  "titular": "", "emitido": now, "hasta": now + 7 * 86400, "caduca": None, "producto": "escritorio",
                  "licencia": "escritorio"}
-        if body.get("accion") != "cuenta":
+        if body.get("accion") not in ("cuenta", "entorno"):
             datos.update(derechos=TODO, productos={"PF-ALL": None}, uso=D.uso({"derechos": TODO}))
             return self._json(200, {"token": LIC.make_token(SEED, datos), "estado": "activa"})
         if Servidor.rechazar:
@@ -59,15 +62,17 @@ class Servidor(http.server.BaseHTTPRequestHandler):
             return self._json(401, {"error": "sin_sesion"})
         if body["_auth"] != "Bearer bueno":
             return self._json(401, {"error": "sin_sesion"})
-        prueba = None
-        ya = body["huella"] in Servidor.pruebas or (body.get("huella2") or "-") in Servidor.pruebas
-        if body.get("prueba"):
-            prueba = "prueba_usada_equipo" if ya else "empezada"
-            if not ya:
-                Servidor.pruebas.update({body["huella"], body.get("huella2") or body["huella"]})
-        completo = Servidor.pagado or prueba == "empezada"
+        prueba = None                                   # D-486: el servidor ya no da la prueba
+        if body.get("accion") == "entorno":
+            if not Servidor.regla:
+                return self._json(409, {"error": "no_disponible"})
+            if Servidor.pronto:
+                return self._json(409, {"error": "pronto", "desde": Servidor.pronto})
+            Servidor.gratuito = body["entorno"]
+        completo = Servidor.pagado
         der = {k: now + 30 * 86400 for k in TODO} if completo else {}
-        datos.update(derechos=der, productos={}, uso=D.uso({"derechos": der}), via="cuenta",
+        regla = {"gratuito": Servidor.gratuito, "turnos": {"actual": Servidor.gratuito}} if Servidor.regla else None
+        datos.update(derechos=der, productos={}, uso=D.uso({"derechos": der}, regla), via="cuenta",
                      modo="completo" if completo else "gratuita")
         self._json(200, {"token": LIC.make_token(SEED, datos), "estado": "activa",
                          "modo": datos["modo"], "motivo": None, "prueba": prueba})
@@ -122,6 +127,7 @@ class Base(unittest.TestCase):
             self.addCleanup(x.stop)
         self.cuenta = Cuenta("http://127.0.0.1:1")
         Servidor.pedidos, Servidor.pruebas, Servidor.pagado = [], set(), False
+        Servidor.gratuito, Servidor.regla, Servidor.pronto, Servidor.caido = None, False, None, False
         Servidor.caido, Servidor.rechazar = False, 0
 
     def con_cuenta(self):
@@ -144,32 +150,46 @@ class LicenciaCuenta(Base):
         self.assertEqual(LIC.evaluate(ahora=time.time() + 8 * 86400).codigo, "vencida")
 
     # ---- entrar con la cuenta
-    def test_prueba_una_vez_y_despues_gratuita(self):
+    def test_sin_prueba_se_entra_en_la_gratuita(self):
+        """D-486: ya no se pide la prueba con todo abierto; se entra en la versión gratuita."""
         self.con_cuenta()
         st = LIC.activate_account()
         self.assertTrue(self.cuenta.dentro)                 # abrió el navegador (simulado)
-        self.assertEqual((st.ok, st.codigo, st.via, st.prueba), (True, "activa", "cuenta", "empezada"))
-        self.assertIn("30 días", LIC.prueba_texto(st))
+        self.assertEqual((st.ok, st.codigo, st.via, st.prueba), (True, "gratuita", "cuenta", None))
         p = Servidor.pedidos[-1]
-        self.assertEqual((p["accion"], p["prueba"], p["huella2"], p["_auth"]), ("cuenta", True, "ab" * 32,
-                                                                              "Bearer bueno"))
+        self.assertEqual((p["accion"], p["huella2"], p["_auth"]), ("cuenta", "ab" * 32, "Bearer bueno"))
+        self.assertNotIn("prueba", p)
         self.assertNotIn("clave", p)
-        d = leer()
-        self.assertEqual((d["via"], d["clave"], d["prueba_pedida"]), ("cuenta", "", True))
-        # al comprobar luego no se pide otra vez la prueba
+        self.assertNotIn("prueba_pedida", leer())
         LIC.refresh()
-        self.assertEqual(Servidor.pedidos[-1]["prueba"], False)
-        self.assertEqual(LIC.activate_account().prueba, None)            # ni al volver a entrar
+        self.assertNotIn("prueba", Servidor.pedidos[-1])
 
-    def test_borrar_appdata_no_da_otra_prueba(self):
-        """Sin licencia.json el programa vuelve a pedirla; el servidor recuerda el PC y da la gratuita."""
+    def test_elegir_el_entorno_gratuito(self):
+        """D-484/D-485: se elige en el servidor y el token nuevo lo trae; el «no» se dice con su fecha."""
         self.con_cuenta()
         LIC.activate_account()
-        os.remove(LIC.STORE)
-        st = LIC.activate_account()
-        self.assertEqual((st.ok, st.codigo, st.prueba), (True, "gratuita", "prueba_usada_equipo"))
-        self.assertIn("ya hizo la prueba", LIC.prueba_texto(st))
-        self.assertEqual(entitlements.from_estado(st).mode("events"), "gratuita")
+        with self.assertRaises(LIC.ErrorLicencia) as c:            # la regla aún apagada en el servidor
+            LIC.choose_environment("PF-PHO")
+        self.assertIn("como hasta ahora", str(c.exception))
+        Servidor.regla = True
+        st = LIC.refresh()
+        self.assertEqual(entitlements.from_estado(st).state("events"), "cerrado")   # sin elegir, nada abierto
+        st = LIC.choose_environment("PF-PHO")
+        p = Servidor.pedidos[-1]
+        self.assertEqual((p["accion"], p["entorno"], p["quedarse"]), ("entorno", "PF-PHO", False))
+        E = entitlements.from_estado(st)
+        self.assertEqual((E.state("events"), E.state("graphics")), ("gratuita", "cerrado"))
+        self.assertEqual(E.free_info()["gratuito"], "PF-PHO")
+        self.assertEqual(entitlements.from_estado(LIC.evaluate()).free_info()["gratuito"], "PF-PHO")   # guardado
+        Servidor.pronto = time.time() + 20 * 86400
+        with self.assertRaises(LIC.ErrorLicencia) as c:
+            LIC.choose_environment("PF-CRV")
+        self.assertIn(time.strftime("%d/%m/%Y", time.localtime(Servidor.pronto)), str(c.exception))
+        Servidor.caido = True
+        with self.assertRaises(LIC.ErrorLicencia) as c:
+            LIC.choose_environment("PF-CRV")
+        self.assertIn("conexión", str(c.exception))
+        self.assertEqual(entitlements.from_estado(LIC.evaluate()).free_info()["gratuito"], "PF-PHO")  # sigue valiendo
 
     def test_gratuita_sigue_sin_conexion(self):
         self.con_cuenta()
@@ -274,7 +294,7 @@ class VentanaCuenta(Base):
             QCoreApplication.processEvents()
             time.sleep(0.02)
         self.assertEqual(dlg.result(), 1)                                 # aceptada: la licencia vale
-        self.assertTrue(dichos and "30 días" in dichos[0])
+        self.assertTrue(dichos and "prueba" not in dichos[0].lower())       # D-486: entra en la gratuita, sin prueba
         self.assertEqual(LIC.evaluate().via, "cuenta")
 
 

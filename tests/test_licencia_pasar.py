@@ -104,7 +104,7 @@ class Pasar(unittest.TestCase):
         self.assertEqual(d["clave"], "")
         self.assertEqual(d["anterior"]["clave"], CLAVE)    # la clave de antes, aparte, no se borra
         self.assertEqual(LIC.evaluate().via, "cuenta")
-        self.assertEqual([p["prueba"] for p in self.pedidos_cuenta()], [False])   # nunca pide la prueba
+        self.assertEqual([p.get("prueba") for p in self.pedidos_cuenta()], [None])   # nunca pide la prueba (D-486)
 
     def test_desde_un_token_v1_solo_con_todo(self):
         Servidor.clave = None                              # token v1 = acceso completo
@@ -179,7 +179,7 @@ class Pasar(unittest.TestCase):
         st = LIC.activate_account(account=self.cuenta)
         self.assertEqual((st.ok, st.via), (True, ""))
         self.assertEqual(leer()["clave"], CLAVE)
-        self.assertTrue(all(p["prueba"] is False for p in self.pedidos_cuenta()))
+        self.assertTrue(all("prueba" not in p for p in self.pedidos_cuenta()))
 
     # ---- covers, a mano
     def test_covers(self):

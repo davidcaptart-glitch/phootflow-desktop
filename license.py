@@ -7,8 +7,9 @@
 - Revocada, caducada o sin comprobar demasiado tiempo: la app lo muestra y no deja trabajar. No se toca nada de
   lo ya exportado.
 - Con la cuenta PHOOTFLOW (fase 5, solo si `cuenta.json` tiene servidor): «Entrar con tu cuenta PhootFlow», sin
-  clave. La primera vez en un PC pide la prueba de 30 días (una por PC y por cuenta, D-290: lo decide el servidor
-  con las dos señales del equipo); después, o si no se puede, la versión gratuita, que no caduca: un token de la
+  clave. Ya no hay prueba de 30 días con todo abierto (D-486): se empieza en la versión gratuita, con un entorno
+  que se elige y se cambia cada 30 días (`choose_environment`, D-484/D-485; lo decide el servidor con las dos señales
+  del equipo). La versión gratuita no caduca: un token de la
   cuenta vencido o con el reloj raro sigue en gratuita sin conexión (no da nada de pago).
 - El reloj: `visto` guarda la última hora vista y crece también con el tiempo que lleva el programa abierto (reloj
   monótono), así que congelar la hora no alarga un token.
@@ -490,13 +491,14 @@ def _account_url(a) -> str:
     return os.environ.get("PHOOTFLOW_LICENCIAS_URL") or a.server.rstrip("/") + "/functions/v1/licencias"
 
 
-def _account_request(timeout: float, prueba: bool, a) -> tuple[int, dict]:
+def _account_request(timeout: float, a, extra: dict | None = None) -> tuple[int, dict]:
     """(código HTTP, JSON) de pedir el token con la sesión de la cuenta. OSError sin conexión; ErrorLicencia si la
-    sesión no vale."""
+    sesión no vale. Ya no se pide la prueba con todo abierto (D-486): se empieza con un entorno gratuito. `extra` =
+    {"accion": "entorno", "entorno": …, "quedarse": …} para elegir o cambiar el entorno gratuito (D-484/D-485)."""
     import cuenta_phootflow as CP
     from version import __version__
     pedido = {"accion": "cuenta", "huella": fingerprint(), "nombre": machine_name(), "version": __version__,
-              "producto": "escritorio", "prueba": bool(prueba)}
+              "producto": "escritorio", **(extra or {})}
     if fingerprint2():
         pedido["huella2"] = fingerprint2()
     code, body = 0, {}
@@ -527,12 +529,14 @@ def _account_data(d: dict, body: dict) -> dict:
     return n
 
 
-def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None) -> Estado:
+def _online_account(timeout: float = TIMEOUT, account=None, extra: dict | None = None) -> Estado:
     """Token con la sesión de la cuenta, sin clave. OSError sin conexión; ErrorLicencia si no se puede."""
     a = account or _account()
     if a is None:
         raise ErrorLicencia("La cuenta PhootFlow no está configurada en este equipo.")
-    code, body = _account_request(timeout, prueba, a)
+    code, body = _account_request(timeout, a, extra)
+    if code == 409 and extra:                             # elegir el entorno gratuito: lo que dice el servidor
+        raise ErrorLicencia(environment_refusal(body))
     if code == 200 and decode_token(body.get("token")):
         d = _account_data(_load(), body)
         _save(d)
@@ -595,7 +599,7 @@ def switch_to_account(timeout: float = TIMEOUT, account=None, old: Estado | None
     if a is None or a.status() != CP.SIGNED_IN:
         return None
     try:
-        code, body = _account_request(timeout, False, a)
+        code, body = _account_request(timeout, a)
     except (OSError, ErrorLicencia):
         return None
     if code != 200 or not decode_token(body.get("token")):
@@ -613,8 +617,8 @@ def switch_to_account(timeout: float = TIMEOUT, account=None, old: Estado | None
 
 
 def activate_account(timeout: float = TIMEOUT, cancel: threading.Event | None = None, account=None) -> Estado:
-    """«Entrar con tu cuenta PhootFlow»: abre el navegador si no hay sesión y pide el token. La primera vez en este PC
-    pide también la prueba (el servidor dice si se puede). Bloquea: llamar desde un hilo."""
+    """«Entrar con tu cuenta PhootFlow»: abre el navegador si no hay sesión y pide el token. Ya no pide la prueba
+    (D-486). Bloquea: llamar desde un hilo."""
     import cuenta_phootflow as CP
     a = account or _account()
     if a is None:
@@ -635,14 +639,42 @@ def activate_account(timeout: float = TIMEOUT, cancel: threading.Event | None = 
         if cur.ok:
             return cur                                     # la clave da más que la cuenta: se sigue con ella
     try:
-        st = _online_account(timeout, prueba=not _load().get("prueba_pedida"), account=a)
+        return _online_account(timeout, account=a)
     except OSError as e:
         raise ErrorLicencia("No hay conexión con el servidor de licencias. Para entrar hace falta internet "
                             "una vez.") from e
-    d = _load()
-    d["prueba_pedida"] = True                     # se pide una vez por PC; el servidor la recuerda igualmente
-    _save(d)
-    return st
+
+
+# ---- el entorno gratuito (D-484, D-485): se elige y se cambia en el servidor, con su hora
+REFUSALS = {
+    "probado": "Ese entorno ya lo has probado: solo puedes volver a él para quedártelo.",
+    "fijo": "Ya te quedaste con un entorno gratuito: para otro, contrátalo.",
+    "mismo": "Ya estás en ese entorno.",
+    "no_disponible": "Aún no se elige el entorno gratuito: sigues como hasta ahora.",
+}
+
+
+def environment_refusal(body: dict) -> str:
+    """Una frase para el «no» del servidor al elegir el entorno gratuito."""
+    code = str(body.get("error") or "")
+    if code == "pronto":
+        try:
+            dia = time.strftime("%d/%m/%Y", time.localtime(float(body.get("desde"))))
+            return f"Podrás cambiar de entorno gratuito a partir del {dia} (cada 30 días)."
+        except (TypeError, ValueError):
+            return "Aún no puedes cambiar de entorno gratuito: cada turno dura 30 días."
+    return REFUSALS.get(code, "El servidor no ha aceptado el cambio de entorno.")
+
+
+def choose_environment(env: str, keep: bool = False, timeout: float = TIMEOUT, account=None) -> Estado:
+    """Elige o cambia el entorno gratuito («PF-PHO», «PF-CRV», «PF-FSH», «PF-3D»); `keep` = quedarse con él para
+    siempre. Lo decide el servidor (plazo, probados, fijo). Bloquea: llamar desde un hilo. ErrorLicencia con la frase
+    para enseñar; sin conexión no se puede (el elegido sigue valiendo lo que dure el token)."""
+    try:
+        return _online_account(timeout, account=account,
+                               extra={"accion": "entorno", "entorno": str(env), "quedarse": bool(keep)})
+    except OSError as e:
+        raise ErrorLicencia("Para cambiar de entorno hace falta conexión.") from e
 
 
 def prueba_texto(st: Estado) -> str:
