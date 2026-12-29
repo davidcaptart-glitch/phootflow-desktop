@@ -212,8 +212,29 @@ class NoticeBar(QFrame):
         self.close_btn.clicked.connect(self.next)
         self.hide()
 
+    def restyle(self) -> None:
+        """Con el marco nuevo flota debajo de los mandos (`shell_frame._warn_place`): su forma y su letra."""
+        f = bool(self.property("mcFloat"))
+        self.text.setWordWrap(f)
+        self.setStyleSheet(self._qss(self.cur.level if self.cur else "warn"))
+        for b in (self.go, self.never, self.close_btn):
+            b.setAccessibleName(tr("Cerrar el aviso") if b is self.close_btn else "")
+
+    def sizeHint(self):
+        z = super().sizeHint()
+        if self.property("mcFloat"):                 # en una línea si cabe
+            others = sum(b.sizeHint().width() + 12 for b in (self.go, self.never, self.close_btn) if not b.isHidden())
+            z.setWidth(self.text.fontMetrics().horizontalAdvance(self.text.text()) + others + 40)
+        return z
+
     def _qss(self, level: str) -> str:
         c = T.DANGER if level == "danger" else T.WARN
+        if self.property("mcFloat"):
+            return (f"QFrame#noticeBar {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-left: 4px solid {c}; border-radius: 9px; }}"
+                    f"QFrame#noticeBar QLabel {{ color: {T.TEXT_STRONG}; font-family: '{T.UI_TEXT}'; font-size: 14px; background: transparent; }}"
+                    f"QPushButton#noticeBtn {{ border: 0; background: transparent; color: {T.TEXT_SOFT}; font-family: '{T.UI_TEXT}'; font-size: 14px;"
+                    f" font-weight: 600; min-height: 30px; min-width: 24px; padding: 2px 6px; }}"
+                    f"QPushButton#noticeBtn:hover, QPushButton#noticeBtn:focus {{ color: {T.TEXT_STRONG}; text-decoration: underline; }}")
         return (f"QFrame#noticeBar {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE};"
                 f" border-left: 3px solid {c}; }}"
                 f"QFrame#noticeBar QLabel {{ color: {T.TEXT}; font-size: 12px; }}"

@@ -770,6 +770,7 @@ class Frame(QObject):
             self._keys.append(sc)
         s.tabs.changed.connect(self._soon.start)
         s.stack.currentChanged.connect(self._screen)
+        s.stack.setMinimumSize(700, 400)                     # un módulo enseña un instante sus barras de siempre, más anchas que la pantalla: que no agranden la ventana
         s.menus.input.changed.connect(self._soon.start)
         import ai_mode_ui as AMU
         if not self._late:
@@ -931,6 +932,8 @@ class Frame(QObject):
         self.root.removeEventFilter(self)
         s.tabs.changed.disconnect(self._soon.start)
         s.stack.currentChanged.disconnect(self._screen)
+        s.stack.setMinimumSize(0, 0)
+        self._warn_back()
         s.menus.input.changed.disconnect(self._soon.start)
         for sc in self._keys:
             sc.setEnabled(False)
@@ -1317,6 +1320,10 @@ class Frame(QObject):
         if self.strip_shown() and not self.tucked:        # el trabajo sube: nunca queda debajo de la tira
             strip = self.strip_h() + 8
         side = self.d["band"] if band and not self.tucked else 0
+        warn = self._warn_place(self.d_left(pin), rw=440 if deck is not None else EDGE_GAP)
+        self.warn = warn + 8 if warn else 0               # una pantalla del módulo con sus mandos arriba baja lo que ocupa
+        if side and warn:                                 # en una pantalla entera, el aviso tiene su franja; sobre un lienzo, flota
+            side += warn + 8
         m = (BAR_W + EDGE_GAP + 8 if pin else 0, side, 0, max(side, self.low if strip or collab else 0) + strip)
         if self.col.getContentsMargins() != m:
             self.col.setContentsMargins(*m)
@@ -1386,6 +1393,39 @@ class Frame(QObject):
             self.host._mascot()
         FT.place(self)
         FBK.place_note(self)
+
+    # ------------------------------------------------ los avisos de arriba (`settings_link.NoticeBar`)
+    def _warn_place(self, x: int, rw: int) -> int:
+        """La barra de avisos, debajo de los grupos de arriba: en su sitio de siempre quedaba tapada por ellos. Su alto, o 0 si no hay ninguno."""
+        nb = getattr(self.shell, "notice_bar", None)
+        if nb is None:
+            return 0
+        if not nb.property("mcFloat"):
+            self.col.removeWidget(nb)
+            nb.setParent(self.root)
+            nb.setProperty("mcFloat", True)
+            nb.changed.connect(self._soon.start)
+            nb.restyle()
+        nb.setVisible(nb.cur is not None and not self.tucked)
+        if nb.isHidden():
+            return 0
+        room = self.root.width() - x - rw - 12
+        w = min(nb.sizeHint().width() + 4, room)
+        h = max(self.d["group"] - 4, nb.layout().heightForWidth(w))
+        nb.setGeometry(x + 8 + max(0, (room - 8 - w) // 2), self.top, w, h)
+        nb.raise_()
+        return h
+
+    def _warn_back(self) -> None:
+        nb, s = getattr(self.shell, "notice_bar", None), self.shell
+        if nb is None or not nb.property("mcFloat"):
+            return
+        nb.changed.disconnect(self._soon.start)
+        nb.setProperty("mcFloat", False)
+        box = s.stack.parentWidget()
+        self.col.insertWidget(max(0, self.col.indexOf(box if self.col.indexOf(box) >= 0 else s.stack)), nb)
+        nb.restyle()
+        nb.setVisible(nb.cur is not None)
 
     @staticmethod
     def d_left(pin: bool) -> int:

@@ -546,6 +546,23 @@ class Events(FrameCase):
             w.say(d.fc, "Analiza", "La sesión", "Analizar")
             self.assertEqual((w.cards, w.last.isHidden()), ([], True))
 
+    def test_a_filter_with_nothing_says_so(self):
+        """Un filtro sin fotos no deja la rejilla ni la tira en negro: lo dice y lleva a «Todas»."""
+        d, m = self.deck(), self.m
+        was = [p.fav for p in m.photos]
+        self.addCleanup(lambda: [setattr(p, "fav", x) for p, x in zip(m.photos, was)])
+        for p in m.photos:
+            p.fav = False
+        for mode, w in (("grid", d.none), ("loupe", d.none_strip)):
+            d.press(mode)
+            pump()
+            m.seg_btn["fav"].click()
+            pump()
+            self.assertTrue(w.isVisible(), mode)
+            (w.go if mode == "grid" else w).click()
+            pump()
+            self.assertEqual((m.filter, w.isVisible(), m.seg_btn["all"].isChecked()), ("all", False, True))
+
 
 if __name__ == "__main__":
     unittest.main()

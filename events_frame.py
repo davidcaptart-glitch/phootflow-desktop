@@ -98,7 +98,13 @@ class EventsDeck(FT.Deck):
     def _blank(self) -> None:
         w = self.blank = FT.Blank(self.view.ev_center, self.env, lambda: self.press("analyze" if self.view.src.text().strip() else "folder"))
         n = self.none = FT.Blank(self.view.grid, self.env, self._all)
-        self._undo.append(lambda: [(x.hide(), x.setParent(None), x.deleteLater()) for x in (w, n)])
+        b = self.none_strip = QPushButton(self.view.grid)                   # lo mismo en la tira, en una línea
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda _=False: self._all())
+        b.setStyleSheet(f"QPushButton {{ border: 0; background: {T.SURFACE}; color: {T.TEXT_SOFT}; {T.ui_css(T.UI_TEXT)} font-size: 15px; }}"
+                        f" QPushButton:hover, QPushButton:focus {{ color: {T.TEXT_STRONG}; text-decoration: underline; }}")
+        b.hide()
+        self._undo.append(lambda: [(x.hide(), x.setParent(None), x.deleteLater()) for x in (w, n, b)])
         apply = self.view.apply_filter
 
         def filtered():
@@ -113,13 +119,21 @@ class EventsDeck(FT.Deck):
         m.seg_btn["all"].click()
 
     def sync_none(self) -> None:
-        """La rejilla sin ninguna foto que enseñar: se dice por qué y cómo volver."""
-        m, g = self.view, self.view.grid
-        if self.mode() != "grid" or not g.count() or any(not g.item(i).isHidden() for i in range(g.count())):
-            return self.none.hide()
-        self.none.setGeometry(g.viewport().geometry())
+        """La rejilla o la tira sin ninguna foto que enseñar: se dice por qué y cómo volver."""
+        m, g, b = self.view, self.view.grid, self.none_strip
+        empty, grid = bool(g.count()) and all(g.item(i).isHidden() for i in range(g.count())), self.mode() == "grid"
+        self.none.setVisible(empty and grid)
+        b.setVisible(empty and not grid)
+        if not empty:
+            return
         title = {"fav": tr("Ninguna favorita todavía"), "drop": tr("Ninguna descartada"), "warn": tr("Ninguna foto con avisos")}.get(m.filter, tr("Ninguna foto con este filtro"))
-        self.none.say(self.fc, title, tr("Las demás siguen en «Todas»."), tr("Ver todas"))
+        if grid:
+            self.none.setGeometry(g.viewport().geometry())
+            self.none.say(self.fc, title, tr("Las demás siguen en «Todas»."), tr("Ver todas"))
+        else:
+            b.setText(f"{title}. " + tr("Ver todas") + " ›")
+            b.setGeometry(g.viewport().geometry())
+            b.raise_()
 
     def sync_blank(self) -> None:
         self.sync_none()
