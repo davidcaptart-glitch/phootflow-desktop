@@ -86,6 +86,8 @@ class Cards(QStyledItemDelegate):
 
 class LibraryDeck(FT.Deck):
     env = "library"
+    icons = {"entities": "entidades", "explore": "explorar", "pending": "por_decidir", "models": "modelo_3d", "search": "buscar", "filters": "filtros",
+             "add": "anadir", "more": "mas"}
     overflow = ("models", "add", "pending", "filters")
     ready = False
     specs = (("entities", "Entidades", "Clientes, clubes, marcas, sesiones y proyectos, con todo lo suyo", (), None),
@@ -329,6 +331,10 @@ class LibraryDeck(FT.Deck):
             n = self.filters()
             return str(n) if n else tr("Ninguno")
         return ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, cuántos; lo que buscas, en la ayuda."""
+        return "" if key == "search" or key == "filters" and not value.isdigit() else value
 
     def is_on(self, key: str) -> bool:
         if key in ("add", "more"):

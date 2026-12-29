@@ -36,6 +36,23 @@ class Library(FrameCase):
         QTest.qWait(150)
         return f, self.v.mc
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import shell_buttons as B
+        _f, d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        self.v.q.setText("retrato")
+        d.sync()
+        b = d.bt["search"]
+        self.assertEqual((b._small(b.value()), b.accessibleName()), ("", "Buscar, retrato"))
+        self.v.q.setText("")
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            QTest.qWait(80)
+            self.assertFalse([k for k, x in d.bt.items() if x.isVisible() and x.width() < x.sizeHint().width()], mode)
+        self.sh.menus.input.set_mode("auto", emit=True)
+
     def test_tasks_are_the_pages(self):
         f, d = self.deck()
         self.assertTrue(f.floats() and d.bar.isVisible())
