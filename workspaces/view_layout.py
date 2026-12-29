@@ -249,6 +249,8 @@ class ItemStrip(QFrame):
         self.setObjectName("wsNavPane")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"QFrame#wsNavPane {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}")
+        import shell_inside_old as OLD
+        OLD.wear(self)
         self.setFixedWidth(STRIP_WIDTH)
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 6, 8, 8)
@@ -353,6 +355,8 @@ class PropsPanel(QFrame):
         self.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota se aparta a su izquierda
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}")
+        import shell_inside_old as OLD
+        OLD.wear(self)
         self.setFixedWidth(width)
         v = QVBoxLayout(self)
         v.setContentsMargins(10, 6, 10, 10)

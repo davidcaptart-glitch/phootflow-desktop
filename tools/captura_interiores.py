@@ -22,7 +22,7 @@ if os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":               
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QLineEdit, QMenu, QMessageBox  # noqa: E402
 
 LIMIT = 50          # segundos en total: lo que falte se dice
 SKIP = ("quit", "close_window", "revoke", "sign", "publish", "upload", "demo", "restart", "update_check", "fullscreen", "to_garment", ".place_", "edit_in_")
@@ -297,6 +297,39 @@ def library_extra(sh, shots: Shots, tmp: str) -> None:
             traceback.print_exc()
 
 
+LONG = "La boda de primavera de Marta y Hugo en la ermita de San Bartolomé"
+
+
+def space_new(v, shots: Shots, tmp: str) -> None:
+    """Un espacio con algo abierto: su propio «Nuevo…», contestando a lo que pregunte con un nombre largo."""
+    old_exec, asks = QDialog.exec, {n: getattr(QInputDialog, n) for n in ("getText", "getItem")}
+
+    def fill(self, *_a):
+        for e in self.findChildren(QLineEdit):
+            if not e.text() and e.objectName() != "qt_spinbox_lineedit":
+                e.setText(tmp if e is getattr(self, "folder", None) else LONG)
+        old_exec(self)
+        return QDialog.Accepted
+    QDialog.exec = fill
+    QInputDialog.getText = staticmethod(lambda *a, **k: (LONG, True))
+    QInputDialog.getItem = staticmethod(lambda p, t, q, items, current=0, *a, **k: (items[current], True))
+    try:
+        for name in ("new_brand", "new_project", "new_job", "new_club", "new_event", "new_property", "start"):
+            fn = getattr(v, name, None)
+            if callable(fn):
+                shots.now = name
+                fn()
+                pump(.5)
+                if hasattr(v, "new_product"):
+                    v.new_product()
+                break
+    except Exception:
+        traceback.print_exc()
+    QDialog.exec = old_exec
+    for n, f in asks.items():
+        setattr(QInputDialog, n, staticmethod(f))
+
+
 def main(dest: str, what: str, size=(1366, 768)) -> None:
     import app as A
     import entitlements as EN
@@ -368,6 +401,8 @@ def main(dest: str, what: str, size=(1366, 768)) -> None:
         elif what == "flow":
             import flow_model as FM
             v.load_doc(FM.new_document("Prueba", FM.PRESETS[0][1], FM.PRESETS[0][0]), "")
+        if what.startswith("ws:"):
+            space_new(v, shots, tmp)
         frame = getattr(v, "frame", None)
         for key in list(getattr(frame, "_index", {})):
             try:

@@ -20,6 +20,7 @@ import celebration.thumbs as CT
 import flow_model as FM
 import flow_story as ST
 import graphics_engine as G
+import shell_inside_old as OLD
 import theme
 import workspaces.view_kit as VK
 from celebration.gallery_view import _Job, _n
@@ -126,7 +127,7 @@ class Spreads(QWidget):
             r = self.rect_of(n)
             paint_spread(p, r, self.sec.a, self.items[n], self.sec.thumbs)
             if n == self.sel:
-                p.setPen(QPen(QColor(theme.ACCENT), 2))
+                p.setPen(QPen(QColor(OLD.tone(self)), 2))
                 p.setBrush(Qt.NoBrush)
                 p.drawRect(r.adjusted(-2, -2, 2, 2))
             p.setPen(QColor(theme.MUTED))
@@ -247,10 +248,10 @@ class Choice(QPushButton):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         on = self.isChecked()
-        c = QColor(theme.ACCENT)
+        c = QColor(OLD.tone(self))
         c.setAlphaF(.14)
         p.setBrush(c if on else QColor(theme.SURFACE_3 if self.underMouse() else theme.SURFACE_2))
-        p.setPen(QPen(QColor(theme.ACCENT if on or self.hasFocus() else theme.LINE), 2 if on else 1))
+        p.setPen(QPen(QColor(OLD.tone(self) if on or self.hasFocus() else theme.LINE), 2 if on else 1))
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         p.drawRoundedRect(r, 10, 10)
         f = QFont(self.font())

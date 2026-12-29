@@ -32,6 +32,7 @@ import realestate.qc as QC
 import realestate.store as RS
 import scene_light as SL
 import stack as ST
+import shell_inside_old as OLD
 import theme as T
 import ui as UI
 from workspaces import view_kit as VK
@@ -160,7 +161,7 @@ class ImagePane(QWidget):
         if self.guide_mode:
             p.setRenderHint(QPainter.Antialiasing)
             for g in self.guides:
-                col = QColor(T.ACCENT) if g["axis"] == "v" else QColor(T.WARN)
+                col = QColor(OLD.tone(self)) if g["axis"] == "v" else QColor(T.WARN)
                 p.setPen(QPen(col, 2))
                 a, b = g["p"][:2], g["p"][2:]
                 p.drawLine(QPointF(x + a[0] * w, y + a[1] * h), QPointF(x + b[0] * w, y + b[1] * h))

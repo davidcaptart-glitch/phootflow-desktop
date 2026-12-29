@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLabel, Q
 import realestate.model as RM
 import realestate.plans as PL
 import realestate.store as RS
+import shell_inside_old as OLD
 import theme as T
 from textos import claro, coma
 from workspaces import view_kit as VK
@@ -197,12 +198,12 @@ class PlanCanvas(QWidget):
                 p.setBrush(Qt.NoBrush)
         sc = pl.get("scale") or {}
         if not rooms_on and sc.get("a") and sc.get("b"):
-            self._measure(p, sc["a"], sc["b"], m_text(sc["m"]), QColor(T.ACCENT))
+            self._measure(p, sc["a"], sc["b"], m_text(sc["m"]), QColor(OLD.tone(self)))
         ck = pl.get("check")
         if not rooms_on and ck:
             self._measure(p, ck["a"], ck["b"], m_text(ck["m"]), QColor(T.WARN), dashed=True)
         if self._press is not None and self._cur is not None and self._corner is None:
-            p.setPen(QPen(QColor(T.ACCENT), 2, Qt.DashLine))
+            p.setPen(QPen(QColor(OLD.tone(self)), 2, Qt.DashLine))
             if rooms_on:
                 p.drawRect(QRectF(self._press, self._cur).normalized())
             else:

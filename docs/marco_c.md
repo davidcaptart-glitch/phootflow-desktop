@@ -128,6 +128,10 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - **Avisos, preguntas y menús**: nadie los viste a mano. El marco lo hace al abrirse (`Frame.eventFilter` → `OLD.ask`): Sí / No, pedir un nombre, progreso, color y el botón derecho.
   Una ventana propia sí llama a `OLD.wear(self)`. `OLD.fit` la hace crecer lo que necesite con la letra nueva, sin salirse de la pantalla.
 - Hecho en Studio: exportar, copiar la edición a otras fotos, HDR y panorama, «Convertir en vector» (común a varios módulos) y el aviso sin fotos, con su botón.
+- Una pantalla que no es ventana suelta se viste con `OLD.wear(w, clave)` y se quita con `take_off`; `again()` la pone al día al encender el marco o cambiar de ratón a dedo.
+  Lo llevan Library, Ajustes, Inicio, Historial, Colaboración, Referencias y todas las páginas de los espacios (`workspaces/view_kit._wear`; la vista prestada de un módulo, no).
+- Lo que pinta a mano toma el color con `OLD.tone(self)`, nunca `theme.ACCENT`. La opción elegida (`#chip`) va llena del color del espacio.
+- Preguntar a una pantalla por algo que quizá no tiene: `_own(w, nombre)`, no `getattr` (Ajustes rellenaba sus secciones).
 - Capturas: `python tools/captura_interiores.py <carpeta> <módulo> [1366x768] [touch|pen]`. Pruebas en `tests/test_shell_inside_old.py`.
 
 ### «Convertir un cartel en diseño» (GRAPHICS, D-510)

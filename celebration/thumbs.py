@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter, QPainte
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 import icons as I
+import shell_inside_old as OLD
 import theme
 
 SIDE = 420                # lado con el que se guardan en memoria
@@ -275,7 +276,7 @@ class PhotoGrid(QWidget):
         cover(p, r, self.thumbs.get(t.thumb), 6, dim)
         ok = QColor(theme.OK)
         if t.state in ("proposed", "chosen") or i == self.focus and self.hasFocus():
-            pen = QPen(ok if t.state == "chosen" else self.accent, 2)
+            pen = QPen(ok if t.state == "chosen" else QColor(OLD.tone(self, self.accent.name())), 2)
             if t.state == "proposed":
                 pen.setStyle(Qt.DashLine)
             p.setPen(pen)
@@ -311,7 +312,7 @@ class PhotoGrid(QWidget):
             f.setPointSizeF(8)
             p.setFont(f)
         cap = QRectF(r.left(), r.bottom() + 2, r.width(), self.CAP - 4)
-        p.setPen({"proposed": self.accent, "chosen": ok}.get(t.state, QColor(theme.MUTED)))
+        p.setPen({"proposed": QColor(OLD.tone(self, self.accent.name())), "chosen": ok}.get(t.state, QColor(theme.MUTED)))
         room = int(cap.width()) - (p.fontMetrics().horizontalAdvance(t.time) + 8 if t.time else 0)
         p.drawText(cap, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(t.caption, Qt.ElideRight, room))
         p.setPen(QColor(theme.MUTED))

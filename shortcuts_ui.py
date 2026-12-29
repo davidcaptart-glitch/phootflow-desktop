@@ -107,7 +107,7 @@ class ShortcutsEditor(QWidget):
     def retone(self, tone: str) -> None:
         """Con la letra del marco nuevo, los cinco botones del perfil no cabían en 1366: menos relleno."""
         for b in (self.btn_new, self.btn_duplicate, self.btn_delete, self.btn_export, self.btn_import):
-            b.setStyleSheet("padding: 0 7px;" if tone else "")
+            b.setStyleSheet("padding: 0 4px;" if tone else "")
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon if tone else QComboBox.AdjustToContentsOnFirstShow)
         self.combo.setMinimumContentsLength(6 if tone else 0)
 

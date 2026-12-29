@@ -59,6 +59,8 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
     veil = f"rgba({r}, {g}, {b}, "
 
     def body(sel: str, block: str) -> str:
+        if "#chip:checked" in sel and "background" in block:               # la opción elegida de un espacio: llena de su color, como en los módulos
+            return f" background: {tone}; border: 1px solid {tone}; color: {T.CHROME}; "
         def grad(m):
             s = m[0]
             if _RGBA.search(s):

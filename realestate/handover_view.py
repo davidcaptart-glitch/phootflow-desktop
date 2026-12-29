@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QGridL
 import realestate.delivery as DL
 import realestate.handover as HO
 import realestate.model as RM
+import shell_inside_old as OLD
 import theme as T
 from realestate.marketing_view import Thumb, _chips, note
 from textos import claro
@@ -553,7 +554,7 @@ class HandoverPage:
                   ("Copiar el enlace", self.copy_link) if a.get("link") or e.get("url") else None)
         for c in a["comments"][:3]:
             where = f"la foto {c['photo_n']}" if c.get("photo_n") else "la entrega"
-            self._row(self.after_col, self._after_widgets, "●", T.ACCENT, f"La agencia ha comentado {where}",
+            self._row(self.after_col, self._after_widgets, "●", OLD.tone(self), f"La agencia ha comentado {where}",
                       str(c.get("text") or "")[:140], ("Ver", lambda _=False, c=c: self.view._info(str(c.get("text")))))
         if a["sold"]:
             self._row(self.after_col, self._after_widgets, "⚠", T.WARN,

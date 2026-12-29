@@ -425,6 +425,8 @@ class WorkspaceFrame(QWidget):
         self.qss = space_qss(self.ws)
         for w in (self.nav, self.header):
             w.setStyleSheet(self.qss)
+        import shell_inside_old as OLD
+        OLD.wear(self.header)
         if layout == "route":
             from workspaces import view_layout as VL
             self.route = VL.RouteBar(self, space_color(self.ws), self.badge.pixmap())
@@ -531,7 +533,7 @@ class WorkspaceFrame(QWidget):
         it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
         it.setToolTip("")
         self._locked.discard(key)
-        self._index[key] = self.pages.addWidget(widget)
+        self._index[key] = self.pages.addWidget(self._wear(widget))
         self._synced()
         return widget
 
@@ -546,6 +548,14 @@ class WorkspaceFrame(QWidget):
         """Las páginas del espacio llevan su color activo; la vista prestada de un módulo, no."""
         if not isinstance(widget, BorrowBand) and not widget.styleSheet():
             widget.setStyleSheet(self.qss)
+        return self._wear(widget)
+
+    @staticmethod
+    def _wear(widget: QWidget) -> QWidget:
+        """Con el marco nuevo, la letra y las medidas de ahora; apagado, nada. La vista prestada lleva las de su módulo."""
+        if not isinstance(widget, BorrowBand):
+            import shell_inside_old as OLD
+            OLD.wear(widget)
         return widget
 
     def set_enabled(self, key: str, on: bool) -> None:
@@ -659,6 +669,8 @@ class BorrowBand(QWidget):
         self._opts.setSpacing(8)
         h.addLayout(self._opts)
         v.addWidget(self.band)
+        import shell_inside_old as OLD
+        OLD.wear(self.band)                 # solo la banda: la vista prestada va con lo de su módulo
         self.strip = _Strip(space_color(self.ws))
         v.addWidget(self.strip)
         self.slot = QVBoxLayout()

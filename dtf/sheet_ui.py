@@ -26,6 +26,7 @@ import dtf.prep as DP
 import dtf.profile as DPF
 import dtf.sheet as DSH
 import production_core as PC
+import shell_inside_old as OLD
 import theme
 import ui as UI
 import workspaces.view_kit as VK
@@ -72,7 +73,7 @@ class ItemGfx(QGraphicsPixmapItem):
         inv = self.transform().inverted()[0] if self.has_pix else QTransform()
         p.save()
         p.setTransform(inv, True)
-        pen = QPen(QColor(theme.DANGER) if self.bad else QColor(theme.ACCENT) if self.isSelected()
+        pen = QPen(QColor(theme.DANGER) if self.bad else QColor(OLD.tone(widget)) if self.isSelected()
                    else QColor(120, 120, 130), 0)
         pen.setCosmetic(True)
         pen.setWidthF(2.0 if (self.bad or self.isSelected()) else 1.0)

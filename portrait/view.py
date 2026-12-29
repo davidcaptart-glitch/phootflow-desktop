@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 import flow_history as FH
+import shell_inside_old as OLD
 import theme
 import icons as I
 import backdrops as BD
@@ -295,7 +296,7 @@ class SchemeDiagram(QWidget):
         p.drawText(cam + QPointF(-22, 24), "cámara")
         for lt in self.lights:
             pt = at(lt["x"], lt["y"])
-            col = QColor(theme.ACCENT if lt["role"] == "key" else theme.TEXT)
+            col = QColor(OLD.tone(self) if lt["role"] == "key" else theme.TEXT)
             p.setPen(QPen(col, 1, Qt.DashLine))
             p.drawLine(pt, at(0, 0))
             p.setPen(QPen(col, 1))

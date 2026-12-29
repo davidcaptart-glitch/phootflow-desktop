@@ -13,6 +13,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStackedWidget, QVBoxLayout, QWidget
 
+import shell_inside_old as OLD
 import theme as T
 import ui as UI
 import workspaces.view_kit as VK
@@ -71,6 +72,7 @@ class TrayPage(StagePage):
         super().__init__(view)
         self.node, self.said, self.left, self.mode = "", "", [], "move"
         self.pick_no, self.whole = 0, False                                  # qué hueco se enseña; y si se ve entera o cortada
+        self._slim = False
         self.per: dict[str, int] = {}                                        # cuántas por torre
         self.sep: float | None = None
         self.tilt, self.tall, self.chosen = False, None, None
@@ -91,6 +93,7 @@ class TrayPage(StagePage):
         h.addStretch(1)
         for b in (self.b_whole, self.b_top, self.b_fit, self.b_place):
             h.addWidget(b)
+        self._row = [*self.tabs.values(), self.b_whole, self.b_top, self.b_fit, self.b_place]
         self.trays_row = QWidget()
         self.trays_row.setLayout(self.trays)
         self.trays.setContentsMargins(0, 0, 0, 0)
@@ -116,6 +119,23 @@ class TrayPage(StagePage):
         view.stage.turned.connect(self._ringed)
         view.stage.raised.connect(self._raised)
         view.stage.grabbed.connect(self._grabbed)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self, self._tight)
+
+    def _tight(self) -> None:
+        """Con el marco nuevo la letra es mayor: si la fila de arriba no cabe, sus botones van con menos margen («Meter en un hueco» se cortaba)."""
+        framed = bool(OLD.tone(self, ""))
+        if self._slim and not framed:
+            self._slim = False
+            for b in self._row:
+                b.setStyleSheet("")
+        on = framed and sum(b.sizeHint().width() + 6 for b in self._row if b.isVisibleTo(self)) > self.width() - 24
+        if on and not self._slim:
+            self._slim = True
+            for b in self._row:
+                b.setStyleSheet("padding: 0 4px;")
 
     def first_node(self, pid: str) -> str:
         d, k = self.v.doc, self.v.tray

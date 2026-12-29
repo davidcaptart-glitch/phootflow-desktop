@@ -24,6 +24,7 @@ import celebration.model as CM
 import celebration.photos as CPH
 import celebration.thumbs as CT
 import icons as I
+import shell_inside_old as OLD
 import theme
 import workspaces.photo_sessions as PS
 import workspaces.view_kit as VK
@@ -90,11 +91,11 @@ class RowDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         sel = opt.state & QStyle.State_Selected
         if sel or opt.state & QStyle.State_MouseOver:
-            c = QColor(theme.ACCENT if sel else theme.SURFACE_3)
+            c = QColor(OLD.tone(opt.widget) if sel else theme.SURFACE_3)
             c.setAlphaF(0.16 if sel else 1)
             p.fillRect(r, c)
         if sel:
-            p.fillRect(QRect(r.left(), r.top(), 2, r.height()), QColor(theme.ACCENT))
+            p.fillRect(QRect(r.left(), r.top(), 2, r.height()), QColor(OLD.tone(opt.widget)))
         f = QFont(opt.font)
         p.setFont(f)
         fm = opt.fontMetrics
@@ -178,7 +179,7 @@ class Strip(QWidget):
             here = a + k == self.cur
             CT.cover(p, r, self.thumbs.get(th), 5, 1.0 if here else 0.7)
             if here or color:
-                p.setPen(QPen(QColor(theme.ACCENT if here else color), 2))
+                p.setPen(QPen(QColor(OLD.tone(self) if here else color), 2))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(r, 5, 5)
 
@@ -206,7 +207,7 @@ class StoryDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         sel = bool(opt.state & QStyle.State_Selected)
-        p.setPen(QPen(QColor(theme.ACCENT if sel else theme.LINE), 1))
+        p.setPen(QPen(QColor(OLD.tone(opt.widget) if sel else theme.LINE), 1))
         p.setBrush(QColor(theme.SURFACE_2))
         p.drawRoundedRect(r, 8, 8)
         p.setPen(Qt.NoPen)
@@ -216,7 +217,7 @@ class StoryDelegate(QStyledItemDelegate):
         f = QFont(opt.font)
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
-        p.setPen(QColor(theme.ACCENT_HOVER))
+        p.setPen(QColor(OLD.tone(opt.widget, theme.ACCENT_HOVER)))
         p.drawText(QRectF(r.left() + 26, r.top(), 26, r.height()), Qt.AlignCenter, str(idx.row() + 1))
         p.setPen(QColor(theme.TEXT_STRONG))
         fm = p.fontMetrics()
