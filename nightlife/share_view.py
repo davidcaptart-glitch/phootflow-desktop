@@ -382,7 +382,7 @@ class ShareSection(QObject):
         self._fill_answers()
         self.b_send.setText("Poner al día la galería…" if self.now else "Enviar la galería…")
         self.b_send.setEnabled(n > 0 and k == 0 and not self.lost)
-        self.b_send.setToolTip(self.lost or ("Antes, revisa las fotos dudosas" if k else ""))
+        self.b_send.setToolTip(self.lost or ("Antes, revisa las fotos dudosas" if k else "" if n else "No hay ninguna foto que pueda salir"))
 
     def _fill_mark(self, way: str) -> None:
         import protection.profiles as PF

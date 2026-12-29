@@ -377,6 +377,7 @@ class NightlifeView(QWidget):
 
         card = page.card("Artistas y DJs")
         self.t_art = self._table(("Nombre", "Papel", "Empieza", "Termina", "Escenario"))
+        self.t_art.verticalHeader().setDefaultSectionSize(42)  # el papel es una lista: su fila, más alta que ella
         self.t_art.itemChanged.connect(lambda it: self._table_edit("artists", self.t_art, it))
         card.add(self.t_art)
         row = card.add(_buttons(("  Añadir artista o DJ", "plus", self.add_artist, ""),
