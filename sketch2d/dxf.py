@@ -337,23 +337,28 @@ def parse(text: str, units: str | None = None, progress=None, partial: bool = Fa
         raise DxfError(f"El DXF tiene {len(text) / 1048576:.0f} MB de texto: el límite es {MAX_BYTES // 1048576} MB")
     if units is not None and units not in UNIT_MM:
         raise DxfError(f"Unidad desconocida: {units}")
-    code = header_units(text)
+    return with_units(header_units(text), units, lambda k: _parse(text, k, progress, partial))
+
+
+def with_units(code: int | None, units: str | None, run, what: str = "DXF") -> tuple[dict | None, dict]:
+    """La regla de las unidades, común con el DWG: manda el código del archivo; sin él, se pregunta. `run(mm por
+    unidad)` lee el dibujo → (croquis, informe)."""
     file_units = INSUNITS.get(code)
     if file_units is None:
         why = ("no dice en qué unidades está" if code is None else
                "dice «sin unidades» (0)" if code == 0 else f"usa un código de unidades que no se conoce ({code})")
         if units is None:
-            _, rep = _parse(text, 1.0, progress, partial)
+            _, rep = run(1.0)
             rep.update(units=None, needs_units=True, unit_code=code, hint=hint(rep["size"]))
-            rep["notes"].insert(0, f"El DXF {why}: hay que elegirlas antes de importarlo")
+            rep["notes"].insert(0, f"El {what} {why}: hay que elegirlas antes de importarlo")
             return None, rep
-        sk, rep = _parse(text, UNIT_MM[units], progress, partial)
-        rep["notes"].insert(0, f"El DXF {why}: se ha leído en {units}, como se eligió")
+        sk, rep = run(UNIT_MM[units])
+        rep["notes"].insert(0, f"El {what} {why}: se ha leído en {units}, como se eligió")
         rep.update(units=units, needs_units=False, unit_code=code)
         return sk, rep
-    sk, rep = _parse(text, UNIT_MM[file_units], progress, partial)
+    sk, rep = run(UNIT_MM[file_units])
     if units and units != file_units:
-        rep["notes"].insert(0, f"El DXF dice que está en {file_units}: manda eso, no {units}")
+        rep["notes"].insert(0, f"El {what} dice que está en {file_units}: manda eso, no {units}")
     rep.update(units=file_units, needs_units=False, unit_code=code)
     return sk, rep
 
@@ -364,12 +369,14 @@ class _Full(Exception):
 
 def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tuple[dict, dict]:
     """Lee las entidades multiplicando por `scale` (mm por unidad del archivo)."""
-    rep = {"skipped": {}, "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0, "size": None,
-           "needs_units": False}
+    blocks, entities, bad = _split(list(_records(_pairs(text))))
+    return build(blocks, entities, scale, progress, partial, skipped={"Números no válidos": bad} if bad else {})
 
-    def skip(key):
-        rep["skipped"][key] = rep["skipped"].get(key, 0) + 1
-    recs = list(_records(_pairs(text)))
+
+def _split(recs) -> tuple[dict, list, int]:
+    """Las fichas del texto repartidas: `(bloques, entidades, puntos base no válidos)`. Cada bloque es
+    `{"base", "ents"}` y cada entidad `(tipo, [(código, valor)…], vértices | None)`: lo mismo que entrega `dwg`."""
+    bad = 0
     section, i = None, 0
     blocks: dict[str, dict] = {}
     entities: list[tuple[str, list]] = []
@@ -387,7 +394,7 @@ def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tup
                 try:
                     base = (_f(tags, 10), _f(tags, 20))
                 except _Bad:
-                    skip("Números no válidos")
+                    bad += 1
                     base = (0.0, 0.0)
                 cur_block = {"base": base, "ents": []}
                 blocks[_s(tags, 2)] = cur_block
@@ -415,6 +422,17 @@ def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tup
             if kind not in ("SEQEND",):
                 entities.append((kind, tags, None))
         i += 1
+    return blocks, entities, bad
+
+
+def build(blocks: dict, entities: list, scale: float, progress=None, partial: bool = False, skipped: dict | None = None,
+          what: str = "DXF") -> tuple[dict, dict]:
+    """De las fichas al croquis, con los bloques expandidos y sus límites. La usan el DXF y el DWG."""
+    rep = {"skipped": dict(skipped or {}), "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0,
+           "size": None, "needs_units": False}
+
+    def skip(key):
+        rep["skipped"][key] = rep["skipped"].get(key, 0) + 1
     sk = M.new_sketch("mm")
     S = [scale, 0.0, 0.0, scale, 0.0, 0.0]
     idx = VB.PointIndex(sk)
@@ -435,7 +453,11 @@ def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tup
             made[0] += 1
             if progress and made[0] % 2000 == 0 and progress(done[0], len(entities)) is False:
                 raise DxfCancelled()
-            e = VB.transform(e, Mx)
+            try:
+                e = VB.transform(e, Mx)
+            except ValueError as ex:                                # una elipse sin ancho, un bloque aplastado
+                skip(f"{kind} ({ex})")
+                continue
             if not _finite(e):
                 skip("Números no válidos")
                 continue
@@ -470,22 +492,27 @@ def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tup
             if len(chain) >= MAX_DEPTH:
                 raise DxfError(f"Hay bloques anidados más de {MAX_DEPTH} niveles ({' → '.join(chain + (name,))}): "
                                "no se importa")
-            rep["inserts"] += 1
+            cols, rows = max(1, int(_f(tags, 70, 1))), max(1, int(_f(tags, 71, 1)))      # bloque en rejilla
+            rep["inserts"] += cols * rows
             if rep["inserts"] > MAX_INSERTS:
-                raise DxfError(f"El DXF inserta bloques más de {MAX_INSERTS} veces: no se importa")
+                raise DxfError(f"El {what} inserta bloques más de {MAX_INSERTS} veces: no se importa")
             sx, sy = _f(tags, 41, 1.0), _f(tags, 42, 1.0)
             ang = math.radians(_f(tags, 50, 0.0))
             c, s = math.cos(ang), math.sin(ang)
             bx, by = blk["base"]
-            T = [c * sx, s * sx, -s * sy, c * sy, _f(tags, 10), _f(tags, 20)]
-            T = VB.mul(T, [1.0, 0.0, 0.0, 1.0, -bx, -by])
-            if _f(tags, 230, 1.0) < 0:
-                T = VB.mul([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0], T)
-            M2 = VB.mul(Mx, T)
-            if not _finite(M2):
-                raise _Bad("matriz")
-            for k2, t2, v2 in blk["ents"]:
-                emit(k2, t2, v2, M2, chain + (name,))
+            px, py = _f(tags, 10), _f(tags, 20)
+            dx, dy = _f(tags, 44), _f(tags, 45)
+            for n in range(cols * rows):
+                gx, gy = n % cols * dx, n // cols * dy                  # la rejilla gira con el bloque
+                T = [c * sx, s * sx, -s * sy, c * sy, px + c * gx - s * gy, py + s * gx + c * gy]
+                T = VB.mul(T, [1.0, 0.0, 0.0, 1.0, -bx, -by])
+                if _f(tags, 230, 1.0) < 0:
+                    T = VB.mul([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0], T)
+                M2 = VB.mul(Mx, T)
+                if not _finite(M2):
+                    raise _Bad("matriz")
+                for k2, t2, v2 in blk["ents"]:
+                    emit(k2, t2, v2, M2, chain + (name,))
             return None
         if kind == "DIMENSION":
             d = _dimension(tags, scale)
