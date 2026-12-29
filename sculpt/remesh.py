@@ -572,9 +572,58 @@ def remesh(m: dict, target: int, wound: bool = True) -> tuple[dict, float]:
     q, s = _no_dust(q, s)
     q, s = even(q, s, sf, v, target)
     out = {"pos": q, "tri": s, **carried(sf, m, q, s)}
-    # lo que había y ya no: de los puntos de antes a la superficie nueva
-    lost = float(Surface(q, s, h).at(p[np.unique(t)])[2].max())
-    return out, lost
+    return out, _lost(p, t, Surface(q, s, h), v, wound)
+
+
+def _lost(p, t, new: Surface, v: float, wound: bool) -> float:
+    """Lo que había y ya no: de los puntos de antes a la superficie nueva. Con `wound`, los que estaban dentro de otra parte
+    no cuentan: ahí ya no hay piel, y no se veía."""
+    at = np.unique(t)
+    d = new.at(p[at])[2]
+    far = np.nonzero(d > 0.1 * v)[0]
+    if wound and len(far):
+        i = at[far]
+        d[far[buried(p, t, p[i] + M.normals(p, t)[i] * 0.02 * v)]] = 0
+    return float(d.max())
+
+
+def buried(p, t, x) -> np.ndarray:
+    """Qué puntos de `x` están dentro de la malla: un rayo por eje, y gana la mayoría."""
+    votes = np.zeros(len(x), np.uint8)
+    x = x + np.ptp(p, axis=0).max() * 1e-6 * np.array([0.37, 0.61, 0.83])      # en el plano de simetría, el rayo daría justo en un lado
+    n = int(np.clip(np.sqrt(len(t) / 2), 1, 512))
+    for ax in range(3):
+        uw = [(ax + 1) % 3, (ax + 2) % 3]
+        q, y = p[t], x[:, uw]
+        lo = p[:, uw].min(axis=0)
+        cell = np.maximum(np.ptp(p[:, uw], axis=0) / n, 1e-12)
+        a, b = (np.clip((f(q[:, :, uw], axis=1) - lo) / cell, 0, n - 1).astype(np.int64) for f in (np.min, np.max))
+        w = b - a + 1
+        num = w.prod(axis=1)
+        f = np.repeat(np.arange(len(t)), num)                          # cada triángulo, en las casillas que toca
+        k = np.arange(len(f)) - np.repeat(np.cumsum(num) - num, num)
+        box = (a[f, 0] + k // w[f, 1]) * n + a[f, 1] + k % w[f, 1]
+        order = np.argsort(box, kind="stable")
+        box, f = box[order], f[order]
+        g = np.floor((y - lo) / cell).astype(np.int64)
+        inside = ((g >= 0) & (g < n)).all(axis=1)
+        mine = np.where(inside, g[:, 0] * n + g[:, 1], -1)
+        i0, i1 = np.searchsorted(box, mine, "left"), np.searchsorted(box, mine, "right")
+        turn, num = np.zeros(len(x)), i1 - i0
+        ends = np.searchsorted(np.cumsum(num), np.arange(2_000_000, num.sum() + 2_000_000, 2_000_000), "right")
+        for part in np.split(np.arange(len(x)), np.unique(ends[ends < len(x)])):
+            beat()
+            r = np.repeat(part, num[part])
+            c = q[f[i0[r] + np.arange(len(r)) - np.repeat(np.cumsum(num[part]) - num[part], num[part])]]
+            e = [(c[:, (j + 1) % 3, uw[0]] - c[:, j, uw[0]]) * (y[r, 1] - c[:, j, uw[1]])
+                 - (c[:, (j + 1) % 3, uw[1]] - c[:, j, uw[1]]) * (y[r, 0] - c[:, j, uw[0]]) for j in range(3)]
+            up = (e[0] > 0) & (e[1] > 0) & (e[2] > 0)
+            hit = up | (e[0] < 0) & (e[1] < 0) & (e[2] < 0)
+            r, up, c, e = r[hit], up[hit], c[hit], [j[hit] for j in e]
+            z = (e[1] * c[:, 0, ax] + e[2] * c[:, 1, ax] + e[0] * c[:, 2, ax]) / (e[0] + e[1] + e[2])
+            np.add.at(turn, r, np.where(z > x[r, ax], np.where(up, 1, -1), 0))
+        votes += turn > 0
+    return votes >= 2
 
 
 def even(q, s, sf: Surface, v: float, target: int) -> tuple[np.ndarray, np.ndarray]:

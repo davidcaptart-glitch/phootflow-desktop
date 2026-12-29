@@ -251,6 +251,20 @@ class TestArreglar(unittest.TestCase):
         self.assertAlmostEqual(M.volume(q, s) / 5500, 1, delta=0.03)
         self.assertIn("mm", notes[-1])
 
+    def test_lo_enterrado_no_cuenta_como_movido(self):
+        """La punta de una caja, 12 mm dentro de otra, ya no existe al unirlas: por fuera nada se ha movido."""
+        for at in (15, 20):                                         # la segunda, con un canto justo en la diagonal de las tapas de la otra
+            with self.subTest(at):
+                m = together(box((0, 0, 0), (40, 40, 40)), box((at, at, 28), (at + 10, at + 10, 60)))
+                notes = C.repair(*m, one_skin=True, detail=20_000)[2]
+                self.assertLess(float(notes[-1].split(": ")[1].split()[0].replace(",", ".")), 1.0)
+
+    def test_lo_fino_que_se_pierde_si_cuenta(self):
+        import sculpt.remesh as RM
+        p, t = together(box((0, 0, 0), (40, 40, 40)), box((19.99, 19.99, 30), (20.01, 20.01, 70)))
+        m = {"pos": p, "rest": p, "tri": t, "side": np.zeros(len(t), np.uint8), "mask": np.zeros(len(p))}
+        self.assertGreater(RM.remesh(m, 4000)[1], 20)
+
 
 class TestCapas(unittest.TestCase):
     def test_trozos(self):
