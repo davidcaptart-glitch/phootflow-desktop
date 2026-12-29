@@ -189,3 +189,41 @@ def solid(prims) -> int:
         return 0
     a, b, c = ((q[tri[:, j]] - lo) / size for j in range(3))
     return 1 if (np.cross(a, b) * c).sum() >= 0 else -1
+
+
+def side(prims) -> int:
+    """Hacia dónde miran las caras de una pieza que se sabe maciza aunque a su malla le falte algo: 1 hacia fuera, −1 del revés."""
+    v = 0.0
+    for p in prims:
+        if len(p["tri"]):
+            q = np.asarray(p["pos"], float)
+            a, b, c = (q[np.asarray(p["tri"])[:, k]] - q.mean(axis=0) for k in range(3))
+            v += float((np.cross(a, b) * c).sum())
+    return -1 if v < 0 else 1
+
+
+def rim(prims, m: np.ndarray, away) -> np.ndarray:
+    """El contorno de la cara del corte: tramos (n × 2 × 3) en los ejes de la escena. `m`: dónde está la pieza."""
+    a, out = np.asarray(away, float) @ m, []
+    for p in prims:
+        if not len(p["tri"]):
+            continue
+        q, t = np.asarray(p["pos"], float), np.asarray(p["tri"])
+        h = q @ a[:3] + a[3]
+        up = h[t] > 0
+        t = t[up.any(axis=1) & ~up.all(axis=1)]
+        if not len(t):
+            continue
+        ends = np.empty((len(t), 3, 3))
+        cut = np.empty((len(t), 3), bool)
+        for k in range(3):                                                                # en cada triángulo se cruzan dos de sus tres lados
+            i, j = t[:, k], t[:, (k + 1) % 3]
+            cut[:, k] = (h[i] > 0) != (h[j] > 0)
+            u = np.where(cut[:, k], h[i] / np.where(cut[:, k], h[i] - h[j], 1.0), 0.0)
+            ends[:, k] = q[i] + (q[j] - q[i]) * u[:, None]
+        out.append(ends[cut].reshape(-1, 2, 3))
+    if not out:
+        return np.zeros((0, 2, 3))
+    s = np.concatenate(out)
+    s = s[np.linalg.norm(s[:, 1] - s[:, 0], axis=1) > 1e-9]
+    return s @ m[:3, :3].T + m[:3, 3]

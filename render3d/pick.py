@@ -58,6 +58,7 @@ def pick(mesh: dict, origin, direction, skip=None) -> tuple[str, np.ndarray, flo
 def pick_scene(sc: dict, origin, direction, hidden=()) -> dict | None:
     """Primer objeto de una escena (`render3d.scene`) que toca el rayo: {"node", "prim", "tri", "point", "normal",
     "uv", "dist"} en el mundo, o None."""
+    from render3d import exploded as EX
     from render3d import scene as SC
     o, d = np.asarray(origin, float), np.asarray(direction, float)
     n = np.linalg.norm(d)
@@ -74,9 +75,22 @@ def pick_scene(sc: dict, origin, direction, hidden=()) -> dict | None:
         inv = np.linalg.inv(m)
         lo, ld = inv[:3, :3] @ o + inv[:3, 3], inv[:3, :3] @ d
         cut = (sc.get("away") or {}).get(nd["id"])
+        side = None
         size = float(np.linalg.norm(ld))              # se busca con dirección unitaria: el margen es el de siempre
         for k, p in enumerate(me["prims"]):
             hit = ray_hit(p["pos"], p["tri"], lo, ld / size, None if cut is None else cut @ m)
+            if hit and cut is not None and sc.get("full"):          # por la cara del corte se ve el interior macizo: se toca ahí, no en su fondo
+                a, b, c = (p["pos"][j] for j in p["tri"][hit[0]])
+                away = np.asarray(cut) @ m
+                down = float(away[:3] @ ld)
+                if side is None:
+                    side = EX.side(me["prims"])
+                if down < 0 and float(np.cross(b - a, c - a) @ ld) * side > 0:
+                    at = -float(away[:3] @ lo + away[3]) / down
+                    if at > 0 and (best is None or at < best["dist"]):
+                        n = np.asarray(cut[:3], float)
+                        best = {"node": nd["id"], "prim": k, "tri": hit[0], "dist": at, "uv": np.zeros(2), "point": o + d * at, "normal": n / np.linalg.norm(n), "cap": True}
+                    continue
             if hit and (best is None or hit[3] / size < best["dist"]):
                 i, u, v, dist = hit
                 t = p["tri"][i]

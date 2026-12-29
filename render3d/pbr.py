@@ -99,6 +99,7 @@ out vec4 frag;
 const int NL = 8;
 uniform float uCatch;            // cuánto oscurece la sombra suelta; 0 = se está midiendo (`still`)
 uniform vec4 uAway;              // lo que quita un corte (`render3d.exploded`); a cero, nada
+uniform float uHatch;            // rayado de la cara del corte: píxeles entre rayas; a cero, sin rayar
 uniform float uSolid;            // maciza: 1, o −1 si viene del revés; hueca: 0
 uniform vec4 uCap;               // color del corte; w = 0: el del material
 uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta, 4 lo lejos que está (uInk = hacia dónde, uFlat.xy = entre qué dos distancias)
@@ -360,7 +361,7 @@ void main() {
             N = normalize(T * t.x + B * t.y + Ng * max(t.z, 1e-3));
         }
     } else {
-        base = vec4(vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
+        base = vec4(cap && uHatch > 0.0 ? (uCap.w > 0.5 ? uCap.rgb : uBase.rgb) : vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
         if (uMode == 3) N = Ng = vec3(0.0, 1.0, 0.0);
     }
     float coat = uMode == 0 ? uCoat : 0.0, trans = uMode == 0 ? uTrans * (1.0 - metal) : 0.0;
@@ -443,6 +444,7 @@ void main() {
     }
     if (uLook.w > 0.5) { frag = vec4(col, distance(vPos, uLook.xyz)); return; }
     col = shown(col * uExp);
+    if (cap && uHatch > 0.0) col = mix(col, col * 0.62, smoothstep(1.3, 0.5, abs(fract((gl_FragCoord.x + gl_FragCoord.y) / uHatch) - 0.5) * uHatch));
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
     frag = vec4(col, alpha * uXray);
 }
@@ -597,6 +599,7 @@ class SceneRenderer:
         self.textures: dict = {}
         self.shadow_fbo, self.tiles, self.empty = None, 1, None
         self.grid = None
+        self._rim: tuple = (None, None)               # el contorno del corte ya subido
         self._solid: dict = {}                        # malla → si está cerrada (`exploded.solid`); se mira al cortarla
         self._sel_items: list = []
         self._sel_dirty = False
@@ -732,6 +735,9 @@ class SceneRenderer:
     def release(self) -> None:
         """Suelta todo lo de la GPU (contexto activo)."""
         self.set_scene(None)
+        if self._rim[1]:
+            RG.destroy(self._rim[1])
+        self._rim = (None, None)
         self.around, self.main_gem = {}, None
         for it in self._sel_items:
             RG.destroy(it["gl"])
@@ -1128,7 +1134,8 @@ class SceneRenderer:
         p.setUniformValue("uFlat", QVector3D(*_srgb3(SHAPE[1] if flat else bg)))
         p.setUniformValue("uInk", QVector3D(*(_srgb3(SHAPE[1]) if flat else self._ink(o, bg, mode))))
         p.setUniformValue1f("uFill", 0.0 if flat else 0.35)
-        p.setUniformValue1f("uXray", XRAY if o["xray"] else 1.0)
+        veil = XRAY if o["xray"] else 1.0
+        p.setUniformValue1f("uXray", veil)
         p.setUniformValue("uSelC", QVector3D(*_srgb3(o["select"])))
         p.setUniformValue1i("uCount", len(lights))
         p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
@@ -1183,18 +1190,31 @@ class SceneRenderer:
         back = view[2, :3]
         plain = {n["id"] for n in self.sc["nodes"] if n.get("role") == "backdrop"}     # el fondo elegido no tiñe: taparía toda la escena
 
-        def clear(m):
-            return mode in ("shaded", "clay") and o["xray"] or mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
-        solid = [t for t in todo if not clear(t[3])]
-        seen = sorted((t for t in todo if clear(t[3])), key=lambda t: float((t[1][:3, :3] @ t[2]["center"] + t[1][:3, 3]) @ back))
+        see = (self.sc.get("see") or {}) if mode in ("shaded", "clay") else {}          # lo que cada objeto deja ver, sin tocar su material
+
+        def clear(m, nid=""):
+            return nid in see or mode in ("shaded", "clay") and o["xray"] or mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
+        solid = [t for t in todo if not clear(t[3], t[0])]
+        seen = sorted((t for t in todo if clear(t[3], t[0])), key=lambda t: float((t[1][:3, :3] @ t[2]["center"] + t[1][:3, 3]) @ back))
+        ways = [(GL_FRONT, GL_BACK)] * len(seen)
+        if see:                                       # una dentro de otra: el fondo de la de fuera, la de dentro y la cara de la de fuera
+            ends = [self._reach(it, m, back) for _n, m, it, _mt in seen]
+            turn = sorted([(lo, i, GL_FRONT) for i, (lo, _hi) in enumerate(ends)] + [(hi, i, GL_BACK) for i, (_lo, hi) in enumerate(ends)], key=lambda t: t[0])
+            seen, ways = [seen[i] for _z, i, _s in turn], [(side,) for _z, _i, side in turn]
         off = [(SC.kept_off(self.sc, li, "light"), SC.kept_off(self.sc, li, "shine")) for li in lights]
         for i in range(len(lights)):
             p.setUniformValue(f"uLOn[{i}]", QVector2D(1.0, 1.0))
         some = [i for i, (a, b) in enumerate(off) if a or b]
         for part, glass in ((solid, False), (seen, True)):
+            if glass and self.sc.get("full") and self.sc.get("away"):
+                p.release()
+                self._cap_depth(vp, solid)
+                p.bind()
             f.glDepthMask(not glass)
-            for nid, m, it, mat in part:
+            for k, (nid, m, it, mat) in enumerate(part):
                 self._material(mat, mode)
+                if see:
+                    p.setUniformValue1f("uXray", veil * float(see.get(nid, 1.0)))
                 if mode == "matte":                   # para `render3d.layers`: cada objeto, de su color plano; o lo lejos que está
                     go, near, far = o.get("depth") or ((0, 0, 0), 0, 0)
                     c = QVector3D(*map(float, o["matte"].get(nid, (0, 0, 0))))
@@ -1214,13 +1234,15 @@ class SceneRenderer:
                 f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
                 if glass:                             # primero su cara de atrás y luego la de delante
                     f.glEnable(GL_CULL_FACE)
-                    for side in (GL_FRONT, GL_BACK):
+                    for side in ways[k]:
                         f.glCullFace(side)
                         f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                     f.glDisable(GL_CULL_FACE)
                 else:
                     f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                 it["vao"].release()
+        if see:
+            p.setUniformValue1f("uXray", veil)
         f.glFrontFace(GL_CCW)
         f.glDepthMask(True)
         f.glDisable(GL_POLYGON_OFFSET_FILL)
@@ -1243,6 +1265,77 @@ class SceneRenderer:
         f.glActiveTexture(RG.GL_TEXTURE0)
         p.release()
 
+    @staticmethod
+    def _reach(it: dict, m: np.ndarray, back) -> tuple[float, float]:
+        """Lo más lejos y lo más cerca que llega un objeto hacia quien mira."""
+        if "ends" not in it:
+            q = np.asarray(it["prim"]["pos"], float)
+            it["ends"] = (q.min(axis=0), q.max(axis=0)) if len(q) else (np.zeros(3), np.zeros(3))
+        lo, hi = it["ends"]
+        c, h, d = (lo + hi) / 2, (hi - lo) / 2, m[:3, :3].T @ back
+        mid, r = float(d @ c + m[:3, 3] @ back), float(np.abs(d) @ h)
+        return mid - r, mid + r
+
+    def _cap_depth(self, vp: np.ndarray, solid: list) -> None:
+        """La cara del corte se pinta con lo que hay al fondo: aquí se le da la profundidad de su plano, y lo de detrás (una arista) ya no asoma por ella."""
+        f, d, a = self.f, self.dprog, np.asarray(next(iter(self.sc["away"].values())), float)
+        f.glClearStencil(0)
+        f.glClear(0x0400)                                        # GL_STENCIL_BUFFER_BIT
+        f.glEnable(0x0B90)                                       # GL_STENCIL_TEST
+        f.glStencilFunc(0x0207, 1, 0xFF)                         # GL_ALWAYS
+        f.glStencilOp(0x1E00, 0x1E00, 0x1E01)                    # GL_KEEP, GL_KEEP, GL_REPLACE
+        f.glColorMask(False, False, False, False)
+        f.glDepthMask(False)
+        f.glDepthFunc(0x0203)                                    # GL_LEQUAL
+        was = f.glIsEnabled(GL_POLYGON_OFFSET_FILL)
+        f.glEnable(GL_POLYGON_OFFSET_FILL)                       # donde una pared se junta con un escalón empatan: gana la pared, que es la del corte
+        f.glPolygonOffset(*((-1.0, -8.0) if was else (-2.0, -8.0)))
+        d.bind()
+        f.glEnable(GL_CULL_FACE)
+        for nid, m, it, _mat in solid:                           # lo que se ve de espaldas es la cara del corte
+            if self._away(nid) is None:
+                continue
+            prims = self.sc["meshes"][SC.node(self.sc, nid)["mesh"]]["prims"]
+            full = self._solid.get(tuple(id(q) for q in prims if len(q["tri"])), (1, 1))
+            turned = ((full[0] or full[1]) < 0) != (np.linalg.det(m[:3, :3]) < 0)
+            f.glFrontFace(GL_CW if turned else GL_CCW)
+            f.glCullFace(GL_FRONT)
+            d.setUniformValue("uLVP", RG.qmat(vp @ m))
+            d.setUniformValue("uAway", self._local(nid, m))
+            it["vao"].bind()
+            f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+            it["vao"].release()
+        d.release()
+        f.glDisable(GL_CULL_FACE)
+        f.glFrontFace(GL_CCW)
+        n = a[:3] / np.linalg.norm(a[:3])
+        u = np.cross(n, (0.0, 1.0, 0.0) if abs(n[1]) < 0.9 else (1.0, 0.0, 0.0))
+        u /= np.linalg.norm(u)
+        lo, hi = SC.bbox(self.sc) or (np.zeros(3), np.ones(3))
+        c, big = (np.asarray(lo) + hi) / 2, float(np.linalg.norm(np.asarray(hi) - lo)) + 1.0
+        c = c - n * ((a[:3] @ c + a[3]) / np.linalg.norm(a[:3]))
+        q = [c + u * (x * big) + np.cross(n, u) * (y * big) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1))]
+        quad = self._lines(np.array(q))
+        f.glStencilFunc(0x0202, 1, 0xFF)                         # GL_EQUAL
+        f.glStencilOp(0x1E00, 0x1E00, 0x1E00)
+        f.glDepthMask(True)
+        f.glDepthFunc(0x0207)
+        f.glPolygonOffset(1.0, 1.0)
+        self.lprog.bind()
+        self.lprog.setUniformValue1f("uPull", 0.0)
+        self.lprog.setUniformValue("uAway", QVector4D())
+        self.lprog.setUniformValue("uMVP", RG.qmat(vp))
+        quad["vao"].bind()
+        f.glDrawArrays(RG.GL_TRIANGLES, 0, 6)
+        quad["vao"].release()
+        self.lprog.release()
+        RG.destroy(quad)
+        if not was:
+            f.glDisable(GL_POLYGON_OFFSET_FILL)
+        f.glDepthFunc(0x0201)
+        f.glColorMask(True, True, True, True)
+        f.glDisable(0x0B90)
+
     def _away(self, nid: str):
         return ((self.sc or {}).get("away") or {}).get(nid)
 
@@ -1260,9 +1353,10 @@ class SceneRenderer:
             prims = self.sc["meshes"][SC.node(self.sc, nid)["mesh"]]["prims"]
             k = tuple(id(q) for q in prims if len(q["tri"]))
             if k not in self._solid:
-                self._solid[k] = EX.solid(prims)
-            full = self._solid[k]
+                self._solid[k] = (EX.solid(prims), EX.side(prims))
+            full = self._solid[k][0] or (self._solid[k][1] if self.sc.get("full") else 0)      # las piezas de FORMS son macizas aunque a su malla le falte algo
         p.setUniformValue1f("uSolid", float(full))
+        p.setUniformValue1f("uHatch", float(self.sc.get("hatch") or 0) if full else 0.0)
         c = _lin3(c) if c else None
         p.setUniformValue("uCap", QVector4D(c.x(), c.y(), c.z(), 1.0) if c else QVector4D())
 
@@ -1375,11 +1469,23 @@ class SceneRenderer:
                 continue
             p.setUniformValue("uMVP", RG.qmat(vp @ m))
             p.setUniformValue("uAway", self._local(nid, m))
-            p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), 0.9 if key == "edge" else 0.6))
+            p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), (0.9 if key == "edge" else 0.6) * (0.25 + 0.75 * (self.sc.get("see") or {}).get(nid, 1.0))))
             it[key]["vao"].bind()
             f.glDrawArrays(GL_LINES, 0, it[key]["n"])
             it[key]["vao"].release()
         p.setUniformValue("uAway", QVector4D())
+        rim = (self.sc or {}).get("rim")                                   # el contorno del corte, en los ejes de la escena
+        if rim is not None and len(rim):
+            if self._rim[0] is not rim:
+                if self._rim[1]:
+                    RG.destroy(self._rim[1])
+                self._rim = (rim, self._lines(rim))
+                p.bind()
+            p.setUniformValue("uMVP", RG.qmat(vp))
+            p.setUniformValue("uColor", QVector4D(*ink, 1.0))
+            self._rim[1]["vao"].bind()
+            f.glDrawArrays(GL_LINES, 0, self._rim[1]["n"])
+            self._rim[1]["vao"].release()
         p.release()
         if key == "wire":
             self._draw_turning(view, vp, cam.ortho, ink, sel, [x for x in todo if x[2]["prim"].get("lines") is not None])

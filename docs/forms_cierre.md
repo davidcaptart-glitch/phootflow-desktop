@@ -248,6 +248,23 @@ altura entre el eje y el canto). Las piezas van simplificadas: sin hélice, sin 
 y «Cara con cara».
 Pruebas: `tests/test_forms_hardware.py` (volúmenes medidos en el sólido) y `tests/test_forms_hardware_view.py`.
 
+## Vista en sección y piezas transparentes (29/12/2026, D-523)
+
+**Sección**, en pieza, chapa, soldada y ensamblaje: un plano por Suelo, Frente o Lado, por la cara elegida o a la medida que se escriba, con su flecha para moverlo y dos aros
+para girarlo en la vista. Lo cortado se ve macizo, de su color, y rayado en «Técnico». En un ensamblaje se marca qué se queda entero. **Transparencia**, en el
+ensamblaje: por pieza, varias a la vez, con regulador y «Opaca».
+
+Es solo una forma de ver (`forms/section.py`, sin Qt): va en `doc["section"]` y `doc["see"]`, fuera de las piezas, así que no cambia su firma, su peso ni lo que se exporta.
+Cada cambio es un paso de deshacer que no calcula nada (`Session.look`, `Assembly.look`). El lienzo y los paneles, `forms_section_ui.py`.
+
+El corte lo pinta el mismo código que el de RENDER (`render3d.pbr`, `exploded`). Para FORMS se le ha añadido, y RENDER no lo usa: `sc["full"]` (maciza aunque a su malla le falte
+algo), `sc["hatch"]` (el rayado), `sc["rim"]` (el contorno del corte), `sc["see"]` (transparencia por objeto, ordenada también cuando una pieza está dentro de otra) y la
+profundidad propia de la cara del corte (`_cap_depth`), para que no asomen por ella las aristas de detrás.
+
+Al tocar: lo quitado no existe; en la cara del corte se elige la pieza y se mide, pero no se dibuja ni se une. A través de una transparente se elige lo de detrás; si ya
+está elegida, se toca ella. La sección es un solo plano: ni en ángulo ni en cuarto.
+Pruebas: `tests/test_forms_section.py` y `tests/test_forms_section_view.py`.
+
 ## Cómo repetirlo
 
 ```

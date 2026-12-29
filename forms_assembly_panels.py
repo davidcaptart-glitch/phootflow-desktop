@@ -19,6 +19,7 @@ import theme as T
 import forms_gear_asm as GQ
 import forms_gear_card as GA
 import forms_mass_ui as MSU
+import forms_section_ui as SCU
 import forms_stops_ui as STP
 from forms import assembly as A
 from forms import mass as MA
@@ -41,12 +42,14 @@ TOOLS = (
     ("Colocar", (("move", "Mover", "Tira de una flecha; las uniones se respetan", "", 1),
                  ("rotate", "Girar", "Tira de un aro; las uniones se respetan", "", 1))),
     ("Comprobar", (("clash", "Choques", "Qué piezas se meten una en otra, y cuánto", "", 1),
+                   ("section", "Sección", "Abre el montaje por un plano para verlo por dentro. Solo cambia lo que ves", "", 1),
+                   ("see", "Transparencia", "Deja ver lo que hay detrás de una pieza", "", 1),
                    ("list", "Lista de materiales", "Una fila por pieza, con todas sus copias", "", 1),
                    ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
                    ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
 ACTION = {"select": "edit.select", "move": "edit.move", "rotate": "edit.rotate", "add": "asm.add", "copy": "asm.copy", "fixed": "asm.fixed",
-          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "gear": "asm.gear", "gears": "asm.gears", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "laser": "asm.laser"}
+          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "gear": "asm.gear", "gears": "asm.gears", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "section": "asm.section", "see": "asm.see", "laser": "asm.laser"}
 TABS = (("piezas", "Piezas"), ("unir", "Unir"), ("choques", "Choques"), ("materiales", "Materiales"))
 JOINT, COPIES, FOLD = (Qt.UserRole + k for k in (1, 2, 3))      # en el árbol: la unión de la fila, las copias que junta y con qué nombre se pliega
 MANY = 60                                                      # uniones que se enseñan de una vez
@@ -724,6 +727,9 @@ class AssemblyUi(Ui):
             FIV.fill(self)
         if on:
             MSU.fill(self, m, MSU.AssemblyAct(v, m))
+        elif v.tool in (SCU.TOOL, SCU.SEE):
+            self._head("VISTA EN SECCIÓN" if v.tool == SCU.TOOL else "TRANSPARENCIA")
+            (SCU.fill if v.tool == SCU.TOOL else SCU.fill_see)(self)
         elif v.tab == "choques":
             self._clashes()
         elif v.tool in JOIN:

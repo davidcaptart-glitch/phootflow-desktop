@@ -508,6 +508,17 @@ class Assembly:
             self.doc, self._report = doc, (doc, rep)
         return out
 
+    def look(self, name: str, doc: dict) -> bool:
+        """Otra forma de ver lo mismo (`forms.section`): un paso que se deshace, sin recolocar nada."""
+        if doc == self.doc:
+            return False
+        rep = self._report[1] if self._report and self._report[0] is self.doc else None
+        self._undo.append((name, self.doc))
+        self._redo.clear()
+        self.doc = doc
+        self._report = (doc, rep) if rep else None
+        return True
+
     # ------------------------------------------------------------------ uniones
     @property
     def report(self) -> Report:

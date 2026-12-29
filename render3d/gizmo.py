@@ -364,6 +364,9 @@ def nearest_vertex(sc: dict, h: dict, cam, w: int, hh: int, x: float, y: float, 
     p, m = sc["meshes"][nd["mesh"]]["prims"][h["prim"]], SC.world_matrices(sc)[h["node"]]
     v = p["pos"][p["tri"][h["tri"]]] @ m[:3, :3].T + m[:3, 3]
     q, ok = project(cam, w, hh, v)
+    cut = (sc.get("away") or {}).get(h["node"])                # lo que un corte ha quitado no se mide
+    if cut is not None:
+        ok = ok & (v @ cut[:3] + cut[3] <= 1e-6)
     d = np.where(ok, np.linalg.norm(q - [x, y], axis=1), 1e9)
     return v[int(np.argmin(d))] if d.min() < px else None
 

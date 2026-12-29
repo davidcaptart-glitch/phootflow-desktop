@@ -406,6 +406,9 @@ def clean(data) -> dict:
     for k in ("created", "modified"):
         if type(d[k]) not in (int, float):
             d[k] = time.time()
+    if "section" in d or "see" in d:                        # cómo se mira (`forms.section`)
+        from . import section
+        section.tidy(d)
     d["name"] = str(d["name"])
     d["next"] = _next(d, ids, "pcj")
     return d

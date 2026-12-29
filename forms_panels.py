@@ -52,6 +52,7 @@ from forms import params as PA
 from forms import solve as FSV
 from forms import tree as TR
 import forms_mass_ui as MSU
+import forms_section_ui as SCU
 from forms_canvas import ACCENT, FormsViewer, title
 from render3d.gizmo import show
 from render3d.pbr import grid_step
@@ -92,6 +93,7 @@ GROUPS = (
     ("Gemas", (("gem_one", "Engastar una", "Una gema en la cara que toques, con su asiento", "", 1), ("gem_many", "Engastar varias", "Una hilera en la cara que toques, de un tamaño a otro", "", 1),
                ("gem_size", "Cambiar tamaño", "Toca una gema: su tarjeta sale a la derecha", "", 1), ("gem_off", "Quitar", "Toca una gema: se quita su hilera, con sus asientos", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
+               ("section", "Sección", "Abre la pieza por un plano para verla por dentro. Solo cambia lo que ves", "", 1),
                ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
     ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color", "Pinta la pieza, una operación, un grupo o la cara que toques, para trabajar mejor", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "Una copia para esculpirla, con el color de su material. La pieza de aquí no cambia", "", 1), ("to_render", "Llevar a RENDER", "Para hacerle una foto. Llega con sus materiales puestos; allí puedes cambiarlos y la pieza de FORMS no cambia. Queda enlazada: si la cambias, avisa", "", 1))),
@@ -705,7 +707,7 @@ class Ui(QObject):
             self.weld.tool(tool)
         if self.laser:
             self._laser(tool)
-        if {"hole", "sketch", "flange", "mass", "bucket", *SK.TOUCH, RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", "sketch", "flange", "mass", SCU.TOOL, "bucket", *SK.TOUCH, RC.TOOL, AX.TOOL, *SW.WAYS, *GC.TOOLS, *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -1536,9 +1538,9 @@ class Ui(QObject):
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on and self.v.tool not in (RC.TOOL, AX.TOOL, *SW.WAYS))              # al grabar o apoyar, el panel entero es para la tarjeta
+            w.setVisible(not on and self.v.tool not in (SCU.TOOL, RC.TOOL, AX.TOOL, *SW.WAYS))              # al grabar o apoyar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
+            self.r_title.setText(tr("Peso y centro") if on else tr("Vista en sección") if self.v.tool == SCU.TOOL else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
@@ -1546,6 +1548,9 @@ class Ui(QObject):
         if on:
             self.sel_lbl, self.mat_of = None, self.v.chosen_bodies()
             MSU.fill(self, m, MSU.PieceAct(self.v, m))
+        elif self.v.tool == SCU.TOOL:
+            self.sel_lbl = None
+            SCU.fill(self)
         elif self.v.skt and self.v.v.open:
             SK.fill(self)
         elif self.v.tool == SKN.TOOL and self.v.has_engine:
@@ -1685,7 +1690,7 @@ class Ui(QObject):
         if self.v.tool == "mass" and self.mat_of != self.v.chosen_bodies():
             self.v.mass["some"] = self.v.mass["some"] and bool(self.v.chosen_bodies())
             QTimer.singleShot(0, self, self._fill_props)
-        if getattr(self, "paint_of", None) != CUI.target(self.v)[:2] and self.v.tool not in ("mass", "flange", *CC.TOOLS, *MC.TOOLS):      # el color de lo que se acaba de tocar
+        if getattr(self, "paint_of", None) != CUI.target(self.v)[:2] and self.v.tool not in ("mass", SCU.TOOL, "flange", *CC.TOOLS, *MC.TOOLS):      # el color de lo que se acaba de tocar
             QTimer.singleShot(0, self, self._fill_props)
         lb = getattr(self, "sel_lbl", None)
         if lb is None or self.v.feature() is not None:

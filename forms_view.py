@@ -24,6 +24,7 @@ import forms_send as SEND
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
+import forms_section_ui as SCU
 import forms_bend_card as BE
 import forms_thread_card as TD
 import forms_sizes_ui as SU
@@ -177,7 +178,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -598,6 +599,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         self.v.skins, self.v.part = self._skins(), self.sweep_part(now)
         self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
         self.v.show_result(now, self._sketches(), refit or first)
+        self.show_look()
         if self.v.apart:
             if self.mv["body"] not in D.alive(self.part):
                 self.mv = MC.fresh()
@@ -749,7 +751,7 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             return self.to_render()
         if tool == "to_sculpt":
             return self.to_sculpt()
-        if not self.has_engine and tool not in ("select", "dim"):
+        if not self.has_engine and tool not in ("select", "dim", SCU.TOOL):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
         if tool == "project" and not (self.inside and self.v.around):
@@ -782,10 +784,13 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
             self.mix = CC.fresh()
             for k in have if len(have) == 2 else picked:       # con dos está claro cuáles son; al revés, con ⇄
                 self.mix = CC.pressed(self.mix, k)
-        if tool in ("mass", "laser"):                        # se mira la pieza entera, no una operación
+        if tool in ("mass", "laser", SCU.TOOL):              # se mira la pieza entera, no una operación
             self.sel, self.group, self.picked, self.mass["write"] = "", "", [], False
             self.v.mark("")
-        self.v.set_work("select" if tool in ("mass", "bucket", "laser") else tool)
+        self.v.set_work("select" if tool in ("mass", "bucket", "laser", SCU.TOOL) else tool)
+        if tool == SCU.TOOL:
+            self.section_on()
+        self.show_look()
         if tool == RC.TOOL:
             on = [f for f in self.v.chosen_faces() if f.get("ref")]
             self.sel, self.rel, self.trial, self.rel_at = "", RC.fresh(), None, 0
@@ -830,6 +835,29 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.G
         self.v.promise(None)
         self.v.setFocus()
         self.toolChanged.emit(tool)
+
+    # --- cómo se mira (`forms.section`): no cambia la pieza
+    @property
+    def look_doc(self) -> dict:
+        return self.s.doc
+
+    def look(self, name: str, doc: dict) -> None:
+        if self.busy:                                        # al acabar el cálculo se vería lo de antes
+            self.show_look()
+            return self.ui.say("Espera a que acabe el cálculo")
+        if self.s.look(name, doc):
+            self._touched(name)
+        self.show_look()
+        self.docChanged.emit() if hasattr(self, "docChanged") else None
+        self.changed.emit()
+
+    def solid_box(self):
+        bs = [b["bbox"] for b in (self.s.shown or {}).get("bodies") or []]
+        return np.array([np.min([b[0] for b in bs], axis=0), np.max([b[1] for b in bs], axis=0)], float) if bs else None
+
+    def section_face(self):
+        f = next((f for f in self.v.chosen_faces() if f["kind"] == "plane"), None)
+        return (f["frame"]["o"], f["frame"]["n"]) if f else None
 
     # --- mover y girar un cuerpo
     def _vals(self) -> dict:

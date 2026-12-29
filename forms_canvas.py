@@ -16,6 +16,7 @@ from shiboken6 import VoidPtr
 import brand_icons as BI
 import forms_gem_card as GC
 import forms_helper_card as AX
+import forms_section_ui as SCU
 import forms_sketch_start as ST
 import forms_sweep_card as SW
 import forms_weld_canvas as WD
@@ -98,6 +99,7 @@ class FormsViewer(SceneViewer):
         self.around: list[dict] = []          # al editar dentro de un ensamblaje, las demás: {id, name, shown, m, color, dim}
         self.sketches: dict[str, dict] = {}   # {id: outlines + frame + free}
         self.color = "#B9BDC6"
+        self.cutter = SCU.Cutter(self)        # la vista en sección y lo transparente
         self.part = None                      # la pieza, para verla con sus colores de trabajo (`forms.colors`)
         self.quiet = False                    # lo elegido, sin tinte (`hush`)
         self.tags, self.lost_at = [], []      # rótulos de los colores y sitios de los que se han perdido (`forms_colors_ui`)
@@ -142,6 +144,8 @@ class FormsViewer(SceneViewer):
         self.select_by = "face"
         self.set_option("select", ACCENT)
         self.set_option("z_up", True)
+
+    COPY = ""                                 # delante del id de una copia, en un ensamblaje
 
     # --- lo que se enseña
     def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
@@ -394,6 +398,8 @@ class FormsViewer(SceneViewer):
 
     def cancel(self) -> bool:
         """Deja lo que hay a medias. False si no había nada."""
+        if self.cutter.cancel():
+            return True
         had = bool(self.draft or self._push or self._typed)
         self.draft, self._free = None, False
         if self._push:
@@ -428,7 +434,7 @@ class FormsViewer(SceneViewer):
     def face_at(self, x, y) -> tuple[int, np.ndarray] | None:
         """(nº de cara, punto en la pieza)"""
         hit = self.pick(x, y) if self.shown else None
-        if not hit or str(hit["node"]).startswith(("ref-", "ghost-", "gem-")) or hit["node"] == "previa":
+        if not hit or hit.get("cap") or str(hit["node"]).startswith(("ref-", "ghost-", "gem-")) or hit["node"] == "previa":
             return None
         return hit["face"], TO @ hit["point"]
 
@@ -442,6 +448,8 @@ class FormsViewer(SceneViewer):
         hit = self.pick(x, y) if self.shown else None
         if hit and str(hit["node"]).startswith("ghost-"):
             return hit["node"].removeprefix("ghost-")
+        if hit and hit.get("cap"):                                # la cara del corte es del cuerpo que corta
+            return self.shown.faces[hit["face"]]["body"]
         got = self.face_at(x, y)
         return self.shown.faces[got[0]]["body"] if got else ""
 
@@ -483,6 +491,11 @@ class FormsViewer(SceneViewer):
             if len(q) < 2 or not ok.all():
                 continue
             p, v = q[:-1], np.diff(q, axis=0)
+            left = self.cutter.kept(line)
+            left = left[:-1] & left[1:]
+            if not left.any():                                    # la ha quitado el corte
+                continue
+            p, v = p[left], v[left]
             t = np.clip(((at - p) * v).sum(1) / np.maximum((v * v).sum(1), 1e-12), 0, 1)
             d = float(np.min(np.linalg.norm(p + v * t[:, None] - at, axis=1)))
             if d <= NEAR and d + (0 if not on or k in on else NEAR) < most:      # antes, las de la cara que se toca
@@ -771,6 +784,10 @@ class FormsViewer(SceneViewer):
             self.set_active(i)
             self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "open": True}
             return
+        if e.button() == Qt.LeftButton and not self._press and i is not None and not lay.splitter(x, y, w, h) and self.cutter.press(x, y):
+            self.set_active(i)
+            self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "cut": True}
+            return
         if self.grips and e.button() == Qt.LeftButton and not self._press and i is not None and not lay.splitter(x, y, w, h) and self.ready and self.grips.press(x, y):
             self.set_active(i)
             self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "grip": True}
@@ -809,6 +826,8 @@ class FormsViewer(SceneViewer):
     def mouseMoveEvent(self, e) -> None:
         x, y, p = e.position().x(), e.position().y(), self._press
         free = not e.modifiers() & Qt.ControlModifier
+        if p and p.get("cut"):
+            return self.cutter.move(x, y, not free)
         if p and p.get("grip"):
             return self.grips.move(x, y, not free) if self.grips else None
         if p and p.get("open"):
@@ -838,6 +857,8 @@ class FormsViewer(SceneViewer):
 
     def _look(self, x, y, mods) -> None:
         """Lo que se marcaría al pulsar ahora."""
+        if self.cutter.look(x, y):
+            return
         if self.grips and self.grips.look(x, y):
             return
         if self.skel and self.skel.look(x, y):
@@ -890,6 +911,8 @@ class FormsViewer(SceneViewer):
         if e.button() != p["button"]:
             return
         self._press = None
+        if p.get("cut"):
+            return self.cutter.release()
         if p.get("grip"):
             return self.grips.release() if self.grips else None
         if p.get("open"):
@@ -1026,6 +1049,7 @@ class FormsViewer(SceneViewer):
         keep = self.faces
         if self.quiet and self._sel_dirty:
             self.faces = []
+        self.cutter.dress()
         super()._sync()
         self.faces = keep
 
@@ -1133,6 +1157,7 @@ class FormsViewer(SceneViewer):
             p.setClipRect(x, y, w, h)
             p.translate(x, y)
             self._over(p, self.layout3d.cams[i], w, h)
+            self.cutter.paint(p, self.layout3d.cams[i], w, h)
             if self.balance:
                 from forms_mass_ui import paint
                 paint(p, self.layout3d.cams[i], w, h, self.balance)

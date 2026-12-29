@@ -43,11 +43,11 @@ DRAW_ROW = ("sketch", *SKN.PLANES, "helper", "vector")
 RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "symmetric", "fixed")
 ROWS = {
     "piece": {"place": ("move", "rotate"), "draw": DRAW_ROW, "volume": ("push", "sweep", "loft", "revolve", "gear"),
-              "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim",), "shop": SHOP},
-    "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
+              "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim", "section"), "shop": SHOP},
+    "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": (*SHOP, "section")},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
-             "w_after": ("hole", "skim", "sketch", "push"), "w_list": ("wl_list", "mass", "laser")},
-    "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy", "gears"), "a_join": ("fixed", "faces", "axes", "angle", "gear"), "a_clash": ("clash",), "a_list": ("list", "laser"),
+             "w_after": ("hole", "skim", "sketch", "push"), "w_list": ("wl_list", "mass", "laser", "section")},
+    "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy", "gears"), "a_join": ("fixed", "faces", "axes", "angle", "gear"), "a_clash": ("clash", "section", "see"), "a_list": ("list", "laser"),
             "a_mass": ("mass",)},
     "sketch": {**{k: (k,) for k in ("line", "rect", "circle", "arc", "polygon")}, "touch": ("trim", "round"), "rules": RULE_ROW},
 }
@@ -64,7 +64,7 @@ ROW_ICON = {(False, k): n for k, n in {
     "move": "mover_3d", "rotate": "girar", "sketch": "croquis", "pl_xy": "plano_suelo", "pl_xz": "plano_frente", "pl_yz": "plano_lado", "helper": "auxiliar",
     "vector": "de_vector", "push": "empujar", "sweep": "barrido", "loft": "transicion", "revolve": "revolucion", "gear": "engranajes", "fillet": "redondeo",
     "chamfer": "chaflan", "shell": "vaciado", "hole": "agujero", "thread": "rosca_fuera", "slot": "ranura", "union": "unir", "subtract": "restar",
-    "intersect": "intersecar", "split": "partir", "fit": "ajuste_impresion", "dim": "medir", "laser": "laser", "mass": "peso", "flange": "pestana",
+    "intersect": "intersecar", "split": "partir", "fit": "ajuste_impresion", "dim": "medir", "laser": "laser", "mass": "peso", "section": "seccion", "see": "transparencia", "flange": "pestana",
     "bend": "doblar_linea", "fold": "perfil_chapa", "unfold": "desplegar", "wl_line": "esqueleto", "wl_rect": "rect", "wl_member": "trozo_perfil",
     "wl_gusset": "cartela", "wl_end": "tapa_placa", "wl_corner": "inglete", "wl_bead": "soldar", "wl_list": "lista_corte", "skim": "planear", "add": "crear",
     "copy": "duplicar", "fixed": "pieza_fija", "faces": "cara_cara", "axes": "eje_eje", "angle": "angulo", "gears": "engranajes", "gear": "engrane", "clash": "choques", "list": "lista_corte"}.items()}

@@ -17,6 +17,8 @@ import forms_files as FF
 import forms_gear_asm as GQ
 import forms_grip_card as GK
 import forms_mass_ui as MSU
+import forms_section_ui as SCU
+from forms import section as SEC
 import forms_pictures as FP3
 import forms_send as SEND
 import forms_stops_ui as STP
@@ -36,14 +38,14 @@ from forms_move_card import TOOLS as PLACE
 from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
 from textos import claro
 
-TABS = {"add": "piezas", "gears": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", "laser": "materiales"}      # herramienta → pestaña
+TABS = {"add": "piezas", "gears": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", SCU.TOOL: "piezas", SCU.SEE: "piezas", "laser": "materiales"}      # herramienta → pestaña
 
 
 def size_text(size) -> str:
     return " × ".join(num(v, 1) for v in size) + " mm"
 
 
-class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
+class AssemblyView(SCU.LookMixin, STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
     def __init__(self, host, doc: dict, fresh: bool):
         super().__init__(host)
         import threading
@@ -133,7 +135,10 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
                 return
             out, self.got = got
             if self.doc is not before:
+                stale = self.stale_hits
                 self._changed_doc()
+                if SEC.same_solid(before, self.doc):           # solo cambia cómo se ve: lo buscado sigue valiendo
+                    self.stale_hits = stale
                 if not quiet:
                     self._touched(name)
             self._show(refit)
@@ -216,6 +221,7 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
         """Lo elegido y lo que se avisa, en el lienzo."""
         import theme as T
         v, d, names = self.v, self.doc, self.names
+        self.show_look()
         joining = self.tool in JOIN
         v.ends = self.j["ends"] if joining else [None, None]
         t = self.j["trial"] if joining else None
@@ -276,7 +282,7 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
 
     # ------------------------------------------------------------------ herramientas
     def set_tool(self, tool: str) -> None:
-        if not self.doc["copies"] and (tool in (*PLACE, "copy", "clash", "laser") or tool in JOIN):
+        if not self.doc["copies"] and (tool in (*PLACE, "copy", "clash", "laser", SCU.TOOL, SCU.SEE) or tool in JOIN):
             self.ui.say("Todavía no hay piezas: añade antes la primera")
             self.toolChanged.emit(self.tool)
             return
@@ -295,7 +301,9 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
             else:
                 self._still(self.sel[0])
         self.mass["write"] = False
-        self.v.set_work("select" if tool in ("mass", "laser") else tool)
+        self.v.set_work("select" if tool in ("mass", "laser", SCU.TOOL, SCU.SEE) else tool)
+        if tool == SCU.TOOL:
+            self.section_on()
         self.toolChanged.emit(tool)
         self.marks()
         self.changed.emit()
@@ -326,6 +334,7 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
     def _gesture(self, kind: str, d: dict) -> None:
         if kind == "piece":
             k = d["copy"]
+            self.face_at = (k, d["face"]) if k and d.get("face", -1) >= 0 else None
             self.select([x for x in self.sel if x != k] + [k] * (k not in self.sel) if d["add"] and k else [k] if k else [])
             if self.tool == GQ.TOOL and k:
                 self.tap_wheel(k)
@@ -715,6 +724,40 @@ class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
             self.changed.emit()
         stale = self.stale_hits
         self.do("Aceptar el choque" if on else "Volver a avisar", go, lambda o: (then(o), setattr(self, "stale_hits", stale)))
+
+    # ------------------------------------------------------------------ cómo se mira (`forms.section`)
+    @property
+    def look_doc(self) -> dict:
+        return self.doc
+
+    def look(self, name: str, doc: dict) -> None:
+        if self.busy:
+            self.show_look()
+            return self.ui.say("Espera a que acabe el cálculo")
+        if self.a.look(name, doc):
+            self._touched(name)
+        self.show_look()
+        self.docChanged.emit()
+        self.changed.emit()
+
+    def solid_box(self):
+        from render3d import scene as SC
+        b = SC.bbox(self.v.sc) if self.v.items and self.v.sc else None
+        if b is None:
+            return None
+        from forms_canvas import UP
+        q = np.array([[b[i][0], b[j][1], b[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)]) @ UP
+        return np.array([q.min(axis=0), q.max(axis=0)])
+
+    face_at = None                                            # la última cara plana tocada: (copia, nº)
+
+    def section_face(self):
+        got = self.face_at if self.face_at and self.face_at[0] in self.v.items else None
+        f = self.v.items[got[0]]["shown"].faces[got[1]] if got else None
+        if f is None or f["kind"] != "plane":
+            return None
+        m = self.v.items[got[0]]["m"]
+        return m[:3, :3] @ np.array(f["frame"]["o"], float) + m[:3, 3], m[:3, :3] @ np.array(f["frame"]["n"], float)
 
     # ------------------------------------------------------------------ documento
     def undo(self) -> None:

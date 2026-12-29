@@ -35,6 +35,8 @@ def full(m) -> np.ndarray:
 
 
 class AssemblyCanvas(FormsViewer):
+    COPY = NODE
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.items: dict[str, dict] = {}                     # copia → {shown, m (4 × 4), name, part}
@@ -104,6 +106,19 @@ class AssemblyCanvas(FormsViewer):
         b = np.array(self.items[cid]["shown"].result["body"]["bbox"], float)
         m = self.items[cid]["m"]
         return m[:3, :3] @ b.mean(axis=0) + m[:3, 3]
+
+    def pick(self, x: float, y: float) -> dict | None:
+        """A través de una transparente se toca lo de detrás, si hay algo; una ya elegida cuenta como las demás."""
+        clear = {NODE + k for k in self.cutter.see} - set(self.nodes)
+        if not clear:
+            return super().pick(x, y)
+        was = self.r.hidden
+        self.r.hidden = set(was) | clear
+        try:
+            got = super().pick(x, y)
+        finally:
+            self.r.hidden = was
+        return got or super().pick(x, y)
 
     # --- herramientas
     def held(self) -> list[str]:
@@ -202,7 +217,7 @@ class AssemblyCanvas(FormsViewer):
             return None
         w = TO @ hit["point"]
         m = self.items[cid]["m"]
-        return {"copy": cid, "face": hit["face"], "at": m[:3, :3].T @ (w - m[:3, 3])}
+        return {"copy": cid, "face": hit["face"], "at": m[:3, :3].T @ (w - m[:3, 3]), **({"cap": True} if hit.get("cap") else {})}
 
     def edge_near(self, x, y, got: dict) -> int:
         """La arista de esa copia que se toca, o -1."""
@@ -218,6 +233,11 @@ class AssemblyCanvas(FormsViewer):
             if len(q) < 2 or not ok.all():
                 continue
             p, v = q[:-1], np.diff(q, axis=0)
+            left = self.cutter.kept(self._world(it, ln), got["copy"])
+            left = left[:-1] & left[1:]
+            if not left.any():
+                continue
+            p, v = p[left], v[left]
             t = np.clip(((at - p) * v).sum(1) / np.maximum((v * v).sum(1), 1e-12), 0, 1)
             d = float(np.min(np.linalg.norm(p + v * t[:, None] - at, axis=1)))
             if d < most:
@@ -227,6 +247,8 @@ class AssemblyCanvas(FormsViewer):
     def aim(self, x, y) -> dict | None:
         """Lo que se señalaría para unir: una cara o, en ejes y ángulos, también una arista."""
         got = self.under(x, y)
+        if got and got.get("cap"):                               # la cara del corte no es de la pieza: ahí no se une nada
+            return None
         if got and self.work in ("axes", "angle"):
             k = self.edge_near(x, y, got)
             if k >= 0:
@@ -238,6 +260,8 @@ class AssemblyCanvas(FormsViewer):
         return np.array(pts, float).reshape(-1, 3) @ it["m"][:3, :3].T + it["m"][:3, 3]
 
     def _look(self, x, y, mods) -> None:
+        if self.cutter.look(x, y):
+            return
         if self.grips and self.grips.look(x, y):
             return
         new = (self.aim(x, y) or {}) if self.work in JOIN else {}
@@ -259,7 +283,7 @@ class AssemblyCanvas(FormsViewer):
                 self.did.emit("end", got)
             return
         got = self.under(x, y)
-        self.did.emit("piece", {"copy": got["copy"] if got else "", "add": add})
+        self.did.emit("piece", {"copy": got["copy"] if got else "", "add": add, "face": got["face"] if got and not got.get("cap") else -1})
 
     # --- teclado
     def event(self, e) -> bool:
@@ -327,7 +351,14 @@ class AssemblyCanvas(FormsViewer):
             it = self.items[cid]
             m = it["m"] if m is None else full(m)
             for ln in self._seen(it, m, cam):
-                line(np.array(ln) @ m[:3, :3].T + m[:3, 3], color, width, style)
+                q = np.array(ln) @ m[:3, :3].T + m[:3, 3]
+                left = self.cutter.kept(q, cid)
+                if left.all():
+                    line(q, color, width, style)
+                else:                                            # solo lo que el corte no ha quitado
+                    for a, b, ok in zip(q, q[1:], left[:-1] & left[1:]):
+                        if ok:
+                            line([a, b], color, width, style)
         for cid, (color, text) in self.tones.items():
             if cid in self.items:
                 outline(cid, color)

@@ -1878,6 +1878,34 @@ En el ensamblaje, elige una rueda y abre **Engranajes**: la nueva engrana con el
 ## Si tu pareja es de antes
 Las parejas que hiciste dentro de una sola pieza siguen igual. Para separarlas, elige una en la lista y pulsa **Pasar a un ensamblaje**.
 """),
+    dict(id="forms-ver-por-dentro", title="Forms: mira una pieza o un montaje por dentro",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=5,
+         techniques=["modelado 3D", "ensamblajes", "vista en sección"], programs=["SolidWorks", "Fusion 360", "Inventor"],
+         actions=["forms.view.section", "forms.asm.section", "forms.asm.see", "forms.measure.tape"],
+         summary="Abre la pieza por un plano que mueves con el ratón, deja enteros los ejes y haz transparente lo que tapa.",
+         result="Un montaje abierto por la mitad, con el eje entero y la tapa transparente, sin haber cambiado ninguna pieza.",
+         body_md="""## 1. Abre la pieza
+Elige **Sección**. La pieza se corta por la mitad y lo cortado se ve macizo, de su color y rayado en la vista **Técnico**. Con **Suelo**, **Frente** y
+**Lado** cambias de plano.
+
+## 2. Lleva el corte a su sitio
+Tira de la flecha: la pieza se va cortando mientras la mueves. Con los dos aros se gira. El imán va a medidas redondas; con Ctrl, sin imán. Para una medida
+exacta, escríbela, por ejemplo 12,5, y pulsa Intro. **Invertir** quita el otro lado.
+
+## 3. Por una cara
+Toca antes una cara plana, elige **Sección** y pulsa **Por la cara elegida**. El corte pasa justo por ella, y desde ahí lo mueves.
+
+## 4. En un ensamblaje
+Es la misma herramienta. En **Se quedan enteras** marca lo que no quieras cortar, como un eje o un tornillo: se ve entero dentro del resto abierto.
+
+## 5. Transparente, en lugar de cortado
+Elige **Transparencia**, toca la pieza que tapa y pulsa **Transparente**, o ajústala con el regulador. Con Ctrl eliges varias. Al tocar a través de ella se
+elige lo de detrás. **Opaca** la deja como estaba.
+
+## 6. Déjalo como estaba
+Con **Ver el corte** se quita y se pone sin perder su sitio. Ctrl+Z deshace cada paso. Se guarda con el documento, pero es solo una forma de mirar: ni la
+pieza, ni su peso, ni lo que exportas cambian.
+"""),
     dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
          envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,
          techniques=["ensamblajes", "modelado 3D", "CAD", "render"], programs=["SolidWorks", "Fusion 360", "Inventor"],

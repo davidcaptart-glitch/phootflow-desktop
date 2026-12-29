@@ -10,6 +10,7 @@ import copy
 
 from . import doc as D
 from . import helpers as HE
+from . import section as SEC
 from . import sketch_place as SP
 
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
@@ -111,13 +112,23 @@ class Session:
             self.doc, self._redo = self._undo.pop()[1], redo
             raise
 
+    def look(self, name: str, doc: dict) -> bool:
+        """Otra forma de ver lo mismo (`forms.section`): un paso que se deshace, sin calcular nada."""
+        if doc == self.doc:
+            return False
+        self._undo.append((name, self.doc))
+        self._redo.clear()
+        self.doc = doc
+        return True
+
     def _move(self, a: list, b: list) -> str:
         if not a:
             return ""
         name, doc = a.pop()
         b.append((name, self.doc))
-        self.doc = doc
-        self.rebuild()
+        was, self.doc = self.doc, doc
+        if not SEC.same_solid(was, doc):
+            self.rebuild()
         return name
 
     def undo(self) -> str:

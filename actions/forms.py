@@ -57,6 +57,7 @@ TOOLS = {
     "fold": ("sheet.fold", "Chapa doblada desde un perfil", (), "plegar canto perfil escuadra u z omega bandeja soporte"),
     "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
     "mass": ("check.mass", "Peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio volumen superficie"),
+    "section": ("view.section", "Vista en sección", (), "corte cortar abrir por dentro interior plano mitad"),
     "laser": ("check.laser", "Piezas para láser", (), "cortar chapa plancha dxf bruto contorno oxicorte plasma"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
@@ -89,6 +90,8 @@ ASSEMBLY = {
     "gears": ("asm.gears", "Ensamblaje: engranajes, cada rueda una pieza", (), "pareja modulo cremallera sinfin corona conico reduccion dientes"),
     "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
     "mass": ("asm.mass", "Ensamblaje: peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio"),
+    "section": ("asm.section", "Ensamblaje: vista en sección", (), "corte cortar abrir por dentro interior plano mitad"),
+    "see": ("asm.see", "Ensamblaje: piezas transparentes", (), "transparencia opaca cristal ver detras ocultar"),
     "laser": ("asm.laser", "Ensamblaje: piezas para láser", (), "cortar chapa plancha dxf bruto contorno"),
     "list": ("asm.list", "Ensamblaje: lista de materiales", (), "despiece piezas cantidades"),
 }

@@ -1,0 +1,42 @@
+{
+ "id": "forms-ver-por-dentro",
+ "schema": 1,
+ "title": "Forms: mira una pieza o un montaje por dentro",
+ "summary": "Abre la pieza por un plano que mueves con el ratón, deja enteros los ejes y haz transparente lo que tapa.",
+ "body_md": "## 1. Abre la pieza\nElige **Sección**. La pieza se corta por la mitad y lo cortado se ve macizo, de su color y rayado en la vista **Técnico**. Con **Suelo**, **Frente** y\n**Lado** cambias de plano.\n\n## 2. Lleva el corte a su sitio\nTira de la flecha: la pieza se va cortando mientras la mueves. Con los dos aros se gira. El imán va a medidas redondas; con Ctrl, sin imán. Para una medida\nexacta, escríbela, por ejemplo 12,5, y pulsa Intro. **Invertir** quita el otro lado.\n\n## 3. Por una cara\nToca antes una cara plana, elige **Sección** y pulsa **Por la cara elegida**. El corte pasa justo por ella, y desde ahí lo mueves.\n\n## 4. En un ensamblaje\nEs la misma herramienta. En **Se quedan enteras** marca lo que no quieras cortar, como un eje o un tornillo: se ve entero dentro del resto abierto.\n\n## 5. Transparente, en lugar de cortado\nElige **Transparencia**, toca la pieza que tapa y pulsa **Transparente**, o ajústala con el regulador. Con Ctrl eliges varias. Al tocar a través de ella se\nelige lo de detrás. **Opaca** la deja como estaba.\n\n## 6. Déjalo como estaba\nCon **Ver el corte** se quita y se pone sin perder su sitio. Ctrl+Z deshace cada paso. Se guarda con el documento, pero es solo una forma de mirar: ni la\npieza, ni su peso, ni lo que exportas cambian.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "Un montaje abierto por la mitad, con el eje entero y la tapa transparente, sin haber cambiado ninguna pieza.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.view.section",
+  "forms.asm.section",
+  "forms.asm.see",
+  "forms.measure.tape"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "ensamblajes",
+  "vista en sección"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360",
+  "Inventor"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
