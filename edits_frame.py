@@ -469,9 +469,7 @@ class EditsDeck(FT.Deck):
     def has_panel(self) -> bool:                         # sin foto, ni capas ni herramientas: solo qué hacer
         return self.at != "layers" or self.has_photo()
 
-    def pinned(self) -> bool:                            # «Capas» sale fijado de fábrica
-        v = self.fc.shell.s.value(self._key("pin"), True)
-        return v if isinstance(v, bool) else str(v).lower() in ("1", "true")
+    PIN = True
 
     def title(self, key: str) -> str:
         return tr(PAGES[key])

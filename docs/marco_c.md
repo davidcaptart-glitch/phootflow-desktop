@@ -4,7 +4,9 @@ Decisiones D-493 y D-494. Código en `shell_frame.py`, pruebas en `tests/test_sh
 
 ## Encenderlo
 
+- **Ajustes › General › «Imagen nueva»** (apagada de fábrica): se cambia al momento, sin cerrar nada. También la quita el menú Ventana.
 - Para probar: variable de entorno `PHOOTFLOW_MARCO_C=1` antes de abrir el programa (`0` lo apaga aunque esté guardado).
+- El panel de cada módulo recuerda si está fijado (`Deck.pinned`); la primera vez, lo que diga su `PIN`.
 - Guardado: QSettings `shell/marco_c` = true, o `shell_frame.set_on(shell, True)` con el programa abierto.
 - Para volver: Ventana › «Volver a la imagen de siempre» (solo sale con el marco encendido).
 

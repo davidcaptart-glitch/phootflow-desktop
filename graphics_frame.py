@@ -889,9 +889,9 @@ class GraphicsDeck(FT.Deck):
     def title(self, key: str) -> str:
         return tr(PAGES[key])
 
-    def pinned(self) -> bool:                              # de fábrica, fijado si sobra sitio
-        x = self.fc.shell.s.value(self._key("pin"), self.fc.root.width() >= 1600)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+    @property
+    def PIN(self) -> bool:                                 # de fábrica, fijado si sobra sitio
+        return self.fc.root.width() >= 1600
 
     def width_of(self, key: str) -> int:
         if key == "refs":

@@ -558,8 +558,9 @@ class FlowDeck(FT.Deck):
         x = self.fc.shell.s.value(self._key(what), default)
         return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
 
-    def pinned(self) -> bool:                              # de fábrica, fijado si sobra sitio (inventario, punto 4)
-        return self._flag("pin", self.fc.root.width() >= 1600)
+    @property
+    def PIN(self) -> bool:                                 # de fábrica, fijado si sobra sitio (inventario, punto 4)
+        return self.fc.root.width() >= 1600
 
     def sel_pinned(self) -> bool:
         return self._flag("pin_sel", True)

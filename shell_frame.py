@@ -1919,6 +1919,9 @@ def set_on(shell, on: bool) -> None:
     """Enciende o apaga el marco nuevo y lo recuerda."""
     shell.s.setValue(KEY, bool(on))
     shell.frame_c.set_on(bool(on))
+    b = getattr(getattr(shell, "settings_screen", None), "w_marco", None)      # Ajustes › General, aunque se cambie desde el menú
+    if b is not None and b.isChecked() != bool(on):
+        b.setChecked(bool(on))
 
 
 import shell_frame_tasks as FT  # noqa: E402  (al final: usa los grupos y las medidas de aquí)

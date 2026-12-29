@@ -574,9 +574,7 @@ class VectorDeck(FT.Deck):
         super().close()
         self.fc.shell.s.setValue(self._key("open"), "")
 
-    def pinned(self) -> bool:                                             # «Capas» sale fijado de fábrica
-        x = self.fc.shell.s.value(self._key("pin"), True)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+    PIN = True
 
     def title(self, key: str) -> str:
         return tr(PAGES[key][0])

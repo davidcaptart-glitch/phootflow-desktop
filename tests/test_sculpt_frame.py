@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 import sculpt_frame as UF
 import sculpt_panels as PN
+import shell_wiring as SW
 import vector_model as VM
 from tests import sculpt_drawing as SD
 from tests.shell_frame_case import FrameCase, pump
@@ -143,6 +144,12 @@ class Sculpt(FrameCase):
         self.sh.switch("sculpt")
         wait(100)
         self.assertEqual((r.v_box.isHidden(), self.d.v_box.isHidden()), (True, False))
+        SW.show_settings(self.sh)                                        # en Ajustes, ninguna
+        wait(100)
+        self.assertTrue(r.v_box.isHidden() and self.d.v_box.isHidden())
+        self.sh.switch("sculpt")
+        wait(100)
+        self.assertFalse(self.d.v_box.isHidden())
 
     def test_more_menu(self):
         m = QMenu()

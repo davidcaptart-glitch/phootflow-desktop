@@ -784,9 +784,7 @@ class FormsDeck(FT.Deck):
         same = {tr("Árbol y propiedades"): "Operaciones", tr("Piezas y uniones"): "Piezas", tr("Árbol"): "Trozos"}
         return tr(same.get(t, t))
 
-    def pinned(self) -> bool:                                             # el árbol sale fijado de fábrica (D-506)
-        x = self.fc.shell.s.value(self._key("pin"), True)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+    PIN = True
 
     def starting(self) -> bool:
         """Con el inicio delante: aún no hay nada que enseñar en el árbol."""

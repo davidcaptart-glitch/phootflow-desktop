@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget  # noqa: 
 import derechos as D  # noqa: E402
 import shell_buttons as B  # noqa: E402
 import shell_frame as F  # noqa: E402
+import shell_wiring as SW  # noqa: E402
 import theme as T  # noqa: E402
 from tests.shell_frame_case import FrameCase, pump  # noqa: E402
 
@@ -163,6 +164,36 @@ class Window(FrameCase):
         self.assertFalse(self.f.on)
         self.assertFalse(F.wanted(s.s))
         self.assertEqual(back(), [])
+
+    def test_the_switch_in_settings(self):
+        s = self.sh
+        SW.show_settings(s, "general")
+        pump(12)
+        b = s.settings_screen.w_marco
+        self.assertFalse(b.isChecked())
+        b.click()
+        QTest.qWait(200)
+        self.assertTrue(self.f.on and F.wanted(s.s) and b.isChecked())
+        self.assertTrue(b.isVisible())                                  # sigues en Ajustes, en el mismo sitio
+        F.set_on(s, False)
+        pump(12)
+        self.assertFalse(b.isChecked() or self.f.on)
+
+    def test_each_module_remembers_its_pinned_panel(self):
+        """De fábrica, lo de NORMAS_C; después, lo que se eligió en cada uno, sin mezclarse."""
+        s, f = self.sh, self.on()
+        want = {"events": False, "studio": False, "edits": True, "vector": True, "fashion": True, "graphics": False, "flow": False}
+        decks = {}
+        for env in want:
+            s.s.remove(f"marco/{env}/pin")
+            self.addCleanup(s.s.remove, f"marco/{env}/pin")
+            s.switch(env)
+            pump(12)
+            decks[env] = next(d for d in F.FT.decks(s) if d.env == env)
+        self.assertEqual({k: d.pinned() for k, d in decks.items()}, want)        # Graphics y Flow, solo desde 1600 px
+        decks["edits"].set_pinned(False)
+        decks["studio"].set_pinned(True)
+        self.assertEqual({k: d.pinned() for k, d in decks.items()}, {**want, "edits": False, "studio": True})
 
     def test_module_bar_uses_the_same_door(self):
         s = self.sh

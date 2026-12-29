@@ -379,9 +379,7 @@ class LibraryDeck(FT.Deck):
             w.setVisible(k == key)
         super().open(key)
 
-    def pinned(self) -> bool:
-        x = self.fc.shell.s.value(self._key("pin"), True)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+    PIN = True
 
     def title(self, key: str) -> str:
         if key == "file" and self.view.panel.aid:

@@ -690,7 +690,7 @@ class SettingsScreen(QWidget):
             self.search.clear()
         if sec != self.current:
             self.show_section(sec)
-        self.pages[sec].scroll.ensureWidgetVisible(row, 0, 60)
+        QTimer.singleShot(0, lambda: self.pages[sec].scroll.ensureWidgetVisible(row, 0, 60))      # recién abierta, aún no tiene medidas
         row.setProperty("hl", True)
         row.style().unpolish(row)
         row.style().polish(row)
@@ -802,6 +802,14 @@ class SettingsScreen(QWidget):
         look = select([("dark", "Oscuro")], "dark", 160)
         look.setEnabled(False)
         g.add("Apariencia", "Oscuro por defecto; el modo claro y otros temas, más adelante", look, key="appearance")
+        import shell_frame as SFR
+        if self.shell is not None and hasattr(self.shell, "frame_c"):
+            on, forced = SFR.wanted(self._s()), bool(os.environ.get(SFR.ENV_VAR, "").strip())
+            self.w_marco = Toggle(on)
+            self.w_marco.setEnabled(not forced)
+            self.w_marco.toggled.connect(lambda v: v != self.shell.frame_c.on and QTimer.singleShot(0, lambda: SFR.set_on(self.shell, v)))
+            g.add("Imagen nueva", "Tu trabajo a toda pantalla, con los mandos alrededor. En pruebas: puedes volver a la de siempre cuando quieras y tu trabajo no cambia",
+                  self.w_marco, "new", key="marco_c")
         g = p.group("Actualizaciones")
         try:
             import updater

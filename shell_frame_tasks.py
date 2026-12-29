@@ -632,8 +632,11 @@ class Deck(QObject):
     def _key(self, what: str) -> str:
         return f"marco/{self.env}/{what}"
 
+    PIN = False                                            # ¿su panel sale fijado la primera vez? (NORMAS_C, punto 4)
+
     def pinned(self) -> bool:
-        v = self.fc.shell.s.value(self._key("pin"), False)
+        """Lo que se eligió en este módulo con «Fijar»; si nunca se tocó, lo de fábrica."""
+        v = self.fc.shell.s.value(self._key("pin"), self.PIN)
         return v if isinstance(v, bool) else str(v).lower() in ("1", "true")
 
     def set_pinned(self, on: bool) -> None:
@@ -789,6 +792,8 @@ def sync(fc) -> None:
 def place(fc) -> None:
     for d in decks(fc.shell):
         d.place()
+        if getattr(d, "v_box", None) is not None and not d.alone():      # en Ajustes, Library o Inicio, sus vistas tampoco
+            d.v_box.hide()
 
 
 def here(fc):

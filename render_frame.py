@@ -234,9 +234,7 @@ class Stage(FT.Deck):
             self.view.viewer.set_view(k)
         self.sync()
 
-    def pinned(self) -> bool:                                             # sale fijado de fábrica (el dibujo)
-        x = self.fc.shell.s.value(self._key("pin"), True)
-        return x if isinstance(x, bool) else str(x).lower() in ("1", "true")
+    PIN = True
 
     def title(self, key: str) -> str:
         return tr(self.names[key])
