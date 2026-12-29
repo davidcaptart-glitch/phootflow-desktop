@@ -119,9 +119,11 @@ class Fichas(unittest.TestCase):
             lay.addWidget(b)
         lay.addStretch(1)
         lay.addLayout(inner)
+        left = lambda: {id(x) for x in shiboken6.getAllValidWrappers() if type(x) in (QWidgetItem, QSpacerItem)}      # las de otras pruebas no cuentan
+        was = left()
         self.assertEqual(qt_gc.widgets(lay), [*bs, None, None])
         self.assertTrue(all(shiboken6.isValid(x) for x in (*bs, lay, inner)))
-        self.assertEqual([x for x in shiboken6.getAllValidWrappers() if type(x) in (QWidgetItem, QSpacerItem)], [])
+        self.assertEqual(left() - was, set())
         self.assertEqual(qt_gc.widgets(lay), [*bs, None, None])           # y se puede volver a preguntar
 
     def test_a_python_layout_keeps_its_own(self):
