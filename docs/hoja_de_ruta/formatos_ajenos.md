@@ -171,7 +171,9 @@ GRAPHICS sale casi igual que EDITS porque construye a partir de él. Los 20 peor
 - `clipping-alpha` (6 de los 20): la imagen acoplada que traen es **magenta plano**; no sirve de referencia, no cuenta
   como fallo nuestro.
 
-Ningún archivo de David hecho en Photoshop todavía: estos son de una batería de pruebas.
+**Los dos de nativeBaseSketch, diseños de interfaz de verdad** (iOS 6485 × 5096 y Android 7882 × 5097, cientos de capas, textos y efectos): EDITS 0,002 y 0,11, GRAPHICS 0,55 y 0,55 (≈ 0,1 % de píxeles que se apartan): **iguales**. Pero tarda: 13–15 min cada uno construyendo en EDITS y en GRAPHICS seguidos (para mirar en el cierre de EDITS).
+
+Ningún archivo de David hecho en Photoshop todavía.
 
 ## 5. Siguiente
 
