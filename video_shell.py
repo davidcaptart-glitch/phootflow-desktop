@@ -17,13 +17,12 @@ ENVS = (ENV, "motion")
 ENVIRONMENTS = {CODE: {"nombre": "Video", "modulos": ENVS, "espacios": ()}}
 RAIL = [(ENV, "Video", "video", "Montar un vídeo con tus fotos y vídeos: cortar, ordenar, textos, música y color"),
         ("motion", "Motion", "motion", "Animar textos, formas y fotos: cómo entran, qué hacen y cómo salen")]
-ONLY = {"history.live": (ENV,), "history_ui": (ENV,)}         # MOTION aún no lleva historial de abajo
 # las listas de módulos del programa: (dónde, nombre)
 LISTS = (("brand_icons", "MODULES"), ("shell_panes", "ENVS"), ("shell_panes", "CHOICES"), ("shell_open", "ENVS"), ("shell_shortcuts", "ENVS"),
          ("shell_wiring", "ENV_ORDER"), ("library.link", "ENVS"),
          ("history.live", "ENVS"), ("history_ui", "TRACKED"))
 # y las tablas: (dónde, nombre, lo que se añade)
-TABLES = (("shell_open", "DOC_EXT", {".pfvideo": ENV, ".pfmotion": "motion"}), ("library.link", "DOC_EXT_ENV", {".pfvideo": ENV, ".pfmotion": "motion"}), ("library.link", "SUBTYPE_ENV", {"video.project": ENV}),
+TABLES = (("shell_open", "DOC_EXT", {".pfvideo": ENV, ".pfmotion": "motion"}), ("library.link", "DOC_EXT_ENV", {".pfvideo": ENV, ".pfmotion": "motion"}), ("library.link", "SUBTYPE_ENV", {"video.project": ENV, "motion.project": "motion"}),
           ("shell_bars", "NAMES", {"motion": "Motion"}), ("library.link", "ENV_NAME", {ENV: "Video", "motion": "Motion"}), ("shell_welcome", "MODULE_NAMES", {ENV: "Video", "motion": "Motion"}))
 _on = False
 
@@ -56,7 +55,7 @@ def turn(yes: bool) -> None:
             continue
         m = importlib.import_module(mod)
         old = getattr(m, name)
-        new, mine = tuple(x for x in old if x not in ENVS), ONLY.get(mod, ENVS)
+        new, mine = tuple(x for x in old if x not in ENVS), ENVS
         if yes:                                                   # «library», si está, sigue la última
             new = new[:-1] + (*mine, new[-1]) if new[-1] == "library" else (*new, *mine)
         if new != old:
@@ -67,7 +66,7 @@ def turn(yes: bool) -> None:
             d.update(rows) if yes else [d.pop(k, None) for k in rows]
     if yes or "library.modules" in sys.modules:
         LM = importlib.import_module("library.modules")
-        LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c is not LM.VideoAdapter) + ((LM.VideoAdapter,) if yes else ())
+        LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c not in (LM.VideoAdapter, LM.MotionAdapter)) + ((LM.VideoAdapter, LM.MotionAdapter) if yes else ())
     if "actions.registry" in sys.modules:
         sys.modules["actions.registry"].optional()
 

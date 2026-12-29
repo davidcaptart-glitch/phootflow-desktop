@@ -41,9 +41,12 @@ def jobs_dir(cfg: str) -> str:
 def check(doc: dict) -> list[str]:
     """Por qué no se puede sacar ahora mismo; vacío = adelante."""
     out = []
-    if not M.frames(doc) or not any(t["clips"] for t in M.tracks(doc, "video")):
+    if not M.frames(doc) or not any(c.get("media") for t in doc["tracks"] if t["kind"] != "audio" for c in t["clips"]):
         out.append("El vídeo está vacío: añade una foto o un vídeo.")
     gone = [m["name"] if m.get("name") else os.path.basename(m["path"]) for m in M.missing(doc)]
+    if any(m["kind"] == "motion" for m in doc["media"].values()):
+        import video.over as OV
+        gone += [os.path.basename(p) for p in OV.lost(doc)]
     if gone:
         out.append("No se encuentra " + ", ".join(f"«{n}»" for n in gone[:5]) + (f" y {len(gone) - 5} más" if len(gone) > 5 else "") + ".")
     return out
@@ -127,7 +130,7 @@ def clean_leftovers(cfg: str) -> int:
             continue
         if pid == os.getpid() and name in _LIVE:
             continue
-        if re.search(r"\.[0-9a-f]{8}\.part\.mp4$", part):
+        if re.search(r"\.[0-9a-f]{8}\.part(\.mp4|\.mov)?$", part):
             _drop(part)
         _drop(d)
         n += 1
@@ -145,11 +148,12 @@ def command(job: str) -> tuple[list[str], str]:
 
 
 class Export:
+    ext = ".mp4"
+
     def __init__(self, doc: dict, out: str, cfg: str, short: int = 1080, on_change=None):
         self.doc, self.cfg, self.on_change = M.clone(doc), cfg, on_change
-        self.out = out if out.lower().endswith(".mp4") else out + ".mp4"
-        self.size = allowed(M.size_for(doc["format"], short))
-        self.n, self.fps = M.frames(doc), M.fps_of(doc)
+        self._plan(self.doc, short)
+        self.out = out if out.lower().endswith(self.ext) else out + self.ext
         self.state, self.stage, self.progress, self.error, self.path = RUNNING, "Preparando", 0.0, "", ""
         self._stop = threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -175,15 +179,36 @@ class Export:
         if self.on_change:
             self.on_change(self)
 
+    # ------------------------------------------------------------- lo propio de cada módulo (`motion.export` lo cambia)
+    def _plan(self, doc: dict, short: int) -> None:
+        self.size, self.n, self.fps = allowed(M.size_for(doc["format"], short)), M.frames(doc), M.fps_of(doc)
+
+    def _check(self) -> list[str]:
+        return check(self.doc)
+
+    def _need(self) -> float:
+        """Lo que puede ocupar, en bytes."""
+        return (VIDEO_BPS + AUDIO_BPS) / 8 * float(self.n / self.fps) * 1.1 + 50e6
+
+    def _order(self) -> dict:
+        return {"doc": M.to_json(self.doc)}
+
+    def _verify(self, part: str) -> str:
+        return verify(part, self.n, self.size, self.fps)
+
+    def _finish(self, part: str) -> str:
+        FE.finish("video", [part])                          # la puerta de todos: si aún no cabe, lo reduce o no sale
+        return place(part, self.out)
+
     # ------------------------------------------------------------- el trabajo
     def _run(self) -> None:
         try:
-            why = check(self.doc)
+            why = self._check()
             if why:
                 raise VideoError(" ".join(why))
             folder = os.path.dirname(os.path.abspath(self.out))
             os.makedirs(folder, exist_ok=True)
-            need = (VIDEO_BPS + AUDIO_BPS) / 8 * float(M.duration(self.doc)) * 1.1 + 50e6
+            need = self._need()
             if shutil.disk_usage(folder).free < need:
                 raise VideoError(f"No hay sitio en el disco: hacen falta unos {need / 1e9:.1f} GB libres.".replace(".", ",", 1))
             for turn in (1, 2):                             # si se pierde alguna imagen, se repite una vez
@@ -203,25 +228,24 @@ class Export:
     def _once(self) -> str:
         jid = uuid.uuid4().hex[:8]
         d = os.path.join(jobs_dir(self.cfg), jid)
-        part = f"{os.path.splitext(self.out)[0]}.{jid}.part.mp4"
+        part = f"{self.out[:-len(self.ext)] if self.ext else self.out}.{jid}.part{self.ext}"
         _LIVE.add(jid)
         try:
             os.makedirs(d)
             job = os.path.join(d, "job.json")
             with open(job, "w", encoding="utf-8") as f:
                 json.dump({"pid": os.getpid(), "part": part, "cfg": self.cfg, "size": self.size, "vbps": VIDEO_BPS,
-                           "abps": AUDIO_BPS, "doc": M.to_json(self.doc)}, f, ensure_ascii=False)
+                           "abps": AUDIO_BPS, **self._order()}, f, ensure_ascii=False)
             self._child(job)
             if self._stop.is_set():
                 raise VideoError("Cancelado.")
             self._tell(stage="Comprobando el vídeo")
-            bad = verify(part, self.n, self.size, self.fps)
+            bad = self._verify(part)
             if bad:
                 return bad
             if self._stop.is_set():
                 raise VideoError("Cancelado.")
-            FE.finish("video", [part])                      # la puerta de todos: si aún no cabe, lo reduce o no sale
-            self.path = place(part, self.out)
+            self.path = self._finish(part)
             return ""
         finally:
             _drop(part)

@@ -12,7 +12,7 @@ from fractions import Fraction as F
 
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QPlainTextEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 import shell_frame as SF
@@ -56,6 +56,16 @@ def wanted(settings) -> bool:
     return SF._bool(v) if v else SF._bool(settings.value(KEY))
 
 
+def shape_of(recs: list[dict]) -> str:
+    """La forma de lo que se trae, si todo lo que se ve es igual de vertical o de cuadrado: un vídeo del móvil no entra recortado. "" si no."""
+    got = set()
+    for r in recs:
+        if r["kind"] in ("video", "photo") and r.get("w") and r.get("h"):
+            k = r["w"] / r["h"]
+            got.add("9:16" if k < .8 else "1:1" if .95 < k < 1.05 else "")
+    return got.pop() if len(got) == 1 else ""
+
+
 class VideoView(Room):
     TASKS, PARTS, SAMPLES, PANELS, STORE, EDITOR, M = TASKS, PARTS, SAMPLES, PANELS, STORE, O.Editor, M
     HEAD = ("El vídeo abierto: cambiarle el nombre, otro nuevo o los de antes", "Guardar el vídeo en MP4 (Ctrl+E)")
@@ -67,6 +77,9 @@ class VideoView(Room):
         self.cfg, self.im, self.open_page, self.job, self.full = cfg, None, "", None, None
         self.part, self.sound = PARTS[0][0], None
         self.lost: list = []
+        self.motions: dict = {}                        # original de una animación → cómo está (`video.over.state`)
+        self.editing, self.later = "", set()           # la que se ha ido a editar a MOTION; las que se han dejado para luego
+        self.overlays = None
         self.bringing, self.count = None, (0, 0)
         self.setObjectName("videoView")
         self.setMinimumSize(980, 620)
@@ -201,6 +214,23 @@ class VideoView(Room):
         b.clicked.connect(lambda: self.act("Encuadre", O.set_frame, self.tl.sel, x=.5, y=.5, zoom=1.0, fit="fill"))
         q.addWidget(b)
         p.addWidget(self.frame_box)
+        self.motion_box = QWidget()
+        q = QVBoxLayout(self.motion_box)
+        q.setContentsMargins(0, 0, 0, 0)
+        self.l_motion = QLabel()
+        self.l_motion.setObjectName("vSoft")
+        self.l_motion.setWordWrap(True)
+        self.b_motion = QPushButton("Editar en Motion")
+        self.b_motion.setToolTip("Se abre en Motion con este vídeo detrás. Al volver, aquí ya está cambiada")
+        self.b_motion.clicked.connect(lambda: self.edit_motion(self.tl.sel))
+        self.b_fresh = QPushButton("Actualizar")
+        self.b_fresh.clicked.connect(lambda: self.update_motion([self.doc["media"][self.picked()[1]["media"]]["orig"]]))
+        for w in (self.b_motion, self.b_fresh, self.l_motion):
+            q.addWidget(w)
+        row(q, "msize", "Tamaño", 5, 200, 100, "Tamaño de la animación", lambda d, c, x: O.set_place(d, c, size=x / 100), unit=pct)
+        row(q, "mx", "De izquierda a derecha", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, x=x / 100), unit=pct)
+        row(q, "my", "De arriba abajo", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, y=x / 100), unit=pct)
+        p.addWidget(self.motion_box)
         p.addStretch(1)
         p = page("step")
         self.steps = {}
@@ -390,8 +420,8 @@ class VideoView(Room):
         m = self.doc["media"].get(c["media"]) if c and c.get("media") else None
         can = {"add": True, "music": True, "text": True, "split": self._cut_at() is not None, "remove": c is not None,
                "format": True, "clip": c is not None,
-               "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] != "photo"), "record": True,
-               "mix": M.frames(self.doc) > 0, "clean": bool(m and m["kind"] != "photo"), "level": M.frames(self.doc) > 0}
+               "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] not in M.SILENT), "record": True,
+               "mix": M.frames(self.doc) > 0, "clean": bool(m and m["kind"] not in M.SILENT), "level": M.frames(self.doc) > 0}
         away = [t for k, _w, ts in PARTS if k != self.part for t in ts]
         for k, b in self.bt.items():
             b.setEnabled(can[k])
@@ -447,6 +477,15 @@ class VideoView(Room):
         R["fin"].set(round(c["fade_in"] * 10))
         R["fout"].set(round(c["fade_out"] * 10))
         self.frame_box.setVisible(kind == "video")
+        self.motion_box.setVisible(kind == "motion")
+        if kind == "motion":
+            for k, v in (("msize", c["place"]["size"]), ("mx", c["place"]["x"]), ("my", c["place"]["y"])):
+                R[k].set(round(v * 100))
+            now = self.motions.get(m["orig"], "ok")
+            self.b_fresh.setVisible(now == "changed")
+            self.l_motion.setText({"changed": "Ha cambiado en Motion. Aquí sigue como estaba.",
+                                   "missing": "El original ya no está. Aquí se guarda una copia: al editarla se recupera."}.get(now, ""))
+            self.l_motion.setVisible(now != "ok")
         if kind == "video":
             fr = M.clean_frame(c["frame"].get(self.doc["format"]))
             self.frame_name.setText(f"Encuadre en {FMT[self.doc['format']].lower()}")
@@ -543,8 +582,7 @@ class VideoView(Room):
         if mic:
             text, word, do = mic
         elif self.job is not None:
-            e = self.job
-            text, word, do = f"{e.stage or 'Sacando el vídeo'} · {round(e.progress * 100)} %", "Cancelar", e.cancel
+            text, word, do = self.job_notice()
         elif self.bringing is not None:
             text, word, do = f"Leyendo {self.count[0] + 1} de {self.count[1]}…", "Cancelar", self.bringing.cancel
         elif self.lost:
@@ -553,18 +591,23 @@ class VideoView(Room):
             word, do = "Buscar…", self.relink
         elif self._said:
             text, word, do = self._said
+        elif old := self._old_motions():
+            name = next((m["name"] for m in self.doc["media"].values() if m.get("orig") == old[0]), "")
+            text = f"«{name}» ha cambiado en Motion." if len(old) == 1 else f"{len(old)} animaciones han cambiado en Motion."
+            self._show_notice(text, "Actualizar", lambda: self.update_motion(old), later=lambda: (self.later.update(old), self._sync()))
+            return
         self._show_notice(text, word, do, alert=bool(mic))
 
     # ------------------------------------------------------------- mandos
     def picked(self) -> tuple[str, dict | None]:
         try:
             t, _i, c = M.find(self.doc, self.tl.sel)
-            return t["kind"], c
+            return "motion" if "place" in c else t["kind"], c
         except M.VideoError:
             return "", None
 
     # el historial de abajo (`video_actions.RecipeHistory`)
-    im_of, want_thumb, job_from = None, False, ""
+    im_of, want_thumb = None, False
 
     def _esc(self) -> None:
         if self.sound.voice.state != VO.CLOSED:
@@ -615,10 +658,7 @@ class VideoView(Room):
         if key in self.bt and not self.bt[key].isEnabled():
             return
         if key == "add":
-            import engine as E
-            exts = sorted({*MD.VIDEO_EXT, *E.IMG_EXT, *E.RAW_EXT})
-            ps = QFileDialog.getOpenFileNames(self, "Añadir fotos y vídeos", "", f"Fotos y vídeos ({' '.join('*' + e for e in exts)})")[0]
-            self.bring(ps)
+            self.from_disk()
         elif key == "music":
             ps = QFileDialog.getOpenFileNames(self, "Añadir música", "", f"Sonido ({' '.join('*' + e for e in MD.AUDIO_EXT)})")[0]
             self.bring(ps[:1])
@@ -653,6 +693,9 @@ class VideoView(Room):
 
     def bring(self, paths: list[str], at=None, then=None) -> None:
         """Lee los archivos en un hilo y los pone (o los da a `then`). Uno cada vez."""
+        for p in [p for p in paths if p.lower().endswith(".pfmotion")]:
+            self.add_motion(p, at)
+        paths = [p for p in paths if not p.lower().endswith(".pfmotion")]
         if not paths or self.bringing is not None:
             return
         b = self.bringing = Bring(self.cfg, paths, self)
@@ -684,13 +727,104 @@ class VideoView(Room):
                     i = None if i is None else i + 1
         if recs:
             was = bool(M.main_track(self.doc)["clips"])
-            self.act("Añadir", put)
+            turned = "" if was or self.ed.history.undo_stack else shape_of(recs)      # solo al estrenarlo: lo que se eligió manda
+            turned = turned if turned != self.doc["format"] else ""
+            self.act("Añadir", lambda doc: (put(doc), turned and O.set_format(doc, turned)))
+            if turned:
+                self.say(f"El montaje se ha puesto en {turned}, como lo que has traído. Se cambia en Formato.")
             if last:
                 self.tl.choose(last[0]["id"])
             if not was:
                 self.tl.fit()
         self._say_bad(bad)
         return len(recs)
+
+    # ------------------------------------------------------------- animaciones de MOTION encima del vídeo
+    def _keep_motion(self, path: str) -> dict | None:
+        import motion.paint as MP
+        import video.over as OV
+        MP.load_fonts(self.cfg)
+        try:
+            return self._try(lambda: OV.keep(STORE.motion_dir(self.cfg, self.doc["id"]), path))
+        except OSError:
+            self.say("No se ha podido guardar la animación con el vídeo: puede que no quede sitio en el disco.")
+            return None
+
+    def add_motion(self, path: str, at=None) -> dict | None:
+        """La pone encima del vídeo donde está el cursor, con su fondo transparente."""
+        rec = self._keep_motion(path)
+        if rec is None:
+            return None
+        self.player.stop()
+        empty = not self.has()
+        if empty and rec["w"] != rec["h"]:
+            self.act("Formato", O.set_format, "16:9" if rec["w"] > rec["h"] else "9:16")
+        c = self.act("Poner la animación", O.add_motion, rec, self.player.t if at is None else at)
+        if c:
+            self.tl.choose(c["id"])
+            self.show_page("clip")
+            if empty:
+                self.tl.fit()
+        return c
+
+    def motion_clips(self, orig: str) -> list[dict]:
+        """Los trozos que salieron de esa animación."""
+        key = os.path.normcase(os.path.abspath(orig)) if orig else None
+        return [c for t in M.tracks(self.doc, "title") for c in t["clips"] if "place" in c and os.path.normcase(self.doc["media"][c["media"]].get("orig") or "") == key]
+
+    def look_motions(self) -> None:
+        """Mira si han cambiado en MOTION. La que se fue a editar desde aquí se pone al día; las demás, se avisa."""
+        import video.over as OV
+        ms = [self.doc["media"][i] for i in M.used_media(self.doc) if self.doc["media"][i]["kind"] == "motion"]
+        self.motions = {m["orig"]: OV.state(m) for m in ms}
+        back, self.editing = self.editing, ""
+        if back and self.motions.get(back) == "changed":
+            self.update_motion([back])
+        else:
+            self._sync()
+
+    def update_motion(self, origs: list[str]) -> None:
+        recs = [r for r in map(self._keep_motion, origs) if r]
+        if recs:
+            self.act("Actualizar la animación", lambda d: [O.update_motion(d, r) for r in recs])
+            self.look_motions()
+
+    def _old_motions(self) -> list[str]:
+        return [o for o, s in self.motions.items() if s == "changed" and o not in self.later]
+
+    def _shell(self):
+        return next((w for w in (self.window(), *QApplication.topLevelWidgets()) if hasattr(w, "open_in") and hasattr(w, "made")), None)
+
+    def edit_motion(self, cid: str) -> None:
+        """Se abre en MOTION con este vídeo detrás; al volver, aquí ya está cambiada."""
+        shell = self._shell()
+        c = M.find(self.doc, cid)[2]
+        m = self.doc["media"][c["media"]]
+        if shell is None:
+            self.say("Para eso hay que abrir el Editor dentro de PhootFlow.")
+            return
+        orig = m["orig"]
+        if not os.path.isfile(orig):                   # el original se borró: vuelve desde la copia que se guarda aquí
+            from motion.store import STORE as MS
+            try:
+                d = MS.import_file(self.cfg, m["path"])
+            except (OSError, ValueError):
+                self.say(f"No se puede recuperar «{m['name']}».")
+                return
+            new = MS.path_of(self.cfg, d["id"])
+            self.act("Recuperar la animación", lambda doc: [x.update(orig=new) for x in doc["media"].values() if x.get("orig") == orig])
+            orig = new
+        self.player.stop()
+        if not self.save():
+            return
+        self.editing = orig
+        if shell.open_in("motion", orig, "video", True):
+            shell.motion.show_behind(cid)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.sound is not None:
+            self.look_motions()
 
     def _say_bad(self, bad: list[str]) -> None:
         if bad:
@@ -795,7 +929,24 @@ class VideoView(Room):
         m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
 
     def menu_of(self, key: str):
-        return self.fill_format if key == "format" else None
+        return {"format": self.fill_format, "add": self.fill_add}.get(key)
+
+    def fill_add(self, m: QMenu) -> None:
+        m.addAction("Fotos y vídeos…\tCtrl+I", self.from_disk)
+        self.fill_motion(m.addMenu("Una animación de Motion"))
+
+    def fill_motion(self, m: QMenu) -> None:
+        from motion.store import STORE as MS
+        rows = MS.list_projects(self.cfg)[:12]
+        for r in rows:
+            m.addAction(r["name"].replace("&", "&&"), lambda p=r["path"]: self.add_motion(p))
+        if not rows:
+            m.addAction("Aún no hay ninguna: se hacen en Motion").setEnabled(False)
+
+    def from_disk(self) -> None:
+        import engine as E
+        exts = sorted({*MD.VIDEO_EXT, *E.IMG_EXT, *E.RAW_EXT})
+        self.bring(QFileDialog.getOpenFileNames(self, "Añadir fotos y vídeos", "", f"Fotos y vídeos ({' '.join('*' + e for e in exts)})")[0])
 
     def fill_format(self, m: QMenu) -> None:
         for f, name in FMT.items():
@@ -834,9 +985,11 @@ class VideoView(Room):
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
         self.player.t, self.tl.sel, self.tl.thumbs, self._sigs = F(0), "", {}, {}
+        self.editing, self.later = "", set()
         self.show_page("")
         self._changed(first=True)
         self.tl.fit()
+        self.look_motions()
         self.renamed.emit()
 
     @property
@@ -881,6 +1034,8 @@ class VideoView(Room):
             if self.job is None:                             # el Exportar del marco siempre se puede pulsar
                 self.say("Aún no hay nada que exportar: añade fotos o vídeos.")
             return
+        if self._old_motions():                        # sin contestar al aviso: que se sepa cuál va a salir
+            self.look_motions()
         why = X.check(self.doc)
         if why:
             self.say("⚠  " + " ".join(why))
@@ -899,37 +1054,10 @@ class VideoView(Room):
     def export_to(self, path: str) -> None:
         self.sound.voice.close()
         self.player.stop()
-        self.save()
-        self.job_from = self.path                      # al acabar puede haber otro abierto
-        self.job = X.Export(self.doc, path, self.cfg).start()
-        self.copies.hold(True)
-        self.poll = QTimer(self)
-        self.poll.setInterval(150)
-        self.poll.timeout.connect(self._export_step)
-        self.poll.start()
-        self._sync()
+        self.run_job(X.Export(self.doc, path, self.cfg))
 
-    def _export_step(self) -> None:
-        e = self.job
-        if e.state == X.RUNNING:
-            self._notices()
-            return
-        self.poll.stop()
-        self.job = None
-        self.copies.hold(False)
-        if e.state == X.DONE:
-            import export_visible as EV
-            EV.note_exports([e.path], derived_from=self.job_from or None, module="video")
-            self.say(f"✓  Guardado: {os.path.basename(e.path)}", "Abrir la carpeta", lambda: self._show(os.path.dirname(e.path)))
-        elif e.state == X.FAILED:
-            self.say("⚠  " + e.error)
-        self._sync()
-
-    @staticmethod
-    def _show(folder: str) -> None:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+    def _job_state(self, on: bool) -> None:
+        self.copies.hold(on)
 
     # ------------------------------------------------------------- soltar y cerrar
     def dragEnterEvent(self, e):
@@ -948,19 +1076,14 @@ class VideoView(Room):
 
     def may_close(self) -> bool:
         """¿Se puede cerrar? Pregunta si se está sacando un vídeo y guarda."""
-        if self.job is not None and QMessageBox.question(self, "Vídeo", "Se está guardando un vídeo. ¿Lo cancelas y cierras?") != QMessageBox.Yes:
-            return False
-        return self.save_now()
+        return self.may_drop_job() and self.save_now()
 
     def shutdown(self) -> None:
         if self.gone:
             return
         self.sound.voice.close()
         self.gone = True
-        if self.job is not None:
-            self.job.cancel()
-            self.job.wait(20)
-            self.job = None
+        self.drop_job()
         self.save_now()
         self.save_soon.stop()
         self.full_screen(False)

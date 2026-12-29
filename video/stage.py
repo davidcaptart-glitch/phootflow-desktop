@@ -50,6 +50,18 @@ class Stage(QWidget):
         b = self._box[1]
         return QRectF(r.x() + b[0], r.y() + b[1], b[2], b[3]) if b else None
 
+    def _over(self):
+        import video.over as OV
+        if self.v.overlays is None:
+            self.v.overlays = OV.Overlays()
+        return self.v.overlays
+
+    def motion_box(self, c: dict) -> QRectF:
+        import video.over as OV
+        r = self.picture()
+        x, y, w, h = OV.box(self.v.doc["media"][c["media"]], c["place"], r.width(), r.height())
+        return QRectF(r.x() + x, r.y() + y, w, h)
+
     def shown(self) -> tuple[list[dict], dict | None]:
         """(títulos que se ven, de arriba abajo; el trozo que se ve encima)."""
         doc, t = self.v.doc, self.v.player.t
@@ -61,7 +73,7 @@ class Stage(QWidget):
         return ts, top
 
     def target(self) -> tuple[str, dict | None]:
-        """Lo elegido, si se ve ahora: («title» | «video», trozo)."""
+        """Lo elegido, si se ve ahora: («title» | «motion» | «video», trozo)."""
         kind, c = self.v.picked()
         ts, top = self.shown()
         return (kind, c) if c is not None and (any(c is x for x in ts) or c is top) else ("", None)
@@ -71,6 +83,8 @@ class Stage(QWidget):
         kind, c = self.target()
         if kind == "title":
             return self.title_box(c)
+        if kind == "motion":
+            return self.motion_box(c) & QRectF(self.rect())
         return self.picture() if kind == "video" else None
 
     def corner(self, p) -> bool:
@@ -80,6 +94,13 @@ class Stage(QWidget):
     def under(self, p) -> dict | None:
         ts, top = self.shown()
         for c in ts:
+            if "place" in c:
+                try:
+                    if self.picture().contains(p) and self._over().hit(self.v.doc["media"][c["media"]], c, self.v.player.t, self.picture(), p):
+                        return c
+                except (M.VideoError, OSError):
+                    pass
+                continue
             b = self.title_box(c)
             if b is not None and b.contains(p):
                 return c
@@ -150,6 +171,9 @@ class Stage(QWidget):
         corner = self.corner(p)
         if not corner:
             c = self.under(p)
+            k, now = self.target()
+            if k == "motion" and (c is None or "text" not in c) and self.frame_of().contains(p):
+                c = now                                    # la elegida se agarra también por lo transparente
             self.v.tl.choose(c["id"] if c else "")
         kind, c = self.target()
         if c is None:
@@ -162,6 +186,8 @@ class Stage(QWidget):
                 return
             at = {"left": b.x(), "center": b.center().x(), "right": b.right()}[c["style"]["align"]]     # donde se ve, no donde se pidió
             self.drag.update(x=(at - r.x()) / r.width(), y=(b.center().y() - r.y()) / r.height(), size=c["style"]["size"])
+        elif kind == "motion":
+            self.drag.update(c["place"], box=self.motion_box(c))
         else:
             self.drag.update(_view(self.v.doc, c), m=self.v.doc["media"][c["media"]])
 
@@ -195,6 +221,19 @@ class Stage(QWidget):
                     dy = r.center().y() - d["box"].center().y()
                     self.guides.append("y")
                 self.v.ed.preview(O.set_text, d["id"], x=d["x"] + dx / r.width(), y=d["y"] + dy / r.height())
+        elif d["kind"] == "motion":
+            if d["corner"]:
+                size = d["size"] * grow
+                self.v.ed.preview(O.set_place, d["id"], size=1.0 if abs(size - 1) < .02 else size)
+            else:
+                x, y, free = d["x"] + dx / r.width(), d["y"] + dy / r.height(), e.modifiers() & Qt.ControlModifier
+                if not free and abs(x - .5) * r.width() < SNAP:
+                    x = .5
+                    self.guides.append("x")
+                if not free and abs(y - .5) * r.height() < SNAP:
+                    y = .5
+                    self.guides.append("y")
+                self.v.ed.preview(O.set_place, d["id"], x=x, y=y)
         elif d["corner"]:
             self.v.ed.preview(O.set_frame, d["id"], zoom=min(ZOOM, max(1.0, d["zoom"] * grow)), fit="fill")
         elif d["fit"] == "fill" and d["m"].get("w"):
@@ -206,7 +245,8 @@ class Stage(QWidget):
     def mouseReleaseEvent(self, _e):
         d, self.drag, self.guides = self.drag, None, []
         if d and d["moved"]:
-            self.v.ed.settle({("title", True): "Tamaño del título", ("title", False): "Mover el título"}.get((d["kind"], d["corner"]), "Encuadre"))
+            self.v.ed.settle({("title", True): "Tamaño del título", ("title", False): "Mover el título", ("motion", True): "Tamaño de la animación",
+                               ("motion", False): "Mover la animación"}.get((d["kind"], d["corner"]), "Encuadre"))
         self.update()
 
     def cancel_drag(self) -> bool:
@@ -222,6 +262,9 @@ class Stage(QWidget):
         self.cancel_drag()
         if c is not None:
             self.v.tl.choose(c["id"])
+            if "place" in c:
+                self.v.edit_motion(c["id"])
+                return
             self.v.show_page("text" if "text" in c else "clip")
             if "text" in c:
                 self.v.text.setFocus()

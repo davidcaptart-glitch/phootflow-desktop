@@ -136,7 +136,14 @@ class Stage(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         r = self.picture()
-        if not self.v.doc["bg"]:
+        if self.v.back_im is not None and not self.v.doc["bg"]:         # detrás, el vídeo del Editor: solo para guiar
+            p.save()
+            p.setClipRect(r)
+            p.fillRect(r, QColor("#000000"))
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(self.v.back_at, self.v.back_im)
+            p.restore()
+        elif not self.v.doc["bg"]:
             p.drawTiledPixmap(r, self._checks())
         im = self.v.im
         if im is not None:
@@ -164,6 +171,15 @@ class Stage(QWidget):
             box = QPolygonF(self.quad(c["id"]))
             self._line(p, lambda box=box: p.drawPolygon(box), 2, self.tone, Qt.DashLine if c["locked"] else Qt.SolidLine)
         self._grips(p)
+        if self.v.back_im is not None and not self.v.doc["bg"]:
+            text = "Detrás, el vídeo del Editor: solo para guiarte"
+            p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+            q = QRectF(r.x() + 12, r.y() + 12, p.fontMetrics().horizontalAdvance(text) + 24, 28)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(5, 7, 15, 210))
+            p.drawRoundedRect(q, 14, 14)
+            p.setPen(QColor(T.WHITE))
+            p.drawText(q, Qt.AlignCenter, text)
         d = self.drag
         if d and d["moved"] and d["text"]:
             FG.label(p, self.width(), self.height(), (d["p"].x(), d["p"].y()), d["text"], self.tone, d["sub"])

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QPointF, QRect, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget
 
@@ -468,9 +468,63 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             return None
 
     def act(self, label: str, fn, *a, **k):
+        if self._said and self._said[1] == "Cerrar":    # un aviso que solo informa se va con lo siguiente que haces
+            self._said = None
         out = self._try(lambda: self.ed.do(label, fn, *a, **k))
         self._sync()
         return out
+
+    # ------------------------------------------------------------- sacar (`video.export.Export` y los que salen de él)
+    job, job_from, MODULE = None, "", "video"
+
+    def _job_state(self, on: bool) -> None:
+        """Lo que se para mientras se saca."""
+
+    def run_job(self, e) -> None:
+        self.save()
+        self.job_from = self.path                      # al acabar puede haber otro abierto
+        self.job = e.start()
+        self._job_state(True)
+        self.poll = QTimer(self)
+        self.poll.setInterval(150)
+        self.poll.timeout.connect(self._export_step)
+        self.poll.start()
+        self._sync()
+
+    def job_notice(self) -> tuple:
+        return f"{self.job.stage or 'Preparando'} · {round(self.job.progress * 100)} %", "Cancelar", self.job.cancel
+
+    def _export_step(self) -> None:
+        e = self.job
+        if e.state == "running":
+            self._notices()
+            return
+        self.poll.stop()
+        self.job = None
+        self._job_state(False)
+        if e.state == "done":
+            import export_visible as EV
+            if not os.path.isdir(e.path):              # una carpeta de imágenes no es una pieza de Library
+                EV.note_exports([e.path], derived_from=self.job_from or None, module=self.MODULE)
+            self.say(f"✓  Guardado: {os.path.basename(e.path)}", "Abrir la carpeta", lambda: self._show(e.path if os.path.isdir(e.path) else os.path.dirname(e.path)))
+        elif e.state == "failed":
+            self.say("⚠  " + e.error)
+        self._sync()
+
+    def may_drop_job(self) -> bool:
+        return self.job is None or QMessageBox.question(self, self.TITLE, f"Se está guardando {self.WHAT}. ¿Lo cancelas y cierras?") == QMessageBox.Yes
+
+    def drop_job(self) -> None:
+        if self.job is not None:
+            self.job.cancel()
+            self.job.wait(20)
+            self.job = None
+
+    @staticmethod
+    def _show(folder: str) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def undo(self) -> None:
         if not self.tl.cancel_drag() and not self.stage.cancel_drag():

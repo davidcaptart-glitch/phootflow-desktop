@@ -707,7 +707,35 @@ class VideoAdapter(RenderAdapter):
     def used(self, doc):
         rows = doc["media"] if isinstance(doc.get("media"), dict) else {}
         got = (rows.get(c["media"]) for c in self._clips(doc) if isinstance(c.get("media"), str))
-        return [m.get("path") for m in got if isinstance(m, dict)]
+        return [m.get("orig") if m.get("kind") == "motion" else m.get("path") for m in got if isinstance(m, dict)]      # de una animación, la de MOTION
+
+
+class MotionAdapter(RenderAdapter):
+    """Las animaciones de MOTION (`motion.store`): solo con el interruptor de VIDEO. Las fotos, los dibujos de VECTOR y los diseños de GRAPHICS que
+    enseñan «se usan en» ellas."""
+    name, module, editable_in = "motion", "motion", "env:motion"
+    folder, ext, doc_type = ("motion", "proyectos"), ".pfmotion", "motion.project"
+
+    @staticmethod
+    def _layers(doc):
+        return [c for c in doc["layers"] if isinstance(c, dict)]
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("layers"), list) else None
+
+    def meta(self, doc):
+        return {"layers": len(self._layers(doc)), "size": f"{doc.get('w')} × {doc.get('h')}"}
+
+    def used(self, doc):
+        out = []
+        for c in self._layers(doc):
+            body, link = c.get("content"), c.get("link")
+            if isinstance(link, dict) and isinstance(link.get("orig"), str):
+                out.append(link["orig"])
+            if isinstance(body, dict) and body.get("type") == "image" and isinstance(body.get("path"), str):
+                out.append(body["path"])
+        return out
 
 
 class AssemblyAdapter(FormsAdapter):

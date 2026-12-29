@@ -47,6 +47,7 @@ def handlers(v) -> dict:
         return need(lambda: go() if v.bt["clean"].isEnabled() else v.say(WHY["clean"]))
     h = {
         "file.new": v.new_doc, "file.rename": v.rename, "file.add": lambda: v.press("add"), "file.music": lambda: v.press("music"),
+        "file.motion": lambda: motion(v), "clip.motion": need(lambda: v.edit_motion(v.tl.sel) if v.picked()[0] == "motion" else v.say("Elige antes una animación.")),
         "file.session": v.session_menu, "file.library": v.make_from_library, "file.save": v.save, "file.export": v.export,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.split": press("split"), "edit.join": need(join), "edit.remove": press("remove"),
         "text.add": lambda: (v.tl.choose(""), v.press("text")),
@@ -63,6 +64,14 @@ def handlers(v) -> dict:
     return {"video." + k: f for k, f in h.items()}
 
 
+def motion(v) -> None:
+    """Las animaciones guardadas en MOTION, para poner una encima del vídeo."""
+    from PySide6.QtWidgets import QMenu
+    m = QMenu(v)
+    v.fill_motion(m)
+    m.exec(v.cursor().pos())
+
+
 class RecipeHistory:
     """El historial de VIDEO para `actions.bind` y `history.live`: el montaje como JSON, sin la hora en que se guardó."""
 
@@ -70,9 +79,11 @@ class RecipeHistory:
         self.view = view
         self.known: set = set()
 
-    @staticmethod
-    def state_of_doc(doc: dict) -> dict:
-        return {k: x for k, x in M.to_json(M.normalize(doc)).items() if k != "modified"}      # siempre escrito igual (100 y 100.0)
+    M, WHAT = M, "el vídeo"                                # MOTION usa este mismo con lo suyo (`motion_actions`)
+
+    @classmethod
+    def state_of_doc(cls, doc: dict) -> dict:
+        return {k: x for k, x in M.to_json(cls.M.normalize(doc)).items() if k != "modified"}      # siempre escrito igual (100 y 100.0)
 
     def token(self):
         v = self.view
@@ -83,7 +94,7 @@ class RecipeHistory:
         return d["id"], json.dumps(self.state_of_doc(d), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
     def _doc(self, state: dict) -> dict:
-        return M.normalize({**json.loads(json.dumps(state)), "modified": self.view.doc["modified"]})
+        return self.M.normalize({**json.loads(json.dumps(state)), "modified": self.view.doc["modified"]})
 
     def rollback(self, token) -> bool:
         v = self.view
@@ -95,7 +106,7 @@ class RecipeHistory:
         return True
 
     def describe(self) -> str:
-        return f"el vídeo «{self.view.doc['name']}»"
+        return f"{self.WHAT} «{self.view.doc['name']}»"
 
     def hist_before(self):
         st = self.view.ed.history.undo_stack

@@ -1,0 +1,48 @@
+{
+ "id": "motion-rotulo-en-tu-video",
+ "schema": 1,
+ "title": "Un rótulo animado encima de tu vídeo",
+ "summary": "Un título con su banda, que entra, se queda y se va, puesto encima de tu vídeo.",
+ "body_md": "## Lo que vamos a hacer\nUna banda de color que entra desde un lado y, encima, el nombre del sitio escrito letra a letra. El ejemplo lo haces tú aquí\nmismo: no hace falta ningún archivo.\n\n## 1. La banda\nEn Motion, pulsa **Forma** y elige **Rectángulo**. Arrástralo abajo a la izquierda y tira de una esquina para darle su tamaño.\n\n## 2. El nombre\nPulsa **Texto** (T) y escribe «Marea Alta», o el nombre de tu sitio. Arrástralo encima de la banda.\n\n## 3. Que se mueva\nElige la banda y pulsa **Movimiento**. En **Entrada**, elige **Deslizar**. Elige el texto y ponle **Letra a letra**.\nEn **Salida** puedes elegir cómo se van. Espacio lo reproduce.\n\nPara que el texto empiece un poco después, arrastra su barra en la línea de tiempo.\n\n## 4. Afinar, si quieres\n**Puntos** sirve para que algo cambie de sitio, de tamaño, de giro o de opacidad cuando tú digas. **Curva** cambia cómo llega:\n**Recta**, **Suave** o **Rebote**.\n\n## 5. Tu logo\n**Añadir** (Ctrl+I) trae un dibujo de Vector o un diseño de Graphics por capas. Sigue enlazado: si lo cambias allí, Motion te avisa\ny tú decides cuándo actualizarlo.\n\n## 6. Al vídeo\nPulsa **Al Editor** y **Llevar al Editor**. Se pone encima del vídeo que tienes abierto, donde está el cursor, con el fondo\ntransparente. Allí se mueve, se agranda por las esquinas y se acorta como cualquier otro trozo.\n\nPara cambiarla, haz doble clic en ella o pulsa **Editar en Motion**: se abre con tu vídeo detrás, solo para guiarte. Al volver, ya está\ncambiada.\n\n## 7. O sola\n**Exportar** la saca en MP4, en un vídeo MOV con transparencia para otro programa, o en imágenes PNG sueltas.\n\n## Consejo\nUn rótulo se lee mejor si está quieto al menos dos segundos. Haz que entre y salga deprisa, y déjalo descansar en medio.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "El rótulo en tu vídeo, y la animación guardada para cambiarla cuando quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia"
+ ],
+ "envs": [
+  "motion",
+  "video"
+ ],
+ "workspaces": [],
+ "actions": [
+  "motion.shape.rect",
+  "motion.text.add",
+  "motion.in.slide",
+  "motion.in.letters",
+  "motion.panel.keys",
+  "motion.file.add",
+  "motion.file.to_editor",
+  "video.clip.motion",
+  "motion.export.mov"
+ ],
+ "techniques": [
+  "animación",
+  "rótulos",
+  "montaje de vídeo"
+ ],
+ "programs": [
+  "After Effects",
+  "CapCut",
+  "Canva"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -211,12 +211,12 @@ def load_builtin() -> None:
 
 
 def optional() -> None:
-    """Las de VIDEO, solo si está encendido (`video_shell`): apagado no salen ni en Ctrl+K, ni en Atajos, ni en Academy."""
+    """Las de VIDEO y MOTION, solo si está encendido (`video_shell`): apagado no salen ni en Ctrl+K, ni en Atajos, ni en Academy."""
     if not _loaded:
         return
     import video_shell
-    from actions import video
-    for a in video.ACTIONS:
+    from actions import motion, video
+    for a in (*video.ACTIONS, *motion.ACTIONS):
         if video_shell.on():
             register(a)
         else:

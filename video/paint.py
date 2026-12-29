@@ -225,13 +225,24 @@ class Painter:
         self.mb = 0.0
         self.looks: dict = {}
         self.tables: dict = {}
+        self.over = None                            # las animaciones de MOTION (`over.Overlays`), si hay
 
     def close(self) -> None:
         for r in self.readers:
             r.close()
         self.readers.clear()
         self.cache.clear()
-        self.mb = 0.0
+        self.mb, self.over = 0.0, None
+
+    def _motion(self, out: np.ndarray, doc: dict, c: dict, t: F) -> np.ndarray:
+        import video.over as OV
+        self.over = self.over or OV.Overlays()
+        try:
+            return self.over.put(out, doc, c, t, fade(c, t))
+        except (M.VideoError, OSError):
+            if self.strict:
+                raise
+            return self._lost(doc["media"][c["media"]], out.shape[1], out.shape[0]).copy()
 
     def _keep(self, key, make):
         if key in self.cache:
@@ -334,6 +345,9 @@ class Painter:
         if titles:
             out = out.copy()
             for c in titles:
+                if "media" in c:
+                    out = self._motion(out, doc, c, t)
+                    continue
                 st = c["style"]
                 key = ("title", c["text"], tuple((k, st.get(k)) for k in M.STYLE), w, h)
                 _over(out, self._keep(key, lambda c=c, st=st: title_image(c["text"], st, w, h)), fade(c, t))

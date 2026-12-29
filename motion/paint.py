@@ -17,10 +17,20 @@ import motion.model as M
 import motion.moves as MV
 
 CACHE_MB = 384
+PHOTOS_MB = 600                       # unas 70 fotos
 MAX_PX = 24_000_000            # lo más grande que se guarda una capa
 STEP = math.sqrt(2)            # escalones de tamaño: nunca se amplía lo pintado, y se reduce menos de un 30 %
 HINTS = QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing
 LINE_TILL, FILL_FROM = 0.7, 0.55       # «Dibujarse»: primero el trazo, luego aparece lo de dentro
+
+
+def load_fonts(cfg: str) -> None:
+    """Las letras de Graphics y las que ha añadido la persona, también en el proceso que exporta. En el hilo principal."""
+    import graphics_elements as GE
+    import graphics_fonts as GF
+    import graphics_online as GO
+    GF.load()
+    GE.register_fonts(GO.Store(cfg))
 
 
 def fit_text(el: dict, max_w: float) -> None:
@@ -142,6 +152,22 @@ class _Shot:
         self.sig, self.img, self.x, self.y, self.k, self.letters, self.lines = sig, img, x, y, k, None, None
 
 
+def photo_cache():
+    """Las fotos ya leídas, a 2048 px. La de Graphics guarda diez, y con más se volvían a leer del disco en plena reproducción (0,2 s cada una):
+    aquí caben las que entren en `PHOTOS_MB`, y se van las que llevan más sin usarse."""
+    import graphics_engine as G
+
+    class Photos(G.ImageCache):
+        def _base_rgb(self, path, need, cam=False):
+            a = super()._base_rgb(path, need, cam)
+            with self.lock:
+                total = sum(b[0].nbytes for b in self.base.values())
+                while total > PHOTOS_MB * 1024 * 1024 and len(self.base) > 1:
+                    total -= self.base.popitem(last=False)[1][0].nbytes
+            return a
+    return Photos(limit=6, base_limit=10 ** 6)
+
+
 class Painter:
     def __init__(self, cache=None):
         self._photos = cache
@@ -153,8 +179,7 @@ class Painter:
     @property
     def photos(self):
         if self._photos is None:
-            import graphics_engine as G
-            self._photos = G.ImageCache()
+            self._photos = photo_cache()
         return self._photos
 
     # -------------------------------------------------------------- pintar una capa una vez
@@ -217,16 +242,29 @@ class Painter:
         w, h = w or doc["w"], h or doc["h"]
         img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
         img.fill(QColor(doc["bg"]) if doc["bg"] else Qt.transparent)
+        p = QPainter(img)
+        p.setRenderHints(HINTS)
+        self._page(p, (w, h), doc, t, (w / doc["w"], 0.0, 0.0, h / doc["h"], 0.0, 0.0), skip)
+        p.end()
+        return img
+
+    def paint(self, p, size, doc: dict, t, x: float, y: float, k: float) -> None:
+        """El proyecto en `t` sobre lo que ya hay en `p` (una hoja de `size` px), con su esquina en `x`, `y` y `k` px por unidad."""
+        p.save()
+        p.setRenderHints(HINTS)
+        r = QRectF(x, y, doc["w"] * k, doc["h"] * k)
+        p.setClipRect(r, Qt.IntersectClip)
+        if doc["bg"]:
+            p.fillRect(r, QColor(doc["bg"]))
+        self._page(p, size, doc, t, (k, 0.0, 0.0, k, x, y), ())
+        p.restore()
+
+    def _page(self, p, size, doc, t, m, skip) -> None:
         kids: dict = {}
         for c in doc["layers"]:
             kids.setdefault(c["parent"], []).append(c)
-        p = QPainter(img)
-        p.setRenderHints(HINTS)
-        self._base = w / doc["w"]
-        self._size = (w, h)
-        self._level(p, doc, kids, "", (self._base, 0.0, 0.0, h / doc["h"], 0.0, 0.0), float(t), MV.REST, True, skip)
-        p.end()
-        return img
+        self._base, self._size = m[0], size
+        self._level(p, doc, kids, "", m, float(t), MV.REST, True, skip)
 
     def rgba(self, doc: dict, t, w: int = 0, h: int = 0) -> np.ndarray:
         """Lo mismo como RGBA de 8 bits con el alfa sin multiplicar, para guardarlo."""
@@ -317,7 +355,7 @@ class Painter:
         p.scale(shot.k, shot.k)
         p.translate(-shot.x, -shot.y)
         if c.get("cut"):
-            p.setClipPath(_cut_path(c))
+            p.setClipPath(_cut_path(c), Qt.IntersectClip)
         p.setBrush(Qt.NoBrush)
         for lines, col, width in shot.lines:
             p.setPen(QPen(col, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))

@@ -46,7 +46,28 @@ Pruebas: `tests/test_motion_view.py`. Capturas: `python tools/captura_motion.py 
 
 Pruebas: `tests/test_motion_link.py`.
 
+## En el Editor, exportar, Library, historial y Academy (pieza 4, hecha)
+
+- **Al Editor**: la tarea «Al Editor» (`MotionView.to_editor`) la pone encima del vídeo abierto, donde está el cursor, con su transparencia
+  (`video/over.py`). El proyecto de vídeo guarda **una copia fija** en `proyectos/<id>/animaciones/<huella>.pfmotion` y recuerda de cuál salió: nada
+  cambia solo. Si cambia en Motion, avisa; si vas a cambiarla desde el Editor («Editar en Motion» o doble clic), al volver ya está puesta al día, en un
+  paso de Ctrl+Z. Al borrar el original, se vuelve a hacer desde la copia. La pinta el mismo `Painter`, a la medida en que se ve.
+- **El vídeo detrás**: al venir desde el Editor, su imagen se ve detrás del lienzo, sin la animación, solo para guiarse; nunca sale.
+- **Exportar** (`motion/export.py`, en el proceso de `video.export`): MP4 sin sonido (lo transparente, en negro, y se dice antes), MOV con transparencia
+  (`motion/mov.py`: imágenes PNG dentro de un QuickTime escrito aquí, sin codificador) o carpeta de PNG. Provisional, comprobado y sin pisar nada. El MOV
+  lo abre el reproductor de Qt con su transparencia; **sin comprobar en Premiere, Resolve ni Final Cut**. OpenCV no lo abre: por eso no vuelve a
+  entrar en el Editor (para eso está «Al Editor»). Ocupa mucho: con fotos llenas de grano, unos 65 MB por segundo a 1080p.
+- **Library** (`MotionAdapter`, tipo `motion.project`), portada (`motion/cover.py`), «Duplicar», historial de abajo y Ctrl+K (`actions/motion.py`,
+  `motion_actions.py`). Con el interruptor apagado no se ve nada de esto. Guía de Academy: `motion-rotulo-en-tu-video`.
+- Lo primero que se trae al Editor le da su forma si es vertical o cuadrado, y una animación por estrenar toma la del vídeo abierto.
+
+Muchas fotos grandes (`python tools/medir_motion_fotos.py 60 26 exportar`, PC de David, 29/12/2026): 60 fotos de 26 MP se leen en 13 s, aparte y sin
+parar la ventana. Antes solo se guardaban diez y cada foto nueva paraba la reproducción 0,2–0,3 s; ahora caben unas 70 (`PHOTOS_MB`): 7 ms por imagen,
+la peor 32, y 920 MB de memoria en total. Con 150 no caben todas: la ventana lee las de los tres segundos siguientes (`_look_ahead`); si el disco no
+llega, puede haber un tirón al saltar. Exportar 31 s: MP4, 47 s.
+
+Pruebas: `tests/test_motion_editor.py`. Recorrido entero con un vídeo «de móvil» dibujado: `python tools/captura_video_entero.py <carpeta>`.
+
 ## Después
 
-4 llevar al Editor, exportar, Library, historial, Ctrl+K y Academy.
 Más adelante: gráficos de datos, máscaras, composiciones dentro de otras y paquetes de rótulos. Los personajes son de Cinematics.

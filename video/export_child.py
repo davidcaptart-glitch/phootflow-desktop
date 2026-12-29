@@ -14,6 +14,8 @@ import os
 import sys
 import threading
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -53,8 +55,60 @@ def nv12(a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return y[..., 0], cv2.resize(y[..., 1:], (w // 2, h // 2), interpolation=cv2.INTER_AREA)
 
 
+def _app(job: dict):
+    """La aplicación de Qt. Con animaciones de MOTION hacen falta las letras del equipo y las que ha añadido la persona."""
+    from PySide6.QtCore import QCoreApplication
+    motion = "motion" in job or any(m.get("kind") == "motion" for m in job["doc"]["media"].values())
+    if not motion:
+        return QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
+    os.environ.setdefault("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1")      # en Mac, sin icono en el Dock
+    from PySide6.QtGui import QGuiApplication
+
+    import motion.paint as MP
+    app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+    MP.load_fonts(job["cfg"])
+    return app
+
+
+def clear(job: dict) -> None:
+    """Una animación con su transparencia: MOV o imágenes sueltas."""
+    import motion.model as MM
+    import motion.paint as MP
+    from motion.mov import Writer
+    _app(job)
+    doc, (w, h) = MM.normalize(job["motion"]), job["size"]
+    n, fps, painter = MM.frames(doc), MM.fps_of(doc), MP.Painter()
+    mov = Writer(job["part"], w, h, fps) if job["how"] == "mov" else None
+    if mov is None:
+        os.makedirs(job["part"])
+
+    def pack(a):
+        return cv2.imencode(".png", cv2.cvtColor(a, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 3])
+    told, hands, packing = 0.0, min(4, max(1, (os.cpu_count() or 2) // 2)), deque()      # pintar, aquí; apretar, entre varios
+    pool = ThreadPoolExecutor(hands)
+    for k in range(n):
+        while len(packing) < hands * 2 and k + len(packing) < n:
+            packing.append(pool.submit(pack, painter.rgba(doc, (k + len(packing)) / fps, w, h)))
+        ok, png = packing.popleft().result()
+        if not ok:
+            raise MM.VideoError("No queda memoria para seguir.")
+        if mov is None:
+            with open(os.path.join(job["part"], f"{job['name']}_{k + 1:05d}.png"), "wb") as f:
+                f.write(png.tobytes())
+        else:
+            mov.add(png.tobytes())
+        now = time.monotonic()
+        if now - told > 0.2:
+            told = now
+            _say(stage="Sacando la animación", progress=0.97 * (k + 1) / n)
+    if mov is not None:
+        mov.close()
+
+
 def run(job: dict) -> None:
-    from PySide6.QtCore import QByteArray, QCoreApplication, QSize, QUrl
+    if job.get("how") in ("mov", "png"):
+        return clear(job)
+    from PySide6.QtCore import QByteArray, QSize, QUrl
     from PySide6.QtMultimedia import (QAudioBuffer, QAudioBufferInput, QAudioFormat, QMediaCaptureSession, QMediaFormat,
                                       QMediaRecorder, QVideoFrame, QVideoFrameFormat, QVideoFrameInput)
 
@@ -62,10 +116,18 @@ def run(job: dict) -> None:
     import video.paint as P
     import video.sound as S
     import video.sound_qt as SQ
-    app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
-    doc = M.normalize(job["doc"])
+    app = _app(job)
+    alone = "motion" in job                             # una animación: imagen sin sonido
     w, h = job["size"]
-    fps, n = M.fps_of(doc), M.frames(doc)
+    if alone:
+        import motion.model as MM
+        import motion.paint as MP
+        mdoc, mp = MM.normalize(job["motion"]), MP.Painter()
+        doc = M.normalize({"fps": mdoc["fps"]})
+        fps, n = MM.fps_of(mdoc), MM.frames(mdoc)
+    else:
+        doc = M.normalize(job["doc"])
+        fps, n = M.fps_of(doc), M.frames(doc)
     total = S.at(n / fps)
     need = S.needed(doc)
     for i, m in enumerate(need):
@@ -89,11 +151,13 @@ def run(job: dict) -> None:
     vf.setStreamFrameRate(float(fps))
     vi, ai, ses, rec = QVideoFrameInput(vf), QAudioBufferInput(af), QMediaCaptureSession(), QMediaRecorder()
     ses.setVideoFrameInput(vi)
-    ses.setAudioBufferInput(ai)
+    if not alone:
+        ses.setAudioBufferInput(ai)
     ses.setRecorder(rec)
     mf = QMediaFormat(QMediaFormat.FileFormat.MPEG4)
     mf.setVideoCodec(QMediaFormat.VideoCodec.H264)
-    mf.setAudioCodec(QMediaFormat.AudioCodec.AAC)
+    if not alone:
+        mf.setAudioCodec(QMediaFormat.AudioCodec.AAC)
     if not mf.isSupported(QMediaFormat.ConversionMode.Encode):
         raise M.VideoError("Este equipo no puede guardar vídeo MP4.")
     rec.setMediaFormat(mf)
@@ -112,11 +176,17 @@ def run(job: dict) -> None:
         st["err"] = st["err"] or e
         app.exit(2)
 
+    def image(k):
+        if not alone:
+            return painter.frame(doc, k / fps, w, h)
+        im = mp.frame(mdoc, k / fps, w, h)              # lo transparente, sobre negro
+        return np.frombuffer(im.constBits(), np.uint8).reshape(h, im.bytesPerLine())[:, :w * 4].reshape(h, w, 4)[..., :3].copy()
+
     def frame(k):
         f = QVideoFrame(vf)
         if not f.map(QVideoFrame.MapMode.WriteOnly):
             raise M.VideoError("No queda memoria para seguir con el vídeo.")
-        for i, plane in enumerate(nv12(painter.frame(doc, k / fps, w, h))):
+        for i, plane in enumerate(nv12(image(k))):
             row = f.bytesPerLine(i)
             to = np.frombuffer(f.bits(i), np.uint8)
             to[:row * plane.shape[0]].reshape(-1, row)[:, :w] = plane.reshape(plane.shape[0], w)
@@ -137,7 +207,7 @@ def run(job: dict) -> None:
                 now = time.monotonic()
                 if now - st["told"] > 0.2 or st["v"] >= n:
                     st["told"] = now
-                    _say(stage="Sacando el vídeo", progress=base + (0.97 - base) * min(1.0, st["v"] / n))
+                    _say(stage="Sacando la animación" if alone else "Sacando el vídeo", progress=base + (0.97 - base) * min(1.0, st["v"] / n))
         except Exception as e:  # noqa: BLE001 - dentro de una señal de Qt se perdería
             fail(e)
 

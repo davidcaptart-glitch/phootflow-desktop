@@ -3,7 +3,7 @@
     %APPDATA%\\PhootFlow\\video\\proyectos\\<id>\\proyecto.pfvideo      versiones\\<id>\\…      papelera\\…
 
 Dentro solo va el montaje: las fotos y los vídeos siguen donde estaban. Lo único que se guarda aquí es la voz que se graba, en `proyectos\\<id>\\voz`:
-va con el proyecto al duplicarlo, a la papelera y al recuperarlo."""
+va con el proyecto al duplicarlo, a la papelera y al recuperarlo. Igual la copia fija de cada animación de MOTION, en `animaciones` (`video.over`)."""
 from __future__ import annotations
 
 import os
@@ -18,11 +18,14 @@ class _Store(ProjectStore):
     def voice_dir(self, cfg: str, pid: str) -> str:
         return os.path.join(self.project_dir(cfg, pid), "voz")
 
+    def motion_dir(self, cfg: str, pid: str) -> str:
+        return os.path.join(self.project_dir(cfg, pid), "animaciones")
+
     def _own(self, cfg: str, doc: dict) -> dict:
-        """Lo grabado aquí se busca en la carpeta de este proyecto, esté donde esté."""
+        """Lo guardado con el proyecto se busca en la carpeta de este proyecto, esté donde esté."""
         for m in doc["media"].values():
             if m.get("own"):
-                p = os.path.join(self.voice_dir(cfg, doc["id"]), os.path.basename(str(m["own"])))
+                p = os.path.join((self.motion_dir if m["kind"] == "motion" else self.voice_dir)(cfg, doc["id"]), os.path.basename(str(m["own"])))
                 if os.path.isfile(p) or not os.path.isfile(m["path"]):
                     m["path"] = p
         return doc

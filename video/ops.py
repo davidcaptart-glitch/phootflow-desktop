@@ -110,6 +110,46 @@ def add_title(doc: dict, text: str, start, dur=M.TITLE_DUR, style: dict | None =
     return c
 
 
+def add_motion(doc: dict, rec: dict, start) -> dict:
+    """Una animación de MOTION (`over.keep`) encima del vídeo, entera, desde `start`."""
+    mid = add_media(doc, rec)
+    m = doc["media"][mid]
+    c = {"id": M.new_id(), "media": mid, "in": F(0), "start": M.snap(doc, start), "dur": _whole(doc, m["duration"]), "fade_in": F(0), "fade_out": F(0),
+         "place": M.clean_place({})}
+    _place_free(doc, "title", c)
+    return c
+
+
+def update_motion(doc: dict, rec: dict) -> int:
+    """La misma animación como está ahora, en todos los sitios donde se puso. La que se enseñaba entera sigue entera. Cuántas cambian."""
+    new, n = add_media(doc, rec), 0
+    d = doc["media"][new]["duration"]
+    for t in M.tracks(doc, "title"):
+        for c in list(t["clips"]):
+            old = doc["media"].get(c.get("media"))
+            if old is None or old["id"] == new or os.path.normcase(old.get("orig") or "") != os.path.normcase(rec["orig"]):
+                continue
+            whole = not c["in"] and c["dur"] >= _whole(doc, old["duration"])
+            if c["in"] >= d:
+                c["in"] = F(0)
+            c["media"], c["dur"] = new, _whole(doc, d) if whole else min(c["dur"], _whole(doc, d - c["in"]))
+            for k in ("fade_in", "fade_out"):
+                c[k] = min(c[k], c["dur"])
+            _apart(doc, t, c)
+            n += 1
+    used = M.used_media(doc)
+    for mid in [i for i, m in doc["media"].items() if m["kind"] == "motion" and i not in used]:      # su archivo se queda: deshacer lo necesita
+        doc["media"].pop(mid)
+    return n
+
+
+def set_place(doc: dict, cid: str, **values) -> None:
+    c = M.find(doc, cid)[2]
+    if "place" not in c:
+        raise VideoError("Eso no es una animación.")
+    c["place"] = M.clean_place(dict(c["place"], **values))
+
+
 def add_sound(doc: dict, media: str, start=F(0), role: str = "music", dur=None) -> dict:
     """Música, voz o ambiente. La música se corta donde acaba el vídeo, con una bajada suave."""
     m = doc["media"][media]
@@ -316,7 +356,7 @@ def set_volume(doc: dict, cid: str, v: float) -> None:
 def _sounding(doc: dict, cid: str) -> dict:
     c = M.find(doc, cid)[2]
     m = doc["media"].get(c.get("media"))
-    if m is None or m["kind"] == "photo":
+    if m is None or m["kind"] in M.SILENT:
         raise VideoError("Eso no tiene sonido.")
     return c
 
@@ -513,7 +553,7 @@ def set_voice(doc: dict, cid: str, on: bool) -> None:
     """«Aquí se habla»: la música baja mientras dura el trozo."""
     c = M.find(doc, cid)[2]
     m = doc["media"].get(c.get("media"))
-    if m is None or m["kind"] == "photo":
+    if m is None or m["kind"] in M.SILENT:
         raise VideoError("Eso no tiene sonido.")
     if on:
         c["voice"] = True

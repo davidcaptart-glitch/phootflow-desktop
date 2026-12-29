@@ -1,14 +1,14 @@
 """El proyecto de VIDEO (`.pfvideo`), sin Qt.
 
     doc = {id, name, format: "16:9", fps: "25", media: {id: ficha}, tracks: [pista]}
-    ficha = {id, kind: video|photo|audio, path, name, size, mtime, duration, w, h, fps, sound}
+    ficha = {id, kind: video|photo|audio|motion, path, name, size, mtime, duration, w, h, fps, sound}
     pista = {id, kind: video|title|audio, magnetic, volume, mute, clips: [trozo]}
     trozo = {id, start, dur, …}   en vídeo: media, in, volume, fade_in, fade_out, color, frame, trans
-                                  en título: text, style, fade_in, fade_out
+                                  en título: text, style, fade_in, fade_out; o una animación de MOTION: media, in, place {x, y, size}, fade_in, fade_out
                                   en sonido: media, in, volume, fade_in, fade_out, role, takes (otras tomas de la misma voz)
     en vídeo y sonido, además: points [[segundo del archivo, 0…2]] (volumen dibujado), clean (limpieza, `sound_core.clean`), even (igualado con los demás)
     pista de sonido o vídeo: pan −1…1, solo, name        doc["final"] = {"target": «» | social | voice | tv}
-    ficha con `own` = grabada aquí: vive en la carpeta del proyecto, `voz/<own>`
+    ficha con `own` = vive en la carpeta del proyecto: la voz grabada, en `voz/<own>`; la copia fija de una animación (`video.over`), en `animaciones/<own>`
 
 - **Los tiempos son segundos exactos**: en memoria `Fraction`, en el archivo texto («7/25»). Nunca decimales, que se van
   sumando y descuadran la imagen y el sonido. En la línea de tiempo todo cae en una imagen (`snap`).
@@ -35,6 +35,7 @@ TRANS = ("dissolve", "black")              # paso suave · por negro
 ROLES = ("music", "voice", "ambient")
 TARGETS = ("social", "voice", "tv")        # el nivel final (`video.sound.TARGETS`); sin él, tal como está
 COLOR_KEYS = ("light", "temp", "contrast", "sat")      # −100…100
+SILENT = ("photo", "motion")
 PHOTO_DUR = F(4)
 TITLE_DUR = F(3)
 TRANS_DUR = F(1, 2)
@@ -148,6 +149,12 @@ def clean_frame(v) -> dict:
                 fit=v.get("fit") if v.get("fit") in ("fill", "whole") else "fill")
 
 
+def clean_place(v) -> dict:
+    """El sitio de una animación: su centro (0…1) y su tamaño (1 = llena el vídeo)."""
+    v = v if isinstance(v, dict) else {}
+    return dict(v, x=_num(v.get("x"), 0.5, -1, 2), y=_num(v.get("y"), 0.5, -1, 2), size=_num(v.get("size"), 1.0, 0.05, 4))
+
+
 def clean_points(v) -> list:
     """Los puntos del volumen, en orden y sin repetir instante."""
     out = {}
@@ -175,11 +182,17 @@ def _clip(c: dict, kind: str, media: dict) -> dict | None:
         dur, start, pos = T(c.get("dur")), T(c.get("start", 0)), T(c.get("in", 0))
     except (TypeError, ValueError, ZeroDivisionError):
         return None
-    if dur <= 0 or start < 0 or pos < 0 or (kind != "title" and c.get("media") not in media):
+    if dur <= 0 or start < 0 or pos < 0 or ((kind != "title" or "media" in c) and c.get("media") not in media):
         return None
     out = dict(c, id=str(c.get("id") or new_id()), start=start, dur=dur)
     for k in ("fade_in", "fade_out"):
         out[k] = max(F(0), _time(c.get(k, 0), 0))
+    motion = c.get("media") in media and media[c["media"]]["kind"] == "motion"
+    if motion != (kind == "title" and "media" in c):      # una animación va encima; lo demás, en su pista
+        return None
+    if motion:
+        out["in"], out["place"] = pos, clean_place(c.get("place"))
+        return out
     if kind == "title":
         out["text"] = str(c.get("text") or "")
         out["style"] = clean_style(c.get("style"))
@@ -222,7 +235,7 @@ def normalize(d: dict) -> dict:
     aside = list(d.get("set_aside") or [])
     media = {}
     for mid, m in (d.get("media") or {}).items():
-        if isinstance(m, dict) and m.get("kind") in ("video", "photo", "audio") and m.get("path"):
+        if isinstance(m, dict) and m.get("kind") in ("video", "photo", "audio", "motion") and m.get("path"):
             media[str(mid)] = dict(m, id=str(mid), duration=_time(m.get("duration", 0), 0))
         else:
             aside.append({"what": "media", "id": mid, "data": m})

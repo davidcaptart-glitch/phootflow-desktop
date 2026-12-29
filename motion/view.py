@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter, QPainterPath,
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QColorDialog, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu,
                                QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout)
 
+import motion.export as X
 import motion.link as L
 import motion.model as M
 import motion.moves as MV
@@ -31,9 +32,9 @@ TASKS = [("add", "Añadir", "Fotos, dibujos de Vector y diseños de Graphics (Ct
          ("shape", "Forma", "Un rectángulo, un círculo, una estrella o una línea"), None,
          ("move", "Movimiento", "Cómo entra, qué hace mientras está y cómo sale"), ("keys", "Puntos", "Posición, tamaño, giro y opacidad, y dónde cambian"),
          ("ease", "Curva", "Cómo se va de un punto al siguiente"), ("time", "Duración", "Cuándo empieza lo elegido y cuánto dura"), None,
-         ("bg", "Fondo", "Transparente o de un color")]
-SAMPLES = {"move": ("Letra a letra",), "keys": ("88",), "ease": ("A tu gusto",), "time": ("88,8 s",), "bg": ("Transparente",)}
-PANELS = {"text": "Texto", "shape": "Forma", "move": "Movimiento", "keys": "Puntos", "ease": "Curva", "time": "Duración"}
+         ("bg", "Fondo", "Transparente o de un color"), ("editor", "Al Editor", "Ponerla encima de tu vídeo, sin dejar de poder cambiarla")]
+SAMPLES = {"move": ("Letra a letra",), "keys": ("88",), "ease": ("A tu gusto",), "time": ("88,8 s",), "bg": ("Transparente",), "editor": ("Enlazado",)}
+PANELS = {"text": "Texto", "shape": "Forma", "move": "Movimiento", "keys": "Puntos", "ease": "Curva", "time": "Duración", "editor": "Al Editor"}
 SHAPES = {"rect": "Rectángulo", "ellipse": "Círculo", "triangle": "Triángulo", "star": "Estrella", "line": "Línea"}
 FMT = {"16:9": "Horizontal", "9:16": "Vertical", "1:1": "Cuadrado"}
 UNIT = {"pos": ("px", 1), "size": ("%", 100), "rot": ("°", 1), "op": ("%", 100)}
@@ -126,11 +127,13 @@ class Card(QAbstractButton):
 class MotionView(Room):
     TASKS, SAMPLES, PANELS, STORE, EDITOR, M = TASKS, SAMPLES, PANELS, STORE, O.Editor, M
     HEAD = ("La animación abierta: su nombre, su medida, otra nueva o las de antes", "Exportar la animación (Ctrl+E)")
+    MODULE = "motion"
     WHAT, TITLE, NAMING = "la animación", "Motion", "Nombre de la animación"
 
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
         T.load_ui_fonts()
+        P.load_fonts(cfg)
         import graphics_engine as G
         self.cfg, self.moment = cfg, "in"
         self.setObjectName("videoView")
@@ -144,6 +147,8 @@ class MotionView(Room):
         self.reading, self._then = None, None
         self.jobs, self.work = [], None                # lo que se lee aparte: [(encargo, qué hacer con ello, si se dice)]
         self.found: dict = {}                          # (original, hoja) → cómo está ahora (`motion.link.look`)
+        self.behind_on, self.behind_id = False, ""     # el vídeo del Editor detrás, y en qué trozo está puesta
+        self.backer, self.back_im, self.ahead = None, None, None
         self.later: set = set()                        # cambios que se han dejado para luego
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
@@ -165,6 +170,8 @@ class MotionView(Room):
         self._changed(first=True)
         self.look()
         self.setFocus()
+        import motion_actions as MA
+        MA.attach(self)
 
     # ------------------------------------------------------------- lo abierto
     fresh = property(lambda self: not self.doc["layers"])
@@ -340,6 +347,15 @@ class MotionView(Room):
         self.l_whole = IN.text("")
         p.addWidget(self.l_whole)
         p.addStretch(1)
+        # al Editor
+        p = self._page("editor")
+        self.l_editor = IN.text("")
+        self.b_editor = IN.button("Llevar al Editor", self.to_editor, "inMain")
+        self.b_again = IN.button("Ponerla otra vez", lambda: self.to_editor(True), tip="Otra copia, donde está el cursor del Editor")
+        self.c_behind = IN.check("Ver detrás el vídeo", False, self.set_behind, "Solo para guiarte: no sale con la animación")
+        for w in (self.l_editor, self.b_editor, self.b_again, self.c_behind):
+            p.addWidget(w)
+        p.addStretch(1)
 
     _filling = False
 
@@ -442,8 +458,26 @@ class MotionView(Room):
         self._ask()
         self._read()
 
+    def _look_ahead(self, t) -> None:
+        """Con más fotos de las que caben en memoria, las que van a entrar se leen antes de que hagan falta."""
+        if self.ahead is not None or self.reading is not None:
+            return
+        got, soon = self.painter.photos.base, self._photos()
+        want = [p for p in dict.fromkeys(soon[c["id"]] for c in self.doc["layers"] if c["id"] in soon and t <= M.end(c) and c["start"] <= t + 3)
+                if p not in got and self.ready.get(p)]
+        if want:
+            self.ahead = Photos(self.painter.photos, want, self)
+            self.ahead.finished.connect(self._ahead_done)
+            self.ahead.start()
+
+    def _ahead_done(self) -> None:
+        self.ahead.deleteLater()
+        self.ahead = None
+
     def _at(self, t) -> None:
+        self._look_ahead(t)
         self._ask()
+        self._ask_behind()
         self.tl.set_time(t, self.player.playing)
         self.l_time.setText(f"{clock(t)} / {clock(M.duration(self.doc))}")
         if not self.player.playing and self.open_page in ("keys", "ease"):
@@ -500,7 +534,8 @@ class MotionView(Room):
             return
         cs, c = self.chosen(), self.one()
         free = bool(cs) and not any(x["locked"] for x in cs)
-        can = {"add": True, "text": True, "shape": True, "bg": True, "move": free, "keys": c is not None and free, "ease": c is not None and free, "time": c is not None and free}
+        can = {"add": True, "text": True, "shape": True, "bg": True, "move": free, "keys": c is not None and free, "ease": c is not None and free, "time": c is not None and free,
+               "editor": self.has()}
         for k, b in self.bt.items():
             b.setEnabled(can[k])
         m = c["moves"].get(self.moment) or next(iter(c["moves"].values()), None) if c else None
@@ -510,6 +545,7 @@ class MotionView(Room):
         k = self.tl.key_of()
         self.bt["ease"].set_value(self._ease_name(k["ease"]) if k else "")
         self.bt["time"].set_value(_secs(float(c["dur"])) if c else "")
+        self.bt["editor"].set_value("Enlazado" if self.in_editor() else "")
         self.bt["bg"].set_value("Color" if self.doc["bg"] else "Transparente")
         if self.open_page and (not can[self.open_page] or self.open_page in ("text", "shape") and self._kind() != self.open_page):
             self.show_page("")
@@ -518,7 +554,7 @@ class MotionView(Room):
         self.b_name.set_text(self.b_name.fontMetrics().elidedText(self.doc["name"], Qt.ElideRight, 260))
         self.b_undo.setEnabled(self.ed.history.can_undo())
         self.b_redo.setEnabled(self.ed.history.can_redo())
-        self.b_export.setEnabled(self.has())
+        self.b_export.setEnabled(self.has() and self.job is None)
         for b in (self.b_back, self.b_play, self.b_next, self.b_full):
             b.setEnabled(self.has())
         if self.open_page:
@@ -657,6 +693,16 @@ class MotionView(Room):
         name = "smooth" if k["ease"] == "out" else k["ease"]
         self.keases.set(name) if isinstance(name, str) else self.keases.none()
 
+    def _fill_editor(self, _c) -> None:
+        there = self.in_editor()
+        self.l_editor.setText(f"Está puesta en «{there[0].doc['name']}». Allí sigue como estaba hasta que la actualices." if there else
+                              "Se pone encima de tu vídeo, donde está el cursor, " + ("con su color de fondo." if self.doc["bg"] else "con el fondo transparente.") +
+                              " La abres desde allí y sigue editable.")
+        self.b_editor.setText("Actualizarla en el Editor" if there else "Llevar al Editor")
+        self.b_again.setVisible(bool(there))
+        self.c_behind.setVisible(bool(there))
+        self.c_behind.setChecked(self.behind_on)
+
     def _fill_time(self, c) -> None:
         for k, v in (("start", c["start"]), ("dur", c["dur"])):
             s = self.rows[k]
@@ -667,7 +713,9 @@ class MotionView(Room):
     # ------------------------------------------------------------- avisos
     def _notices(self) -> None:
         lost = [p for p in self._photos().values() if p in self.ready and self.ready[p] is None]
-        if self.reading is not None:
+        if self.job is not None:
+            self._show_notice(*self.job_notice())
+        elif self.reading is not None:
             self._show_notice("Leyendo las fotos…", "Esconder", lambda: self.notice.hide())
         elif self.work is not None and self.work.told:
             self._show_notice(self.work.told, "Esconder", lambda: self.notice.hide())
@@ -916,7 +964,23 @@ class MotionView(Room):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self._like_video()
         self.look()
+
+    def new_doc(self) -> None:
+        super().new_doc()
+        self._like_video()
+
+    def _like_video(self) -> None:
+        """Una animación por estrenar toma la forma y el ritmo del vídeo que hay en el Editor: es para ponerla encima."""
+        shell = self._shell()
+        v = shell.made("video") if shell is not None and hasattr(shell, "made") else None
+        if v is None or not v.has() or self.has() or self.path or self.ed.history.undo_stack:
+            return
+        import video.model as VM
+        w, h = VM.FORMATS[v.doc["format"]]
+        if (w, h, v.doc["fps"]) != (self.doc["w"], self.doc["h"], self.doc["fps"]):
+            self.put_back(dict(self.doc, w=w, h=h, fps=v.doc["fps"]))
 
     def _old_links(self) -> dict:
         """Los que han cambiado y no se han dejado para luego."""
@@ -1184,10 +1248,22 @@ class MotionView(Room):
         self.tl.fitted = True
         self.painter.forget()
         self.later = set()
+        self.behind_on, self.behind_id, self.back_im = False, "", None
         self.show_page("")
         self._changed(first=True)
         self.look()
         self.renamed.emit()
+
+    def put_back(self, doc: dict) -> None:
+        """La misma animación en otro momento de su historial: Ctrl+Z empieza de nuevo desde ahí."""
+        saved, name = self.ed.history.saved, self.doc["name"]
+        self.player.stop()
+        self.ed = O.Editor(doc)
+        self.ed.history.saved = saved
+        self.ed.on_change.append(self._changed)
+        self._changed()
+        if name != self.doc["name"]:
+            self.renamed.emit()
 
     def open_path(self, path: str) -> bool:
         """Una animación de aquí o de fuera (entra como otra: nunca pisa); una foto, a la que está abierta."""
@@ -1209,8 +1285,113 @@ class MotionView(Room):
             self.say(f"No se ha podido abrir «{os.path.basename(path)}»: el archivo no se puede leer.")
             return False
 
+    # ------------------------------------------------------------- exportar
     def export(self) -> None:
-        self.say("Sacar la animación en vídeo o con transparencia llega en uno de los pasos siguientes." if self.has() else "Aún no hay nada que exportar.")
+        if not self.has():
+            self.say("Aún no hay nada que exportar: añade un texto, una forma o una foto.")
+        elif self.job is None:
+            m = QMenu(self)
+            self.fill_export(m)
+            m.exec(self.cursor().pos())
+
+    def fill_export(self, m: QMenu) -> None:
+        m.setToolTipsVisible(True)
+        clear = not self.doc["bg"]
+        for how, name, tip in (("mp4", "Vídeo MP4, con el fondo negro…" if clear else "Vídeo MP4…", "Para enseñarla o subirla. Un MP4 no puede ser transparente"),
+                               ("mov", "Vídeo MOV con transparencia…", "Para montarla encima de un vídeo en otro programa. Ocupa bastante más"),
+                               ("png", "Imágenes PNG sueltas con transparencia…", "Una por fotograma, en una carpeta")):
+            m.addAction(name, lambda how=how: self.export_as(how)).setToolTip(tip)
+
+    def export_as(self, how: str) -> None:
+        why = X.check(self.doc, how)
+        if why:
+            self.say("⚠  " + " ".join(why))
+            return
+        import export_visible as EV
+        import free_export_ui as FEU
+        from PySide6.QtCore import QStandardPaths
+        if not FEU.ask(self, "video"):
+            return
+        folder, name = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation), EV.safe_name(self.doc["name"])
+        if how == "png":
+            d = QFileDialog.getExistingDirectory(self, "Dónde poner la carpeta con las imágenes", folder)
+            p = d and os.path.join(d, name)
+        else:
+            p = QFileDialog.getSaveFileName(self, "Guardar la animación", os.path.join(folder, name + X.HOW[how]), f"Vídeo (*{X.HOW[how]})", options=QFileDialog.DontConfirmOverwrite)[0]
+        if p:
+            self.export_to(p, how)
+
+    def export_to(self, path: str, how: str = "mp4") -> None:
+        self.player.stop()
+        self.run_job(X.Export(self.doc, path, self.cfg, how))
+
+    # ------------------------------------------------------------- el Editor (`video.over`)
+    def in_editor(self) -> tuple | None:
+        """(la vista del Editor, el trozo de su vídeo donde está puesta esta animación), si lo está."""
+        shell = self._shell()
+        v = shell.made("video") if shell is not None and hasattr(shell, "made") else None
+        cs = v.motion_clips(self.path) if v is not None and self.path else []
+        return (v, next((c for c in cs if c["id"] == self.behind_id), cs[0])) if cs else None
+
+    def to_editor(self, again: bool = False) -> None:
+        """Encima del vídeo que hay abierto en el Editor, donde está su cursor. Si ya está puesta, allí se pone al día."""
+        import shell_open as SO
+        shell = self._shell()
+        if shell is None or not hasattr(shell, "made"):
+            self.say("Para eso hay que abrir Motion dentro de PhootFlow.")
+            return
+        self.player.stop()
+        if not self.save():
+            return
+        path, there = self.path, self.in_editor()
+        if there and not again:
+            there[0].editing = os.path.abspath(path)           # al enseñarse, se pone al día sola
+        trip = SO.trip(shell)
+        if not (SO.go_back(shell) if trip and trip["desde"] == "video" and trip["destino"] == "motion" else shell.switch("video")):
+            return
+        v = shell.video
+        if there and not again:
+            v.look_motions()
+            v.tl.choose(there[1]["id"])
+        else:
+            v.add_motion(path)
+
+    def show_behind(self, cid: str) -> None:
+        """Se ha venido desde el Editor a cambiar la del trozo `cid`: su vídeo, detrás."""
+        self.behind_id = cid
+        self.set_behind(True)
+
+    def set_behind(self, on: bool) -> None:
+        self.behind_on, self.back_im = bool(on), None
+        self._ask_behind()
+        self._sync()
+
+    def _ask_behind(self) -> None:
+        there = self.in_editor() if self.behind_on else None
+        if not there:
+            self.back_im = None
+            return
+        import video.model as VM
+        import video.over as OV
+        v, c = there
+        if self.backer is None:
+            from video.player import Renderer
+            self.backer = Renderer(self, self.cfg)
+            self.backer.ready.connect(self._behind_ready)
+            self.backer.start()
+        doc = dict(v.doc, tracks=[dict(t, clips=[x for x in t["clips"] if x["id"] != c["id"]]) for t in v.doc["tracks"]])
+        r, (fw, fh) = self.stage.picture(), VM.FORMATS[doc["format"]]
+        x, y, a, _b = OV.box({"w": self.doc["w"], "h": self.doc["h"]}, c["place"], fw, fh)
+        s = r.width() / a                                       # px de la ventana por px del vídeo
+        self.back_at = QRectF(r.x() - x * s, r.y() - y * s, fw * s, fh * s)
+        k = min(1.0, 1080 / (min(fw, fh) * s)) * s
+        t = min(max(F(0), c["start"] + self.player.t - c["in"]), max(F(0), VM.duration(v.doc) - VM.frame_dur(v.doc)))
+        self.backer.ask(doc, t, max(2, int(fw * k)), max(2, int(fh * k)), light=self.player.playing)
+
+    def _behind_ready(self, _what, im) -> None:
+        if self.behind_on:
+            self.back_im = im
+            self.stage.update()
 
     # ------------------------------------------------------------- soltar y cerrar
     def dragEnterEvent(self, e):
@@ -1227,21 +1408,26 @@ class MotionView(Room):
         self.player.stop()
         return not self.has() and not self.path or self.save()
 
-    may_close = save_now
+    def may_close(self) -> bool:
+        return self.may_drop_job() and self.save_now()
 
     def shutdown(self) -> None:
         if self.gone:
             return
         self.gone = True
+        self.drop_job()
         self.save_now()
+        if self.backer is not None:
+            self.backer.finish()
         self.save_soon.stop()
         self.full_screen(False)
         self.jobs.clear()
         if self.work is not None:
             self.work.wait()
-        if self.reading is not None:
-            self.reading.over = True
-            self.reading.wait()
+        for r in (self.reading, self.ahead):
+            if r is not None:
+                r.over = True
+                r.wait()
         self.closed.emit()
 
 

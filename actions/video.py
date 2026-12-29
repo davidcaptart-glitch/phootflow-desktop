@@ -30,6 +30,8 @@ ACTIONS = [
     _a("file.rename", "Cambiar el nombre del vídeo…", kind="panel", effect="document", undo="history", keywords="renombrar"),
     _doc("file.add", "Añadir fotos y vídeos…", ("Ctrl+I",), keywords="importar traer clip"),
     _doc("file.music", "Añadir música…", keywords="cancion sonido audio mp3"),
+    _doc("file.motion", "Poner una animación de Motion…", keywords="rotulo logo titulo animado transparente"),
+    _a("clip.motion", "Editar en Motion la animación elegida", effect="disk", keywords="rotulo logo cambiar"),
     _a("file.session", "Hacer un vídeo de una sesión de Events…", effect="disk", keywords="montar fotos resumen reel"),
     _a("file.library", "Hacer un vídeo con lo de Library…", effect="disk", keywords="montar fotos resumen reel"),
     _a("file.save", "Guardar el vídeo", ("Ctrl+S",), effect="disk", keywords="guardar"),

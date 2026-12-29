@@ -1900,6 +1900,50 @@ Render te avisa y decides si traer el cambio.
 ## Consejo
 Forms no calcula si aguanta: eso lo decide quien fabrica la pieza o quien la calcula.
 """),
+    dict(id="motion-rotulo-en-tu-video", title="Un rótulo animado encima de tu vídeo",
+         envs=["motion", "video"], categories=["fotografia"], level="inicial", minutes=8,
+         techniques=["animación", "rótulos", "montaje de vídeo"], programs=["After Effects", "CapCut", "Canva"],
+         actions=["motion.shape.rect", "motion.text.add", "motion.in.slide", "motion.in.letters", "motion.panel.keys", "motion.file.add", "motion.file.to_editor",
+                  "video.clip.motion", "motion.export.mov"],
+         summary="Un título con su banda, que entra, se queda y se va, puesto encima de tu vídeo.",
+         result="El rótulo en tu vídeo, y la animación guardada para cambiarla cuando quieras.",
+         body_md="""## Lo que vamos a hacer
+Una banda de color que entra desde un lado y, encima, el nombre del sitio escrito letra a letra. El ejemplo lo haces tú aquí
+mismo: no hace falta ningún archivo.
+
+## 1. La banda
+En Motion, pulsa **Forma** y elige **Rectángulo**. Arrástralo abajo a la izquierda y tira de una esquina para darle su tamaño.
+
+## 2. El nombre
+Pulsa **Texto** (T) y escribe «Marea Alta», o el nombre de tu sitio. Arrástralo encima de la banda.
+
+## 3. Que se mueva
+Elige la banda y pulsa **Movimiento**. En **Entrada**, elige **Deslizar**. Elige el texto y ponle **Letra a letra**.
+En **Salida** puedes elegir cómo se van. Espacio lo reproduce.
+
+Para que el texto empiece un poco después, arrastra su barra en la línea de tiempo.
+
+## 4. Afinar, si quieres
+**Puntos** sirve para que algo cambie de sitio, de tamaño, de giro o de opacidad cuando tú digas. **Curva** cambia cómo llega:
+**Recta**, **Suave** o **Rebote**.
+
+## 5. Tu logo
+**Añadir** (Ctrl+I) trae un dibujo de Vector o un diseño de Graphics por capas. Sigue enlazado: si lo cambias allí, Motion te avisa
+y tú decides cuándo actualizarlo.
+
+## 6. Al vídeo
+Pulsa **Al Editor** y **Llevar al Editor**. Se pone encima del vídeo que tienes abierto, donde está el cursor, con el fondo
+transparente. Allí se mueve, se agranda por las esquinas y se acorta como cualquier otro trozo.
+
+Para cambiarla, haz doble clic en ella o pulsa **Editar en Motion**: se abre con tu vídeo detrás, solo para guiarte. Al volver, ya está
+cambiada.
+
+## 7. O sola
+**Exportar** la saca en MP4, en un vídeo MOV con transparencia para otro programa, o en imágenes PNG sueltas.
+
+## Consejo
+Un rótulo se lee mejor si está quieto al menos dos segundos. Haz que entre y salga deprisa, y déjalo descansar en medio.
+"""),
     dict(id="video-primer-video", title="Tu primer vídeo",
          envs=["video"], categories=["fotografia"], level="inicial", minutes=10,
          techniques=["montaje de vídeo", "títulos", "color"], programs=["CapCut", "Premiere", "DaVinci Resolve"],

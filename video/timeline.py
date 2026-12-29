@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+import brand_icons as BI
 import shell_buttons as B
 import theme as T
 import sound_core.levels as SL
@@ -26,6 +27,7 @@ SMALLEST = 46
 HEAD = 200                    # la cabecera de cada pista
 EDGE = 7                      # px de un borde que se agarran
 SNAP_PX = 8
+MOTION = "#6236c0"            # una animación de MOTION, encima del vídeo
 FILL = {"video": "#1f3a5c", "title": "#43356f", "audio": "#1f5344"}
 
 
@@ -53,6 +55,7 @@ class Timeline(QWidget):
     def __init__(self, view, tone: str):
         super().__init__(view)
         self.view, self.tone = view, tone
+        self.fitted = False
         self.scale, self.off = 40.0, 0.0            # px por segundo; px desplazados
         self.sel, self.t = "", F(0)
         self.drag = None
@@ -68,7 +71,7 @@ class Timeline(QWidget):
     # ------------------------------------------------------------- medidas
     def set_big(self, on: bool) -> None:
         if on != self.big:
-            whole = float(M.duration(self.view.doc)) * self.scale + self.x0 <= self.width()
+            whole = self.fitted or float(M.duration(self.view.doc)) * self.scale + self.x0 <= self.width()
             t = self.time(self.width() / 2)
             self.big, self.x0, self.down = on, 12 + (HEAD if on else 0), 0.0
             self._scroll(float(t) * self.scale + self.x0 - self.width() / 2)
@@ -110,7 +113,9 @@ class Timeline(QWidget):
         from video.sound_ui import Head
         rows = {t["id"]: (t, y, h) for t, y, h in self.rows()} if self.big else {}
         for k in [k for k in self.heads if k not in rows]:
-            self.heads.pop(k).deleteLater()
+            w = self.heads.pop(k)
+            w.hide()
+            w.deleteLater()
         names = O.track_names(self.view.doc) if rows else {}
         for k, (t, y, h) in rows.items():
             w = self.heads.get(k)
@@ -121,6 +126,8 @@ class Timeline(QWidget):
             w.setVisible(y + h > RULER and y < self.height())
 
     def resizeEvent(self, _e):
+        if self.fitted:                                 # se veía entera: que siga entera
+            self.fit()
         if self.big:
             self._lower(0)
 
@@ -133,13 +140,13 @@ class Timeline(QWidget):
     def fit(self) -> None:
         d = float(M.duration(self.view.doc))
         self.scale = min(120.0, max(2.0, (self.width() - self.x0 - 28) / d)) if d else 40.0
-        self.off = 0.0
+        self.off, self.fitted = 0.0, True
         self.update()
 
     def zoom(self, k: float, x: float | None = None) -> None:
         x = self.x(self.t) if x is None else x
         t = (x - self.x0 + self.off) / self.scale
-        self.scale = min(600.0, max(1.0, self.scale * k))
+        self.scale, self.fitted = min(600.0, max(1.0, self.scale * k)), False
         self._scroll(t * self.scale + self.x0 - x)
 
     def _scroll(self, off: float) -> None:
@@ -193,7 +200,7 @@ class Timeline(QWidget):
     def draws(self, c: dict) -> bool:
         """Si a este trozo se le dibuja el volumen ahora."""
         m = self.view.doc["media"].get(c.get("media"))
-        return self.big and c["id"] == self.sel and bool(m) and m["kind"] != "photo"
+        return self.big and c["id"] == self.sel and bool(m) and m["kind"] not in M.SILENT
 
     def _vy(self, r: QRectF, v: float) -> float:
         return r.bottom() - 6 - (r.height() - 12) * v / M.MAX_VOLUME
@@ -233,6 +240,9 @@ class Timeline(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         c, _part = self.hit(e.position())
+        if c and "place" in c and e.button() == Qt.LeftButton:
+            self.drag = None
+            return self.view.edit_motion(c["id"])
         got = self._row_box(c) if c else None
         if e.button() != Qt.LeftButton or got is None or not self.draws(c) or self.point_at(c, got, e.position()) is not None:
             return self.mousePressEvent(e)
@@ -245,7 +255,7 @@ class Timeline(QWidget):
 
     def _wave(self, p: QPainter, c: dict, r: QRectF) -> None:
         m = self.view.doc["media"].get(c.get("media"))
-        w = self.view.sounds.peaks.get(m["path"]) if m and m["kind"] != "photo" else None
+        w = self.view.sounds.peaks.get(m["path"]) if m and m["kind"] not in M.SILENT else None
         if w is None or not len(w) or r.width() < 8:
             return
         x0, x1 = int(max(r.left(), 0)), int(min(r.right(), self.width()))
@@ -304,7 +314,8 @@ class Timeline(QWidget):
                 path = B.frame_path(r, 7, 9 if r.width() > 26 else 0)
                 bad = c.get("media") in lost
                 p.setPen(Qt.NoPen)
-                p.fillPath(path, QColor("#4a2024" if bad else FILL[t["kind"]]))
+                motion = t["kind"] == "title" and "media" in c
+                p.fillPath(path, QColor("#4a2024" if bad else MOTION if motion else FILL[t["kind"]]))
                 left = r.left() + 9
                 p.save()
                 p.setClipPath(path)
@@ -325,9 +336,12 @@ class Timeline(QWidget):
                     p.fillPath(path, QColor(0, 0, 0, 120))
                 if c["id"] == self.sel and r.width() > 60:     # que el punto de la entrada no tape el nombre
                     left = max(left, self.dots(c, r)[0].x() + 9)
+                if motion and r.width() > 40:
+                    p.drawPixmap(QRectF(left, y + (h - 16) / 2, 16, 16).toRect(), BI.pixmap("motion", 16))
+                    left += 22
                 room = r.right() - left - 8
                 if room > 20:
-                    name = c["text"].replace("\n", " ") if t["kind"] == "title" else doc["media"][c["media"]].get("name", "")
+                    name = c["text"].replace("\n", " ") if "text" in c else doc["media"][c["media"]].get("name", "")
                     p.setPen(QColor(T.TEXT_STRONG))
                     p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
                     fm = p.fontMetrics()
