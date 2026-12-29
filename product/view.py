@@ -1204,7 +1204,9 @@ class ProductView(QWidget, WorkMixin):
         self.p_lost.say("No encuentro la carpeta de las fotos" if PM.lost_folder(self.doc) else "",
                         "Si la has movido, dime dónde está: los recortes, las escenas y la tienda siguen igual.")
         folder = self.doc["folder"]
-        self.p_folder.setText(folder + ("" if not folder or os.path.isdir(folder) else "  (no se encuentra)")
+        self.p_folder.setToolTip(folder)                          # entera, al pasar el ratón: en la ficha, las dos últimas
+        ends = os.path.normpath(folder).split(os.sep) if folder else []
+        self.p_folder.setText((folder if len(ends) < 4 else "… › " + " › ".join(ends[-2:])) + ("" if not folder or os.path.isdir(folder) else "  (no se encuentra)")
                               if folder else "Sin carpeta: las fotos se enlazan donde están")
         if self.p_notes.toPlainText() != self.doc["notes"]:
             self.p_notes.setPlainText(self.doc["notes"])
