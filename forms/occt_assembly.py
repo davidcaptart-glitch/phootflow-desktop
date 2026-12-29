@@ -7,6 +7,7 @@ from OCP.TopLoc import TopLoc_Location
 from . import occt_ops as O
 from . import place as PL
 
+OFF = 0.01                                        # mm: lo que pueden separarse los ejes de dos roscas y seguir siendo el mismo
 _SHARED: dict[tuple, dict] = {}                   # dos piezas en la misma posición una de otra se comparan una sola vez
 
 
@@ -50,18 +51,22 @@ def _corners(box, m) -> list[list[float]]:
 
 def _clash(data, d, progress) -> dict:
     """{parts: {pieza: steps}, copies: [{id, part, m}], tol} → {pairs: [{a, b, volume, bbox}], failed: [{a, b, message}], compared}.
-    Cajas primero; lo que comparten de verdad, después. Tocarse no es chocar."""
+    Cajas primero; lo que comparten de verdad, después. Tocarse no es chocar. Las roscas se comparan sin hélice, así que un tornillo en su tuerca
+    comparte un aro: si las dos son la misma y van por el mismo eje, ese aro no cuenta (`_screwed`) y la pareja va a `threads`: [{a, b, label}].
+    `screws` = {pieza: su rosca por fuera}, para los tornillos que se hacen sin apuntarla."""
     parts = {}
     for k, steps in data["parts"].items():
         st, _, _ = O.run(steps)
         if st.bodies:
-            parts[k] = [(b.shape, O._sum(b.shape)["bbox"]) for b in st.bodies.values()], O.hashlib.sha1(O.json.dumps(steps, sort_keys=True).encode()).hexdigest()
+            own = (data.get("screws") or {}).get(k)
+            parts[k] = ([(b.shape, O._sum(b.shape)["bbox"], [own] if own else O.threads(st.look(i))) for i, b in st.bodies.items()],
+                        O.hashlib.sha1(O.json.dumps([steps, own], sort_keys=True).encode()).hexdigest())
     cs = [(c["id"], *parts[c["part"]], c["m"]) for c in data["copies"] if c["part"] in parts]
-    boxes = [[_corners(box, m) for _, box in bodies] for _, bodies, _, m in cs]
+    boxes = [[_corners(box, m) for _, box, _ in bodies] for _, bodies, _, m in cs]
     only = set(data.get("only") or ())
     near = [(i, j) for i in range(len(cs)) for j in range(i + 1, len(cs))
             if (not only or only & {cs[i][0], cs[j][0]}) and any(all(p[0][k] < q[1][k] - 1e-7 and q[0][k] < p[1][k] - 1e-7 for k in range(3)) for p in boxes[i] for q in boxes[j])]
-    out = {"pairs": [], "failed": [], "compared": len(near)}
+    out = {"pairs": [], "failed": [], "threads": [], "compared": len(near)}
     for n, (i, j) in enumerate(near):
         progress(n / len(near), f"Comparar {n + 1} de {len(near)}")
         (ia, A, ka, ma), (ib, B, kb, mb) = cs[i], cs[j]
@@ -75,8 +80,39 @@ def _clash(data, d, progress) -> dict:
         if got.get("message"):
             out["failed"].append({"a": ia, "b": ib, "message": got["message"]})
         elif got["volume"] > data["tol"]:
-            out["pairs"].append({"a": ia, "b": ib, "volume": got["volume"], "bbox": _corners(got["bbox"], ma)})
+            out["pairs"].append({"a": ia, "b": ib, "volume": got["volume"], "bbox": _corners(got["bbox"], ma), **({"odd": got["odd"]} if got["odd"] else {})})
+        elif got["label"]:
+            out["threads"].append({"a": ia, "b": ib, "label": got["label"]})
     return out
+
+
+def _screwed(ta: list, tb: list) -> tuple[list, list]:
+    """([(punto, eje, radio, largo, rosca)] donde una rosca va dentro de su pareja, [[una, otra]] las que comparten sitio y no son la misma)."""
+    fit, odd = [], []
+    for a in ta:
+        for b in tb:
+            if bool(a.get("out")) == bool(b.get("out")):
+                continue
+            n, w = a["n"], [q - p for p, q in zip(a["at"], b["at"])]
+            k, along = sum(p * q for p, q in zip(n, b["n"])), sum(p * q for p, q in zip(n, w))
+            if abs(abs(k) - 1) > 1e-6 or sum(p * p for p in w) - along ** 2 > OFF ** 2:
+                continue
+            (a0, a1), bs = _run(a), sorted(along + z * (1 if k > 0 else -1) for z in _run(b))
+            lo, hi = max(a0, bs[0]), min(a1, bs[1])
+            if hi - lo < 1e-6:
+                continue
+            if a["label"] != b["label"] or a["left"] != b["left"]:
+                odd.append([a["label"], b["label"]])
+                continue
+            r = (a if a.get("out") else b)["r"]
+            fit.append(([p + lo * q for p, q in zip(a["at"], n)], n, r + OFF, hi - lo, a["label"]))
+    return fit, odd
+
+
+def _run(m: dict) -> tuple[float, float]:
+    """De dónde a dónde llega la rosca por su eje, con lo que queda de pared."""
+    a, b = m.get("seen") or (m["from"], m["to"])
+    return max(m["from"], a), min(m["to"], b)
 
 
 def _shared(A: list, B: list, rel: list) -> dict:
@@ -84,21 +120,31 @@ def _shared(A: list, B: list, rel: list) -> dict:
     tr = gp_Trsf()
     tr.SetValues(*rel)
     loc, vol, lo, hi = TopLoc_Location(tr), 0.0, [float("inf")] * 3, [float("-inf")] * 3
-    for a, _ in A:
-        for b, _ in B:
+    label, bad = "", []
+    for a, _, ta in A:
+        for b, _, tb in B:
             try:
                 mk = O.BRepAlgoAPI_Common(a, b.Moved(loc))
                 if not mk.IsDone():
                     raise ValueError
                 s = mk.Shape()
                 v = O.volume(s) if O.subshapes(s, O.SOLID) else 0.0
+                fit, odd = _screwed(ta, [O._mark_moved(m, tr, "") for m in tb]) if v > 0 and ta and tb else ([], [])
+                for p, n, r, long, name in fit:
+                    cut = O.BRepAlgoAPI_Cut(s, O.BRepPrimAPI_MakeCylinder(O.gp_Ax2(O.gp_Pnt(*p), O.gp_Dir(*n)), r, long).Shape())
+                    if not cut.IsDone():
+                        raise ValueError
+                    s, label = cut.Shape(), name
+                if fit:
+                    v = O.volume(s) if O.subshapes(s, O.SOLID) else 0.0
+                bad += odd
             except Exception:                                  # noqa: BLE001 - no se calla: se dice qué pareja no se ha podido comparar
                 return {"message": "No se han podido comparar"}
             if v > 0:
                 box = O._sum(s)["bbox"]
                 vol += v
                 lo, hi = [min(x, y) for x, y in zip(lo, box[0])], [max(x, y) for x, y in zip(hi, box[1])]
-    return {"volume": vol, "bbox": [lo, hi]}
+    return {"volume": vol, "bbox": [lo, hi], "label": label, "odd": bad[0] if bad else []}
 
 
 OPS = {"ends": _ends, "clash": _clash}

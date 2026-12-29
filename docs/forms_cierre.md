@@ -189,8 +189,9 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - Se comprueba que quede pared detrás de la rosca (0,8 mm), que salgan al menos dos vueltas y que haya una punta libre.
 - Con la hélice de verdad, bote y tapa no comparten nada enroscados, y girados media vuelta sí: está en las pruebas.
 - De paso: con algunos largos (14 mm de paso 3, por ejemplo) una rosca modelada no salía, tampoco en los agujeros. Arreglado (`occt_ops._ridge`, `helix`).
-- Falta: en un ensamblaje, «Choques» compara las piezas sin hélice, así que un tornillo y su tuerca hechos como piezas distintas salen como si chocaran. Sin probar
-  en una impresora.
+- En un ensamblaje, «Choques» compara las piezas sin hélice. Un tornillo y su tuerca, hechos como piezas distintas, ya no salen como si chocaran: si las dos roscas son la
+  misma y van por el mismo eje, el aro que comparten no cuenta y salen en «Enroscadas». Si no son la misma (M8 y M6), sigue siendo un choque y se dice. No mira en
+  qué vuelta está cada una. Sin probar en una impresora.
 - `forms/bolt.py` (cuentas), `forms/occt_thread.py` (operaciones `thread` y `cap`), `forms_thread_card.py`. Pruebas: `tests/test_forms_bolt.py` y
   `tests/test_forms_thread_view.py`.
 

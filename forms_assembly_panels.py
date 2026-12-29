@@ -1100,6 +1100,8 @@ class AssemblyUi(Ui):
             much = label(A._volume(x["volume"]), "fmBody", False)
             much.setStyleSheet(f"color: {T.DANGER}; font-weight: 700;")
             lay.addLayout(line(dot(T.DANGER), (label("«{}» y «{}» se meten una en otra".format(*who(x)), "fmBody"), 1), much))
+            if x.get("odd"):
+                lay.addWidget(label(tr("Las roscas no son la misma: {} y {}").format(*x["odd"])))
             if not v.stale_hits:
                 lay.addLayout(flow(button("Ir al sitio", lambda k=k: v.go_hit(k)), button("Es a propósito", lambda k=k: v.accept([k], True))))
             self.p_lay.addWidget(f)
@@ -1115,6 +1117,14 @@ class AssemblyUi(Ui):
                 lay.addLayout(line(dot(T.FAINT), (label("{} y {}".format(*who(x))), 1), label(A._volume(x["volume"]), "fmHint", False),
                                    button("×", lambda k=k: v.accept([k], False), "Volver a avisar de este", name="faX")))
             lay.addLayout(line((label("Si se meten más, vuelve a avisar."), 1), button("Volver a avisar", lambda: v.accept(okay, False), name="faLink")))
+            self.p_lay.addWidget(f)
+        screwed = v.hits.get("threads") or []
+        if screwed:
+            self._head("ENROSCADAS", str(len(screwed)))
+            f, lay = card("ok")
+            for x in screwed[:MANY]:
+                lay.addLayout(line(dot(T.OK), (label("{} y {}".format(*who(x))), 1), label(x["label"], "fmHint", False)))
+            lay.addWidget(label("La misma rosca, en el mismo eje: no chocan."))
             self.p_lay.addWidget(f)
         if v.hits["failed"]:
             self._head("SIN COMPARAR", str(len(v.hits["failed"])))

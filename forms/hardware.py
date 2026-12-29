@@ -11,6 +11,7 @@ import math
 from sketch2d import model as M
 
 from . import doc as D
+from . import holes as HO
 from . import store as ST
 from . import threads as TH
 
@@ -125,3 +126,17 @@ def keep(cfg: str, kind: str, size: str, length: float | None = None) -> str:
         doc["id"] = fid                                        # la que tenga ese nombre y se haya cambiado, se deja como está
     ST.STORE.save(cfg, doc)
     return doc["id"]
+
+
+def screw_of(fid: str | None, part: dict) -> dict | None:
+    """La rosca de un tornillo hecho con `form` y sin cambiar, como la apuntaría el motor; se hace liso, así que él no la sabe."""
+    import re
+    m = re.fullmatch(r"pieza-screw-(M[\d_.,]+)x([\d_.]+)", fid or "")
+    if not m or m[1] not in CAPS:
+        return None
+    long = float(m[2].replace("_", "."))
+    if part["features"] != D.first(D.clean(form("screw", m[1], long)))["features"]:
+        return None                                            # lo has cambiado: ya no se sabe
+    r = TH.find("M", m[1])
+    return {"label": HO.label({"kind": "M", "size": m[1], "pitch": r["pitch"]}), "left": False, "out": True, "r": r["d"] / 2, "at": [0.0, 0.0, 0.0], "n": [0.0, 0.0, 1.0],
+            "from": 0.0, "to": long, "wall": ""}

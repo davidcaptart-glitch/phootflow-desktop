@@ -30,6 +30,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from . import doc as D
+from . import hardware as HW
 from . import importer as IM
 from . import joints as J
 from . import kinds as K
@@ -464,6 +465,10 @@ def _num(v: float) -> str:
     return f"{v:.3g}".replace(".", ",") if v < 100 else f"{v:.0f}"
 
 
+def odd_threads(two: list) -> str:
+    return f"Las roscas no son la misma: {two[0]} y {two[1]}"
+
+
 def _volume(v: float) -> str:
     return _num(v / 1000) + " cm³" if v >= 1000 else _num(v) + " mm³"
 
@@ -753,21 +758,27 @@ class Assembly:
     # ------------------------------------------------------------------ choques y lista
     def clashes(self, tol: float = TOUCH, progress=None, cancel=None, only=None) -> dict:
         """{pairs: [{a, b, volume, bbox, accepted, text}], failed: [texto]}: qué piezas se meten una en otra, de más a menos. Las roscas
-        modeladas cuentan sin su hélice. `only` = solo las parejas de esas copias."""
-        doc, plans, out = self.doc, {}, {"pairs": [], "failed": []}
+        cuentan sin su hélice; un tornillo dentro de su misma rosca no choca: sale en `threads` ([{a, b, label}]). `only` = solo las parejas de esas copias."""
+        doc, plans, screws, out = self.doc, {}, {}, {"pairs": [], "failed": [], "threads": []}
         for p in doc["parts"]:
             try:
                 plans[p["id"]] = plan(doc, self.folder, p["id"])["steps"]
+                own = HW.screw_of((p.get("link") or {}).get("id"), recipe(doc, self.folder, p["id"])["part"])
+                if own:
+                    screws[p["id"]] = own
             except ValueError as e:
                 out["failed"].append(str(e))
-        r = self.engine.call("clash", {"parts": plans, "copies": doc["copies"], "tol": tol, "only": list(only or ())}, 600.0, progress, cancel)
+        r = self.engine.call("clash", {"parts": plans, "copies": doc["copies"], "tol": tol, "only": list(only or ()), "screws": screws}, 600.0, progress, cancel)
         names, ok = copy_names(doc), {frozenset(x["of"]): x["volume"] for x in doc["accepted"]}
         out["failed"] += [f"«{names[x['a']]}» y «{names[x['b']]}»: no se han podido comparar" for x in r["failed"]]
         for x in sorted(r["pairs"], key=lambda x: -x["volume"]):
             v = ok.get(frozenset((x["a"], x["b"])))
             x["accepted"] = v is not None and x["volume"] <= v * 1.01 + tol             # si después se meten más, vuelve a avisar
             x["text"] = f"«{names[x['a']]}» y «{names[x['b']]}» se meten una en otra: {_volume(x['volume'])} en común"
+            if x.get("odd"):
+                x["text"] += f". {odd_threads(x['odd'])}"
             out["pairs"].append(x)
+        out["threads"] = r["threads"]
         return out
 
     def accept(self, pair: dict, on: bool = True) -> None:

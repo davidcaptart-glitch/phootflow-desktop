@@ -362,6 +362,39 @@ class Choques(Base):
         self.assertAlmostEqual(r[0]["volume"], (8 + 10) * 4, places=6)
         self.assertEqual([round(v) for v in r[0]["bbox"][1]], [40, 4, 4])
 
+    def test_a_screw_in_its_thread_is_not_a_clash(self):
+        """Las roscas se comparan sin hélice: el aro que comparten no cuenta si son la misma y van por el mismo eje."""
+        from forms import hardware as HW
+        from forms import holes as HO
+        from sketch2d import model as M
+        s = self.s
+
+        def nut(size, pitch):
+            def make(p):
+                box(p, -10, -10, 20, 20, 10)
+                sk = M.new_sketch()
+                M.add_constraint(sk, "fixed", [M.add_point(sk, 0, 0)])
+                D.add(p, "hole", sketch=D.add(p, "sketch", plane="XY", offset=10, sketch=sk), **HO.with_thread(HO.plain(), "M", size, pitch, make="tap"))
+            return make
+        s.add_form(self.form("Placa", nut("M8", 1.25)))
+        s.add_form(HW.keep(self.cfg, "screw", "M8", 30))
+        c = s.doc["copies"][-1]["id"]
+
+        def at(x, z):
+            s.move(c, [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, z])
+            return s.clashes()
+        r = at(0, -12)                                                              # dentro del agujero, por el mismo eje
+        self.assertEqual((r["pairs"], r["failed"], [x["label"] for x in r["threads"]]), ([], [], ["M8"]))
+        r = at(0, -25)                                                              # baja tanto que la cabeza se mete en la placa: eso sí
+        self.assertEqual((len(r["pairs"]), r["threads"]), (1, []))
+        self.assertGreater(r["pairs"][0]["volume"], 300)
+        self.assertEqual(len(at(1, -12)["pairs"]), 1)                                # torcido de sitio
+        s.add_form(self.form("Otra", nut("M6", 1.0)))
+        s.move(s.doc["copies"][-1]["id"], [1, 0, 0, 200, 0, 1, 0, 0, 0, 0, 1, 0])
+        r = at(200, -12)
+        self.assertEqual((len(r["pairs"]), r["threads"]), (1, []))
+        self.assertIn("Las roscas no son la misma: M8 y M6", r["pairs"][0]["text"])
+
     def test_three_hundred(self):
         s = self.s
         s.add_form(self.form("Cubo", lambda p: (box(p, 0, 0, 10, 10, 10), rod(p, "XY", 2, 5, at=(20, 5)))))
