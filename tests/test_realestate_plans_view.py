@@ -193,6 +193,21 @@ class Window(unittest.TestCase):
         self.assertEqual(pg.plan()["rooms"][0]["area_m2"], 30.0)
         v.undo()
         self.assertEqual(PL.plan(v.doc, pg.plan()["id"])["rooms"][0]["area_m2"], 48.0, "Deshacer vuelve la esquina")
+        # con el ratón: elegirla en la lista, «Nombre y medida…» y «Quitar»
+        from unittest import mock
+
+        from PySide6.QtWidgets import QInputDialog
+        pg.rooms.itemClicked.emit(pg.rooms.item(0))
+        self.assertTrue(pg.b_edit.isEnabled() and pg.b_del.isEnabled())
+        with mock.patch.object(pg, "_ask_room", lambda _n: ("Comedor", pg.plan()["rooms"][0]["room"])), \
+                mock.patch.object(QInputDialog, "getText", lambda *_a, **_k: ("31,5", True)):
+            pg.b_edit.click()
+        self.assertEqual((pg.plan()["rooms"][0]["name"], pg.plan()["rooms"][0]["area_m2"]), ("Comedor", 31.5))
+        pg.b_del.click()
+        self.assertEqual(pg.plan()["rooms"], [])
+        v.undo()
+        v.undo()
+        self.assertEqual(pg.plan()["rooms"][0]["area_m2"], 48.0)
         self.assertFalse(pg.chips["furniture"].isEnabled(), "en una imagen los muebles no se quitan")
         pg.chips["colors"].setChecked(False)
         self.assertFalse(pg.plan()["show"]["colors"])
