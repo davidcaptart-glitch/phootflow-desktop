@@ -892,8 +892,8 @@ class Try3DPage(QStackedWidget):
         if first:
             self._refit = False
         if self._look_at and c.current() is not None:
-            c.look_at_tattoo(self._look_at)
-            self._look_at = 0.0
+            if c.look_at_tattoo(self._look_at):                                             # si no, con el siguiente resultado
+                self._look_at = 0.0
         self._joints()
         self._say(r)
         self._inset()

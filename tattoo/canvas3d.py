@@ -145,13 +145,15 @@ class TattooCanvas(SceneViewer):
         self.cameraChanged.emit(self.layout3d.main)
         self.update()
 
-    def look_at_tattoo(self, room: float = 1.8) -> None:
-        """De frente al tatuaje elegido. `room`: cuántas veces cabe el tatuaje en lo que se ve."""
+    def look_at_tattoo(self, room: float = 1.8) -> bool:
+        """De frente al tatuaje elegido; False si aún no se sabe dónde está. `room`: cuántas veces cabe el tatuaje en lo que se ve."""
         r = self._rect(self.layout3d.main)
         if self._aim(self.layout3d.cams[self.layout3d.main], r[3] / max(r[2], 1), room):
             self._fit = False
             self.cameraChanged.emit(self.layout3d.main)
             self.update()
+            return True
+        return False
 
     def _aim(self, cam, tall: float, room: float) -> bool:
         fr, la = self._frame3, self.current()

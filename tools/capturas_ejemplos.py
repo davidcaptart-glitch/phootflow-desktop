@@ -351,6 +351,7 @@ def _tattoo_3d(v) -> None:
         QApplication.processEvents()
         r = t.last
         if r is not None and r["gen"] == t.gen and not r["quick"] and t.engine.idle() and not t.settle:
+            t.canvas.look_at_tattoo()
             return
         time.sleep(.01)
 

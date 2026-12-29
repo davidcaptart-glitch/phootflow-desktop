@@ -217,7 +217,8 @@ class SignageView(QWidget):
 
     def _project_page(self) -> QWidget:
         page = VK.Page("Proyecto", "Para quién es, sus propuestas y las fotos del vehículo.")
-        main = page.card("Encargo")
+        main = page.card("Encargo", stretch=1)
+        page.fill()
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
         f.setContentsMargins(0, 12, 0, 0)
@@ -248,7 +249,7 @@ class SignageView(QWidget):
         vrow = QHBoxLayout()
         self.variants = QListWidget()
         self.variants.setObjectName("list")
-        self.variants.setMaximumHeight(130)
+        self.variants.setMinimumHeight(90)
         self.variants.currentItemChanged.connect(self._pick_variant)
         self.variants.itemDoubleClicked.connect(lambda _: self.rename_variant())
         vrow.addWidget(self.variants, 1)
@@ -276,7 +277,7 @@ class SignageView(QWidget):
         rrow = QHBoxLayout()
         self.refs = QListWidget()
         self.refs.setObjectName("list")
-        self.refs.setMaximumHeight(110)
+        self.refs.setMinimumHeight(70)
         self.refs.itemDoubleClicked.connect(self._open_ref)
         rrow.addWidget(self.refs, 1)
         rb = QVBoxLayout()
@@ -293,7 +294,7 @@ class SignageView(QWidget):
         self.refs_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_references())
         self.refs_lost.say("")
         f.addRow("", self.refs_lost)
-        main.add(self.p_form)
+        main.add(self.p_form, 1)
         self.p_none = VK.note("Abre o crea antes un proyecto, en el Panel.", "empty")
         main.add(self.p_none)
         return page

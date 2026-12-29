@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QLabel, QListWidget, QSizePolicy, QStyle, QStyledI
 
 import theme as T
 
-NOTE, PIC, TAG = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3      # segunda línea · dibujo en grande · a la derecha
+NOTE, PIC, TAG, PAPER = (Qt.UserRole + n for n in (1, 2, 3, 4))         # segunda línea · dibujo en grande · a la derecha · color del papel (blanco)
 SIDE = 720                                                              # px del dibujo guardado para verlo en grande
 LOW = 230                                                               # lo menos que mide una hoja; con más dibujos, se desplaza
 FOOT = 58                                                               # nombre y medida
@@ -32,7 +32,7 @@ class _Sheet(QStyledItemDelegate):
         paper = r.adjusted(8, 8, -8, -FOOT)
         pic = i.data(PIC)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.WHITE) if isinstance(pic, QPixmap) and not pic.isNull() else QColor(T.SURFACE))
+        p.setBrush(QColor(i.data(PAPER) or T.WHITE) if isinstance(pic, QPixmap) and not pic.isNull() else QColor(T.SURFACE))
         p.drawRoundedRect(paper, 6, 6)
         if isinstance(pic, QPixmap) and not pic.isNull():
             room = paper.adjusted(10, 10, -10, -10)
@@ -83,24 +83,35 @@ class Wall(QListWidget):
         self.setItemDelegate(_Sheet(self, color))
         self.model().rowsInserted.connect(self.lay)
         self.model().modelReset.connect(self.lay)
+        self.model().dataChanged.connect(lambda _a, _b, roles: self.lay() if PIC in roles else None)
+
+    def _shapes(self) -> list[float]:
+        """Ancho entre alto de cada dibujo; 1 si aún no ha llegado."""
+        out = []
+        for n in range(self.count()):
+            pic = self.item(n).data(PIC)
+            out.append(pic.width() / max(1, pic.height()) if isinstance(pic, QPixmap) and not pic.isNull() else 1.0)
+        return out or [1.0]
 
     def lay(self, *_a) -> None:
-        w, h, n = self.width() - 8, self.height() - 8, max(1, self.count())
-        best = None
+        """El reparto en que los dibujos salen más grandes: los apaisados piden filas y los altos, columnas."""
+        w, h, shapes = self.width() - 8, self.height() - 8, self._shapes()
+        low, best = min(LOW, h - FOOT), None                            # en una pantalla baja, las hojas también
         for cols in range(1, max(1, w // LOW) + 1):
-            rows = math.ceil(n / cols)
-            side = min(w // cols, h // rows - FOOT)
-            if best is None or side > best[0]:
-                best = (side, cols, rows)
-        side, cols, rows = best
-        low = min(LOW, h - FOOT)                                        # en una pantalla baja, las hojas también
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if side < low else Qt.ScrollBarAlwaysOff)
-        if side < low:                                                  # no caben todas a buen tamaño: se desplaza
+            rows = math.ceil(len(shapes) / cols)
+            a, b = w // cols - 34, h // rows - FOOT - 36
+            if b + 36 < low * .7 or a < 1 or b < 1:
+                continue
+            area = sum(min(a, b * k) * min(b, a / k) for k in shapes)
+            if best is None or area > best[0]:
+                best = (area, cols, rows)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if best is None else Qt.ScrollBarAlwaysOff)
+        if best is None:                                                # no caben todas a buen tamaño: se desplaza
             w -= 14
             cols = max(1, w // (LOW + 30))
             cell = QSize(w // cols, w // cols + FOOT)
         else:
-            cell = QSize(w // cols, h // rows)
+            cell = QSize(w // best[1], h // best[2])
         if cell != self.gridSize():
             self.setGridSize(cell)
 

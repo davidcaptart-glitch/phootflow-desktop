@@ -148,6 +148,7 @@ class WhitePage(VK.Page):
         sv.addWidget(self.b_reset)
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setVerticalSpacing(8)
         self.semi = QComboBox()
         for k, text in DW.SEMI_MODES.items():
             self.semi.addItem(text, k)
