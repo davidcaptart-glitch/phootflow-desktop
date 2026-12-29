@@ -4,7 +4,7 @@
     convert(…, "stl", quality="fine")      STL son triángulos: la precisión se elige entre `QUALITY`
     convert_many([…], carpeta, "iges") → {done: [informe…], failed: [{source, code, why}…]}
 
-Escribe con lo que ya tiene FORMS (`forms.out`), en su proceso. Lo escrito se vuelve a leer y se compara sólido a sólido con lo
+Escribe con lo que ya tiene FORMS, en su proceso. Lo escrito se vuelve a leer y se compara sólido a sólido con lo
 leído; si no cuadra no se entrega nada. El original solo se lee y nunca se pisa un archivo.
 """
 from __future__ import annotations
@@ -138,7 +138,17 @@ def _read(source: str) -> list[list[dict]]:
         raise CadError("no_file", e.strerror or "") from None
 
 
-def _make(source: str, neutral: list[dict] | str, target: str, format: str, engine, progress, cancel, quality: str) -> dict:
+def _make(*a) -> dict:
+    """Como `_once`; si el motor se cae a mitad, otra vez con uno recién arrancado: tras un archivo enorme va cargado de memoria."""
+    try:
+        return _once(*a)
+    except CadError as e:
+        if getattr(e.__cause__, "code", "") != "crashed":
+            raise
+    return _once(*a)
+
+
+def _once(source: str, neutral: list[dict] | str, target: str, format: str, engine, progress, cancel, quality: str) -> dict:
     work = temporales.carpeta("pf_cad_")
     own = engine or FE.Engine()
     try:
@@ -155,15 +165,21 @@ def _make(source: str, neutral: list[dict] | str, target: str, format: str, engi
             IM.bring(D.first(doc), got, 0, work, op="new")
         made = os.path.join(work, "salida" + R.extension(target))
         fine, angle = QUALITY[quality]
-        said = out.save(own, out.tree(doc, work), made, fine, angle, progress=progress, cancel=cancel)
+        tree = out.tree(doc, work)
         lost, extra = list(LOST), {}
         if format == "stl":                     # `out` ya lo ha vuelto a leer: cerrado, con sus medidas y su volumen
+            said = out.save(own, tree, made, fine, angle, progress=progress, cancel=cancel)
             back = r["solids"]
             real = sum(s["volume"] for s in back)
             off = {"volume": abs(said["back"] / real - 1), "area": None, "size": fine}
             extra = {"quality": quality, "deviation": fine, "angle": angle, "tris": said["tris"]}
             lost += ["las curvas exactas: son triángulos", "la unidad: STL no dice que está en milímetros"]
-        else:
+        else:                                   # el escritor de FORMS, pero comprobado aquí: `out` compara el volumen que da OCCT, que
+            #                                     en un engranaje falla y rechaza una copia buena
+            w = own.call("write", {"format": format, "name": tree["name"], "parts": tree["parts"], "copies": None}, IM.SECONDS, progress, cancel)
+            if w["failed"]:
+                raise CadError("not_same", "el motor no ha podido escribir una parte")
+            shutil.copyfile(os.path.join(w["dir"], w["file"]), made)
             back = solid.run({"path": made}, work)["solids"]
             off = compare(r["solids"], back)
         _deliver(made, target, format)

@@ -226,6 +226,23 @@ class TestConvert(Base):
         stop.set()
         self.fails("cancelled", B.look, engine, src, cancel=stop)
 
+    def test_a_tired_engine_gets_a_second_try(self):
+        src, real, calls = self.file("a.sldprt", M.box().data()), FE.Engine.call, []
+
+        def tired(engine, op, *a, **k):
+            calls.append(op)
+            if calls.count("write") <= self.falls and op == "write":
+                raise FE.EngineError("crashed")
+            return real(engine, op, *a, **k)
+        with mock.patch.object(FE.Engine, "call", tired):
+            self.falls = 1
+            self.assertEqual(C.convert(src, self.to("a.step"))["solids"], 1)
+            calls.clear()
+            self.falls = 9
+            self.fails("engine", C.convert, src, self.to("b.step"))
+        self.assertEqual(calls.count("write"), 2)
+        self.assertFalse(os.path.exists(self.to("b.step")))
+
     def test_how_far_apart_two_shapes_are(self):
         p = self.file("a.sldprt", M.box().data())
         C.convert(p, self.to("a.step"))
