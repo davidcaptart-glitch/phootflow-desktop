@@ -4,12 +4,13 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QMenu, QMessageBox,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QListWidget, QMenu, QMessageBox,  # noqa: E402
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 APP = QApplication.instance() or QApplication([])
@@ -180,8 +181,45 @@ class Pantalla(unittest.TestCase):
         self.assertGreaterEqual(name.width(), 360)
         name.close()
         own = QDialog(self.win)
-        OLD.ask(own)                                                 # una ventana propia la viste quien la hace
-        self.assertFalse(own.property("inTone"))
+        OLD.ask(own)                                                 # una ventana de un módulo, también sin que la llame nadie
+        self.assertTrue(own.property("inTone"))
+        for key in OLD.OWN:                                          # las de Forms, Sculpt, Render, Video y Motion, su sesión
+            with mock.patch.object(self.fc, "key", lambda k=key: k):
+                own = QDialog(self.win)
+                OLD.ask(own)
+                self.assertFalse(own.property("inTone"), key)
+
+    def test_names_and_their_keys_in_columns(self):
+        d = QDialog(self.win)
+        lst = QListWidget()
+        for a in ("Desagrupar\tCtrl+Mayús+G", "Negrita\tCtrl+B"):
+            lst.addItem(a)
+        QVBoxLayout(d).addWidget(lst)
+        was = lst.itemDelegate()
+        self.fc.on = True
+        OLD.wear(d)
+        d.show()
+        pump()
+        self.assertIsInstance(lst.itemDelegate(), OLD.Columns)
+        self.assertGreaterEqual(lst.sizeHintForColumn(0), lst.fontMetrics().horizontalAdvance("DesagruparCtrl+Mayús+G") + 40)
+        d.grab()
+        self.fc.on = False
+        d._in_old.sync()
+        self.assertIs(lst.itemDelegate(), was)
+        d.close()
+
+    def test_long_sentences_in_a_list_take_two_lines(self):
+        d = QDialog(self.win)
+        lst = QListWidget()
+        lst.addItem("Recomendación: configura las especificaciones de tu fabricante, " * 4)
+        QVBoxLayout(d).addWidget(lst)
+        d.resize(400, 300)
+        self.fc.on = True
+        OLD.wear(d)
+        d.show()
+        pump()
+        self.assertTrue(lst.wordWrap())
+        d.close()
 
     def test_a_menu_goes_and_comes_back(self):
         m = QMenu(self.win)

@@ -13,13 +13,19 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":                     # la pantalla de mentira mide lo que se pide, no 800 × 800
+    _s = next((x for x in sys.argv[3:] if x[0].isdigit()), "1366x768").split("x")
+    _f = os.path.join(tempfile.mkdtemp(), "pantalla.json")
+    json.dump({"screens": [{"name": "una", "x": 0, "y": 0, "width": int(_s[0]), "height": int(_s[1]), "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}, open(_f, "w"))
+    os.chdir(os.path.dirname(_f))                                                     # el nombre no admite los dos puntos de «C:»
+    os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=pantalla.json"
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox  # noqa: E402
 
 LIMIT = 50          # segundos en total: lo que falte se dice
-SKIP = ("quit", "close_window", "revoke", "sign", "publish", "upload", "demo", "restart", "update_check", "fullscreen")
+SKIP = ("quit", "close_window", "revoke", "sign", "publish", "upload", "demo", "restart", "update_check", "fullscreen", "to_garment", ".place_", "edit_in_")
 
 
 def pump(s: float = .15) -> None:
@@ -177,6 +183,80 @@ def studio_extra(v, shots: Shots) -> None:
     do("un color", cd)
 
 
+def flow_extra(v, shots: Shots, folder: str) -> None:
+    """Las ventanas de Flow que piden un documento, un texto o una foto elegida."""
+    import flow as F
+    import flow_albums_ui as FAU
+    import flow_extras as FX
+    import flow_panels_ui as FPU
+    import flow_story_ui as FSU
+
+    def do(name, fn):
+        shots.now = name
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+        pump(.1)
+
+    v.no_doc("Exportar")
+    do("exportar", v.export_dialog)
+    do("entrega para web", lambda: v.delivery_dialog([0]))
+    do("revisión para imprenta", v.preflight_dialog if hasattr(v, "preflight_dialog") else lambda: None)
+    do("fabricantes", lambda: F.ProfilesDialog(v).exec())
+    do("estilos de texto", lambda: F.TextStylesDialog(v).exec())
+    do("combinar datos", lambda: F.MergeDialog(v).exec())
+    story = {"id": "s1", "name": "Crónica del torneo de primavera", "text": "El equipo ganó en el último minuto. " * 12, "frames": []}
+    do("artículo", lambda: F.StoryEditor(v, story).exec())
+    do("carpeta inteligente", v.new_smart)
+    do("álbum", lambda: FAU.AlbumDialog(None, parent=v).exec())
+    do("tabla", lambda: FX.table_dialog(v))
+    do("índice", lambda: FX.toc_dialog(v) if hasattr(FX, "toc_dialog") else None)
+    do("paños", lambda: FPU.ask(v, {"name": "Genérico"}))
+    do("otras medidas", lambda: FPU._choose_sizes(v))
+    do("maquetar con fotos", lambda: FSU.StoryDialog(v, [{"path": os.path.join(folder, f"{i}.jpg"), "kind": "photo", "name": f"{i}"} for i in range(12)]).exec())
+    do("informe de la revisión", lambda: FSU.ReviewPdfDialog(v, {"name": "Galería", "items": [], "id": "x"}).exec())
+
+
+def vector_extra(v, shots: Shots) -> None:
+    """Las opciones que piden algo elegido en el dibujo."""
+    import vector_model as VM
+    import vector_offset_ui as VOU
+    import vector_technical_dxf_ui as VTD
+    import vector_textpath_ui as VTU
+
+    def do(name, fn):
+        shots.now = name
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+        pump(.1)
+
+    v.set_selection([]) if hasattr(v, "set_selection") else None
+    do("unidades de un DXF", lambda: VTD.UnitsDialog(v, "pieza_con_un_nombre_muy_largo_v12.dxf", {}).exec())
+    do("desplazar trazado", lambda: VOU.OffsetDialog(v).exec())
+    del VM, VTU
+
+
+def fashion_extra(v, shots: Shots) -> None:
+    import fashion_dtf_ui as FDU
+    import fashion_kit_ui as FKU
+
+    def do(name, fn):
+        shots.now = name
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+        pump(.1)
+
+    do("nombre y número", lambda: FKU.JerseyDialog(v).exec())
+    g = v.garment() if callable(getattr(v, "garment", None)) else None
+    if g:
+        do("enviar a DTF", lambda: FDU.SendDialog(v.cfg_dir, v.doc, g, v.defn(), v).exec())
+
+
 def main(dest: str, what: str, size=(1366, 768)) -> None:
     import app as A
     import entitlements as EN
@@ -257,6 +337,10 @@ def main(dest: str, what: str, size=(1366, 768)) -> None:
                 traceback.print_exc()
     if what == "studio":
         studio_extra(v, shots)
+    elif what == "flow":
+        flow_extra(v, shots, tmp)
+    elif what in ("vector", "fashion"):
+        globals()[what + "_extra"](v, shots)
     pump(.6)
     R.load_builtin()
     left = []

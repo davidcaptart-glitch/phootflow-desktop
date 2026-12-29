@@ -14,10 +14,10 @@ from __future__ import annotations
 import functools
 import re
 
-from PySide6.QtCore import QEvent, QObject, QTimer
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QProgressDialog, QPushButton,
-                               QScrollArea, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
+                               QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QWidget)
 
 import shell_buttons as B
 import shell_inside as IN
@@ -25,6 +25,7 @@ import theme as T
 
 PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6")          # el magenta de antes y sus vecinos
 VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF")
+TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
 _HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
 _RGBA = re.compile(r"rgba\(\s*(?:245\s*,\s*13\s*,\s*138|123\s*,\s*47\s*,\s*247)\s*,\s*([\d.]+%?)\s*\)")
 _GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
@@ -62,7 +63,7 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
             if _RGBA.search(s):
                 return veil + (_RGBA.search(s)[1]) + ")"
             return tone if _HEX.search(s) else s
-        block = _GRAD.sub(grad, block)
+        block = TINTS.sub(veil + ".2)", _GRAD.sub(grad, block))
         block = _RGBA.sub(lambda m: veil + m[1] + ")", _HEX.sub(tone, block))
         caps = "letter-spacing" in block and "QPushButton" not in sel
         block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
@@ -81,7 +82,9 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
                 block = re.sub(k + r":\s*(\d+)px", lambda m, k=k: f"{k}: {max(int(m[1]), hit - 2) if int(m[1]) >= 18 else int(m[1])}px", block)
         # lo gris sobre negro que no se lee: un punto más claro
         block = re.sub(rf"(?<![-\w])color:\s*{T.MUTED}", f"color: {T.TEXT_SOFT}", block, flags=re.I)
-        return re.sub(rf"(?<![-\w])color:\s*{T.FAINT}", f"color: {T.MUTED}", block, flags=re.I)
+        block = re.sub(rf"(?<![-\w])color:\s*{T.FAINT}", f"color: {T.MUTED}", block, flags=re.I)
+        # la muestra de un color era el borde izquierdo del botón: con la esquina redonda se salía
+        return re.sub(r"(border-left:\s*1\dpx solid #\w+)", r"\1; border-top-left-radius: 0px; border-bottom-left-radius: 0px; padding-left: 8px", block)
 
     if "{" not in css:
         return body("", css)
@@ -107,13 +110,14 @@ def sentence(s: str) -> str:
 
 def _names(tone: str, mode: str) -> str:
     """Lo que la traducción no puede saber: cómo son ahora los botones, campos y listas con los nombres de siempre."""
+    px = {"touch": 17, "pen": 16}.get(mode, 15)
     hit, knob = IN.HIT.get(mode, 34), 24 if mode == "touch" else 16
     text = T.ui_css(T.UI_TEXT)
     veil = "rgba(%d, %d, %d, .16)" % QColor(tone).getRgb()[:3]
     return f"""
 QDialog {{ background: {T.SURFACE}; }}
 * {{ {text} }}
-QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QFontComboBox {{ {text} font-size: 15px; min-height: {hit - 2}px; padding: 0 8px; border: 1px solid {T.EDGE_HOVER};
+QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QFontComboBox {{ {text} font-size: {px}px; min-height: {hit - 2}px; padding: 0 8px; border: 1px solid {T.EDGE_HOVER};
     border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.CHROME}; }}
 QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:focus {{ min-height: 0; border: 0; padding: 0; background: transparent; }}
 QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
@@ -136,6 +140,7 @@ QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}
 QPushButton#flat:checked {{ color: {B.ink_of(tone)}; }}
+QPushButton#step {{ font-size: {px - 1}px; font-weight: 500; padding: 6px 9px; }}
 QPushButton#small {{ min-height: {hit - 6}px; padding: 0 9px; }}
 QPushButton#seg {{ min-height: {hit - 6}px; border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 11px; font-weight: 600; }}
 QPushButton#seg:checked, QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; }}
@@ -159,7 +164,7 @@ QProgressBar {{ background: {T.SURFACE_3}; max-height: 6px; border-radius: 3px; 
 QProgressBar::chunk {{ background: {tone}; border-radius: 3px; }}
 QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.EDGE_HOVER}; }}
 QSlider:horizontal {{ min-height: {knob + 4}px; }}
-QSlider::handle:horizontal {{ width: {knob}px; height: {knob}px; margin: -{knob // 2 - 2}px 0; border-radius: {knob // 2}px; background: {T.TEXT_STRONG}; }}
+QSlider::handle:horizontal {{ width: {knob}px; height: {knob}px; margin: -{knob // 2 - 2}px 0; border-radius: {knob // 2 - 2}px; background: {T.TEXT_STRONG}; }}
 QToolTip {{ {text} font-size: 14px; }}
 """
 
@@ -212,6 +217,34 @@ def _lit(ic: QIcon, size, tone: str) -> QIcon:
     return out
 
 
+def _exports(b: QPushButton) -> bool:
+    """El botón principal que dice «Exportar…» exporta: el único que sigue en magenta."""
+    import settings_link as SL
+    return b.text().replace("&", "").strip().startswith(SL.tr("Exportar")) and (b.objectName() in ("primary", "stepNext") or b.isDefault())
+
+
+class Columns(QStyledItemDelegate):
+    """Una lista de «qué hace ⇥ su tecla»: el nombre a la izquierda y la tecla a la derecha. Con el tabulador, cada una caía en un sitio."""
+
+    def paint(self, p, opt, ix):
+        a, _t, b = str(ix.data() or "").partition("\t")
+        o = QStyleOptionViewItem(opt)
+        self.initStyleOption(o, ix)
+        o.text = ""
+        o.widget.style().drawControl(QStyle.CE_ItemViewItem, o, p, o.widget)
+        r = opt.rect.adjusted(10, 0, -10, 0)
+        p.setFont(o.font)
+        p.setPen(QColor(T.TEXT_STRONG))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, a)
+        p.setPen(QColor(T.TEXT_SOFT))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignRight, b)
+
+    def sizeHint(self, opt, ix):
+        s = super().sizeHint(opt, ix)
+        a, _t, b = str(ix.data() or "").partition("\t")
+        return QSize(opt.fontMetrics.horizontalAdvance(a + b) + 56, max(s.height(), 26))
+
+
 def _pink(ic: QIcon, size) -> bool:
     """¿El dibujo marcado es el magenta de siempre? Uno con sus propios colores no se toca."""
     im = ic.pixmap(size, QIcon.Normal, QIcon.On).toImage()
@@ -227,7 +260,7 @@ class _Keeper(QObject):
 
     def __init__(self, w: QWidget, key: str):
         super().__init__(w)
-        self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.seen = w, key, None, {}, {}, {}, {}, set()
+        self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.cols, self.seen = w, key, None, {}, {}, {}, {}, {}, set()
         self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
         self.soon.timeout.connect(lambda: self.now is not None and self.fresh())
         w.installEventFilter(self)
@@ -261,7 +294,7 @@ class _Keeper(QObject):
         for f in self.w.findChildren(QFormLayout):
             for i in range(f.rowCount()):
                 a, b = f.itemAt(i, QFormLayout.LabelRole), f.itemAt(i, QFormLayout.FieldRole)
-                if a and b and a.widget() and isinstance(b.widget(), (QComboBox, QLineEdit, QAbstractSpinBox)):
+                if a and b and a.widget() and (isinstance(b.widget(), (QComboBox, QLineEdit, QAbstractSpinBox, QPushButton)) or b.layout() is not None and b.sizeHint().height() < h * 1.4):
                     a.widget().setMinimumHeight(h)
 
     def fresh(self) -> None:
@@ -276,10 +309,15 @@ class _Keeper(QObject):
                 self._watch(c)
             if isinstance(c, QScrollArea) and c.widget() is not None:
                 self._watch(c.widget())
+            if isinstance(c, QListWidget) and c not in self.cols and c.count() and "\t" in c.item(0).text():
+                self.cols[c] = c.itemDelegate()
+                c.setItemDelegate(Columns(c))
             if isinstance(c, QLabel) and c.text().isupper() and sentence(c.text()) != c.text():
                 self.words[c] = c.text()
                 c.setText(sentence(c.text()))
-            elif isinstance(c, QPushButton) and c.property("exports") and not c.property("inLit"):
+            if isinstance(c, QPushButton) and c.property("exports") is None and _exports(c):
+                c.setProperty("exports", True)
+            if isinstance(c, QPushButton) and c.property("exports") and not c.property("inLit"):
                 c.setProperty("inLit", True)
                 c.style().unpolish(c)
                 c.style().polish(c)
@@ -296,6 +334,11 @@ class _Keeper(QObject):
             elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
                 self.pads[c] = c.lineEdit().textMargins()
                 c.lineEdit().setTextMargins(7, 0, 0, 0)
+            if isinstance(c, QTableView):                                    # con la letra nueva, los títulos estrechos se cortaban
+                hh = c.horizontalHeader()
+                for i in range(hh.count()):
+                    if hh.sectionResizeMode(i) != QHeaderView.Stretch and hh.sectionSizeHint(i) > hh.sectionSize(i):
+                        hh.resizeSection(i, hh.sectionSizeHint(i))
             fn = getattr(c, "retone", None)
             if callable(fn) and c.property("inDone") != tone:
                 c.setProperty("inDone", tone)
@@ -328,7 +371,10 @@ class _Keeper(QObject):
             if callable(fn) and c.property("inDone"):
                 c.setProperty("inDone", None)
                 fn("")
-        self.was, self.words, self.icons, self.pads = {}, {}, {}, {}
+        for c, d in self.cols.items():
+            if shiboken6.isValid(c):
+                c.setItemDelegate(d)
+        self.was, self.words, self.icons, self.pads, self.cols = {}, {}, {}, {}, {}
 
 
 def wear(w: QWidget, key: str = "") -> None:
@@ -340,16 +386,31 @@ def wear(w: QWidget, key: str = "") -> None:
         old.sync()
 
 
+def take_off(w: QWidget) -> None:
+    """La deja como estaba ya, sin esperar a que se vuelva a enseñar: al apagarse el marco, lo que lleva dentro una vista."""
+    old = getattr(w, "_in_old", None)
+    if old is not None and old.now is not None:
+        old._off()
+        old.now = None
+
+
 ASKS = (QMessageBox, QInputDialog, QProgressDialog, QColorDialog)
+OWN = {"forms", "sculpt", "render", "video", "motion"}                       # sus ventanas las viste su sesión, con `wear`
 
 
 def ask(w: QWidget) -> None:
-    """Un aviso o una pregunta del sistema (Sí / No, un nombre, un progreso, un color), los abra quien los abra: los viste el marco
-    (`shell_frame.Frame.eventFilter`) justo antes de que midan su tamaño. Los menús, igual."""
+    """Toda ventana que se abre encima del trabajo —un aviso, una pregunta, un nombre, un color o una de un módulo—, la abra quien la abra: la viste
+    el marco (`shell_frame.Frame.eventFilter`) justo antes de que mida su tamaño. Los menús, igual. La que ya va vestida (`wear`, `IN.dress`), no."""
     if isinstance(w, QMenu):
         return menu(w)
-    if isinstance(w, ASKS) and w.parentWidget() is not None:
-        wear(w)
+    if w.parentWidget() is None or w.property("inTone") or not isinstance(w, QDialog):
+        return
+    if not isinstance(w, ASKS):
+        fc = frame_of(w)
+        if fc is None or fc.key() in OWN:
+            return
+    wear(w)
+    if isinstance(w, ASKS):
         if isinstance(w, QProgressDialog) and look_of(w) is not None:
             w.setMinimumWidth(max(w.minimumWidth(), 400))
 
@@ -381,6 +442,18 @@ def menus(root: QWidget, on: bool) -> None:
         menu(m, on)
 
 
+def _short(w: QWidget) -> int:
+    """Lo que le falta de ancho a lo que va dentro de un panel que se desplaza (sus campos se cortaban) y a una lista de frases, sin pasarse."""
+    out = 0
+    for a in w.findChildren(QScrollArea):
+        if a.isVisibleTo(w) and a.widget() is not None and a.widgetResizable():
+            out = max(out, a.widget().minimumSizeHint().width() + 14 - a.viewport().width())
+    for a in w.findChildren(QListWidget):
+        if a.isVisibleTo(w) and a.count() and a.viewMode() == QListWidget.ListMode and not a.wordWrap():
+            out = max(out, min(a.sizeHintForColumn(0) + 14 - a.viewport().width(), max(0, 860 - w.width())))
+    return min(out, 420)
+
+
 def fit(w: QWidget) -> None:
     """Una ventana con su tamaño puesto a mano: con la letra nueva crece lo que le falte para que nada se corte, sin salirse de la pantalla."""
     lay = w.layout()
@@ -391,7 +464,29 @@ def fit(w: QWidget) -> None:
             c.setMinimumWidth(360)
         return
     room = w.screen().availableGeometry()
-    wide_ = min(max(w.width(), lay.minimumSize().width()), room.width())
+    for c in w.findChildren(QWidget):                                     # una columna de ancho fijo, con botones que ya no caben
+        if c.layout() is not None and c.maximumWidth() < c.layout().minimumSize().width():
+            c.setMaximumWidth(c.layout().minimumSize().width())
+            c.setMinimumWidth(c.maximumWidth())
+        elif isinstance(c, QListWidget) and c.maximumWidth() < 400 and c.count() and c.viewMode() == QListWidget.ListMode and c.isVisibleTo(w):
+            more = c.sizeHintForColumn(0) + c.verticalScrollBar().sizeHint().width() + 8
+            if c.maximumWidth() < more:
+                c.setMaximumWidth(min(more, 420))
+                c.setMinimumWidth(c.maximumWidth())
+    for b in w.findChildren(QPushButton):                                 # un botón nunca enseña media palabra
+        if b.text() and b.isVisibleTo(w) and b.width() < b.fontMetrics().horizontalAdvance(b.text().replace("&", "")) + 14:
+            b.setMinimumWidth(b.sizeHint().width())
+    for _i in range(4):                                                   # lo que se añade se reparte: hasta que llega a quien le falta
+        lay.activate()
+        wide_ = min(max(w.width(), lay.minimumSize().width()) + _short(w), room.width() - 16)
+        if wide_ <= w.width():
+            break
+        w.resize(wide_, w.height())
+    for a in w.findChildren(QListWidget):                                 # frases que ni así caben: en dos líneas
+        if a.isVisibleTo(w) and a.count() and a.viewMode() == QListWidget.ListMode and " " in a.item(0).text() and "\t" not in a.item(0).text() \
+                and a.sizeHintForColumn(0) > a.viewport().width() > 240:
+            a.setWordWrap(True)
+            a.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     need = lay.totalHeightForWidth(wide_) if lay.hasHeightForWidth() else lay.minimumSize().height()
     high = min(max(w.height(), need), room.height() - 32)                 # 32: la barra de título
     if (wide_, high) != (w.width(), w.height()):
