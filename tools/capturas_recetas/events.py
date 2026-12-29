@@ -18,17 +18,21 @@ def run(c) -> None:
     import share_ui as SU
     import tests.pick_session as S
     from tools.capturas import pump
+    from tools.capturas_recetas import torneo
+    detector, expressions = torneo.install(S)
     sh = c.start("PF-PHO")
     sh.switch("events", quiet=True)
     m = sh.events
     mc = m.mc
     pump(.8)
+    torneo.last_works(sh, "events")
+    pump(.4)
     c.save("vacio", "Empezar: abrir la carpeta de una sesión", True)
     folder = os.path.join(c.tmp, "Torneo de primavera")
     E.EYES["ready"] = True
     teams = P.teams_of
     P.teams_of = lambda *a: (teams(*a)[0], {t: n for t, (n, _c) in S.TEAMS.items()})
-    ps = [mock.patch.object(E, "faces_raw_shared", S.fake_detector), mock.patch.object(eyes, "face_expressions", S.fake_expressions),
+    ps = [mock.patch.object(E, "faces_raw_shared", detector), mock.patch.object(eyes, "face_expressions", expressions),
           mock.patch.object(E, "faces_enabled", lambda: True)]
     for p in ps:
         p.start()
@@ -59,9 +63,9 @@ def run(c) -> None:
     c.save("comparar", "Dos fotos lado a lado para quedarse con una")
     mc.press("loupe")
     # ---- la ventana de revisión
-    c.over("revision", "Aprobar, descartar y retocar una a una", m.open_review, True, wait=2.5)
-    c.over("revision_recorte", "Recortar a mano y enderezar", m.open_review, inside=lambda d: (d.set_crop_mode(True), pump(1)), wait=2)
-    c.over("revision_comparada", "El antes y el después con una cortina", m.open_review, inside=lambda d: (d.set_compare("v"), pump(1.5)), wait=2)
+    c.over("revision", "Aprobar, descartar y retocar una a una", lambda: m.open_review(4), True, wait=2.5)
+    c.over("revision_recorte", "Recortar a mano y enderezar", lambda: m.open_review(4), inside=lambda d: (d.set_crop_mode(True), pump(1)), wait=2)
+    c.over("revision_comparada", "El antes y el después con una cortina", lambda: m.open_review(4), inside=lambda d: (d.set_compare("v"), pump(1.5)), wait=2)
     # ---- ajustar
     mc.choose("adjust")
     for key, what, main in (("photo", "Exposición, look y color de esta foto y de la sesión", True), ("crop", "El formato con el que se entrega esta foto", False),
