@@ -145,6 +145,10 @@ class _Geo:
         if abs(abs(r1) - abs(r2)) > 1e-9 or not r1:
             raise CadError("unknown", "redondeo de radio variable")
         spine = self.curve(n["spine"])
+        if spine["type"] in ("circle", "ellipse"):      # la vuelta entera, por puntos: a menos de una millonésima de su radio
+            a = np.linspace(0, 2 * np.pi, 97)
+            c = G.interpolate(G.curve_points(spine, a), a)
+            spine = {"type": "bspline", "degree": c["degree"], "poles": c["poles"].tolist(), "weights": None, "knots": c["knots"].tolist(), "mults": c["mults"]}
         f = G.flat_knots(spine) if spine["type"] == "bspline" else None
         if f is None:
             raise CadError("unknown", f"redondeo sobre {spine['type']}")
@@ -167,16 +171,22 @@ class _Geo:
         if np.sum(np.cross(c[1:] - c[:-1], p[:-1, 2] - p[:-1, 0]) * (p[:-1, 1] - c[:-1])) < 0:
             (s1, r1), (s2, r2), o1, o2 = (s2, r2), (s1, r1), o2, o1
             c, p, w = arcs(t)
-        h = np.concatenate([p, np.ones((len(t), 3, 1))], 2)
-        h[:, 1] *= w[:, None]
-        b = G.interpolate(h.reshape(len(t), 12), t)
-        q = b["poles"].reshape(-1, 3, 4)
-        s = {"type": "bspline", "udegree": b["degree"], "vdegree": 2, "poles": (q[..., :3] / q[..., 3:]).tolist(),
-             "weights": q[..., 3].tolist(), "uknots": b["knots"].tolist(), "umults": b["mults"], "vknots": [0.0, 1.0], "vmults": [3, 3]}
-        mid = (t[1:] + t[:-1]) / 2
-        c = arcs(mid)[0]
-        err = max(float(np.abs(np.linalg.norm(G.surface_points(s, np.column_stack([mid, np.full(len(mid), v)])) - c, axis=1)
-                               - abs(r1)).max()) for v in (0.0, 0.25, 0.5, 0.75, 1.0))
+        while True:                     # más arcos hasta que lo de en medio también esté a un radio del centro
+            h = np.concatenate([p, np.ones((len(t), 3, 1))], 2)
+            h[:, 1] *= w[:, None]
+            b = G.interpolate(h.reshape(len(t), 12), t)
+            q = b["poles"].reshape(-1, 3, 4)
+            s = {"type": "bspline", "udegree": b["degree"], "vdegree": 2, "poles": (q[..., :3] / q[..., 3:]).tolist(),
+                 "weights": q[..., 3].tolist(), "uknots": b["knots"].tolist(), "umults": b["mults"], "vknots": [0.0, 1.0], "vmults": [3, 3]}
+            mid = (t[1:] + t[:-1]) / 2
+            c = arcs(mid)[0]
+            off = np.max([np.abs(np.linalg.norm(G.surface_points(s, np.column_stack([mid, np.full(len(mid), v)])) - c, axis=1) - abs(r1))
+                          for v in (0.0, 0.25, 0.5, 0.75, 1.0)], axis=0)
+            err = float(off.max())
+            if err <= TOL or len(t) > MAX_FIT:
+                break
+            t = np.sort(np.concatenate([t, mid[off > TOL]]))
+            c, p, w = arcs(t)
         self._note(n, err, "redondeo")
         s["ball"], s["spine"] = abs(r1), spine
         return s
@@ -306,7 +316,8 @@ class _Geo:
         c, s = self._bcurve(flat, 1.0), self.surface(n["surface"])
         if len(c["poles"][0]) != 2:
             raise CadError("damaged", "curva sobre una superficie")
-        scale = _uv_scale(s)
+        base, d = (s["base"], s["d"]) if s["type"] == "offset" else (s, 0.0)
+        scale = _uv_scale(base)
         if s["type"] == "plane":        # en un plano es la misma B-spline, exacta
             o, a, x, y = G._axes(s)
             q = np.array(c["poles"]) * scale
@@ -315,7 +326,11 @@ class _Geo:
         lo, hi = f[c["degree"]], f[-c["degree"] - 1]
 
         def at(t):
-            return G.surface_points(s, G.spline_points(c, t) * scale)
+            uv = G.spline_points(c, t) * scale
+            if base["type"] not in G.FREE:
+                return G.surface_points(base, uv) if not d else _no("offset")
+            j = G.jet(base, uv)
+            return j[0, 0] + d * G.unit(np.cross(j[1, 0], j[0, 1]))
         out, gap = G.fit(at, [k for k in c["knots"] if lo <= k <= hi], TOL, MAX_FIT)
         self._note(n, gap, "curva sobre una superficie")
         return {"type": "bspline", **out}

@@ -104,6 +104,42 @@ class TestGeometry(Base):
         p = geom.onto_both(a, b, [(4.2, 2.0, 2.2), (4.9, 0.1, 3.1)])
         self.assertLess(max(np.abs(geom.signed(s, p)[0]).max() for s in (a, b)), 1e-9)
 
+    def surface(self, weights=None):
+        rng = np.random.default_rng(5)
+        x, y = np.meshgrid(np.linspace(0, 10, 6), np.linspace(0, 8, 5), indexing="ij")
+        poles = np.stack([x, y, rng.uniform(-1, 1, x.shape)], -1)
+        return {"type": "bspline", "udegree": 3, "vdegree": 2, "poles": poles.tolist(), "weights": weights and rng.uniform(0.7, 1.4, x.shape).tolist(),
+                "uknots": [0.0, 0.3, 0.6, 1.0], "umults": [4, 1, 1, 4], "vknots": [0.0, 0.5, 0.7, 2.0], "vmults": [3, 1, 1, 3]}
+
+    def test_derivatives_of_free_surfaces(self):
+        turned = {"type": "revolution", "p": (1, 0, 0), "axis": (0, 0, 1), "curve": {"type": "circle", "p": (10, 0, 0), "axis": (0, 1, 0), "x": (1, 0, 0), "r": 2.0}}
+        uv, h = np.array([[0.2, 0.3], [0.45, 0.6], [0.9, 1.7]]), 1e-4
+        for s in (self.surface(), self.surface(True), turned):
+            j = geom.jet(s, uv)
+            np.testing.assert_allclose(j[0, 0], geom.surface_points(s, uv), atol=1e-12)
+            for (a, b), e in (((1, 0), [h, 0]), ((0, 1), [0, h])):
+                p, m = geom.jet(s, uv + e), geom.jet(s, uv - e)
+                np.testing.assert_allclose(j[a, b], (p[0, 0] - m[0, 0]) / (2 * h), atol=1e-4)
+                np.testing.assert_allclose(j[2 * a, 2 * b], (p[a, b] - m[a, b]) / (2 * h), atol=1e-3)
+                np.testing.assert_allclose(j[1, 1], (p[b, a] - m[b, a]) / (2 * h), atol=1e-3)
+
+    def test_past_the_edge_a_surface_goes_on_straight(self):
+        s = self.surface(True)
+        edge = geom.jet(s, np.array([[1.0, 0.7]]))
+        out = geom.jet(s, np.array([[1.3, 0.7]]))
+        np.testing.assert_allclose(out[0, 0], edge[0, 0] + 0.3 * edge[1, 0], atol=1e-12)
+        np.testing.assert_allclose(out[2, 0], 0, atol=1e-12)
+
+    def test_the_nearest_point_far_away_and_past_the_edge(self):
+        s = self.surface()
+        uv = np.array([[0.2, 0.3], [0.5, 1.0], [0.8, 1.9]])
+        j = geom.jet(s, uv)
+        n = geom.unit(np.cross(j[1, 0], j[0, 1]))
+        for far in (1.5, -1.5, 0.0):
+            np.testing.assert_allclose(geom.signed(s, j[0, 0] + far * n)[0], far, atol=1e-9)
+        flat = {**s, "poles": [[[*p[:2], 0.0] for p in row] for row in s["poles"]]}
+        np.testing.assert_allclose(geom.signed(flat, [(10.5, 8.2, 0.4)])[0], [0.4], atol=1e-9)       # el plano sigue
+
     def test_distance_to_a_turned_profile(self):
         s = {"type": "revolution", "p": (0, 0, 0), "axis": (0, 0, 1), "curve": {"type": "circle", "p": (10, 0, 0), "axis": (0, 1, 0), "x": (1, 0, 0), "r": 2.0}}
         d, _ = geom.signed(s, [(13, 0, 0), (0, 10, 2.5)])
