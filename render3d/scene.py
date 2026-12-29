@@ -56,6 +56,7 @@ PRESETS = {
     "fabric": {"name": "Tela", "color": "#8A8F99", "roughness": 0.95, "double_sided": True},
 }
 LIGHT_TYPES = ("sun", "point", "spot", "area")
+SKIP = ("light", "shine", "shadow")                    # lo que una luz puede no hacer en una pieza: darle, brillar en ella o sacar su sombra
 LIGHT = {"name": "Luz", "type": "sun", "color": "#FFFFFF", "intensity": 3.0, "pos": [0.0, 2000.0, 2000.0],
          "dir": [0.0, -1.0, -1.0], "range": 0.0, "inner": 20.0, "outer": 35.0, "size": [600.0, 600.0],
          "radius": 20.0, "angle": 0.53, "ev": 0.0, "kelvin": 0.0, "gobo": "", "gobo_strength": 0.75, "shadow": True, "on": True}
@@ -140,10 +141,20 @@ def light(type: str = "sun", **kw) -> dict:
         li["gobo_size"] = min(10.0, max(0.05, _num(li.get("gobo_size"), 1.0)))
         li["gobo_turn"] = _num(li.get("gobo_turn"), 0.0) % 360.0
         li["gobo_tex"], li["gobo_invert"] = str(li.get("gobo_tex") or ""), bool(li.get("gobo_invert"))
+    skip = li.pop("skip", None)                                        # a qué piezas no les da (`lights.keep_off`); sin ninguna, ni se guarda
+    skip = {k: list(dict.fromkeys(str(i) for i in skip[k])) for k in SKIP if isinstance(skip.get(k), list) and skip[k]} if isinstance(skip, dict) else {}
+    if skip:
+        li["skip"] = skip
     if np.linalg.norm(li["dir"]) < 1e-9:
         li["dir"] = [0.0, -1.0, 0.0]
     li["size"] = [max(1.0, s) for s in _vec(li["size"], LIGHT["size"], 2)]
     return li
+
+
+def kept_off(sc: dict, li: dict, what: str) -> set[str]:
+    """Las piezas a las que esa luz no llega (`SKIP`), con lo que llevan dentro los grupos."""
+    ids = (li.get("skip") or {}).get(what)
+    return children(sc, ids) if ids else set()
 
 
 def power(li: dict) -> float:

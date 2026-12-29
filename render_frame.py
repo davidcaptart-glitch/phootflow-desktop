@@ -740,6 +740,8 @@ class RenderDeck(Stage):
         super().sync()
 
     def paint(self, tone: str) -> None:
+        self.ui.l_list.tone, self.ui.l_list.ink = tone, B.INK
+        self.ui.l_list.viewport().update()
         hit = {"touch": 44, "pen": 36}.get(self.fc.mode, 34) - 2
         for g in (self.panel, self.job):
             name = "QWidget#mcPanel " if g is self.panel else ""
@@ -761,6 +763,7 @@ class RenderDeck(Stage):
 
     def drop(self) -> None:
         self.ready = False
+        self.ui.l_list.tone, self.ui.l_list.ink = RP.ACCENT, T.BG
         super().drop()
         self.view.ui.sync()
 

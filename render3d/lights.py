@@ -138,6 +138,19 @@ def set_lux(li: dict, target, lux: float) -> None:
     li["intensity"] = lux / _gather(li, target) / 2.0 ** li["ev"]
 
 
+# ------------------------------------------------------------------ a qué piezas da
+def keep_off(li: dict, nid: str, what: str, off: bool = True) -> None:
+    """Que esta luz no le dé a una pieza («light»), no brille en ella («shine») o no saque su sombra («shadow»). Con un grupo, a todo lo que lleva."""
+    skip = {k: list(v) for k, v in (li.get("skip") or {}).items()}
+    ids = [i for i in skip.get(what, []) if i != nid] + ([nid] if off else [])
+    skip[what] = ids
+    skip = {k: v for k, v in skip.items() if v}
+    if skip:
+        li["skip"] = skip
+    else:
+        li.pop("skip", None)
+
+
 # ------------------------------------------------------------------ recetas y fondo
 def recipes() -> list[dict]:
     with open(RECIPES, encoding="utf-8") as f:

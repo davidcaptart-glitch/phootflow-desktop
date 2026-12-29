@@ -210,6 +210,7 @@ def normalize(d: dict) -> dict:
             cur = by[cur["parent"]]
     d["nodes"] = nodes
     d["lights"] = _unique([SC.light(**{**li, "type": str(li.get("type"))}) for li in _dicts(d.get("lights"))])
+    _forget(d, {n["id"] for n in nodes})
     d["cameras"] = _unique([SC.camera(**c) for c in _dicts(d.get("cameras"))])
     d["env"] = SC.environment(d.get("env"))
     d["models"] = _table(d.get("models"))
@@ -288,10 +289,20 @@ def prune(doc: dict, before: set) -> None:
     doc["models"] = {k: m for k, m in doc["models"].items() if k in models}
 
 
+def _forget(doc: dict, have: set[str]) -> None:
+    """Las luces dejan de nombrar las piezas que ya no están."""
+    for li in doc["lights"]:
+        if li.get("skip"):
+            li["skip"] = {k: ids for k, v in li["skip"].items() if (ids := [i for i in v if i in have])}
+            if not li["skip"]:
+                del li["skip"]
+
+
 def remove_nodes(doc: dict, ids) -> set[str]:
     """Quita objetos con lo que llevan dentro y lo que solo usaban ellos."""
     gone, before = children(doc, ids), used_materials(doc)
     doc["nodes"] = [n for n in doc["nodes"] if n["id"] not in gone]
+    _forget(doc, {n["id"] for n in doc["nodes"]})
     prune(doc, before)
     return gone
 

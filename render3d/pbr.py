@@ -127,6 +127,7 @@ uniform vec3 uLDir[NL];          // hacia donde alumbra
 uniform vec3 uLCol[NL];
 uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exterior, radio (mm)
 uniform vec3 uLRX[NL], uLRY[NL];  // lados de una luz de área: hacia dónde, partido por la mitad de lo que mide
+uniform vec2 uLOn[NL];           // si le da a esta pieza, y si brilla en ella
 uniform vec4 uFloor;             // lo que devuelve el suelo del fondo (lineal); w = 1 si lo hay
 uniform vec4 uPool;              // dónde está más iluminado, y hasta dónde (mm)
 const int NP = 64;
@@ -202,7 +203,7 @@ vec3 panel(int i, vec3 P, vec3 d, float r) {
 }
 vec3 panels(vec3 P, vec3 d, float r) {
     vec3 s = vec3(0.0);
-    for (int i = 0; i < uCount; i++) if (int(uLPos[i].w + 0.5) == 3) s += panel(i, P, d, r);
+    for (int i = 0; i < uCount; i++) if (int(uLPos[i].w + 0.5) == 3 && uLOn[i].y > 0.5) s += panel(i, P, d, r);
     return min(s, vec3(6.0 / uExp));                       // más blanco que el blanco solo haría dientes en los bordes
 }
 vec3 around(vec3 P, vec3 d, float r) {
@@ -239,7 +240,7 @@ vec3 outside(vec3 P, vec3 d) {
     vec3 s = around(P, d, 0.0) + panels(P, d, 0.0);
     for (int i = 0; i < uCount; i++) {                                    // focos y bombillas: los destellos
         int type = int(uLPos[i].w + 0.5);
-        if (type != 1 && type != 2) continue;
+        if (type != 1 && type != 2 || uLOn[i].y < 0.5) continue;
         vec3 q = uLPos[i].xyz - P;
         float mm = length(q), a = max(uLPar[i].w / mm, 0.06), c = dot(q / mm, d);
         if (type == 2 && dot(-q / mm, uLDir[i]) < uLPar[i].z) continue;
@@ -352,6 +353,7 @@ void main() {
     float nv = max(dot(N, V), 1e-3), a0 = max(rough * rough, 0.002), ac = max(uCoatRough * uCoatRough, 0.002);
     vec3 dsum = vec3(0.0), ssum = vec3(0.0), csum = vec3(0.0);
     for (int i = 0; i < uCount; i++) {
+        if (uLOn[i].x < 0.5) continue;
         int type = int(uLPos[i].w + 0.5);
         vec3 L = -uLDir[i];
         float att = 1.0, spread = 0.0;
@@ -378,6 +380,7 @@ void main() {
         float norm = (a0 / a) * (a0 / a);                                    // más ancho, igual de energía
         vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
         dsum += E * (1.0 - F) / 3.14159265;
+        if (uLOn[i].y < 0.5) continue;
         ssum += E * F * min(ggx(nh, a) * norm * vis(nl, nv, a0), 200.0) * (type == 3 ? 1.0 - clearly(rough) : 1.0);
         if (coat > 0.0) csum += E * (type == 3 ? 1.0 - clearly(uCoatRough) : 1.0) * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
     }
@@ -846,12 +849,13 @@ class SceneRenderer:
             box, gobos = self._box(cast), [*SL.GOBOS, *([GO.IMAGE] if self._gobo_rows else ())]
             use = [i for i, li in enumerate(lights) if (o["shadows"] and li["shadow"]) or li["gobo"] in gobos[1:]]
             at = (lambda i: jitter(lights[i], *sample["lights"][i])) if sample else lights.__getitem__
+            unseen = [SC.kept_off(self.sc, li, "shadow") for li in lights]
             slots = [(i, *self._shadow_matrix(at(i), *box)) for i in sorted(use, key=lambda i: not lights[i]["gobo"])[:MAX_SHADOWS]]
             if sample and (sample["sky"][1] >= 0 or sample["ground"] < 0):      # y, en el último cuadro, lo que tapa la luz del entorno
                 slots.append((-1, *self._shadow_matrix({"type": "sun", "dir": [-v for v in sample["sky"]]}, *box)))
         self.sample = sample if cast else None
         if slots:
-            self._draw_shadow(cast, slots)
+            self._draw_shadow(cast, slots, unseen)
         return todo, cast, lights, slots
 
     def draw(self, panes: list, w: int, h: int, target_fbo: int, sample: dict | None = None) -> None:
@@ -877,7 +881,7 @@ class SceneRenderer:
             self._draw_pane(cam, pw, ph, {**o, **(own or {})}, todo, lights, slots)
         f.glDisable(GL_SCISSOR_TEST)
 
-    def _draw_shadow(self, todo, slots) -> None:
+    def _draw_shadow(self, todo, slots, unseen) -> None:
         f, n = self.f, math.ceil(math.sqrt(len(slots)))
         if self.shadow_fbo is None or self.shadow_fbo.width() < self.SHADOW * n:
             self.shadow_fbo = None
@@ -891,10 +895,10 @@ class SceneRenderer:
         f.glEnable(RG.GL_DEPTH_TEST)
         f.glDisable(RG.GL_BLEND)
         self.dprog.bind()
-        for k, (_i, lvp, _b) in enumerate(slots):
+        for k, (i, lvp, _b) in enumerate(slots):
             f.glViewport(k % self.tiles * self.SHADOW, k // self.tiles * self.SHADOW, self.SHADOW, self.SHADOW)
-            for _nid, m, it, mat in todo:
-                if mat["transmission"] > 0.5 or mat["opacity"] < 0.5:
+            for nid, m, it, mat in todo:
+                if mat["transmission"] > 0.5 or mat["opacity"] < 0.5 or i >= 0 and nid in unseen[i]:
                     continue
                 self.dprog.setUniformValue("uLVP", RG.qmat(lvp @ m))
                 it["vao"].bind()
@@ -1067,6 +1071,10 @@ class SceneRenderer:
             return mode in ("shaded", "clay") and o["xray"] or mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
         solid = [t for t in todo if not clear(t[3])]
         seen = sorted((t for t in todo if clear(t[3])), key=lambda t: float((t[1][:3, :3] @ t[2]["center"] + t[1][:3, 3]) @ back))
+        off = [(SC.kept_off(self.sc, li, "light"), SC.kept_off(self.sc, li, "shine")) for li in lights]
+        for i in range(len(lights)):
+            p.setUniformValue(f"uLOn[{i}]", QVector2D(1.0, 1.0))
+        some = [i for i, (a, b) in enumerate(off) if a or b]
         for part, glass in ((solid, False), (seen, True)):
             f.glDepthMask(not glass)
             for nid, m, it, mat in part:
@@ -1074,6 +1082,9 @@ class SceneRenderer:
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
                 self._wall(nid in plain)
+                for i in some:
+                    lit = nid not in off[i][0]
+                    p.setUniformValue(f"uLOn[{i}]", QVector2D(float(lit), float(lit and nid not in off[i][1])))
                 self._facets(it, m, mat)
                 self._beside(nid, it, mat)
                 it["vao"].bind()
@@ -1136,6 +1147,8 @@ class SceneRenderer:
         lo, hi = SC.bbox(self.sc) or (np.zeros(3), np.ones(3))
         c, lux = (lo + hi) / 2, np.zeros(3)
         for li in lights:
+            if nd["id"] in SC.kept_off(self.sc, li, "light"):
+                continue
             d = np.asarray(li["dir"], float) if li["type"] == "sun" else c - li["pos"]
             m2 = 1.0 if li["type"] == "sun" else float(d @ d) * 1e-6 + (li["size"][0] * li["size"][1] / math.pi * 1e-6 if li["type"] == "area" else 0)
             k = _lin3(li["color"], SC.power(li) / max(m2, 1e-9) * max(0.0, -d[1] / max(np.linalg.norm(d), 1e-9)) / math.pi)

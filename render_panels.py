@@ -8,9 +8,9 @@ import os
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox,
-                               QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QStackedWidget, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import brand_icons as BI
 import fold_panel as FP
@@ -374,6 +374,101 @@ class Picture(QWidget):
             r = self.rect_of(self.img)
             self.cut = min(1.0, max(0.0, (e.position().x() - r.x()) / max(r.width(), 1)))
             self.update()
+
+
+class _Pills(QStyledItemDelegate):
+    """Las columnas Luz, Brillo y Sombra: rellena la que sí, sin relleno la que no."""
+
+    def paint(self, p, opt, ix) -> None:
+        t = self.parent()
+        on = ix.data(Qt.UserRole)
+        if ix.column() == 0 or on is None:
+            super().paint(p, opt, ix)
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(opt.rect).adjusted(2, 3, -2, -3)
+        p.setPen(QPen(QColor(t.tone if on else T.EDGE), 1))
+        p.setBrush(QColor(t.tone) if on else Qt.NoBrush)
+        p.setOpacity(1.0 if ix.data(Qt.UserRole + 1) else 0.4)
+        p.drawRoundedRect(r, 9, 9)
+        f = QFont(opt.font)
+        f.setPixelSize(13)
+        f.setWeight(QFont.DemiBold if on else QFont.Normal)
+        p.setFont(f)
+        p.setPen(QColor(t.ink if on else T.TEXT_SOFT))
+        p.drawText(r, Qt.AlignCenter, ix.data(Qt.AccessibleTextRole).split(":")[0])
+        p.restore()
+
+
+class LightPieces(QTreeWidget):
+    """A qué piezas da una luz: una fila por pieza, y si le da, si brilla en ella y si saca su sombra."""
+    WHAT = (("light", "Luz"), ("shine", "Brillo"), ("shadow", "Sombra"))
+
+    def __init__(self, v):
+        super().__init__()
+        self.v, self.tone, self.ink, self._was = v, ACCENT, T.BG, None
+        self.setObjectName("rdTree")
+        self.setAccessibleName(tr("A qué piezas da esta luz"))
+        self.setColumnCount(4)
+        self.setHeaderHidden(True)
+        self.setIndentation(12)
+        self.setSelectionMode(QAbstractItemView.NoSelection)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        h = self.header()
+        h.setStretchLastSection(False)
+        h.setMinimumSectionSize(20)
+        h.setSectionResizeMode(0, QHeaderView.Stretch)
+        for c, w in ((1, 44), (2, 54), (3, 64)):
+            h.setSectionResizeMode(c, QHeaderView.Fixed)
+            self.setColumnWidth(c, w)
+        self.setItemDelegate(_Pills(self))
+        self.itemClicked.connect(self._hit)
+        self.itemExpanded.connect(lambda _i: self._fit())
+        self.itemCollapsed.connect(lambda _i: self._fit())
+
+    def _hit(self, i, c: int) -> None:
+        if c and i.data(c, Qt.UserRole + 1):
+            self.v.light_piece(i.data(0, Qt.UserRole + 2), self.WHAT[c - 1][0])
+
+    def show_for(self, li: dict) -> None:
+        nodes, skip = self.v.doc["nodes"], li.get("skip") or {}
+        shape = [(n["id"], n["name"], n.get("parent")) for n in nodes]
+        if shape != self._was:
+            self._was, by = shape, {}
+            self.clear()
+            for nid, name, up in shape:
+                i = by[nid] = QTreeWidgetItem([name])
+                i.setToolTip(0, name)
+                i.setData(0, Qt.UserRole + 2, nid)
+            for nid, _name, up in shape:
+                by[up].addChild(by[nid]) if up in by else self.addTopLevelItem(by[nid])
+            for k in range(self.topLevelItemCount()):
+                self.topLevelItem(k).setExpanded(self.topLevelItemCount() <= 3)
+
+        def fill(i, upper):
+            nid = i.data(0, Qt.UserRole + 2)
+            mine = {k: nid in skip.get(k, []) for k, _t in self.WHAT}
+            for c, (k, t) in enumerate(self.WHAT, 1):
+                on = not mine[k] and not upper[k] and not (k == "shine" and (mine["light"] or upper["light"])) and not (k == "shadow" and not li["shadow"])
+                can = not upper[k] and not (k == "shine" and (mine["light"] or upper["light"])) and not (k == "shadow" and not li["shadow"])
+                i.setData(c, Qt.UserRole, on)
+                i.setData(c, Qt.UserRole + 1, can)
+                i.setData(c, Qt.AccessibleTextRole, f"{tr(t)}: {tr('sí') if on else tr('no')}")
+                i.setToolTip(c, tr({"light": "Si esta luz le da", "shine": "Si se ve su brillo en ella", "shadow": "Si saca su sombra"}[k]) if can else
+                             tr("Lo decide el grupo que la lleva" if upper[k] or upper["light"] else "No le da: tampoco brilla" if k == "shine" else "Esta luz no hace sombra"))
+            for k in range(i.childCount()):
+                fill(i.child(k), {k: mine[k] or upper[k] for k in mine})
+        for k in range(self.topLevelItemCount()):
+            fill(self.topLevelItem(k), dict.fromkeys(("light", "shine", "shadow"), False))
+        self._fit()
+
+    def _fit(self) -> None:
+        n, i = 0, self.topLevelItem(0)
+        while i is not None and n < 8:
+            n, i = n + 1, self.itemBelow(i)
+        self.setFixedHeight(max(1, n) * max(30, self.sizeHintForRow(0)) + 4)
 
 
 # ------------------------------------------------------------------ la ventana
@@ -1018,6 +1113,13 @@ class Ui(QObject):
         g.addWidget(self.l_img)
         self.l_sh = check("Hace sombra", lambda on: v.edit_light("shadow", shadow=on))
         g.addWidget(self.l_sh)
+        self.l_parts = QPushButton()
+        self.l_parts.setCheckable(True)
+        self.l_parts.setToolTip(tr("Quita la luz, el brillo o la sombra de una pieza sin tocar las demás"))
+        self.l_parts.clicked.connect(lambda _on: self.light_values())
+        g.addWidget(self.l_parts)
+        self.l_list = LightPieces(v)
+        g.addWidget(self.l_list)
         self.l_solo = QPushButton(tr("Ver solo esta luz"))
         self.l_solo.setCheckable(True)
         self.l_solo.clicked.connect(lambda on: v.solo_light(bool(on)))
@@ -1394,6 +1496,11 @@ class Ui(QObject):
             put(self.l_on, li["on"])
             put(self.l_shine, v.tool() == "shine")
             put(self.l_sh, li["shadow"])
+            off = {i for ids in (li.get("skip") or {}).values() for i in ids}
+            self.l_parts.setText(tr("A qué piezas da") + ": " + (tr("todas") if not off else tr("todas menos 1") if len(off) == 1 else tr("cambiada en {n}").format(n=len(off))))
+            self.l_list.setVisible(self.l_parts.isChecked())
+            if self.l_parts.isChecked():
+                self.l_list.show_for(li)
             self.l_ev.set(li["ev"])
             self.l_k.set(li["kelvin"] or 6500)
             self.l_soft.set(LT.softness(li, c) * 100)

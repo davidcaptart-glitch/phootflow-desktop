@@ -773,6 +773,15 @@ class RenderView(QWidget):
                  "gobo_invert": "sombra al revés", "shadow": "sombra"}
         self.commit(tr("Luz: ") + tr(names.get(key, key)), key=f"light{li['id']}{key}")
 
+    def light_piece(self, nid: str, what: str) -> None:
+        """Le da o le deja de dar a una pieza: la luz entera, su brillo o la sombra que saca de ella."""
+        li, n = self.light(), SC.node(self.doc, nid)
+        if li is None or n is None:
+            return
+        off = nid not in (li.get("skip") or {}).get(what, [])
+        LT.keep_off(li, nid, what, off)
+        self.commit(f"{li['name']}: " + (tr("sin ") if off else tr("con ")) + tr({"light": "luz", "shine": "brillo", "shadow": "sombra"}[what]) + tr(" en ") + n["name"])
+
     def pick_gobo(self, key: str) -> None:
         """«Sombra de»: una de las preparadas, o una imagen propia."""
         li = self.light()
