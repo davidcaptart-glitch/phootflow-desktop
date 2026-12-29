@@ -436,6 +436,12 @@ class WordButton(QAbstractButton):
             return ""
         return self._short(value) if self._short else value
 
+    @staticmethod
+    def _even(m: QFontMetricsF, text: str) -> float:
+        """Lo que ocupa una cifra, valga lo que valga: con «1» y con «8», con «+» y con «−», lo mismo."""
+        signs = max(m.horizontalAdvance(c) for c in "+−") if text[:1] in ("+", "−") else 0
+        return signs + sum(max(m.horizontalAdvance(d) for d in "0123456789") if c.isdigit() else m.horizontalAdvance(c) for c in (text[1:] if signs else text))
+
     def set_value(self, value) -> None:
         self._value = value
         self.sync()
@@ -448,10 +454,11 @@ class WordButton(QAbstractButton):
         if name != self.accessibleName():
             self.setAccessibleName(name)
         if v != self._shown:
+            came = self.icon_name and bool(self._small(v)) != bool(self._small(self._shown))
             self._shown = v
             if self.icon_name:                            # lo que junto al dibujo va resumido, entero al pasar por encima
                 self.setToolTip("\n".join(x for x in (v if self._small(v) != v and self._small(v) else "", self._tip) if x))
-            if not self.samples:
+            if not self.samples or came:
                 self.updateGeometry()
             self.update()
 
@@ -500,7 +507,8 @@ class WordButton(QAbstractButton):
         a, b = (QFontMetricsF(f) for f in self._fonts())
         if self.icon_name:
             i = ICONS[self._mode]
-            v = max(b.horizontalAdvance(self._small(y)) for _x, y in [("", self._shown), *self.samples])
+            # el sitio de la cifra solo se guarda cuando la hay (que no baile al cambiar); vacía, dejaba un hueco junto al dibujo
+            v = max(self._even(b, self._small(y)) for _x, y in [("", self._shown), *self.samples]) if self._small(self._shown) else 0
             return QSize(max(i["min"], int(max(a.horizontalAdvance(self._word), i["icon"] + (v + 6 if v else 0)) + 2 * i["pad"] + 2)), s["h"])
         w = max(max(a.horizontalAdvance(x) if not self.max_word else min(self.max_word, a.horizontalAdvance(x)), b.horizontalAdvance(y))
                 for x, y in [(self._word, self._shown), *self.samples])

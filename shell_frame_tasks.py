@@ -435,7 +435,8 @@ class Deck(QObject):
 
     def _arrange(self, vertical: bool, cls: str, out) -> None:
         """La fila (o, con el lápiz, la columna) con lo que cabe."""
-        key = (vertical, cls, tuple(out))
+        # en columna todas miden lo que la más ancha: si llega una cifra, hay que volver a medir
+        key = (vertical, cls, tuple(out), vertical and tuple(bool(b.icon_name and b._small(b.value())) for b in self.bt.values()))
         if getattr(self, "_shape", None) == key:
             return
         self._shape, away = key, self.away()
@@ -474,6 +475,7 @@ class Deck(QObject):
                 self.lines.append(ln)
                 self.lay.addSpacing(gap)
                 self.lay.addWidget(ln, 0, Qt.AlignVCenter)
+                ln.show()                                 # ya, o la barra se mide sin ella
                 self.lay.addSpacing(gap)
             if wide:
                 b.setFixedWidth(wide)

@@ -101,12 +101,31 @@ class Events(FrameCase):
             for part, _w, _t in d.parts:
                 d.choose(part)
                 pump()
+                lines = [x for x in d.bar.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if x.isVisible() and x not in d.bt.values()]
+                self.assertEqual({id(x) for x in lines}, {id(x) for x in d.lines}, (mode, part))                    # ni una raya de la parte de antes
+                self.assertGreaterEqual(d.bar.width() if mode != "pen" else 9999, d.lay.sizeHint().width())   # la barra, a la medida de lo que lleva
                 for k, b in d.bt.items():
                     if b.isVisible():
                         i, room = B.ICONS[b._mode], b.width()
                         self.assertGreaterEqual(room, B.QFontMetricsF(b._fonts()[0]).horizontalAdvance(b.word()) + 8, (mode, k))      # el nombre, entero
                         self.assertGreaterEqual(b.height(), {"touch": 44, "pen": 36}.get(mode, 34))
                         self.assertGreater(room, i["icon"])
+
+    def test_a_figure_that_comes_makes_its_room(self):
+        """Sin cifra no queda hueco junto al dibujo; al llegar, la barra le hace sitio."""
+        d = self.deck()
+        d.choose("adjust")
+        pump()
+        b = d.bt["bw"]
+        self.assertEqual(b._small(b.value()), "")
+        thin, bar = b.width(), d.bar.width()
+        with mock.patch.object(EF.EventsDeck, "value", lambda self, k: "Alto contraste" if k == "bw" else ""):
+            d.sync()
+            pump()
+            self.assertGreaterEqual(b.width(), b.sizeHint().width())
+        d.sync()
+        pump()
+        self.assertEqual((b.width(), d.bar.width()), (thin, bar))
 
     # ------------------------------------------------------------ mando a mando
     def test_every_control_is_still_there(self):
