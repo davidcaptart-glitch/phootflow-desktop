@@ -1,0 +1,177 @@
+"""FORMS: reconocer redondeos, chaflanes y agujeros en una pieza traída (D-530, tanda 1). Piezas hechas aquí mismo."""
+import copy
+import math
+import os
+import tempfile
+import threading
+import unittest
+
+from forms import doc as D
+from forms import engine as E
+from forms import export as X
+from forms import gestures as G
+from forms import importer as I
+from forms import package as PK
+from forms import recognize as R
+from forms import session as SS
+from tests import forms_parts as P
+
+
+@unittest.skipUnless(P.HAS, P.WHY)
+class Reconocer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.e = E.Engine(test=True)
+        cls.t = tempfile.TemporaryDirectory()
+        cls.step = os.path.join(cls.t.name, "soporte.step")
+        s = cls.start()
+        p = s.part
+        for c in ((10, 10), (70, 10), (70, 40), (10, 40)):
+            G.drill(p, cls.top(s), c, 6.0)
+        G.drill(p, cls.top(s), (40, 25), 20.0, 8.0)                         # un avellanado: ancho y ciego, y otro más fino que lo atraviesa
+        s.rebuild()
+        G.drill(p, min(cls.ups(s), key=lambda f: f["center"][2]), (40, 25), 10.0)
+        s.rebuild()
+        G.round_edges(p, [x for x in s.shown["topology"]["edges"] if x["kind"] == "line" and abs(x["ends"][0][2] - x["ends"][1][2]) > 15], 5.0)
+        s.rebuild()
+        G.bevel(p, [x for x in s.shown["topology"]["edges"] if x["kind"] == "circle" and abs(x["radius"] - 10) < 1e-6 and x["mid"][2] > 19], 1.0)
+        s.rebuild()
+        G.round_edges(p, [next(x for x in s.shown["topology"]["edges"] if x["kind"] == "line" and x["mid"][2] > 19.9)], 2.0)
+        s.rebuild()
+        assert not s.failed, s.failed
+        cls.volume = s.shown["body"]["volume"]
+        X.export(cls.e, p, cls.step)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.e.close()
+        cls.t.cleanup()
+
+    @classmethod
+    def start(cls, w=80, h=50, z=20):
+        p = D.new_part("Soporte")
+        sk = P.rect_sketch(w=w, h=h, dw=str(w), dh=str(h))[0]
+        D.add(p, "extrude", sketch=D.add(p, "sketch", plane="XY", sketch=sk), op="new", distance=z)
+        s = SS.Session(cls.e, D.new_form("Soporte", p), {"deflection": 0.2, "angle": 15}, cls.t.name)
+        s.rebuild()
+        return s
+
+    @staticmethod
+    def ups(s):
+        return [f for f in s.shown["topology"]["faces"] if f.get("frame") and f["frame"]["n"][2] > 0.9]
+
+    @classmethod
+    def top(cls, s):
+        return max(cls.ups(s), key=lambda f: f["center"][2])
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def bring(self, path=None):
+        part = D.new_part("Traída")
+        fid = I.bring(part, I.look(self.e, path or self.step), 0, self.dir.name)
+        return part, fid
+
+    def session(self, part):
+        s = SS.Session(self.e, D.new_form("X", part), {"deflection": 0.2, "angle": 15}, self.dir.name)
+        s.rebuild()
+        self.assertEqual((s.error, s.failed), ("", []))
+        return s
+
+    def test_todo_vuelve_a_ser_una_operacion_y_se_puede_cambiar(self):
+        part, fid = self.bring()
+        was = copy.deepcopy(part)
+        got = R.propose(self.e, part, fid, self.dir.name)
+        self.assertEqual(part, was)                                          # proponer no toca la pieza
+        self.assertEqual(R.say(got["ops"]), "6 agujeros, 1 chaflán y 5 redondeos")
+        self.assertEqual(R.left(got), "")
+        self.assertEqual([(o["type"], round(o["size"], 4), o["n"]) for o in got["ops"]],
+                         [("hole", 20, 1), ("hole", 6, 4), ("hole", 10, 1), ("chamfer", 1, 1), ("fillet", 5, 4), ("fillet", 2, 1)])
+        new = got["part"]
+        s = self.session(new)
+        self.assertAlmostEqual(s.shown["body"]["volume"], self.volume, delta=1e-3)
+        self.assertEqual(len(D.get(new, fid)["faces"]), 6)                    # debajo queda el bloque
+        four = next(f for f in new["features"] if f["type"] == "hole" and f["diameter"] == 6)
+        sk = D.get(new, four["sketch"])["sketch"]
+        self.assertEqual((len(sk["entities"]), len(sk["dims"]), len(sk["constraints"])), (4, 4, 3))     # el primero fijo; los demás, a su distancia o alineados
+        s.change("Diámetro", lambda p: D.get(p, four["id"]).update(diameter=8))
+        self.assertEqual(s.failed, [])
+        self.assertLess(s.shown["body"]["volume"], self.volume - 4 * math.pi * 7 * 19)
+        self.assertTrue(R.touched(s.part))
+
+    def test_deshacer_entero_o_una_a_una(self):
+        part, fid = self.bring()
+        was = copy.deepcopy(part)
+        new = R.propose(self.e, part, fid, self.dir.name)["part"]
+        self.assertEqual((R.found(new), R.target(new), R.touched(new)), (fid, "", False))
+        back = copy.deepcopy(new)
+        R.undo(back, fid)
+        self.assertEqual({k: v for k, v in back.items() if k != "next"}, {k: v for k, v in was.items() if k != "next"})
+        self.assertEqual(R.target(back), fid)                                # y se puede volver a pedir
+        one = next(f for f in new["features"] if f["type"] == "hole" and f["diameter"] == 6)
+        got = R.undo_one(self.e, new, one["id"], self.dir.name)
+        self.assertEqual(R.say(got["ops"]), "2 agujeros, 1 chaflán y 5 redondeos")
+        self.assertAlmostEqual(self.session(got["part"]).shown["body"]["volume"], self.volume, delta=1e-3)
+        got = R.undo_one(self.e, got["part"], next(f["id"] for f in got["part"]["features"] if f["type"] == "chamfer"), self.dir.name)
+        self.assertNotIn("chaflán", R.say(got["ops"]))                       # y la anterior sigue sin volver
+        self.assertEqual([o["size"] for o in got["ops"] if o["type"] == "hole"], [10])     # el ancho acaba en ese chaflán: se queda con él
+        mine = copy.deepcopy(new)
+        D.add(mine, "fillet", radius=1, edges=[])
+        with self.assertRaisesRegex(ValueError, "encima"):
+            R.undo(mine, fid)
+
+    def test_lo_guardado_lleva_las_dos_formas(self):
+        part, fid = self.bring()
+        new = R.propose(self.e, part, fid, self.dir.name)["part"]
+        names = PK.needs(D.new_form("X", new), self.dir.name)
+        self.assertIn(D.get(part, fid)["file"], names)
+        self.assertIn(D.get(new, fid)["file"], names)
+
+    def test_si_no_hay_nada_o_no_toca_se_dice(self):
+        s = self.start()
+        flat = os.path.join(self.dir.name, "bloque.step")
+        X.export(self.e, s.part, flat)
+        part, fid = self.bring(flat)
+        self.assertEqual(R.propose(self.e, part, fid, self.dir.name), {"part": None, "ops": [], "left": {"fillet": 0, "chamfer": 0, "hole": 0}})
+        self.assertIn("traída", R.can(s.part, s.part["features"][0]["id"]))
+        D.add(part, "fillet", radius=1, edges=[])
+        self.assertIn("encima", R.can(part, fid))
+        self.assertEqual(R.target(part), "")
+
+    def test_si_la_pieza_no_sale_igual_no_se_propone(self):
+        part, fid = self.bring()
+        real, was = self.e.call, copy.deepcopy(part)
+        self.addCleanup(lambda: setattr(self.e, "call", real))
+        self.e.call = lambda op, *a, **k: {"same": False, "failed": []} if op == "compare" else real(op, *a, **k)
+        with self.assertRaisesRegex(ValueError, "se queda como estaba"):
+            R.propose(self.e, part, fid, self.dir.name)
+        self.assertEqual(part, was)
+
+    def test_un_intento_que_no_acaba_se_salta(self):
+        calls = []
+
+        class Motor:
+            def call(self, op, data, seconds, progress, cancel):
+                calls.append(list(data["avoid"]))
+                if len(calls) < 3:
+                    with open(data["log"], "w", encoding="utf-8") as f:
+                        f.write(f"fillet 0.4 {len(calls)}")
+                    if not cancel.wait(5):
+                        raise AssertionError("nadie lo ha parado")
+                    raise E.EngineError("cancelled")
+                return {"ops": []}
+        was, R.STALL = R.STALL, 0.2
+        self.addCleanup(lambda: setattr(R, "STALL", was))
+        self.assertEqual(R._look(Motor(), {}, lambda *_: None, None), {"ops": []})
+        self.assertEqual(calls, [[], ["fillet 0.4 1"], ["fillet 0.4 1", "fillet 0.4"]])
+        calls.clear()
+        stop = threading.Event()
+        stop.set()                                                           # cancelar es cancelar: no se vuelve a intentar
+        with self.assertRaises(E.EngineError):
+            R._look(Motor(), {}, lambda *_: None, stop)
+        self.assertEqual(len(calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

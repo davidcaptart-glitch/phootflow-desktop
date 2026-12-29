@@ -142,6 +142,11 @@ def bring(part: dict, r: dict, i: int, folder: str, op: str | None = None, ref: 
     return D.add(part, "import", **f)
 
 
+def files(f: dict) -> list[str]:
+    """Los cuerpos guardados que usa una operación «import»: el de ahora y, si se han reconocido sus operaciones, el que se trajo."""
+    return [str(x.get("file")) for x in (f, f.get("original")) if x]
+
+
 def _keep(r: dict, b: dict, folder: str) -> str:
     name = f"{BODIES}/{b['sha256']}.brep"
     dst = os.path.join(folder, BODIES, f"{b['sha256']}.brep")

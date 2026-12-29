@@ -1,0 +1,41 @@
+{
+ "id": "forms-reconocer",
+ "schema": 1,
+ "title": "Forms: cambia los agujeros y los redondeos de una pieza de SolidWorks",
+ "summary": "Trae una pieza de otro programa y convierte sus detalles en operaciones que se pueden cambiar.",
+ "body_md": "## 1. Trae la pieza\n**Importar de otro programa…** (Ctrl+I) lee piezas de SolidWorks, STEP, IGES y otros. El archivo original no se toca.\n\n## 2. Di que sí\nSi la pieza tiene agujeros, chaflanes o redondeos, Forms te pregunta si los pone como operaciones. También puedes pedirlo después: toca la pieza\ntraída en el árbol y pulsa **Reconocer operaciones**.\n\nEs una propuesta de PhootFlow a partir de la forma, no la historia original del archivo. Si al rehacerla no sale exactamente la misma pieza,\nno se cambia nada. Lo que no se reconoce se queda como forma.\n\n## 3. Cambia lo que quieras\nToca un agujero en el árbol y escribe otro diámetro. Su croquis tiene los centros con sus cotas, para moverlos.\n\n## 4. Vuelve atrás\n- **Dejarla como venía**, en una operación, devuelve solo esa a la forma.\n- **Quitar lo reconocido**, en la pieza traída, la deja tal como llegó.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "La misma pieza, con sus agujeros, chaflanes y redondeos en el árbol, cada uno con su medida.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.file.import",
+  "forms.piece.recognize",
+  "forms.piece.unrecognize",
+  "forms.edit.undo"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360",
+  "Inventor"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

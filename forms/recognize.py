@@ -1,0 +1,325 @@
+"""Reconocer operaciones en una pieza traída de otro programa (D-530), sin Qt ni OCCT. Es una **propuesta de PhootFlow** a partir de la forma,
+no la historia original del archivo.
+
+`propose(engine, pieza, id, carpeta)` no toca la pieza: devuelve otra con el cuerpo sin sus detalles y, detrás, las operaciones hechas con los
+gestos de siempre (croquis con sus cotas, redondeos y chaflanes en sus aristas), o ninguna si no sale exactamente la misma pieza.
+
+El cuerpo tal como se trajo no se pierde: la operación «import» guarda en `original` su archivo y sus caras. `undo` lo devuelve entero, y
+`undo_one` deshace una sola operación (se vuelve a reconocer sin ella).
+"""
+from __future__ import annotations
+
+import contextlib
+import copy
+import hashlib
+import json
+import math
+import os
+import shutil
+import tempfile
+import threading
+import time
+
+from sketch2d import model as M
+
+from . import doc as D
+from . import gestures as G
+from . import importer as I
+from .engine import EngineError
+
+SECONDS = 400                                     # lo que se deja al motor como mucho; él para antes por su cuenta
+STALL = 8                                         # segundos sin acabar un intento: no va a acabar
+TRIES = 9
+NEAR = 5e-3                                       # mm: es la misma arista
+WORDS = {"fillet": ("redondeo", "redondeos"), "chamfer": ("chaflán", "chaflanes"), "hole": ("agujero", "agujeros")}
+LEAD = "Es una propuesta de PhootFlow a partir de la forma, no la historia original del archivo."
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def can(part: dict, fid: str) -> str:
+    """Por qué no se puede reconocer esta pieza ahora; vacío si se puede."""
+    f = next((x for x in part["features"] if x["id"] == fid), None)
+    if f is None or f["type"] != "import":
+        return "Solo se reconocen las operaciones de una pieza traída de otro programa"
+    if f.get("ref"):
+        return "Esta es solo una referencia, no una pieza"
+    if f.get("op", "new") != "new":
+        return "Está unida a otra pieza: solo se reconoce una traída aparte"
+    if f.get("original"):
+        return "Ya están reconocidas"
+    if part["features"][-1]["id"] != fid:
+        return "Ya hay operaciones hechas encima: se reconoce antes de empezar a cambiarla"
+    return ""
+
+
+def target(part: dict) -> str:
+    """La pieza traída de la que se puede pedir; vacío si no hay ninguna."""
+    return next((f["id"] for f in reversed(part["features"]) if f["type"] == "import" and not can(part, f["id"])), "")
+
+
+def found(part: dict) -> str:
+    """La pieza traída que ya tiene operaciones reconocidas."""
+    return next((f["id"] for f in part["features"] if f["type"] == "import" and f.get("original")), "")
+
+
+def _count(ops: list[dict]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for o in ops:
+        out[o["type"]] = out.get(o["type"], 0) + o["n"]
+    return out
+
+
+def _list(xs: list[str]) -> str:
+    return ", ".join(xs[:-1]) + " y " + xs[-1] if len(xs) > 1 else "".join(xs)
+
+
+def say(ops: list[dict]) -> str:
+    """«4 agujeros, 1 chaflán y 6 redondeos»."""
+    c = _count(ops)
+    return _list([f"{c[k]} {WORDS[k][c[k] > 1]}" for k in ("hole", "chamfer", "fillet") if c.get(k)])
+
+
+def scan(engine, part: dict, fid: str, folder: str, cancel=None) -> str:
+    """Lo que se ve a primera vista, sin tocar nada: «6 agujeros y 4 redondeos»; vacío si nada."""
+    got = engine.call("recognize", {"path": os.path.join(folder, *D.get(part, fid)["file"].split("/")), "scan": True}, 60, None, cancel)
+    return say([{"type": k, "n": n} for k, n in got["left"].items() if n])
+
+
+def left(got: dict) -> str:
+    """Lo que se parece a un detalle y se queda como forma."""
+    n = {k: v for k, v in (got.get("left") or {}).items() if v}
+    if not n:
+        return ""
+    return f"Se quedan como forma: {_list([f'{v} {WORDS[k][v > 1]}' for k, v in n.items()])}, porque al rehacerlos no sale lo mismo."
+
+
+# ---------------------------------------------------------------------------------------------- proponer
+def propose(engine, part: dict, fid: str, folder: str, skip=(), progress=None, cancel=None, common: dict | None = None) -> dict:
+    """{part, ops, left}: `ops` vacío (y `part` None) si no hay nada que reconocer. ValueError si lo reconocido no rehace la misma pieza."""
+    why = can(part, fid)
+    if why:
+        raise ValueError(why)
+    f = D.get(part, fid)
+    src = os.path.join(folder, *f["file"].split("/"))
+    tell = progress or (lambda *_: None)
+    got = _look(engine, {"path": src, "faces": f.get("faces"), "face_next": f.get("face_next", 1), "skip": list(skip)}, tell, cancel)
+    if not got["ops"]:
+        return {"part": None, "ops": [], "left": got["left"]}
+    base = got["base"]
+    file = f"{I.BODIES}/{base['sha256']}.brep"
+    dst = os.path.join(folder, *file.split("/"))
+    if not os.path.isfile(dst) or I._sha(dst) != base["sha256"]:
+        shutil.copyfile(os.path.join(got["dir"], os.path.basename(base["file"])), dst + ".part")
+        os.replace(dst + ".part", dst)
+    few = _together(got["ops"])
+    for k, ops_ in enumerate([few] if few == got["ops"] else [few, got["ops"]]):       # juntas las de la misma medida; si así no sale, como se encontraron
+        try:
+            new, done = _build(engine, part, fid, folder, base, ops_, skip, src, tell, cancel, common)
+            return {"part": new, "ops": done, "left": got["left"]}
+        except ValueError:
+            if k or few == got["ops"]:
+                raise
+    raise AssertionError
+
+
+def _together(found_: list[dict]) -> list[dict]:
+    """Los redondeos o los chaflanes seguidos de la misma medida, en una sola operación."""
+    out: list[dict] = []
+    for o in found_:
+        if out and o["type"] in ("fillet", "chamfer") and (out[-1]["type"], out[-1]["size"]) == (o["type"], o["size"]):
+            out[-1] = {**out[-1], "edges": out[-1]["edges"] + o["edges"], "n": out[-1]["n"] + o["n"]}
+        else:
+            out.append(o)
+    return out
+
+
+def _build(engine, part, fid, folder, base, found_, skip, src, tell, cancel, common) -> tuple[dict, list[dict]]:
+    """(la pieza con esas operaciones, lo que son), comprobada contra la original."""
+    new, f = copy.deepcopy(part), D.get(part, fid)
+    file = f"{I.BODIES}/{base['sha256']}.brep"
+    g = D.get(new, fid)
+    g["original"] = {k: copy.deepcopy(f[k]) for k in ("file", "faces", "face_next") if k in f}
+    if skip:
+        g["skip"] = list(skip)
+    g.update(file=file, faces=base["faces"], face_next=base["face_next"])
+    done = []
+    for i, op in enumerate(found_):
+        tell(0.8 + 0.18 * i / len(found_), "Escribir las operaciones")
+        r = engine.call("rebuild", {"steps": D.plan(new, common=common, files=folder)["steps"], "topology": True}, SECONDS, None, cancel)
+        if r["failed"]:
+            raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+        n = len(new["features"])
+        _write(new, op, r["topology"], fid)
+        for x in new["features"][n:]:
+            x["found"] = True
+        last = new["features"][-1]
+        last["seen"] = op["key"]
+        done.append({"id": last["id"], "type": op["type"], "size": op["size"], "n": op["n"]})
+    tell(0.98, "Comparar con la original")
+    r = engine.call("compare", {"steps": D.plan(new, common=common, files=folder)["steps"], "body": fid, "path": src}, SECONDS, None, cancel)
+    if not r["same"]:
+        raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+    D.get(new, fid)["mark"] = _mark(new)
+    return new, done
+
+
+def _look(engine, data: dict, tell, cancel) -> dict:
+    """Lo que se reconoce. Con algunas formas el motor entra en un bucle del que no sale, o se cae: si lleva `STALL` segundos con lo mismo, se
+    vuelve a empezar sin eso (y a la segunda, sin nada de esa medida)."""
+    avoid: list[str] = []
+    fd, log = tempfile.mkstemp(suffix=".txt")
+    os.close(fd)
+    slow = STALL + len(data.get("faces") or ()) / 40
+    try:
+        for _ in range(TRIES):
+            open(log, "w").close()
+            stop, done, last = threading.Event(), threading.Event(), [time.monotonic(), ""]
+
+            def watch():
+                while not done.wait(0.1):
+                    try:
+                        with open(log, encoding="utf-8") as f:
+                            now = f.read()
+                    except OSError:
+                        continue
+                    if now != last[1]:
+                        last[:] = time.monotonic(), now
+                    if cancel is not None and cancel.is_set() or now and time.monotonic() - last[0] > slow:
+                        stop.set()
+                        return
+            t = threading.Thread(target=watch, daemon=True)
+            t.start()
+            try:
+                return engine.call("recognize", {**data, "avoid": avoid, "log": log}, SECONDS, lambda v, t="": tell(0.8 * v, t), stop)
+            except EngineError as e:
+                with open(log, encoding="utf-8") as f:
+                    at = f.read()
+                if cancel is not None and cancel.is_set() or e.code not in ("cancelled", "crashed") or not at:
+                    raise
+                key = at.rsplit(" ", 1)[0]
+                avoid.append(key if sum(x.startswith(key + " ") for x in avoid) else at)
+            finally:
+                done.set()
+                t.join()
+        raise ValueError("El motor no puede con los detalles de esta pieza: se queda como estaba")
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(log)
+
+
+def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
+    """La operación en la receta, con los gestos de siempre y lo que se ve en la pieza de ese momento."""
+    if op["type"] in ("fillet", "chamfer"):
+        got = []
+        for mid, _long in op["edges"]:
+            near = [e for e in tp["edges"] if math.dist(e["mid"], mid) < NEAR] or [e for e in tp["edges"] if _on(e, mid)]
+            if len(near) != 1:
+                raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+            if near[0] not in got:
+                got.append(near[0])
+        (G.round_edges if op["type"] == "fillet" else G.bevel)(part, got, nice(op["size"]))
+        return
+    n, at = op["normal"], op["at"]
+    flat = [f for f in tp["faces"] if f.get("frame") and f.get("ref") and _dot(f["frame"]["n"], n) > 1 - 1e-4
+            and abs(_dot([a - b for a, b in zip(f["frame"]["o"], at[0])], n)) < NEAR]
+    if not flat:
+        raise ValueError("Lo reconocido no rehace la misma pieza: se queda como estaba")
+    face = max(flat, key=lambda f: f["area"])
+    fr, sk = face["frame"], M.new_sketch()
+    ps = [[tidy(_dot([a - b for a, b in zip(p, fr["o"])], fr[k])) for k in "xy"] for p in at]
+    ids = [M.add_point(sk, *p) for p in ps]
+    M.add_constraint(sk, "fixed", [ids[0]])
+    for i, p in zip(ids[1:], ps[1:]):                          # las demás, a su distancia de la primera: cotas que se pueden cambiar
+        for kind, line, c in (("horizontal", "vertical", 0), ("vertical", "horizontal", 1)):
+            if abs(p[c] - ps[0][c]) < 1e-6:
+                M.add_constraint(sk, line, [ids[0], i])
+            else:
+                M.add_dim(sk, kind, [ids[0], i], at=((p[0] + ps[0][0]) / 2, (p[1] + ps[0][1]) / 2), driving=True)
+    D.add(part, "hole", sketch=D.add(part, "sketch", plane=G._plane(face), sketch=sk), diameter=nice(op["size"]),
+          depth=None if op["depth"] is None else nice(op["depth"]))
+
+
+def _on(e: dict, p) -> bool:
+    """¿Pasa la arista por ese punto? (la misma, en más o menos tramos)"""
+    a, b = e["ends"]
+    if e["kind"] == "line":
+        return abs(math.dist(a, p) + math.dist(p, b) - math.dist(a, b)) < 1e-6
+    if e["kind"] == "circle" and math.dist(a, b) < 1e-6:       # entera
+        v, w = [x - y for x, y in zip(a, e["center"])], [x - y for x, y in zip(e["mid"], e["center"])]
+        q = [x - y for x, y in zip(p, e["center"])]
+        r = e["radius"]
+        k = [v[1] * w[2] - v[2] * w[1], v[2] * w[0] - v[0] * w[2], v[0] * w[1] - v[1] * w[0]]
+        return abs(math.sqrt(_dot(q, q)) - r) < NEAR and math.dist(v, [-x for x in w]) < NEAR and abs(_dot(k, q)) < 1 + r and abs(sum(
+            (x - (_dot(q, v) / r / r) * y) ** 2 for x, y in zip(q, v)) - (r * r - (_dot(q, v) / r) ** 2)) < NEAR * r
+    return False
+
+
+def nice(v: float) -> float:
+    """La medida sin el polvo de la cuenta: 5,0000001 es 5."""
+    return next((round(v, n) for n in (2, 3, 4) if abs(round(v, n) - v) < 2e-5), v)
+
+
+def tidy(v: float) -> float:
+    return round(v, 4) + 0.0 if abs(round(v, 4) - v) < 1e-7 else v
+
+
+# ---------------------------------------------------------------------------------------------- deshacer
+def _mine(part: dict) -> list[dict]:
+    return [f for f in part["features"] if f.get("found")]
+
+
+def ops(part: dict) -> list[dict]:
+    """Las reconocidas que siguen en la receta: [{id, type, size, n}]."""
+    out = []
+    for f in _mine(part):
+        if f["type"] in WORDS:
+            n = len([e for e in D.get(part, f["sketch"])["sketch"]["entities"] if e["type"] == "point"]) if f["type"] == "hole" else len(f["edges"])
+            out.append({"id": f["id"], "type": f["type"], "size": f.get("diameter", f.get("radius", f.get("distance"))), "n": n})
+    return out
+
+
+def _mark(part: dict) -> str:
+    return hashlib.sha1(json.dumps(_mine(part), sort_keys=True).encode()).hexdigest()[:16]
+
+
+def touched(part: dict) -> bool:
+    """¿Se ha cambiado algo de lo reconocido (una medida, un croquis, una operación quitada)? Al deshacer se pierde: se avisa."""
+    fid = found(part)
+    return bool(fid) and D.get(part, fid).get("mark") != _mark(part)
+
+
+def later(part: dict, fid: str) -> list[dict]:
+    """Lo que has hecho tú encima de lo reconocido: deshacerlo todo lo quitaría."""
+    k = next(i for i, f in enumerate(part["features"]) if f["id"] == fid)
+    return [f for f in part["features"][k + 1:] if not f.get("found")]
+
+
+def undo(part: dict, fid: str) -> None:
+    """La pieza, otra vez tal como se trajo. Lo hecho encima se apoyaría en caras que ya no están: por eso no se deja si lo hay."""
+    f = D.get(part, fid)
+    if not f.get("original"):
+        raise ValueError("Esta pieza no tiene operaciones reconocidas")
+    if later(part, fid):
+        raise ValueError("Has hecho operaciones encima. Quítalas antes, o usa Ctrl+Z")
+    part["features"] = [x for x in part["features"] if not x.get("found")]
+    f.update(f.pop("original"))
+    for k in ("skip", "mark"):
+        f.pop(k, None)
+
+
+def undo_one(engine, part: dict, one: str, folder: str, progress=None, cancel=None, common: dict | None = None) -> dict:
+    """Como `propose`, sin esa operación: vuelve a ser forma y las demás siguen."""
+    fid = found(part)
+    f = D.get(part, one)
+    if not fid or not f.get("seen"):
+        raise ValueError("Esa no es una operación reconocida")
+    skip = [*D.get(part, fid).get("skip", []), f["seen"]]
+    new = copy.deepcopy(part)
+    undo(new, fid)                                             # como se trajo
+    got = propose(engine, new, fid, folder, skip, progress, cancel, common)
+    if got["part"] is None:                                    # era la única: queda la pieza como se trajo
+        got["part"] = new
+    return got

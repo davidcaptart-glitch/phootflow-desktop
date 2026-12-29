@@ -50,6 +50,7 @@ from forms import export as X
 from forms import holes as HO
 from forms import importer as IM
 from forms import params as PA
+from forms import recognize as RZ
 from forms import solve as FSV
 from forms import tree as TR
 import forms_mass_ui as MSU
@@ -544,7 +545,7 @@ class Ui(QObject):
         m.clear()
         for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nueva pieza soldada", "", v.new_weld), ("Nuevo ensamblaje", "", v.new_assembly),
                    ("Nuevo ensamblaje con esta pieza", "", v.new_assembly_with), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
-                   ("Importar de otro programa…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
+                   ("Importar de otro programa…", "Ctrl+I", v.import_dialog), ("Reconocer operaciones", "", v.recognize), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
                    None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar", "Ctrl+S", lambda: v.save_now(True)), ("Guardar en una carpeta…", "Ctrl+Mayús+S", v.save_as),
                    ("Guardar para otros programas…", "Ctrl+E", v.export_dialog)):
@@ -555,6 +556,8 @@ class Ui(QObject):
             a = m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
             if fn == v.new_assembly_with:
                 a.setEnabled(D.has_body(v.part))              # sin volumen no hay nada que juntar
+            elif fn == v.recognize:
+                a.setVisible(bool(RZ.target(v.part)))         # solo con una pieza traída
         old = m.addMenu(tr("Volver a una versión"))
         for r in v.versions()[:15]:
             when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))
@@ -1613,6 +1616,9 @@ class Ui(QObject):
         else:
             self.p_lay.addWidget(label(self.v.op_name(f["id"]).upper(), "fmLbl"))
             getattr(self, "_f_" + f["type"], lambda f: None)(f)
+            if f.get("seen"):                                  # reconocida por PhootFlow (D-530)
+                self.p_lay.addWidget(label("Reconocida por PhootFlow a partir de la forma."))
+                self.p_lay.addWidget(button("Dejarla como venía", lambda: self.v.unrecognize(f["id"]), "Solo esta: vuelve a ser parte de la forma. Se puede deshacer"))
             if f.get("source"):
                 self._source(f)
             CUI.fill(self, self.p_lay)
@@ -1930,6 +1936,11 @@ class Ui(QObject):
         if f.get("ref"):
             why = (src or {}).get("why")
             self.p_lay.addWidget(label((f"Está {why}. " if why else "") + "Solo se mira: no es parte de la pieza."))
+        elif f.get("original"):
+            self.p_lay.addWidget(label(RZ.LEAD))
+            self.p_lay.addWidget(button("Quitar lo reconocido", self.v.unrecognize, "La pieza queda otra vez tal como se trajo. Se puede deshacer"))
+        elif not RZ.can(self.v.part, f["id"]):
+            self.p_lay.addWidget(button("Reconocer operaciones", self.v.recognize, "Busca sus redondeos, chaflanes y agujeros y los pone como operaciones que se pueden cambiar"))
 
     def _source(self, f: dict) -> None:
         import os

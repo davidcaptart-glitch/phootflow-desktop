@@ -120,6 +120,8 @@ ACTIONS = [
     _a("file.save_version", "Guardar, con una versión", ("Ctrl+S",), effect="disk", keywords="guardar pieza ensamblaje archivo"),
     _a("file.save_as", "Guardar en una carpeta…", ("Ctrl+Shift+S",), effect="disk", keywords="guardar como archivo pfpart pfweld pfasm llevar otro pc copia"),
     _doc("file.import", "Importar de otro programa…", ("Ctrl+I",), keywords="cad solido archivo traer step iges solidworks parasolid sldprt x_t"),
+    _doc("piece.recognize", "Reconocer las operaciones de una pieza traída", keywords="redondeos chaflanes agujeros taladros solidworks step importada editar features"),
+    _doc("piece.unrecognize", "Quitar las operaciones reconocidas", keywords="volver como se trajo original forma"),
     _doc("file.vector", "Traer un dibujo de VECTOR o un SVG…", keywords="croquis plano enlazar"),
     _a("file.to_render", "Llevar a RENDER, con sus materiales", effect="disk", keywords="imagen realista luz foto"),
     _a("file.to_print", "Llevar a IMPRESIÓN 3D", effect="disk", keywords="imprimir impresora resina filamento laminar"),

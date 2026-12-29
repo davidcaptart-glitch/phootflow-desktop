@@ -7,6 +7,7 @@ operación es un `failed`; si OCCT tumba el proceso, lo nota `forms.engine`.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -44,7 +45,11 @@ def main() -> int:
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
         load_ms=round((time.perf_counter() - t) * 1000), cpu_ms=round((time.process_time() - cpu) * 1000))
-    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS}
+
+    def recognize(k, *a):                              # solo si se pide: no retrasa el arranque
+        from forms.occt_recognize import OPS as K_
+        return K_[k](*a)
+    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS, **{k: functools.partial(recognize, k) for k in ("recognize", "compare")}}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:

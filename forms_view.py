@@ -54,6 +54,7 @@ from forms import doc as D
 from forms import draft as DR
 from forms import engine as E
 from forms import export as X
+from forms import recognize as RZ
 from forms import gestures as G
 from forms import importer as IM
 from forms import kinds as K
@@ -1563,11 +1564,80 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
                 if new:
                     self.s.doc["name"] = self.part["name"] = os.path.splitext(os.path.basename(path))[0][:80]
                     self.docChanged.emit()
+                self._offer_recognize()
             self.change("Importar", lambda p: IM.bring(p, r, i, self.s.files, op, ref), refit=True, then=named, text="Poniendo el cuerpo en la pieza…")
         return self.work(lambda: IM.look(self.engine, path, self.bg.progress, self.cancel), end, "Leyendo el archivo…")
 
+    # --- reconocer operaciones (D-530)
+    def _offer_recognize(self) -> None:
+        """Al traer una pieza con detalles: se pregunta una vez. Decir que no la deja como vino, y se puede pedir después."""
+        fid = RZ.target(self.part)
+        if not fid or self.s.failed:
+            return
+        box = []
+
+        def end(_g, err):
+            if err is None and box[0] and self._ask(tr("Esta pieza parece tener {}. ¿Los pongo como operaciones, para poder cambiarlos?").format(box[0]) + "\n\n"
+                                                    + tr(RZ.LEAD) + " " + tr("Se puede deshacer, y también pedirlo después.")):
+                self.recognize()
+        self.work(lambda: box.append(RZ.scan(self.engine, self.part, fid, self.s.files, self.cancel)), end, "Mirando la pieza…")
+
+    def recognize(self) -> bool:
+        """Los detalles de la pieza traída, como operaciones. Si no sale la misma pieza, no se cambia nada."""
+        fid = RZ.target(self.part)
+        if not fid:
+            imp = next((f for f in reversed(self.part["features"]) if f["type"] == "import"), None)
+            self.ui.say(tr(RZ.can(self.part, imp["id"]) if imp else "Trae antes una pieza de otro programa: Importar"))
+            return False
+        return self._recognized("Reconocer operaciones", lambda: RZ.propose(self.engine, self.part, fid, self.s.files, (), self.bg.progress, self.cancel, self.s.doc.get("params")), "Buscando las operaciones…")
+
+    def _recognized(self, name: str, make, text: str, say: str = "") -> bool:
+        box = {}
+
+        def go():
+            box.update(make())
+            if box["part"] is not None:
+                self.s.change(name, lambda p: (p.clear(), p.update(box["part"])), self.bg.progress, self.cancel)
+
+        def end(_g, err):
+            if err is not None:
+                if getattr(err, "code", "") != "cancelled":
+                    self._warn(claro(err))
+                return
+            if box["part"] is None:
+                self.ui.say(" ".join(tr(t) for t in ("No hay redondeos, chaflanes ni agujeros que reconocer.", RZ.left(box)) if t))
+                return
+            self.sel = ""
+            self._show()
+            self._touched(name)
+            self.ui.say(say or tr("Reconocidos:") + " " + " ".join(t for t in (RZ.say(box["ops"]) + ".", RZ.left(box)) if t))
+        return self.work(go, end, text)
+
+    def _keep_edits(self) -> bool:
+        return not RZ.touched(self.part) or self._ask(tr("Has cambiado alguna de las operaciones reconocidas y eso se perderá. ¿Seguir? (Ctrl+Z lo devuelve)"))
+
+    def unrecognize(self, one: str = "") -> bool:
+        """Quita lo reconocido: todo, y la pieza queda tal como se trajo, o solo `one`, que vuelve a ser forma."""
+        fid = RZ.found(self.part)
+        if not fid:
+            self.ui.say(tr("Esta pieza no tiene operaciones reconocidas"))
+            return False
+        if RZ.later(self.part, fid):
+            self._warn(tr("Has hecho operaciones encima de las reconocidas. Quítalas antes, o vuelve atrás con Ctrl+Z."))
+            return False
+        if not self._keep_edits():
+            return False
+        if one:
+            return self._recognized("Devolver a la forma", lambda: RZ.undo_one(self.engine, self.part, one, self.s.files, self.bg.progress, self.cancel, self.s.doc.get("params")),
+                                    "Dejando esa parte como venía…", tr("Vuelve a ser parte de la forma"))
+        self.sel = ""
+        return self.change("Quitar lo reconocido", lambda p: RZ.undo(p, fid), text="Volviendo a la pieza como se trajo…")
+
     def refresh_import(self, fid: str) -> None:
         """Lleva un cuerpo importado a como está ahora su original."""
+        if D.get(self.part, fid).get("original"):
+            self._warn(tr("Quita antes las operaciones reconocidas: están hechas sobre la pieza de antes. Después se pueden volver a reconocer."))
+            return
         box = {}
 
         def go():

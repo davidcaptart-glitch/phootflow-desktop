@@ -57,9 +57,10 @@ def needs(doc: dict, folder: str) -> list[str]:
                     todo += json.load(f)["part"]["features"]
             except (OSError, ValueError, KeyError, TypeError):
                 raise ValueError(f"Lo guardado de «{p.get('name')}» falta o está dañado: actualízala desde su original.") from None
+    from . import importer as IM
     for f in todo:
         if f.get("type") == "import":
-            out[str(f.get("file"))] = 1
+            out.update(dict.fromkeys(IM.files(f), 1))
     for name in out:
         path = os.path.join(folder, *name.split("/"))
         if not EXTRA.fullmatch(name) or not os.path.isfile(path):

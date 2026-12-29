@@ -20,7 +20,7 @@ def handlers(v) -> dict:
     h = {
         "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True), "file.save_as": v.save_as,
         "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render, "file.to_sculpt": v.to_sculpt, "file.to_print": v.to_print,
-        "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel or v.chosen_ops()), "piece.color": lambda: v.set_tool("bucket"), "piece.group": lambda: CUI.make_group(v), "piece.material": v.pick_material, "view.materials": lambda: v.show_materials(not v.materials_on),
+        "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel or v.chosen_ops()), "piece.color": lambda: v.set_tool("bucket"), "piece.group": lambda: CUI.make_group(v), "piece.material": v.pick_material, "piece.recognize": v.recognize, "piece.unrecognize": v.unrecognize, "view.materials": lambda: v.show_materials(not v.materials_on),
         "piece.sizes": v.sizes_dialog,
         "sheet.to_vector": ui.sheet.send_vector, "sheet.save_dxf": ui.sheet.save_dxf,
     }
@@ -105,7 +105,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.new_weld", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", "file.to_print", "file.to_sculpt", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.new_weld", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "piece.recognize", "file.vector", "file.to_render", "file.to_print", "file.to_sculpt", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(v, menu, shell=None) -> list:

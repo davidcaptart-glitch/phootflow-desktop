@@ -1591,6 +1591,29 @@ Cada forma tiene un punto blanco, y la pieza une unos con otros. Arrástralos po
 ## 5. Cámbiala después
 Queda en el árbol de la derecha: tócala y cambia allí las formas o la manera de pasar. Con **Verla con sus puntos…** vuelves a girarlos.
 """),
+    dict(id="forms-reconocer", title="Forms: cambia los agujeros y los redondeos de una pieza de SolidWorks",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=5,
+         techniques=["modelado 3D", "CAD"], programs=["SolidWorks", "Fusion 360", "Inventor"],
+         actions=["forms.file.import", "forms.piece.recognize", "forms.piece.unrecognize", "forms.edit.undo"],
+         summary="Trae una pieza de otro programa y convierte sus detalles en operaciones que se pueden cambiar.",
+         result="La misma pieza, con sus agujeros, chaflanes y redondeos en el árbol, cada uno con su medida.",
+         body_md="""## 1. Trae la pieza
+**Importar de otro programa…** (Ctrl+I) lee piezas de SolidWorks, STEP, IGES y otros. El archivo original no se toca.
+
+## 2. Di que sí
+Si la pieza tiene agujeros, chaflanes o redondeos, Forms te pregunta si los pone como operaciones. También puedes pedirlo después: toca la pieza
+traída en el árbol y pulsa **Reconocer operaciones**.
+
+Es una propuesta de PhootFlow a partir de la forma, no la historia original del archivo. Si al rehacerla no sale exactamente la misma pieza,
+no se cambia nada. Lo que no se reconoce se queda como forma.
+
+## 3. Cambia lo que quieras
+Toca un agujero en el árbol y escribe otro diámetro. Su croquis tiene los centros con sus cotas, para moverlos.
+
+## 4. Vuelve atrás
+- **Dejarla como venía**, en una operación, devuelve solo esa a la forma.
+- **Quitar lo reconocido**, en la pieza traída, la deja tal como llegó.
+"""),
     dict(id="forms-partir", title="Forms: parte en dos lo que no cabe en tu impresora",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
          techniques=["modelado 3D", "impresión 3D", "encajes", "CAD"], programs=["SolidWorks", "Fusion 360"],

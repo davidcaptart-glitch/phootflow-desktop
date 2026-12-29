@@ -106,7 +106,7 @@ def _recipe(part: dict, common: dict) -> dict:
 
 
 def _bodies(recipe: dict) -> list[str]:
-    return [str(f.get("file")) for f in recipe["part"]["features"] if f.get("type") == "import"]
+    return [x for f in recipe["part"]["features"] if f.get("type") == "import" for x in IM.files(f)]
 
 
 def _good(path: str) -> bool:
