@@ -106,10 +106,14 @@ class Flow(FrameCase):
         self.v.go_home()
         self.sh.resize(1093, 614)                                       # 1366×768 al 125 %
         QTest.qWait(150)
-        self.assertEqual((self.sh.width(), d.cols), (1093, 2))
-        self.sh.resize(1800, 900)                                      # la letra nueva es más ancha: de tres en tres, desde 1700
+        h = self.v.home_page                                            # el inicio nuevo (flow_home) se reparte solo
+        self.assertEqual(self.sh.width(), 1093)
+        self.assertLessEqual(h.minimumSizeHint().width(), h.width())    # cabe sin barra de lado
+        narrow = h.templates.cols()
+        self.assertGreaterEqual(narrow, 2)
+        self.sh.resize(1800, 900)
         QTest.qWait(150)
-        self.assertEqual(d.cols, 3)
+        self.assertGreater(h.templates.cols(), narrow)
         self.assertFalse(d.bar.isVisible() or d.panel.isVisible())
 
     def test_everything_goes_back(self):

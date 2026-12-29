@@ -3,7 +3,7 @@
     python tools/capturas_flow.py <carpeta> flow [1920x1080] [noche|dia]
 
 Deja `NN_pantalla_<aspecto>.png` (a 1366, solo las principales, con `_1366`) y apunta cada una en `indice.csv`. El documento es un álbum de
-4 páginas con fotos dibujadas, un título y una forma (el de `recorrido_flow`); los datos van a una carpeta de usar y tirar, Drive es el
+4 páginas con paisajes y bodegones dibujados y su portada (el de `recorrido_flow`); los datos van a una carpeta de usar y tirar, Drive es el
 simulado de las pruebas y nada sale a internet."""
 import faulthandler
 import os
@@ -62,7 +62,8 @@ class Shots(CG.Shots):
         A.Main.load_models = lambda s: None
         A.Main.check_update = lambda s, manual: None
         d = tempfile.mkdtemp()
-        self.phs = [RG.photo(os.path.join(d, f"verano_{i}.jpg"), i * 35) for i in range(8)]
+        import tools.fotos_inventadas as FI
+        self.phs = [FI.scene(os.path.join(d, f"sierra_{i}.jpg"), i) for i in range(9)]
         A.make_app()
         graphics_fonts.load()
         self.install()
@@ -85,7 +86,10 @@ class Shots(CG.Shots):
         Flow.fresh(self)                                           # deja el álbum guardado: sale en «Seguir con»
         v.save_now()
         v.go_home()
-        pump(2)
+        t = time.time() + 30
+        while v.home_page._timer.isActive() and time.time() < t:     # las portadas se dibujan de una en una
+            pump(.1)
+        pump(.5)
         self.save("inicio", "Empezar un álbum, un catálogo o un cartel, o seguir con uno", True)
         self.dialog("desde_plantilla", "Partir de un documento hecho", "flow.file.template", True, 1.2)
         Flow.fresh(self)
@@ -159,6 +163,8 @@ def main() -> None:
         traceback.print_exc()
     print(f"{len(s.rows)} capturas en {time.time() - t:.0f} s")
     sys.stdout.flush()
+    import aislar
+    aislar._finish()                                   # sin esto queda la carpeta con los enlaces a los modelos
     os._exit(0)
 
 

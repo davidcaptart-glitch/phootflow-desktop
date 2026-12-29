@@ -331,7 +331,8 @@ class QuoteDialog(QDialog):
         self.out.setReadOnly(True)
         lay.addWidget(self.out, 1)
         r = QHBoxLayout()
-        b = QPushButton("Copiar")
+        b = self.copy_btn = QPushButton("Copiar")
+        b.setToolTip("Copia el presupuesto para pegarlo en un correo o un mensaje")
         b.clicked.connect(lambda: QApplication.clipboard().setText(self.out.toPlainText()))
         r.addWidget(b)
         r.addStretch(1)
@@ -360,6 +361,13 @@ class QuoteDialog(QDialog):
                 c.toggled.connect(self.update_quote)
                 self.extras_box.addWidget(c)
                 self.checks.append(c)
+        if not self.checks:            # nunca un hueco en blanco: se dice por qué no hay
+            self.extras_box.addWidget(_muted("Este álbum no tiene extras en el perfil del laboratorio." if self.pairs
+                                             else "Sin laboratorio: los extras salen de su perfil."))
+        for w in (self.alb, self.pages, self.qty, self.copy_btn):
+            w.setEnabled(bool(self.pairs))
+        if not self.pairs:
+            self.alb.setPlaceholderText("Ningún álbum todavía")
         self.update_quote()
 
     def update_quote(self):

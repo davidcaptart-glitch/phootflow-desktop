@@ -4,8 +4,8 @@
 
 Apartados: el inicio, cada tarea de la barra (Maquetar, Imprenta, Compartir), cada tipo de elemento elegido y cada acción del registro. Lo
 que abre una ventana se recorre también por dentro y se cancela: el documento no puede cambiar. Lo que lo cambia se deshace. Queda
-`flow_<tamaño>.json` y una captura por apartado y por ventana. Es `recorrido_graphics` con lo propio de Flow: álbum de 4 páginas con fotos
-dibujadas, un título y una forma; nada sale a internet (Drive simulado)."""
+`flow_<tamaño>.json` y una captura por apartado y por ventana. Es `recorrido_graphics` con lo propio de Flow: álbum de 4 páginas con paisajes
+y bodegones dibujados (`fotos_inventadas`), portada con título y una línea; nada sale a internet (Drive simulado)."""
 import faulthandler
 import json
 import os
@@ -15,6 +15,7 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tools.fotos_inventadas as FI  # noqa: E402
 import tools.recorrido_graphics as RG  # noqa: E402
 from tools.recorrido_botones import SIZE, aislar, pump  # noqa: E402
 
@@ -27,23 +28,32 @@ PRESSED = ("maker", "price", "frame", "link")            # tareas sin panel: abr
 class Flow(RG.Graphics):
     # ------------------------------------------------ el documento
     def design(self) -> dict:
+        """Álbum de 4 páginas: portada (foto grande, título debajo y una línea) y las demás con las fotos repartidas."""
         import flow_assets as FA
         import flow_model as FM
         import flow_story as ST
         import graphics_engine as G
-        doc = FM.new_document("Álbum de verano", FM.MULTIPAGE, "Álbum 30×30 cm", pages=4)
-        recs = [FA.asset_record(p, "file") for p in self.phs]
+        doc = FM.new_document("Verano en la sierra", FM.MULTIPAGE, "Álbum 30×30 cm", pages=4)
+        recs = [FA.asset_record(p, "file") for p in self.phs[1:]]
         ST.build(doc, recs, at=0, density="fit")
-        pg = doc["pages"][1]                                        # la 1 queda en blanco, como en un álbum de verdad
-        t = G.text_el({"w": doc["w"], "h": doc["h"]}, "TORNEO DE VERANO", "title")
-        t.update(x=40, y=40, w=doc["w"] - 80)
+        W, H = doc["w"], doc["h"]
+        cover = doc["pages"][0]
+        ph = G.image_el({"w": W, "h": H}, self.phs[0], 1.5)
+        ph.update(x=W * .08, y=H * .08, w=W * .84, h=H * .56)
+        t = G.text_el({"w": W, "h": H}, "Verano en la sierra", "title", color="#20242E", size=round(H * .065, 1))
+        t.update(x=W * .08, y=H * .7, w=W * .84, align="center")
         t["h"] = G.text_height(t)
-        s = G.shape_el({"w": doc["w"], "h": doc["h"]}, "rect")
-        s.update(x=40, y=doc["h"] - 140, w=300, h=90)
-        pg["elements"] += [s, t]
-        img = [e["id"] for e in pg["elements"] if e.get("type") == "image"]
-        self.els = {"image": img[:1], "text": [t["id"]], "shape": [s["id"]], "many": [s["id"], t["id"]]}
-        return doc
+        sub = G.text_el({"w": W, "h": H}, "Lagos, montañas y la mesa de la casa", "body", color="#5A6070",
+                        size=round(H * .026, 1))
+        sub.update(x=W * .08, y=t["y"] + t["h"] + H * .025, w=W * .84, align="center")
+        sub["h"] = G.text_height(sub)
+        s = G.shape_el({"w": W, "h": H}, "rect")
+        s.update(x=W * .42, y=t["y"] + t["h"] + H * .01, w=W * .16, h=max(2.0, H * .004), fill="#C8A060", stroke_w=0)
+        cover["elements"] += [ph, t, s, sub]
+        img = [e["id"] for e in doc["pages"][1]["elements"] if e.get("type") == "image"]
+        self.els = {"image": img[:1], "text": [t["id"]], "shape": [s["id"]], "many": [s["id"], t["id"], sub["id"]]}
+        self.at = {"image": 1, "text": 0, "shape": 0, "many": 0, "": 1}
+        return FM.normalize(doc) or doc                     # como sale al volver a abrirlo: lo de antes y lo de después, iguales
 
     def fresh(self, pick: str = "") -> None:
         import flow_store as FS
@@ -56,6 +66,9 @@ class Flow(RG.Graphics):
 
     def pick(self, what: str) -> None:
         self.sel = what
+        if self.v.page != self.at.get(what, 1):              # la portada lleva el título; las fotos, la página 2
+            self.v.set_page(self.at.get(what, 1))
+            pump(.1)
         c = self.v.canvas
         c.sel = list(self.els.get(what, []))
         c.selection_changed.emit()
@@ -142,7 +155,7 @@ class Flow(RG.Graphics):
         A.Main.load_models = lambda s: None
         A.Main.check_update = lambda s, manual: None
         d = tempfile.mkdtemp()
-        self.phs = [RG.photo(os.path.join(d, f"verano_{i}.jpg"), i * 35) for i in range(8)]
+        self.phs = [FI.scene(os.path.join(d, f"sierra_{i}.jpg"), i) for i in range(9)]
         A.make_app()
         graphics_fonts.load()
         self.install()
@@ -195,6 +208,8 @@ def main() -> None:
         if flags or r.get("layout"):
             print("-", r["page"], "·", r["control"], "·", flags, *(["\n     " + x for x in r.get("layout", [])]))
     sys.stdout.flush()
+    import aislar
+    aislar._finish()                                   # sin esto queda la carpeta con los enlaces a los modelos
     os._exit(0)
 
 

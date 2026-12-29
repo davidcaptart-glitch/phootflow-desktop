@@ -163,7 +163,7 @@ class Canvas(QWidget):
         b = self.doc["layout"].get("bleed", 0.0)
         x0, y0, x1, y1 = getattr(self, "mc_pad", (0, 0, 0, 0))      # lo que tapan los mandos del marco nuevo
         free_w, free_h = max(120, self.width() - x0 - x1), max(120, self.height() - y0 - y1)
-        air = 24 if any((x0, y0, x1, y1)) else 80
+        air = 80                       # 40 px a cada lado, con o sin paneles: la página nunca se pega a un borde
         s = min((free_w - air) / (w + 2 * b), (free_h - air) / (h + 2 * b))
         self.scale = max(0.01, s)
         self.off = QPointF(x0 + (free_w - w * self.scale) / 2, y0 + (free_h - h * self.scale) / 2)
@@ -812,100 +812,18 @@ class FlowView(QWidget):
 
     # ================================================================ inicio
     def _build_home(self) -> QWidget:
-        w = QWidget()
-        outer = QVBoxLayout(w)
-        outer.setContentsMargins(36, 24, 36, 24)
-        outer.setSpacing(14)
-        t = QLabel("Flow")
-        t.setStyleSheet("font-size: 22pt; font-weight: 300;")
-        outer.addWidget(t)
-        outer.addWidget(_label("Composición y producción: combina fotos de Events, Studio y Edits, diseños de "
-                               "Graphics y vectores de Vector en álbumes, revistas, presentaciones, moodboards, "
-                               "infografías y piezas de imprenta.", "muted"))
-        self.recover_bar = QFrame()
-        self.recover_bar.setObjectName("banner")
-        rb = QHBoxLayout(self.recover_bar)
-        self.recover_lbl = QLabel("")
-        rb.addWidget(self.recover_lbl, 1)
-        b = _btn("Recuperar", "small")
-        b.clicked.connect(self.recover_all)
-        rb.addWidget(b)
-        outer.addWidget(self.recover_bar)
-        self.home_hint = _label("", "warn")       # lo que se pidió sin documento abierto (no_doc)
-        self.home_hint.setWordWrap(True)
-        self.home_hint.hide()
-        outer.addWidget(self.home_hint)
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        icons = {FM.MULTIPAGE: "review", FM.CANVAS: "graphics", FM.PRESENTATION: "studio", FM.DIAGRAM: "sliders",
-                 FM.EXPERIENCE: "eye"}
-        for n, (k, name) in enumerate(FM.KINDS.items()):
-            b = QPushButton(f"  {name}\n  {FM.KIND_HINT[k]}")
-            b.setObjectName("step")
-            b.setIcon(I.icon(icons[k], 22))
-            b.setIconSize(QSize(22, 22))
-            b.setMinimumHeight(64)
-            b.setStyleSheet("text-align: left;")
-            b.clicked.connect(lambda _, k=k: self.new_document(k))
-            grid.addWidget(b, n // 3, n % 3)
-        b = QPushButton("  Imprenta y fabricación\n  Tarjetas, lonas, packaging, textil, stands… a medida real")
-        b.setObjectName("stepNext")
-        b.setIcon(I.icon("export", 22))
-        b.setIconSize(QSize(22, 22))
-        b.setMinimumHeight(64)
-        b.setStyleSheet("text-align: left;")
-        b.clicked.connect(lambda: self.new_print_document())
-        grid.addWidget(b, 1, 2)
-        for n, (grp, hint, ic) in enumerate((
-                ("Cartelería", "Pósters A4 a A0, 50×70, 70×100 y mupis", "artboard"),
-                ("Rotulación y gran formato", "Lonas, vallas, roll-ups, vinilos, rótulos y photocalls", "vehicle"))):
-            b = QPushButton(f"  {grp}\n  {hint}")
-            b.setObjectName("step")
-            b.setIcon(I.icon(ic, 22))
-            b.setIconSize(QSize(22, 22))
-            b.setMinimumHeight(64)
-            b.setStyleSheet("text-align: left;")
-            b.clicked.connect(lambda _, g=grp: self.new_print_document(g))
-            grid.addWidget(b, 2, n)
-        b = QPushButton("  Álbum de laboratorio\n  Con la medida, las páginas y los precios de tu laboratorio")
-        b.setObjectName("step")
-        b.setIcon(I.icon("wedding", 22))
-        b.setIconSize(QSize(22, 22))
-        b.setMinimumHeight(64)
-        b.setStyleSheet("text-align: left;")
-        b.clicked.connect(lambda: FAU.new_album(self))
-        grid.addWidget(b, 2, 2)
-        outer.addLayout(grid)
-        row = QHBoxLayout()
-        row.addWidget(_label("RECIENTES", "blockTitle"))
-        row.addStretch(1)
-        b_tpl = _btn("Desde plantilla…", "ghost", "Revista o álbum de boda, propuesta, tríptico, moodboard, "
-                     "credenciales, diploma…")
-        b_tpl.clicked.connect(lambda: __import__("flow_story_ui").new_from_template(self))
-        row.addWidget(b_tpl)
-        b_open = _btn("Abrir archivo .pfflow…", "ghost")
-        b_open.clicked.connect(self.open_file_dialog)
-        row.addWidget(b_open)
-        outer.addLayout(row)
-        self.recent = QListWidget()
-        self.recent.setObjectName("grid")
-        self.recent.setViewMode(QListWidget.IconMode)
-        self.recent.setIconSize(QSize(180, 130))
-        self.recent.setGridSize(QSize(204, 176))
-        self.recent.setResizeMode(QListWidget.Adjust)
-        self.recent.setMovement(QListWidget.Static)
-        self.recent.setWordWrap(True)
-        self.recent.itemDoubleClicked.connect(lambda it: self.open_path(it.data(Qt.UserRole)))
-        self.recent.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.recent.customContextMenuRequested.connect(self._recent_menu)
-        outer.addWidget(self.recent, 1)
+        """El inicio nuevo (flow_home, al nivel del de Graphics): tipos de documento, «Seguir maquetando» con su portada
+        y plantillas. Sus piezas quedan con los nombres de siempre."""
+        import flow_home
+        w = self.home_page = flow_home.FlowHome(self)
+        self.recover_bar, self.recover_lbl, self.home_hint, self.recent = w.recover_bar, w.recover_lbl, w.home_hint, w.recent
         return w
 
     def no_doc(self, what: str = "") -> None:
         """Una orden que necesita un documento, pedida desde el inicio: se dice qué falta (antes no hacía nada)."""
         what = what.strip().rstrip("…") if what else ""
         self.home_hint.setText((f"«{what}» necesita un documento abierto. " if what else "No hay ningún documento "
-                                "abierto. ") + "Crea uno con un tipo de abajo o abre uno de «Recientes».")
+                                "abierto. ") + "Crea uno con un tipo de arriba o abre uno de «Seguir maquetando».")
         self.home_hint.show()
         t = getattr(self, "_hint_timer", None)
         if t is None:
@@ -915,31 +833,7 @@ class FlowView(QWidget):
         t.start(8000)
 
     def refresh_home(self):
-        self.recent.clear()
-        for path, doc in FS.list_documents(self.cfg_dir)[:60]:
-            st = FM.stats(doc)
-            it = QListWidgetItem(f"{doc.get('name', '')}\n{FM.KINDS.get(doc['kind'], '')} · {st['pages']} pág.")
-            it.setData(Qt.UserRole, path)
-            try:
-                it.setIcon(QIcon(QPixmap.fromImage(FR.thumbnail(doc, 0, self.cache, 180))))
-            except Exception:
-                pass
-            self.recent.addItem(it)
-        pend = FS.pending_recoveries(self.cfg_dir)
-        self.recover_bar.setVisible(bool(pend))
-        self.recover_lbl.setText(f"{len(pend)} documento(s) con cambios sin guardar de una sesión que se cerró "
-                                 "de golpe.")
-
-    def _recent_menu(self, pos):
-        it = self.recent.itemAt(pos)
-        if not it:
-            return
-        path = it.data(Qt.UserRole)
-        m = QMenu(self)
-        m.addAction("Abrir", lambda: self.open_path(path))
-        m.addAction("Duplicar", lambda: (FS.duplicate(self.cfg_dir, FS.read(path)), self.refresh_home()))
-        m.addAction("Quitar (queda en el historial de versiones)", lambda: self._delete_doc(path))
-        m.exec(self.recent.mapToGlobal(pos))
+        self.home_page.refresh()
 
     def _delete_doc(self, path):
         if QMessageBox.question(self, "Flow", "¿Quitar este documento de Flow? Se guarda una copia en sus "
@@ -1156,7 +1050,7 @@ class FlowView(QWidget):
     def go_home(self):
         if self.doc and self.hist and self.hist.dirty():
             self.save_now()
-        self.doc = None
+        self.doc, self.path = None, ""        # sin documento, la barra dice «Flow» (el archivo se llama con un código)
         self._tab_title()
         self.refresh_home()
         self.stack.setCurrentWidget(self.home)

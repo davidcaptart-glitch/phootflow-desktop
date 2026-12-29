@@ -317,6 +317,9 @@ class FlowDeck(FT.Deck):
     # ------------------------------------------------------------ el inicio de Flow, en una ventana estrecha
     def _home(self) -> None:
         """Sus tarjetas, de tres en tres o de dos en dos: con tres fijas, la ventana no cabía en una pantalla al 125 %."""
+        self.tiles = []
+        if getattr(self.view, "home_page", None) is not None:      # el inicio nuevo (flow_home) ya se reparte solo
+            return
         h = self.view.home
         lay = h.layout()
         self.tiles_grid = next(lay.itemAt(i).layout() for i in range(lay.count()) if isinstance(lay.itemAt(i).layout(), QGridLayout))
@@ -344,6 +347,8 @@ class FlowDeck(FT.Deck):
         self.cols = cols
 
     def _home_fit(self) -> None:
+        if not self.tiles:
+            return
         h = self.view.home
         m, tile = h.layout().contentsMargins(), max(w.sizeHint().width() for _at, w in self.tiles)
         need = lambda n: n * tile + (n - 1) * self.tiles_grid.horizontalSpacing() + m.left() + m.right()      # noqa: E731
