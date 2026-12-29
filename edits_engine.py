@@ -2217,7 +2217,7 @@ def harmonize(rgb: np.ndarray, a: np.ndarray, img: np.ndarray, box, amount: floa
     return np.clip(cv2.cvtColor(out.astype(np.float32), cv2.COLOR_LAB2RGB), 0, 1).astype(np.float32)
 
 
-def apply_image_group(img: np.ndarray, base: dict, clipped: list, frame, key: str = ""):
+def apply_image_group(img: np.ndarray, base: dict, clipped: list, frame, key: str = "", below_a=None):
     """Capa de imagen o pintura `base` con las capas recortadas a ella (`clipped`, de abajo arriba) y sus efectos,
     compuesta sobre `img`. Solo se trabaja en la caja de la capa (más lo que se salgan los efectos).
     Devuelve (imagen, (alfa del trozo, trozo) | None si no hay nada)."""
@@ -2272,7 +2272,7 @@ def apply_image_group(img: np.ndarray, base: dict, clipped: list, frame, key: st
         sub = _fx_under(sub, a_raw if not base.get("mask") else a / max(o, 1e-6), fx, side, o)
     top = rgb
     if base.get("blend", "normal") != "normal":
-        top = np.clip(A.blend(sub, rgb, base["blend"]), 0, 1)
+        top = blend_over(sub, rgb, base["blend"], None if below_a is None else below_a[sl])
     out = img.copy()
     out[sl] = sub * (1 - a[..., None]) + top * a[..., None]
     if "shadow" in fx or "glow" in fx:  # la sombra y el resplandor también tapan lo transparente
@@ -2526,7 +2526,7 @@ class Compositor:
             sig = _sig(sig, [g for g in group if _layer_active(g)])
             if lay["kind"] in CLIP_BASES:
                 was = img
-                img, pa = apply_image_group(img, lay, group[1:], frame, key)
+                img, pa = apply_image_group(img, lay, group[1:], frame, key, alpha)
                 if pa is not None and alpha is not None:  # la capa tapa lo transparente
                     a, sl = pa
                     if self._over:
@@ -2548,6 +2548,17 @@ class Compositor:
 def is_empty(layers: list) -> bool:
     """¿Lienzo transparente? (capa de fondo `empty` a la vista)."""
     return any(l.get("kind") == "background" and l.get("mode") == "empty" and _layer_active(l) for l in layers)
+
+
+def blend_over(below, top, mode: str, below_a=None):
+    """Modo de fusión de `top` sobre `below`. Donde lo de debajo es transparente no hay con qué mezclar y `top` se ve tal
+    cual, como en Photoshop y en la norma W3C: (1 − αb)·top + αb·mezcla. Sin alfa (lienzo opaco), la mezcla de siempre."""
+    import edits_adjust as A
+    out = np.clip(A.blend(below, top, mode), 0, 1)
+    if below_a is None:
+        return out
+    b = np.asarray(below_a, np.float32)[..., None]
+    return (top * (1 - b) + out * b).astype(np.float32)
 
 
 def _over(below, below_a, out, a):
@@ -2584,7 +2595,7 @@ def _mix_group(below, below_a, res, res_a, grp, key, over=False):
     """El grupo sobre lo de debajo: modo de fusión, opacidad y máscara del grupo."""
     import edits_adjust as A
     if grp.get("blend", "normal") != "normal":
-        res = np.clip(A.blend(below, res, grp["blend"]), 0, 1)
+        res = blend_over(below, res, grp["blend"], below_a)
     m = float(grp.get("opacity", 100)) / 100.0
     if grp.get("mask"):
         m = selection_mask(below.shape, grp["mask"], below, key) * m
@@ -2617,8 +2628,7 @@ def finish(img, alpha, doc: dict, box):
         a = rgba[..., 3:4] * float(lay.get("opacity", 100)) / 100.0
         top = rgba[..., :3]
         if lay.get("blend", "normal") != "normal":
-            import edits_adjust as A
-            top = np.clip(A.blend(img, top, lay["blend"]), 0, 1)
+            top = blend_over(img, top, lay["blend"], alpha if is_empty(doc["layers"]) else None)
         out = img * (1 - a) + top * a
         if alpha is not None and is_empty(doc["layers"]):
             img = _over(img, alpha, out, a[..., 0])

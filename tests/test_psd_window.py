@@ -100,7 +100,7 @@ class Window(unittest.TestCase):
         import interchange_ui
         _, _, rep = EP.import_psd(self.psd, self.d)
         dlg = interchange_ui.ReportDialog(rep)
-        self.assertIn("falta comprobarlo", dlg.text.toPlainText())
+        self.assertIn(EP.UNTESTED, dlg.text.toPlainText())
         dlg.deleteLater()
 
 
