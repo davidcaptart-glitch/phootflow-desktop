@@ -16,6 +16,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QApplication
 
 import motion.export as MX
+import motion.link as ML
 import motion.model as MM
 import motion.mov as MOV
 import motion.ops as MO
@@ -190,6 +191,24 @@ class Out(Base):
         two = self.go(MX.Export(d, os.path.join(self.out, "Fotos"), self.cfg, "png"))                  # nunca pisa
         self.assertEqual((os.path.basename(two), len(os.listdir(two)), sorted(os.listdir(two))[0]), ("Fotos (2)", 25, "Fotos_00001.png"))
 
+    def test_free_version(self):
+        """Con la versión gratuita (D-274) sale todo, también lo transparente, y nada pasa de su medida."""
+        import free_export as FE
+        d, self.n = anim(dur=F(1, 5)), 5
+        with mock.patch.object(FE, "policy", return_value=FE.Policy("video", True, 640, False, [])), \
+                mock.patch.object(FE, "finish", wraps=FE.finish) as gate:
+            mp4 = self.go(MX.Export(d, os.path.join(self.out, "a.mp4"), self.cfg))
+            mov = self.go(MX.Export(d, os.path.join(self.out, "a.mov"), self.cfg, "mov"))
+            png = self.go(MX.Export(d, os.path.join(self.out, "a"), self.cfg, "png"))
+            self.assertEqual([len(c.args[1]) for c in gate.call_args_list], [1, 0, 5])
+            e = MX.Export(d, os.path.join(self.out, "b.mov"), self.cfg, "mov")
+            e.size = (1920, 1080)                                    # se empezó con la completa y ya no lo es
+            self.assertEqual(e.start().wait(90), "failed")
+        self.assertEqual(self.grab(mp4, 2).shape[:2], (360, 640))
+        self.assertEqual(MOV.verify(mov, 5, 640, 360), "")
+        self.assertEqual({cv2.imdecode(np.fromfile(os.path.join(png, n), np.uint8), cv2.IMREAD_UNCHANGED).shape[:2] for n in os.listdir(png)}, {(360, 640)})
+        self.assertEqual(sorted(os.listdir(self.out)), ["a", "a.mov", "a.mp4"])
+
     def test_cancel_leaves_nothing(self):
         d = anim(dur=F(60))
         for how, name in (("mov", "a.mov"), ("png", "b")):
@@ -220,6 +239,8 @@ class Shell(FrameCase):
 
     def setUp(self):
         super().setUp()
+        import shell_open as SO
+        SO._trips(self.sh).clear()
         self.sh.switch("video")
         self.v = self.sh.video
         self.v._said = None
@@ -265,6 +286,46 @@ class Shell(FrameCase):
         self.assertEqual(len(M.tracks(v.doc, "title")[0]["clips"]), 1)
         import shell_open as SO
         self.assertIsNone(SO.trip(self.sh))
+
+    def test_back_button_of_the_frame(self):
+        """«Volver a…» del marco: Motion → Vector → Motion, y Editor → Motion → Editor, con lo cambiado en su sitio."""
+        import vector_model as VM
+        from tests.test_motion_link import logo
+        m, v = self.m, self.v
+        self.on()
+        art = logo()
+        path = VM.save(art, os.path.join(self.dir, "Logo.pfvector"))
+        self.sh.switch("motion")
+        m.new_doc()
+        m.bring([path])
+        end = time.time() + 20
+        while (m.work is not None or m.jobs or m.reading is not None) and time.time() < end:
+            pump(3)
+        m.edit_link(next(iter(ML.linked(m.doc))))
+        pump(20)
+        b = self.f.b_back
+        self.assertEqual((self.sh.env, b.isVisible(), b.accessibleName()), ("vector", True, "Volver a Motion"))
+        dv = self.sh.made("vector")
+        self.assertEqual(os.path.normcase(dv.path), os.path.normcase(path))
+        art["root"]["children"][0]["children"][1]["children"][0]["style"]["fill"] = "#FF7A5C"
+        VM.save(art, path)
+        b.click()
+        pump(20)
+        self.assertEqual((self.sh.env, b.isVisible()), ("motion", False))
+        while not m._old_links() and time.time() < end + 10:
+            pump(3)
+        self.assertIn("ha cambiado", m.l_notice.text())
+        m.to_editor()
+        pump()
+        v.edit_motion(self.clip()["id"])
+        pump(20)
+        self.assertEqual((self.sh.env, b.isVisible(), b.accessibleName()), ("motion", True, "Volver a Video"))
+        old = self.clip()["media"]
+        m.new_text("Hola")
+        b.click()
+        pump(20)
+        self.assertEqual((self.sh.env, b.isVisible()), ("video", False))
+        self.assertNotEqual(self.clip()["media"], old)               # al volver, ya cambiada
 
     def test_a_phone_video_stays_upright(self):
         """Lo primero que se trae es vertical: el montaje también, y la animación que se empieza para él. Lo que elige la persona manda."""

@@ -57,6 +57,8 @@ Pruebas: `tests/test_motion_link.py`.
   (`motion/mov.py`: imágenes PNG dentro de un QuickTime escrito aquí, sin codificador) o carpeta de PNG. Provisional, comprobado y sin pisar nada. El MOV
   lo abre el reproductor de Qt con su transparencia; **sin comprobar en Premiere, Resolve ni Final Cut**. OpenCV no lo abre: por eso no vuelve a
   entrar en el Editor (para eso está «Al Editor»). Ocupa mucho: con fotos llenas de grano, unos 65 MB por segundo a 1080p.
+- **Versión gratuita** (D-274): se pinta ya a su medida y pasa por la puerta de todos (`free_export.finish`, en `video.export._once`); los PNG, uno a uno.
+  Del MOV se mira la medida en su propio índice: la puerta común lo abre con OpenCV, que no sabe leerlo.
 - **Library** (`MotionAdapter`, tipo `motion.project`), portada (`motion/cover.py`), «Duplicar», historial de abajo y Ctrl+K (`actions/motion.py`,
   `motion_actions.py`). Con el interruptor apagado no se ve nada de esto. Guía de Academy: `motion-rotulo-en-tu-video`.
 - Lo primero que se trae al Editor le da su forma si es vertical o cuadrado, y una animación por estrenar toma la del vídeo abierto.

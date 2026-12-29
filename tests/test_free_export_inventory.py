@@ -267,7 +267,7 @@ class InventoryTest(unittest.TestCase):
                   "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
                   "vectorize_ui.py::_common", "forms_files.py::export_dialog", "forms_sheet_view.py::save_dxf",
                   "sculpt_view.py::export_dialog", "signage/produce.py::produce", "engraving/gcode.py::save", "render_view.py::render", "render3d/queue.py::_note",
-                  "video/view.py::export", "video/export.py::_once"):
+                  "video/view.py::export", "video/export.py::_once", "motion/view.py::export_as"):
             self.assertTrue(uses_free(k), k)
 
 

@@ -196,8 +196,11 @@ class Export:
     def _verify(self, part: str) -> str:
         return verify(part, self.n, self.size, self.fps)
 
+    def _outputs(self, part: str) -> list[str]:
+        """Los archivos que tiene que mirar la versión gratuita."""
+        return [part]
+
     def _finish(self, part: str) -> str:
-        FE.finish("video", [part])                          # la puerta de todos: si aún no cabe, lo reduce o no sale
         return place(part, self.out)
 
     # ------------------------------------------------------------- el trabajo
@@ -245,6 +248,7 @@ class Export:
                 return bad
             if self._stop.is_set():
                 raise VideoError("Cancelado.")
+            FE.finish("video", self._outputs(part))         # la puerta de todos: si aún no cabe, lo reduce o no sale
             self.path = self._finish(part)
             return ""
         finally:

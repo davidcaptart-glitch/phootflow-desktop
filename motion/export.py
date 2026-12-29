@@ -53,6 +53,15 @@ class Export(X.Export):
         got = len(os.listdir(part)) if os.path.isdir(part) else 0
         return "" if got == self.n else f"hay {got} imágenes de {self.n}"
 
+    def _outputs(self, part: str) -> list[str]:
+        if self.how == "png":
+            return [os.path.join(part, n) for n in sorted(os.listdir(part))]
+        if self.how == "mov":                               # la puerta común lo abre con OpenCV, que no sabe: su medida ya la ha comprobado `MOV.verify`
+            if X.allowed(self.size) != self.size:
+                raise VideoError("Tu versión de PhootFlow ha cambiado mientras se guardaba. Vuelve a exportar.")
+            return []
+        return [part]
+
     def _finish(self, part: str) -> str:
         if self.how != "png":
             return super()._finish(part)
