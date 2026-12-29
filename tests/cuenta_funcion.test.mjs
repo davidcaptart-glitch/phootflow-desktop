@@ -455,9 +455,20 @@ test("entrar_codigo: como mucho 5 intentos por cuenta en 5 minutos", async () =>
 
 test("entrar: límites por correo y por IP, contados con HMAC", async () => {
   const { deps, st } = conAuth();
-  for (let i = 0; i < 5; i++) assert.equal((await entrarCon(deps, "ana@ejemplo.test", "mal" + i, "9.9.9." + i)).status, 401);
-  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "9.9.9.200")).status, 429);   // aunque cambie de IP
+  const { createHash } = await import("node:crypto");
+  deps.hmac = async (t) => createHash("sha256").update(t).digest("hex");
+  for (let i = 0; i < 5; i++) assert.equal((await entrarCon(deps, "ana@ejemplo.test", "mal" + i, "9.9.9.9")).status, 401);
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "9.9.9.9")).status, 429);     // desde esa IP, no
   assert.ok(Object.keys(st.limites).every((k) => !k.includes("ana@") && !k.includes("9.9.9")));
+  // G5: saber el correo de alguien no le deja fuera: la dueña, desde su IP y con su clave, entra
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "1.1.1.1")).status, 200);
+  for (let i = 0; i < 5; i++) await entrarCon(deps, "ana@ejemplo.test", "mal" + i, "2.2.2." + i);   // desde muchas IP
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "1.1.1.1")).status, 200);
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "1.1.1.1")).status, 200);   // y acertar no gasta
+  // quien reparte muchos fallos por muchas IP sí acaba en el tope alto del correo
+  const [[, alto]] = LIMITES_ENTRAR.correo;
+  for (let i = 0; i < alto; i++) await entrarCon(deps, "ana@ejemplo.test", "mal", "3.3." + Math.floor(i / 250) + "." + (i % 250));
+  assert.equal((await entrarCon(deps, "ana@ejemplo.test", CLAVE, "1.1.1.1")).status, 429);
   const o = conAuth();
   for (let i = 0; i < 20; i++) await entrarCon(o.deps, `p${i}@ejemplo.test`, "x", "5.5.5.5");
   assert.equal((await entrarCon(o.deps, "ana@ejemplo.test", CLAVE, "5.5.5.5")).status, 429);

@@ -82,9 +82,13 @@ const ESTADO_SQL: Record<string, number> = { no_existe: 404, sin_sesion: 401, cu
 const ARCHIVOS_POR_VUELTA = 200;
 const MAX_CUERPO = 16 * 1024;
 const REAUTH_SEG = 10 * 60;                     // «reautenticado» = entró hace menos de 10 min
-// «entrar»: [segundos, máximo] por correo y por IP. Con un atacante que prueba claves, la espera crece sola.
+// «entrar»: [segundos, máximo]. Por correo solo cuentan los FALLOS (se miran sin sumar con `limite_ver` y suman al
+// fallar): saber el correo de alguien y probar claves malas no le deja fuera a esa persona (G5). El tope estricto es
+// por correo y la IP de quien prueba; por correo desde cualquier sitio, uno alto, para quien reparte los intentos por
+// muchas IP. Por IP cuentan todos los intentos (es la de quien prueba).
 export const LIMITES_ENTRAR = {
-  correo: [[900, 5], [3600, 10], [86400, 30]] as [number, number][],
+  correo_ip: [[900, 5], [3600, 10], [86400, 30]] as [number, number][],
+  correo: [[3600, 50], [86400, 200]] as [number, number][],
   ip: [[900, 20], [3600, 60], [86400, 300]] as [number, number][],
   // Tope de FALLOS para todo el proyecto: quien cambia de IP y de correo en cada intento acaba aquí; pasado, solo se
   // entra por el navegador (con CAPTCHA). Se mira sin sumar (`limite_ver`, migración 020) y solo los fallos suman.
@@ -220,17 +224,23 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   }
   const ip = ipFiable(req);
   const kc = "ent-c:" + await deps.hmac("correo|" + correo);
+  const kci = "ent-ci:" + await deps.hmac("correo-ip|" + correo + "|" + (ip || "-"));
+  const fallosDe: [string, number, number][] = [
+    ...LIMITES_ENTRAR.correo_ip.map(([seg, max]) => [kci + ":" + seg, seg, max] as [string, number, number]),
+    ...LIMITES_ENTRAR.correo.map(([seg, max]) => [kc + ":" + seg, seg, max] as [string, number, number]),
+  ];
+  for (const [clave, seg, max] of fallosDe) {
+    if (Number(await llamar(deps, "limite_ver", { clave, segundos: seg })) >= max) {
+      await igualar();
+      throw new Fallo(429, "demasiadas");
+    }
+  }
   if (ip) {
     const ki = "ent-i:" + await deps.hmac("ip|" + ip);
     for (const [seg, max] of LIMITES_ENTRAR.ip) {
       if (await llamar(deps, "limite", { clave: ki + ":" + seg, segundos: seg, maximo: max }) !== true) {
         throw new Fallo(429, "demasiadas");
       }
-    }
-  }
-  for (const [seg, max] of LIMITES_ENTRAR.correo) {
-    if (await llamar(deps, "limite", { clave: kc + ":" + seg, segundos: seg, maximo: max }) !== true) {
-      throw new Fallo(429, "demasiadas");
     }
   }
   let r: { status: number; body: Record<string, unknown> };
@@ -263,8 +273,10 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
     }, h);
   }
   if (r.status === 400 || r.status === 401 || r.status === 422) {
-    if (codigo !== "email_not_confirmed") {
-      try { await llamar(deps, "limite", { clave: kg, segundos: gseg, maximo: gmax }); } catch { /* sigue */ }
+    if (codigo !== "email_not_confirmed") {      // un fallo: suma al tope global y a los del correo
+      for (const [clave, seg, max] of [[kg, gseg, gmax] as [string, number, number], ...fallosDe]) {
+        try { await llamar(deps, "limite", { clave, segundos: seg, maximo: max }); } catch { /* sigue */ }
+      }
     }
   }
   await igualar();
