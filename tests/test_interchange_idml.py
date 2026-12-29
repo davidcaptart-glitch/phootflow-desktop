@@ -254,6 +254,21 @@ class IdmlReadTest(unittest.TestCase):
         self.assertEqual(tit["based_on"], cue["id"])
         self.assertTrue(any(s["text"].startswith("Empieza") for s in doc["stories"].values()))
 
+    def test_open_path_keeps_its_fill(self):
+        """InDesign rellena los trazados abiertos (idml-to-pdf, open_path.idml): con relleno y sin trazo no desaparecen."""
+        pts = "".join(f'<PathPointType Anchor="{x} {y}" LeftDirection="{x} {y}" RightDirection="{x} {y}"/>'
+                      for x, y in ((0, 0), (100, 0), (100, 80)))
+        geo = (f'<Properties><PathGeometry><GeometryPathType PathOpen="true"><PathPointArray>{pts}'
+               f'</PathPointArray></GeometryPathType></PathGeometry></Properties>')
+        extra = (f'<Polygon Self="op1" Name="Abierto" ItemTransform="1 0 0 1 -200 -300" FillColor="Color/Rojo" '
+                 f'StrokeColor="Swatch/None" StrokeWeight="0">{geo}</Polygon>')
+        self.path = make_idml(os.path.join(self.tmp, "abierto.idml"), extra_spread=extra)
+        doc, rep = self.read()
+        e = next(e for pg in doc["pages"] for e in pg["elements"] if e.get("name") == "Abierto")
+        self.assertEqual(e["type"], "vector")
+        self.assertEqual(e["paths"][0]["fill"].upper()[:7], "#C81E28")
+        self.assertEqual(e["paths"][0]["stroke_w"], 0.0)
+
     def test_colors_shapes_and_effects(self):
         doc, rep = self.read()
         els = doc["pages"][0]["elements"]

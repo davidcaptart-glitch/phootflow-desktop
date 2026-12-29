@@ -641,6 +641,11 @@ class _Reader:
         if e is None:
             self.rep.failed("Trazados vacíos", where=where)
             return
+        sp = e["paths"][0]
+        if fill and tag != "GraphicLine":       # InDesign rellena también los trazados abiertos (como si se cerraran)
+            sp["fill"] = fill
+        if not stroke:                          # sin trazo: nada de la línea fina que pone `path_el` a los abiertos
+            sp["stroke_w"] = 0.0
         e.update(common)
         target.append(e)
         self.rep.kept("Líneas y trazados", where=where)
