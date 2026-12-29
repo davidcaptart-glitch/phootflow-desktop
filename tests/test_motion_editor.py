@@ -204,16 +204,17 @@ class Out(Base):
 class Shell(FrameCase):
     @classmethod
     def setUpClass(cls):
+        cls.env = mock.patch.dict(os.environ, {VS.ENV_VAR: "1"})      # el ajuste guardado lo borra `FrameCase` en cada prueba
+        cls.env.start()
         VS.turn(True)
         super().setUpClass()
-        cls.sh.s.setValue(VS.KEY, True)
         cls.dir = tempfile.mkdtemp()
         cls.photo = V.photo(os.path.join(cls.dir, "a.png"), 640, 360, (0, 0, 255))
 
     @classmethod
     def tearDownClass(cls):
-        cls.sh.s.remove(VS.KEY)
         super().tearDownClass()
+        cls.env.stop()
         VS.turn(False)
         shutil.rmtree(cls.dir, True)
 
