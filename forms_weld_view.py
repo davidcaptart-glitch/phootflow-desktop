@@ -263,6 +263,8 @@ class WeldDesk(QObject):
         self.psel, self.clash = set(), []
         self._empty_state()
         w = self.v.part.get("weld")
+        if self.layer:
+            self.layer.clear()                                  # las líneas de antes no cuentan al encuadrar lo que se abre
         if w is None and self.on:                              # se abre otra cosa: la mesa se quita antes de que nadie la mire
             self._late.stop()
             self.pick(False)

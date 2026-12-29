@@ -125,7 +125,10 @@ class Cards(QListWidget):
         self.itemActivated.connect(lambda i: self.opened.emit(i.data(Qt.UserRole)))
         if not marks:
             self.itemClicked.connect(lambda i: self.opened.emit(i.data(Qt.UserRole)))
-        pictures.ready.connect(lambda *_: self.viewport().update())
+        pictures.ready.connect(self._news)                       # de la ficha, no suelta: al cerrarse deja de escuchar
+
+    def _news(self, *_a) -> None:
+        self.viewport().update()
 
     def fill(self, rows: list[dict], here: str = "") -> None:
         self.here, self.warned = here, any(r["state"] in STATE for r in rows)

@@ -127,6 +127,16 @@ class Ventana(unittest.TestCase):
         self.assertIn("cartela", " ".join(self.said))
         self.assertNotIn("Empujar", " ".join(self.said))
 
+    def test_after_a_weld_another_part_is_framed_by_itself(self):
+        from forms import doc as D
+        self.table()
+        big = self.v.layout3d.cams[self.v.layout3d.active].dist
+        self.w._set_doc(D.new_form("Pieza"), True)
+        self.calm()
+        self.w.ui.fit()
+        self.assertEqual(self.v.skel.points(), [])
+        self.assertLess(self.v.layout3d.cams[self.v.layout3d.active].dist, big / 3)
+
     def px(self, p):
         q, _ok = self.v.skel._px(self.v.layout3d.active, [p])
         return QPoint(*(round(float(x)) for x in q[0]))

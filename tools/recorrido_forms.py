@@ -55,8 +55,11 @@ class Forms(Stage):
         zone = out[max(y, 0):y + plain.shape[0], max(x, 0):x + plain.shape[1]]
         plain, top = (z[max(-y, 0):, max(-x, 0):][:zone.shape[0], :zone.shape[1]] for z in (plain, top))
         if plain.shape == zone.shape == top.shape:
-            free = (abs(zone.astype(int) - plain) <= 2).all(axis=2)
+            free = (abs(zone.astype(int) - plain) <= 6).all(axis=2)
             zone[free] = top[free]
+            k2 = zone.sum(2) / np.maximum(plain.sum(2, dtype=int), 1)                    # la sombra de un panel sobre el dibujo: oscurece lo de debajo, no lo cambia
+            shade = ~free & (k2 > .5) & (k2 < 1) & (abs(zone - plain * k2[..., None]) <= 4).all(axis=2)
+            zone[shade] = np.uint8(top[shade] * k2[shade][:, None])
         out = np.ascontiguousarray(np.dstack([out, np.full(out.shape[:2], 255, np.uint8)]))
         got = QPixmap.fromImage(QImage(out.data, out.shape[1], out.shape[0], QImage.Format_RGB32).copy())
         got.setDevicePixelRatio(k)
@@ -75,6 +78,9 @@ class Forms(Stage):
 
     # ------------------------------------------------ piezas inventadas
     def put(self, doc) -> None:
+        if self.v.inside is not None:                                    # editando una pieza dentro de su ensamblaje: se cancela, como con su botón
+            self.v.inside.cancel()
+            self.wait(400)
         self.v.leave_assembly()
         self.v._set_doc(doc, False)
         self.v.started = True
@@ -138,7 +144,7 @@ class Forms(Stage):
         self.wait(200)
 
     def until(self, ok) -> None:
-        for _ in range(100):
+        for _ in range(1200):
             self.wait(100)
             if ok():
                 return

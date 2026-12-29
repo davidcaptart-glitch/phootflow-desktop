@@ -79,6 +79,8 @@ def run(s: Shots, w: FormsWalk) -> None:
         last = kind
         f, what = about(name)
         s.screen(f, what, make, name in MAIN)
+        if name.endswith(" section"):                                 # el corte se queda puesto: lo siguiente se enseña entero
+            last = None
     from forms import doc as D
     from forms import store as ST
     from forms_materials_ui import OwnDialog
