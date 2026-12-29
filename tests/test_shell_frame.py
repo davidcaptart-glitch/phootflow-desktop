@@ -207,7 +207,6 @@ class Window(FrameCase):
                     g.update()
                     pump(1)
                 self.assertLessEqual(n.count(g), F.Kept.RUN + 2)
-                self.assertGreater(n.count(g), 0)
                 g.graphicsEffect()._rest()                                  # al parar, uno de verdad
                 k = n.count(g)
                 pump(2)

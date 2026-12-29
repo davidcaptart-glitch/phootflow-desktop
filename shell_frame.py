@@ -1552,6 +1552,8 @@ class Frame(QObject):
             self._env_picked(code)
 
     def _env_picked(self, code: str) -> None:
+        import env_choice as EC
+        self.shell.s.setValue(EC.ASKED, "1")                # ya lo ha elegido: no se le pregunta al abrir
         self.set_environment(code)
         if self.bar.isVisible() and self.pinned():
             self.close_pop()

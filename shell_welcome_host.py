@@ -53,8 +53,11 @@ def install(shell) -> None:
         _resume_downloads(shell)
     if getattr(shell, "remember_start", True) and show_first_run(shell):
         return
-    if getattr(shell, "remember_start", True) and W.wants_welcome(_start_setting(shell)):
-        show(shell)
+    if getattr(shell, "remember_start", True):
+        import env_choice as EC                 # «¿En qué vas a trabajar?», la primera vez con el marco nuevo
+        home_ = W.wants_welcome(_start_setting(shell))
+        if not EC.ask(shell, lambda: show(shell) if home_ else EC.start(shell)) and home_:
+            show(shell)
 
 
 def show_first_run(shell, force: bool = False) -> bool:
@@ -111,7 +114,9 @@ def _first_run_done(shell) -> None:
         AMU.set_mode(shell, AM.get(shell.s))
     except Exception:
         pass
-    show(shell)
+    import env_choice as EC
+    if not EC.ask(shell, lambda: show(shell)):
+        show(shell)
     _drop_first_run(shell)
 
 
@@ -372,7 +377,8 @@ def _mark(size: int):
 def is_shown(shell) -> bool:
     scr = getattr(shell, "welcome", None)
     orders = getattr(shell, "ai_orders", None)
-    return (scr is not None and shell.stack.currentWidget() is scr) or (orders is not None and orders.shown())
+    pick = getattr(shell, "env_choice", None)       # «¿En qué vas a trabajar?», delante de Inicio
+    return any(w is not None and shell.stack.currentWidget() is w for w in (scr, pick)) or (orders is not None and orders.shown())
 
 
 # ------------------------------------------------------------------ elecciones

@@ -270,3 +270,13 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Con un módulo prestado delante (el dibujo de un tatuaje, la lámina de un vehículo) mandan las tareas de ese módulo; antes no salía ninguna.
 - Live, sin probar aquí: aún no está registrado como espacio.
 - **Lento, y no es del marco:** cambiar de Ratón a Táctil o Lápiz rehace el aspecto de toda la ventana. Con ocho espacios abiertos, unos 20 s, también con el marco apagado.
+
+## «¿En qué vas a trabajar?» (`env_choice.py`)
+
+- Sale una vez, al abrir y con el marco encendido: detrás de la entrada de la primera vez, si toca, y delante de Inicio. Quien ya usaba
+  PhootFlow también la ve una vez. Después, «Entorno». Elegirlo ahí también cuenta como contestado.
+- Se elige uno (D-504). Los que no están en la licencia salen apagados y lo dicen; Video y Music, «Próximamente». Con uno solo posible no
+  se pregunta.
+- Con la regla de un solo entorno gratuito, aún apagada, dice «Gratis eliges uno» y el cambio lo pregunta y lo pide `entorno_gratuito_ui`.
+  Si no hay conexión, la pantalla sigue ahí.
+- **Falta «Ver precios» y «Añadir»** de la lámina: el programa no tiene aún a dónde llevar. Se ponen al abrir la venta.
