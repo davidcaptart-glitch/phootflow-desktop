@@ -51,7 +51,7 @@ class TestRegistry(Base):
     def test_six_programs_and_nobody_writes(self):
         self.assertEqual(list(R.PROGRAMS), ["solidworks", "catia", "nx", "creo", "inventor", "solidedge"])
         self.assertEqual({r["write"]["state"] for r in R.table()}, {R.MISSING})
-        self.assertEqual([r["id"] for r in R.table() if r["read"]["state"] == R.ON], ["solidworks"])
+        self.assertEqual([r["id"] for r in R.table() if r["read"]["state"] == R.ON], ["solidworks", "nx"])
 
     def test_reading_and_writing_are_two_switches(self):
         R.turn("solidworks", R.READ, False)
@@ -219,7 +219,7 @@ class TestConvert(Base):
         self.assertEqual(IM.state(D.first(doc)["sources"][0]), "ok")
         self.assertEqual(IM.lost(D.first(doc), self.dir), [])
         self.assertTrue(B.takes("x.CATPart") and not B.takes("x.step"))
-        self.assertEqual(B.extensions(), (".sldprt", ".x_t", ".x_b"))
+        self.assertEqual(B.extensions(), (".sldprt", ".prt", ".x_t", ".x_b"))
         self.fails("no_reader", B.look, engine, self.to("x.CATPart"))
         self.fails("no_file", B.look, engine, self.to("x.sldprt"))
         stop = threading.Event()
