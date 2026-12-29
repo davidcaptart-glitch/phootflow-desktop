@@ -138,6 +138,37 @@ class Fashion(FrameCase):
         finally:
             d._pop = was
 
+    def test_empty_project_invites_to_start(self):
+        """Sin prendas, las del catálogo a la vista: un clic pone la primera y vuelve la prenda; al quitarla, otra vez el principio."""
+        import fashion_doc as FD
+        f, d = self.deck()
+        v, old = self.v, self.v.doc
+        try:
+            v.set_doc(FD.new_project("Vacío"), new=True)
+            QTest.qWait(120)
+            s = d.start
+            self.assertTrue(d.showing_start() and s.isVisible())
+            self.assertFalse(d.showing_collections())
+            self.assertEqual([b.accessibleName() for b in s.cards], [v.catalog.item(i).text() for i in range(v.catalog.count())])
+            self.assertTrue(s.b_open.isVisible())
+            d.press("collections")
+            QTest.qWait(60)
+            self.assertTrue(d.showing_collections())
+            d.press("collections")
+            QTest.qWait(60)
+            self.assertTrue(d.showing_start())
+            s.cards[1].click()
+            QTest.qWait(120)
+            self.assertEqual(v.cur()["garment"], s.cards[1].property("gid"))
+            self.assertFalse(d.showing_start())
+            v.undo()
+            QTest.qWait(120)
+            self.assertTrue(d.showing_start())
+            f.set_on(False)                                              # sin el marco nuevo, lo de siempre
+            self.assertIs(v.fa_work.currentWidget(), v.fa_garment_col)
+        finally:
+            v.set_doc(old, new=True)
+
     def test_turning_the_light(self):
         """El regulador «Girar la luz» daba un error en cada paso y no movía nada."""
         self.deck()

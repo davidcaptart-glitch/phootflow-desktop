@@ -15,6 +15,7 @@ import fashion_gl as FGL
 import fashion_layout as FL
 import fashion_materials as MA
 import fashion_sim as FS
+import fashion_start as FST
 import shell_buttons as B
 import shell_frame_tasks as FT
 import theme as T
@@ -91,6 +92,7 @@ class FashionDeck(FT.Deck):
     # ------------------------------------------------------------ montar
     def build(self) -> None:
         v = self.view
+        self.start, self._starting, self._was_at, self.coll_tone = None, False, "", T.ACCENT
         self._menu, self._menu_of, self.shapes, self._hole, self._moved, self.pad3 = None, "", False, None, False, (0, 0, 0, 0)
         self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in self.specs])
         if getattr(v, "fold_panels", None) is None:                        # Fashion no tenía lista de paneles: Tab los esconde por ella
@@ -522,12 +524,40 @@ class FashionDeck(FT.Deck):
     def has_panel(self) -> bool:
         return not self.showing_collections()
 
+    def showing_start(self) -> bool:
+        return self.start is not None and self.view.fa_work.currentWidget() is self.start
+
+    def _start(self) -> None:
+        """Sin ninguna prenda, en la zona de trabajo se escoge la primera (`fashion_start`); con una, vuelve la prenda y el panel que hubiera."""
+        v = self.view
+        want = v.doc is not None and v.cur() is None and not self.showing_collections()
+        if want == self.showing_start():
+            return
+        if want:
+            if self.start is None:
+                self.start = FST.StartPage(v)
+                v.fa_work.addWidget(self.start)
+            self.start.fill()
+            self.start.paint(self.coll_tone)
+            self._was_at = self.at
+            v.fa_work.setCurrentWidget(self.start)
+            self.at = ""
+        elif not self.showing_collections():
+            v.fa_work.setCurrentWidget(v.fa_garment_col)
+            if not self.at and self._was_at:
+                self.open(self._was_at)
+
     def place(self) -> None:
-        if self.ready:
+        if self.ready and not self._starting:
+            self._starting = True
+            try:
+                self._start()
+            finally:
+                self._starting = False
             super().place()
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
-        v, r, coll = self.view, d["r"], self.showing_collections()
+        v, r, coll = self.view, d["r"], self.showing_collections() or self.showing_start()
         self.row.setVisible(show and self.shapes and self.part == "print" and not coll)
         self._lay_row()
         side = self.pen_side()
@@ -537,6 +567,8 @@ class FashionDeck(FT.Deck):
         if self.sel is not None and self.host is v and self.sel.y() < r.top() + 60:
             top = max(top, self.sel.geometry().bottom() + 7)
         if coll:
+            if self.start is not None:
+                self.start.paint(self.coll_tone)
             self._coll_look()
             m[:] = [a - r.left(), top - r.top(), max(8, r.right() + 1 - b), r.bottom() + 1 - low]
             return
@@ -796,6 +828,8 @@ QListWidget::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG};
 
     def paint(self, tone: str) -> None:
         self.coll_tone = tone
+        if self.start is not None:
+            self.start.paint(tone)
         if self.showing_collections():
             self._coll_look()
         hit = {"touch": 44, "pen": 36}.get(self.fc.mode, 34) - 2
@@ -818,6 +852,12 @@ QWidget#mcPanel QListWidget::item:selected, QWidget#mcPanel QTreeWidget::item:se
 
     def drop(self) -> None:
         self.ready = False
+        if self.start is not None:
+            if self.showing_start():
+                self.view.fa_work.setCurrentWidget(self.view.fa_garment_col)
+            self.view.fa_work.removeWidget(self.start)                    # Fashion vuelve a enseñar la prenda, como siempre
+            self.start.deleteLater()
+            self.start = None
         if getattr(self.view, "collections_page", None) is not None:
             self.view.collections_page.setStyleSheet("")
         super().drop()

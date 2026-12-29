@@ -940,7 +940,7 @@ COLL_TAB = "fashion.collections"   # la pestaña de Colecciones en `SessionTabs`
 
 def collections_shown(v) -> bool:
     w = getattr(v, "fa_work", None)
-    return w is not None and w.currentWidget() is not getattr(v, "fa_garment_col", None)
+    return w is not None and w.currentWidget() is getattr(v, "collections_page", None)
 
 
 def show_collections(v, on: bool) -> None:
