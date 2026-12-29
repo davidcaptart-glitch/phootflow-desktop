@@ -36,7 +36,7 @@ suelto. **Desde este commit FLOW abre IDML** (ver §4).
 | Formato | Módulo | Queda editable | Se convierte en imagen | Se pierde (va al informe) | Pieza, quién |
 |---|---|---|---|---|---|
 | **IDML** (InDesign; Affinity lo exporta) | FLOW | Páginas y medidas (también de otro tamaño), sangrado, márgenes, columnas, páginas enfrentadas, maestras izq./dcha., marcos de texto enlazados = historias, estilos de párrafo y carácter con herencia, colores con nombre (CMYK y Lab guardados), fotos enlazadas, formas, líneas y curvas, grupos, giro, opacidad, ocultos/bloqueados, número de página | PDF/EPS/página colocados (como imagen de su archivo) | Sombras y efectos, modos de fusión, sesgo y reflejo, sangrías y espacio entre párrafos, tracking, varias columnas en un marco, varias fuentes en un marco, tablas (a texto con tabuladores), notas al pie (entre corchetes), objetos anclados, texto en trazado, capas (al orden de la página), degradados (al primer color), objetos interactivos | `interchange/idml_read.py` (hecho); guardar = `idml_write.py` (segunda pieza) — FLOW |
-| **PSD / PSB** | EDITS (foto con capas); GRAPHICS (maquetas y diseños) | Capas de píxeles con su nombre, orden, visibilidad, opacidad, modo de fusión y máscara; grupos. Los textos y efectos de capa: `psd-tools` los da como datos, así que al abrir se pueden rehacer como capa de texto o efecto de PhootFlow cuando haya equivalente | Capas de ajuste y objetos inteligentes sin equivalente; textos y efectos sin equivalente (con su imagen ya pintada del PSD) | **Al guardar PSD, `psd-tools` no edita textos ni efectos**: se escriben como capas de píxeles ya pintadas (se dice en el informe); lo que no lea `psd-tools` | **Hecho (25/12/2026):** `interchange/psd_read.py` y `psd_write.py`; EDITS abre y guarda (`edits_psd`, `edits_psd_ui`), GRAPHICS abre (`graphics_psd`; no guarda PSD). Sombra, resplandor, trazo y color encima, con código propio. Sin `scipy` (no se instala), las curvas, el tono y los degradados que van dentro de un grupo hecho imagen no se pintan, y el informe lo dice. Falta probar con archivos hechos en Photoshop |
+| **PSD / PSB** | EDITS (foto con capas); GRAPHICS (maquetas y diseños) | Capas de píxeles con su nombre, orden, visibilidad, opacidad, modo de fusión y máscara; grupos. Los textos y efectos de capa: `psd-tools` los da como datos, así que al abrir se pueden rehacer como capa de texto o efecto de PhootFlow cuando haya equivalente | Capas de ajuste y objetos inteligentes sin equivalente; textos y efectos sin equivalente (con su imagen ya pintada del PSD) | **Al guardar PSD, `psd-tools` no edita textos ni efectos**: se escriben como capas de píxeles ya pintadas (se dice en el informe); lo que no lea `psd-tools` | **Hecho (25/12/2026):** `interchange/psd_read.py` y `psd_write.py`; EDITS abre y guarda (`edits_psd`, `edits_psd_ui`), GRAPHICS abre (`graphics_psd`; no guarda PSD). Sombra, resplandor, trazo y color encima, con código propio. Sin `scipy` (no se instala), las curvas, el tono y los degradados que van dentro de un grupo hecho imagen no se pintan, y el informe lo dice. Probado con 681 archivos de verdad (§4 ter) |
 | **PDF** y **AI** con PDF dentro | VECTOR (una página = una mesa); FLOW para documentos de varias páginas más adelante | Trazados, rellenos y trazos, texto como texto (si la fuente se reconoce) | Imágenes y sombreados complejos | Capas de Illustrator, efectos «en vivo», tintas especiales sin nombre | `interchange/pdf.py` con `pypdfium2` 5.16 — lo reparte la coordinadora (VECTOR) |
 | **SVG** | VECTOR, GRAPHICS, EDITS, FASHION | Ya hoy (`vector_svg` untrusted, `svg_to_vector`) | Filtros, máscaras complejas | Ya se cuentan como ignorados: pasar ese recuento al informe común | Repaso — FLOW / VECTOR |
 | **EPS** | VECTOR | Solo lo que escribimos nosotros (sin intérprete PostScript) | — | Se dirá «abre el EPS en su programa y expórtalo a PDF o SVG» | Repaso |
@@ -138,6 +138,36 @@ funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la vent
 
   Mirado al lado: igual salvo **las miniaturas redondas, que salen cuadradas** (se pierde el recorte circular de la
   imagen) y textos con otra fuente. Sin archivos de InDesign, Affinity ni Corel exportados a PDF todavía.
+
+## 4 ter. PSD y PSB con archivos de verdad (29/12/2026)
+
+Los 681 PSD/PSB de psd-tools (MIT, su batería de pruebas: casi todos son archivos pequeños hechos para probar una cosa
+concreta) y los 2 de nativeBaseSketch (MIT), en `C:\Proyectos\PhootFlow Pruebas Formatos`, solo en local. Cada uno se
+construye en EDITS (`edits_psd.import_psd` + `render_final`) y en GRAPHICS (`graphics_psd.import_psd` +
+`render_image`) y se compara con la imagen acoplada que el propio archivo lleva dentro (`Psd.merged`, sobre blanco):
+diferencia media 0–255.
+
+- **Abren 680 de 681.** El que no: `4x4_16bit_multichannel.psd`, multicanal, con su aviso claro.
+- 20 no llevan imagen acoplada (no hay con qué comparar). **658 comparados**, sin un solo error al construir.
+
+| | Mediana | Media | ≤ 2 | ≤ 8 | > 20 |
+|---|---|---|---|---|---|
+| EDITS | 1,7 | 12,6 | 338 (51 %) | 444 (67 %) | 116 (18 %) |
+| GRAPHICS | 1,9 | 12,7 | 332 (50 %) | 443 (67 %) | 116 (18 %) |
+
+GRAPHICS sale casi igual que EDITS porque construye a partir de él. Los 20 peores, mirados al lado de su imagen:
+- **Modos de fusión sobre lo transparente** (`blend-modes`, 31 archivos, media 48): tres elipses de forma con modo
+  «Tono», «Color», «Superponer»… sobre un lienzo vacío. Photoshop las enseña tal cual donde no hay nada debajo; en
+  PhootFlow casi desaparecen. **Fallo de verdad**, en la mezcla de EDITS.
+- **Cortar a través** (knockout, 5 de los 20; `transparency`, media 45): no se tiene; sale el color de la capa.
+- **Ajustes que no hay en EDITS** (mezclador de canales, corrección selectiva; `adjustments`, media 20): el informe ya
+  dice que no se han podido abrir y la capa oculta «Como lo guardó Photoshop» está para compararlo.
+- **Lab** (`lab-color-swatches`): sale en blanco y negro.
+- **Doble trazo de efecto** (`double-stroke-effects`): no sale nada de la forma ni de los dos trazos.
+- `clipping-alpha` (6 de los 20): la imagen acoplada que traen es **magenta plano**; no sirve de referencia, no cuenta
+  como fallo nuestro.
+
+Ningún archivo de David hecho en Photoshop todavía: estos son de una batería de pruebas.
 
 ## 5. Siguiente
 

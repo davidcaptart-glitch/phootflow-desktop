@@ -21,8 +21,8 @@ import edits_engine as EE
 from interchange.psd_read import BLUR, DRAWN, FX_NAMES, Node, Psd, match_font, open_psd, read_text
 from interchange.report import Report
 
-UNTESTED = ("Probado solo con archivos creados por PhootFlow: falta comprobarlo con archivos hechos en Photoshop. "
-            "Compáralo con la capa oculta «Como lo guardó Photoshop».")
+UNTESTED = ("Probado con los 681 archivos de prueba de psd-tools: la mitad salen iguales; los modos de fusión sobre lo "
+            "transparente y «cortar a través» aún no. Compáralo con la capa oculta «Como lo guardó Photoshop».")
 TEXT_FIT = 0.08                   # diferencia de tamaño admitida entre su texto y el nuestro
 MERGED = "Como lo guardó Photoshop"
 ALIKE = 6.0                       # diferencia media (0–255) a partir de la que se avisa

@@ -25,8 +25,8 @@ from interchange import report as R
 from interchange import safe as S
 
 EXT = ".idml"
-NOT_TESTED = ("Probado con archivos IDML escritos por PhootFlow según la especificación de Adobe; todavía no con "
-              "archivos exportados por InDesign o Affinity.")
+NOT_TESTED = ("Probado con 39 IDML de proyectos libres (uno comparado con el PDF de InDesign); todavía no con "
+              "archivos exportados por Affinity. Las mayúsculas de estilo y el relleno de los marcos de texto no llegan.")
 
 _ALIGN = {"LeftAlign": "left", "CenterAlign": "center", "RightAlign": "right", "LeftJustified": "justify",
           "CenterJustified": "justify", "RightJustified": "justify", "FullyJustified": "justify",

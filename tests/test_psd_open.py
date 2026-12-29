@@ -73,7 +73,7 @@ class Open(Base):
         self.load(p)
         self.assertNotEqual(self.canvas, first)                  # abrirlo otra vez hace otro, no pisa lo editado
         self.assertTrue(os.path.exists(first))
-        self.assertTrue(any("falta comprobarlo" in n for n in self.rep.notes))
+        self.assertIn(EP.UNTESTED, self.rep.notes)
 
     def test_transparent_document(self):
         p = F.new()
