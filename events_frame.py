@@ -217,7 +217,7 @@ class EventsDeck(FT.Deck):
         for b, x in self.step_of:
             if b.isVisible():
                 b.hide()
-            x.set_on(b.objectName() in ("primary", "inMain"))
+            x.set_on(b.objectName() in ("primary", "inMain") and b.isEnabled())       # apagado, sin color: en naranja parecía que se podía pulsar
             x.set_here(bool(b.property("mcHere")))
             x.set_word(b.property("mcWord") or b.text())
             x.set_value(b.property("mcValue") or "")

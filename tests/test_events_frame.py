@@ -385,6 +385,12 @@ class Events(FrameCase):
         self.assertTrue(any(w.startswith("Proponer") for w in words) and "Cancelar" in words, words)
         self.assertTrue(d.steps.isVisible() and not d.bar.isVisible() and not any(b.isVisible() for b, _x in d.step_of))
         self.assertFalse(any(d.steps.geometry().intersects(g.geometry()) for g in (self.f.low_left, self.f.low_right)))
+        main, shown = next((b, x) for b, x in d.step_of if x.word().startswith("Proponer"))
+        for on in (False, True):                          # apagado, sin el color: en naranja parecía que se podía pulsar
+            main.setEnabled(on)
+            d.sync()
+            pump(4)
+            self.assertEqual((shown.isEnabled(), shown.is_on()), (on, on))
         next(x for _b, x in d.step_of if x.word() == "Cancelar").click()
         d.sync()
         pump(12)
