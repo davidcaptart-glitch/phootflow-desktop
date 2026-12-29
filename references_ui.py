@@ -376,7 +376,7 @@ class ReferencesPanel(QWidget):
         v.addWidget(seg)
         v.addWidget(self.sim_bar)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._build_empty())
+        self.stack.addWidget(self._rolling(self._build_empty()))
         self.list = QListWidget()
         self.list.setObjectName("refsList")
         self.list.setViewMode(QListWidget.IconMode)
@@ -411,10 +411,24 @@ class ReferencesPanel(QWidget):
         m.addAction(I.icon("palette", 14), tr("Color"), self.add_color)
         return m
 
+    @staticmethod
+    def _rolling(w: QWidget) -> QScrollArea:
+        """En un panel bajo se desplaza: sus frases se cortaban por arriba y por abajo."""
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sc.setStyleSheet("QScrollArea { background: transparent; }")
+        sc.viewport().setAutoFillBackground(False)
+        w.setAutoFillBackground(False)
+        sc.setWidget(w)
+        w.setAutoFillBackground(False)
+        return sc
+
     def _build_empty(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(12, 24, 12, 24)
+        v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(10)
         v.addStretch(1)
         h = _label("Suelta aquí imágenes de apoyo", "h1", True)

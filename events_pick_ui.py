@@ -15,7 +15,7 @@ from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QIntValidator, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
-                               QScrollArea, QStackedWidget, QStyle,
+                               QScrollArea, QSizePolicy, QStackedWidget, QStyle,
                                QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import engine as E
@@ -813,6 +813,7 @@ class PickBase(QWidget):
         v.addWidget(self.side_list, 1)
         self.b_short = button("", lambda: self.go("people"), "flat")
         self.b_short.setStyleSheet(f"color: {T.WARN}; text-align: left;")
+        self.b_short.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)          # un nombre largo no ensancha el panel
         v.addWidget(self.b_short)
         if framed():
             self._this_photo(v)
@@ -928,7 +929,8 @@ class PickBase(QWidget):
         r = p.result
         bad = {**r.unmet, **r.short}
         if bad:
-            self.b_short.setText("Por debajo de lo pedido: " + p._list(bad, 2) + " ›")
+            self.b_short.setText(("Con menos: " if framed() else "Por debajo de lo pedido: ") + p._list(bad, 2) + " ›")
+            self.b_short.setToolTip("Por debajo de lo pedido: " + p._list(bad, 20))
         self.b_short.setVisible(bool(bad) and bool(p.names))
 
     def fill_grid(self) -> None:

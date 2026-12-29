@@ -16,11 +16,13 @@ previa y se exportan; se guardan en `<salida>/.phootflow/ajustes_vista.json`.
 `install(main)` se llama una vez, después de construir `Main`."""
 from __future__ import annotations
 
+import copy
 import glob
 import json
 import math
 import os
 import sys
+import time
 
 import numpy as np
 import fold_panel as FP
@@ -647,6 +649,7 @@ def install(m) -> None:
     m.setStyleSheet(QSS)
     m.session_adj = dict(ADJ_DEFAULT)
     m._ev_undo = []
+    m._ev_last = (None, {}, "", 0.0)                  # lo decidido en la foto elegida, para Ctrl+Z
 
     page = QWidget()
     pv = QVBoxLayout(page)
@@ -860,10 +863,23 @@ def install(m) -> None:
     orig_keep = m.set_keep
 
     def set_keep(on, *a, **k):
-        if m.cur is not None and bool(m.cur.keep) != bool(on) and not m.__dict__.get("_ev_undoing"):
-            m._ev_undo.append(("keep", m.cur, m.cur.keep))
-        return orig_keep(on, *a, **k)
+        ph = m.cur
+        r = orig_keep(on, *a, **k)
+        if m.cur is ph:
+            noted(m, "keep")
+        return r
     m.set_keep = set_keep
+    orig_fav = m.set_fav
+
+    def set_fav(on):
+        ph = m.cur
+        orig_fav(on)
+        if m.cur is ph:
+            noted(m, "fav")
+    m.set_fav = set_fav
+    for sig, kind in ((m.p_ev.valueChanged, "ev"), (m.p_ang.valueChanged, "angle"), (m.p_fmt.currentTextChanged, "fmt"), (m.p_look.currentTextChanged, "look"),
+                      (m.p_lut.valueChanged, "lut"), (m.p_bw.currentTextChanged, "bw"), (m.p_enh.toggled, "ai")):
+        sig.connect(lambda _v, kind=kind: noted(m, kind))
 
     orig_status = m.status.setText
 
@@ -877,7 +893,9 @@ def install(m) -> None:
     soon.setSingleShot(True)
     soon.setInterval(0)
     soon.timeout.connect(lambda: refresh(m))
-    m.grid.currentRowChanged.connect(lambda _r: soon.start())
+    m._ev_base = QTimer(m, singleShot=True, interval=0)
+    m._ev_base.timeout.connect(lambda: rebase(m))
+    m.grid.currentRowChanged.connect(lambda _r: (rebase(m), soon.start()))
     m.grid.model().rowsInserted.connect(lambda *_: soon.start())
     m.grid.model().rowsRemoved.connect(lambda *_: soon.start())
     m.out.textChanged.connect(lambda _t: load_adj(m))
@@ -1044,15 +1062,41 @@ def do(m, key: str) -> None:
     elif key == "crop":
         crop_menu(m)
     elif key == "bw":
-        m._ev_undo.append(("bw", ph, m.p_bw.currentIndex()))
         plain = m.p_bw.currentIndex() in (0, m.p_bw.count() - 1)
         m.p_bw.setCurrentIndex(1 if plain else 0)
     elif key == "ai":
-        m._ev_undo.append(("ai", ph, m.p_enh.isChecked()))
         m.p_enh.setChecked(not m.p_enh.isChecked())
     elif key == "studio":
         m.request_studio.emit(ph)
     refresh(m)
+
+
+DECIDED = ("keep", "reason", "reviewed", "fav", "ev", "angle", "best", "look", "bw_style", "lut_strength", "enhance", "warn", "hand")
+
+
+def _decided(ph) -> dict:
+    return {k: copy.deepcopy(getattr(ph, k, None)) for k in DECIDED}
+
+
+def noted(m, kind: str) -> None:
+    """Apunta para Ctrl+Z lo que acaba de cambiar en la foto elegida. Un regulador que se arrastra es un solo paso."""
+    ph, (was, old, last, at) = m.cur, m._ev_last
+    if ph is None or m.__dict__.get("_ev_undoing"):
+        return
+    now = _decided(ph)
+    t = time.monotonic()
+    if was is ph and now != old:
+        if not (last == kind and kind in ("ev", "angle", "lut") and t - at < .9 and m._ev_undo):
+            m._ev_undo.append((kind, ph, old))
+        m._ev_last = (ph, now, kind, t)
+    elif was is not ph:
+        m._ev_last = (ph, now, "", 0.0)
+
+
+def rebase(m) -> None:
+    """Desde aquí se cuenta el próximo cambio de la foto elegida."""
+    ph = m.cur
+    m._ev_last = (ph, _decided(ph) if ph is not None else {}, *(m._ev_last[2:] if m._ev_last[0] is ph else ("", 0.0)))
 
 
 def undo(m) -> None:
@@ -1066,25 +1110,25 @@ def undo(m) -> None:
             return refresh(m)
         if ph not in m.photos:
             continue
-        if m.cur is not ph:
-            for i in range(m.grid.count()):
-                if m.photos[m.grid.item(i).data(A.ROLE_IDX)] is ph:
-                    m.grid.setCurrentRow(i)
-                    break
+        for k, v in old.items():
+            setattr(ph, k, v)
         m._ev_undoing = True
         try:
-            if kind == "keep":
-                m.set_keep(old)
-            elif kind == "bw":
-                m.p_bw.setCurrentIndex(old)
-            elif kind == "ai":
-                m.p_enh.setChecked(old)
-            elif kind == "fmt":
-                m.p_fmt.setCurrentText(old)
-            elif kind == "angle":
-                m.p_ang.setValue(old)
+            m.refresh_counts()
+            m.apply_filter()
+            for i in range(m.grid.count()):
+                if m.photos[m.grid.item(i).data(A.ROLE_IDX)] is ph:
+                    if m.grid.currentRow() != i:
+                        m.grid.setCurrentRow(i)
+                    else:
+                        m.on_select(i)
+                    break
+            m.grid.viewport().update()
+            m.b_ex.setEnabled(any(p.keep for p in m.photos))
+            m.save_review()
         finally:
             m._ev_undoing = False
+        rebase(m)
         refresh(m)
         return
 
@@ -1101,8 +1145,7 @@ def crop_menu(m) -> None:
         a = menu.addAction(t)
         a.setCheckable(True)
         a.setChecked(t == cur)
-        a.triggered.connect(lambda _=False, t=t: (m._ev_undo.append(("fmt", m.cur, m.p_fmt.currentText())),
-                                                  m.p_fmt.setCurrentText(t), refresh(m)))
+        a.triggered.connect(lambda _=False, t=t: (m.p_fmt.setCurrentText(t), refresh(m)))
     menu.addSeparator()
     menu.addAction("Recortar a mano en la revisión…", lambda: review_here(m))
     menu.exec(m.ev_crop.mapToGlobal(QPoint(0, m.ev_crop.height() + 4)))
@@ -1119,7 +1162,6 @@ def level_popup(m) -> None:
     v.setContentsMargins(12, 10, 12, 10)
     v.setSpacing(8)
     v.addWidget(_lbl("Enderezar"))
-    start, ph = m.p_ang.value(), m.cur
     row = QHBoxLayout()
     row.addWidget(m.p_ang, 1)
     b0 = _act("0°", "Sin giro")
@@ -1135,8 +1177,6 @@ def level_popup(m) -> None:
 
     def done():
         m.ev_hidden.layout().addWidget(m.p_ang)
-        if abs(m.p_ang.value() - start) > 1e-6:
-            m._ev_undo.append(("angle", ph, start))
     menu.aboutToHide.connect(done)
     menu.exec(m.ev_level.mapToGlobal(QPoint(0, m.ev_level.height() + 4)))
 
@@ -1280,6 +1320,10 @@ def set_mode(m, mode: str) -> None:
 def refresh(m) -> None:
     """Contador, estado y botones de la foto, histograma, «También está en» y «Exportar lo que ves»."""
     ph = m.cur
+    if m._ev_last[0] is ph:                               # después de que `noted` haya comparado lo que se está cambiando ahora mismo
+        m._ev_base.start()
+    else:
+        rebase(m)
     vis = sum(1 for i in range(m.grid.count()) if not m.grid.item(i).isHidden())
     row = m.grid.currentRow()
     n = lambda x: f"{x:,}".replace(",", " ")  # noqa: E731  (412 / 1 248, como la maqueta)

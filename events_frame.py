@@ -68,7 +68,6 @@ class EventsDeck(FT.Deck):
                 self.bt[t[0]].decision = t[4]
         self._menu = None
         self.wide = True                                 # la sesión a la vista; no, con «Presets» o «Entrégame» ocupando la pantalla
-        self._ang, self._fmt = None, None
         ctx = m.ev_ok.parentWidget()
         self.hide_for_now(ctx)
         self.hide_for_now(m.ev_histo.parentWidget())
@@ -93,17 +92,37 @@ class EventsDeck(FT.Deck):
         self.steps_lay.setSpacing(0)
         self.step_of: list = []                          # (botón de la página, el suyo en la barra)
         self.extra.append(g)
-        self._burst = QTimer(self)
-        self._burst.setSingleShot(True)
-        self._burst.setInterval(900)
         if self.fc.shell.s.value(self._key("open"), "1") == "1":
             self.open("photo")
 
     def _blank(self) -> None:
         w = self.blank = FT.Blank(self.view.ev_center, self.env, lambda: self.press("analyze" if self.view.src.text().strip() else "folder"))
-        self._undo.append(lambda: (w.hide(), w.setParent(None), w.deleteLater()))
+        n = self.none = FT.Blank(self.view.grid, self.env, self._all)
+        self._undo.append(lambda: [(x.hide(), x.setParent(None), x.deleteLater()) for x in (w, n)])
+        apply = self.view.apply_filter
+
+        def filtered():
+            apply()
+            self.sync_none()
+        self.put(self.view, "apply_filter", filtered)
+
+    def _all(self) -> None:
+        """Quita lo que esconde todas las fotos."""
+        m = self.view
+        m.people_bar.clear()
+        m.seg_btn["all"].click()
+
+    def sync_none(self) -> None:
+        """La rejilla sin ninguna foto que enseñar: se dice por qué y cómo volver."""
+        m, g = self.view, self.view.grid
+        if self.mode() != "grid" or not g.count() or any(not g.item(i).isHidden() for i in range(g.count())):
+            return self.none.hide()
+        self.none.setGeometry(g.viewport().geometry())
+        title = {"fav": tr("Ninguna favorita todavía"), "drop": tr("Ninguna descartada"), "warn": tr("Ninguna foto con avisos")}.get(m.filter, tr("Ninguna foto con este filtro"))
+        self.none.say(self.fc, title, tr("Las demás siguen en «Todas»."), tr("Ver todas"))
 
     def sync_blank(self) -> None:
+        self.sync_none()
         m, c = self.view, self.view.ev_center
         good = any(p.thumb and not p.error for p in m.photos)
         same = self.mode() == "compare" and good and m.ev_cmp2.a is m.cur
@@ -119,7 +138,7 @@ class EventsDeck(FT.Deck):
             return self.blank.hide()
         half = c.width() // 2 if same else 0
         self.blank.setGeometry(half, 0, c.width() - half, c.height())
-        self.blank.say(self.fc, *say)
+        self.blank.say(self.fc, *say, works=not m.src.text().strip())
         if not m.ev_toast.isHidden():
             m.ev_toast.raise_()
 
@@ -212,7 +231,7 @@ class EventsDeck(FT.Deck):
         r, fc = QRect(self.view.mapTo(self.host, QPoint(0, 0)), QWidget.size(self.view)), self.fc
         d = self.area()
         low = (self.steps if self.step_of else fc.low_right).y() - 12
-        page.make_room(d["left"] + 8 - r.left(), d["top"] - r.top(), EDGE_GAP, max(8, r.bottom() + 1 - low))
+        page.make_room(d["left"] + 8 - r.left(), d["top"] - r.top() + fc.__dict__.get("warn", 0), EDGE_GAP, max(8, r.bottom() + 1 - low))
 
     def has_photo(self) -> bool:
         ph = self.view.cur
@@ -378,7 +397,6 @@ class EventsDeck(FT.Deck):
 
         def choose(t):
             if m.cur is not None and combo.currentText() != t:
-                m._ev_undo.append((kind, m.cur, combo.currentText() if kind == "fmt" else combo.currentIndex()))
                 self._own = True
                 combo.setCurrentText(t)
                 self._own = False
@@ -403,11 +421,6 @@ class EventsDeck(FT.Deck):
     _own = False
 
     def _turned(self, _v) -> None:
-        """Ctrl+Z del giro: un paso por tanda."""
-        m = self.view
-        if self._ang and self._ang[0] is m.cur and not m.__dict__.get("_ev_undoing") and not self._burst.isActive():
-            m._ev_undo.append(("angle", m.cur, self._ang[1]))
-        self._burst.start()
         self.soon.start()
 
     def _shaped(self, _t) -> None:
@@ -720,8 +733,6 @@ class EventsDeck(FT.Deck):
         m.ev_pen.setVisible(self.fc.mode == "pen")
         for k, b in self.f_btn.items():
             b.setChecked(m.filter == k)
-        if not self._burst.isActive():
-            self._ang = (ph, m.p_ang.value())
         super().sync()
 
     def paint(self, tone: str) -> None:
@@ -759,7 +770,7 @@ class EventsDeck(FT.Deck):
         any_ = bool(v.photos)
         if grid:
             m[0] = max(m[0], d["left"] - r.left() if self.pen_side() != "left" else self.bar.geometry().right() + 13 - r.left())
-            m[1] = max(0, d["top"] - r.top())
+            m[1] = max(0, d["top"] - r.top() + self.fc.__dict__.get("warn", 0))
             m[3] = max(0, r.bottom() + 1 - d["floor"])
         elif show and any_:
             # las caras de «Personas» (o su aviso) aparecen, se pliegan y se quitan: la tira mide lo que lleva dentro

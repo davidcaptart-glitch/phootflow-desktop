@@ -7,11 +7,11 @@ import os
 import threading
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal, QTimer
+from PySide6.QtCore import QPoint, QEvent, QObject, QRectF, QSize, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout,
                                QLabel, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton,
-                               QScrollArea, QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+                               QScrollArea, QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget)
 
 import compare as CMP
 import cropview as CV
@@ -458,7 +458,7 @@ class ReviewDialog(QDialog):
         self.b_level = _ibtn("sliders", "Nivel: traza una línea sobre el horizonte o una vertical (o Ctrl + arrastrar)",
                              True)
         self.b_level.toggled.connect(self._level_mode)
-        b_auto = _ibtn("auto", "Enderezar solo (busca las verticales)")
+        b_auto = self.b_auto = _ibtn("auto", "Enderezar solo (busca las verticales)")
         b_auto.clicked.connect(self._auto_straighten)
         b_zero = _btn("0°", "ghost", "Quitar el giro")
         b_zero.clicked.connect(lambda: self._crop_angle(0.0, "end"))
@@ -1267,7 +1267,10 @@ class ReviewDialog(QDialog):
             g = cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
         g8 = (np.clip(cv2.cvtColor(np.ascontiguousarray(g, dtype=np.float32), cv2.COLOR_RGB2GRAY), 0, 1) * 255
               ).astype(np.uint8)
-        self._crop_angle(self._angle_of(ph) + E.detect_tilt(g8), "end")
+        turn = E.detect_tilt(g8)
+        if abs(turn) < .05:
+            return QToolTip.showText(self.b_auto.mapToGlobal(QPoint(0, self.b_auto.height())), "Ya está recta, o no hay líneas claras para saberlo", self.b_auto)
+        self._crop_angle(self._angle_of(ph) + turn, "end")
 
     def set_crop_mode(self, on):
         self.crop_on, self._crop_for = on, None

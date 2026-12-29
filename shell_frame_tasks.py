@@ -7,10 +7,13 @@ Dónde vive: con el módulo solo en la ventana, encima de todo (`frame.root`), p
 en una ventana suelta, dentro de su propia vista. En la dividida solo enseña sus tareas el panel enfocado."""
 from __future__ import annotations
 
+import time
+from dataclasses import replace
+
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QRegion
-from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QRegion
+from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import settings_link as SL
 import shell_bars as SB
@@ -173,6 +176,46 @@ class Panel(Group):
         self.ring = Ring(self)
 
 
+class WorkCard(QAbstractButton):
+    """Una sesión de las últimas: su miniatura, su nombre y cuándo se trabajó."""
+    W, H, PIC = 200, 172, 124
+
+    def __init__(self, ctl, r, color: str):
+        super().__init__()
+        self.ctl, self.r, self.color = ctl, r, color
+        self.setFixedSize(self.W, self.H)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+        import shell_welcome as SW
+        self.when = SW.when_text(r.when, time.time())
+        self.setText(r.name)
+        self.setAccessibleName(f"{r.name}. {self.when}")
+        self.setToolTip(f"{r.name}\n{r.path}")
+
+    def paintEvent(self, _e):
+        import recent_works_ui as RWU
+        import shell_shortcuts_ui as SSU
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        over = self.underMouse() or self.hasFocus()
+        p.setPen(QPen(QColor(self.color if over else T.LINE), 2 if over else 1))
+        p.setBrush(QColor(T.SURFACE_2 if over else T.SURFACE))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
+        box, pm = QRect(4, 4, self.W - 8, self.PIC - 4), self.ctl.pic(self.r)
+        if pm is not None and not pm.isNull():
+            RWU.rounded(p, pm, box, 6)
+        else:
+            p.drawPixmap(box.center().x() - 16, box.center().y() - 16, SSU.picture(self.r.icon, 32))
+        for y, px, w, c, t in ((self.PIC + 5, 14, QFont.DemiBold, T.TEXT_STRONG, self.text()), (self.PIC + 25, 12, QFont.Normal, T.TEXT_SOFT, self.when)):
+            f = T.ui_font(T.UI_TEXT, px)
+            f.setWeight(w)
+            p.setFont(f)
+            p.setPen(QColor(c))
+            p.drawText(QRect(10, y, self.W - 20, 20), Qt.AlignVCenter | Qt.AlignLeft, QFontMetrics(f).elidedText(t, Qt.ElideRight, self.W - 20))
+        p.end()
+
+
 class Blank(QWidget):
     """Lo que se dice cuando no hay nada que ver: qué hacer y su botón."""
 
@@ -194,12 +237,63 @@ class Blank(QWidget):
         self.go.clicked.connect(lambda _=False: go())
         self.go.set_on(True)
         v.addWidget(self.go, 0, Qt.AlignHCenter)
+        self.last = QLabel(tr("Tus últimas sesiones"))
+        self.last.setObjectName("mcBText")
+        self.last.setAlignment(Qt.AlignCenter)
+        v.addSpacing(18)
+        v.addWidget(self.last)
+        self.works = QHBoxLayout()
+        self.works.setSpacing(14)
+        self.works.setAlignment(Qt.AlignHCenter)
+        v.addLayout(self.works)
+        self.last.hide()
+        self.cards, self.ctl, self.color, self.with_works = [], None, "", False
         v.addStretch(1)
         self.setStyleSheet(f"QWidget#mcBlank {{ background: {T.BG}; }} QLabel#mcBTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600; color: {T.TEXT_STRONG}; }}"
                            f" QLabel#mcBText {{ {T.ui_css(T.UI_TEXT)} font-size: 16px; color: {T.TEXT_SOFT}; }}")
         self.hide()
 
-    def say(self, fc, title: str, text: str, word: str = "") -> None:
+    def sessions(self) -> list:
+        """Las últimas que siguen en su sitio; las que caben."""
+        n = min(4, (self.width() - 40) // (WorkCard.W + 14))
+        return [r for r in self.ctl.all if r.kind == "session" and not r.missing][:max(0, n)] if self.with_works and self.ctl is not None else []
+
+    def fill(self, *_a) -> None:
+        rows = self.sessions()
+        if [(c.r, c.color) for c in self.cards] == [(r, self.color) for r in rows]:
+            return
+        for c in self.cards:
+            self.works.removeWidget(c)
+            c.hide()
+            c.deleteLater()
+        self.cards = []
+        for r in rows:
+            c = WorkCard(self.ctl, r, self.color)
+            c.clicked.connect(lambda _=False, r=r: self.ctl.open(replace(r, target=self.env)))      # aquí, aunque la última vez fuera en otro módulo
+            self.works.addWidget(c)
+            self.cards.append(c)
+        self.last.setVisible(bool(rows))
+
+    def _pictured(self, path: str) -> None:
+        for c in self.cards:
+            if c.r.path == path:
+                c.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fill()
+
+    def say(self, fc, title: str, text: str, word: str = "", works: bool = False) -> None:
+        """`works`: debajo, las últimas sesiones (sin carpeta abierta)."""
+        ctl = getattr(fc.shell, "recent_works", None)
+        if works and self.ctl is None and ctl is not None:
+            self.ctl = ctl
+            ctl.changed.connect(self.fill)
+            ctl.pictured.connect(self._pictured)
+            if not ctl.read:
+                ctl.refresh()
+        self.with_works, self.color = works, fc.shade(self.env)
+        self.fill()
         self.title.setText(title)
         self.text.setText(text)
         self.go.set_word(word)

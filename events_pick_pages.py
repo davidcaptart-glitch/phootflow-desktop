@@ -201,7 +201,7 @@ class PickView(PickBase):
         self.strip = sorted(seqs, key=lambda x: (x != k, abs(seqs.index(x) - seqs.index(k))))[:8]
         self.strip = [x for x in seqs if x in self.strip]
         self.faces_fill()
-        self.want_faces(self.strip, lambda _k: self.faces_fill())
+        self.want_faces(self.strip, lambda _k: self.page == "faces" and self.faces_fill())        # las que faltan llegan tarde: ya puede verse otra página
         return w
 
     def faces_fill(self) -> None:

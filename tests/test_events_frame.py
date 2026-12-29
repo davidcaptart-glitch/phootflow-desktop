@@ -511,6 +511,41 @@ class Events(FrameCase):
         pump(12)
         self.assertTrue(d.bar.isVisible() and self.m.isAncestorOf(d.bar))
 
+    def test_everything_done_to_a_photo_is_undone(self):
+        """Ctrl+Z devuelve la foto como estaba, también si seguía sin revisar; un regulador que se arrastra es un paso."""
+        self.deck()
+        m, ph = self.m, self.m.cur
+        was = EVL._decided(ph)
+        look = m.p_look.itemText(2)
+        for change in (lambda: m.set_keep(not ph.keep), lambda: m.set_fav(not ph.fav), lambda: m.p_look.setCurrentText(look),
+                       lambda: [m.p_ev.setValue(x / 10) for x in (3, 6, 9)], lambda: m.p_ang.setValue(2.0), lambda: m.p_enh.toggle()):
+            m._ev_undo.clear()
+            change()
+            pump()
+            self.assertNotEqual(EVL._decided(ph), was)
+            self.assertEqual(len(m._ev_undo), 1)
+            EVL.do(m, "undo")
+            pump()
+            self.assertEqual(EVL._decided(ph), was)
+
+    def test_the_last_sessions_at_the_start(self):
+        """Sin carpeta: las últimas sesiones que siguen en su sitio, y se abren aquí aunque la última vez fuera en Studio."""
+        import shell_frame_tasks as FT
+        from shell_welcome import Recent
+        d = self.deck()
+        c = self.sh.recent_works
+        rows = [Recent(n, "Studio", "studio", 1.0, n, kind=k, target="studio", missing=x) for n, k, x in (("Boda", "session", False), ("Cartel", "doc", False), ("Ida", "session", True))]
+        with mock.patch.object(c, "all", rows), mock.patch.object(c, "open") as go, mock.patch.object(c, "refresh"):
+            w = FT.Blank(None, "events", lambda: None)
+            self.addCleanup(w.deleteLater)
+            w.resize(1000, 600)
+            w.say(d.fc, "Elige", "La carpeta", "Abrir", works=True)
+            self.assertEqual([x.text() for x in w.cards], ["Boda"])
+            w.cards[0].click()
+            self.assertEqual((go.call_args[0][0].name, go.call_args[0][0].target), ("Boda", "events"))
+            w.say(d.fc, "Analiza", "La sesión", "Analizar")
+            self.assertEqual((w.cards, w.last.isHidden()), ([], True))
+
 
 if __name__ == "__main__":
     unittest.main()

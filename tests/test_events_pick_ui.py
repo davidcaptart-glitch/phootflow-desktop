@@ -267,6 +267,17 @@ class PickWindow(unittest.TestCase):
         self.assertFalse(self.v.isVisible())
         self.assertTrue(self.m._ev_page.isVisible())
 
+    def test_late_faces_do_not_touch_another_page(self):
+        """Las caras que terminan de leerse cuando ya se ha vuelto a la rejilla no cambian el pie de la rejilla."""
+        v, p = self.v, self.ask()
+        v.show_faces(p.sel[0])
+        v.go("grid")
+        foot = v.b_accept
+        v._got_faces(p.sel[0], [])
+        pump(.1)
+        self.assertIs(v.b_accept, foot)
+        v._accept_text()
+
 
 if __name__ == "__main__":
     unittest.main()

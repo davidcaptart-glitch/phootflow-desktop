@@ -325,7 +325,7 @@ class StudioDeck(FT.Deck):
         if v.film.count():
             self.blank.say(self.fc, tr("Elige una foto para revelarla"), tr("Están en la tira de fotos de la sesión."), "" if self.film_on else tr("Ver las fotos"))
         else:
-            self.blank.say(self.fc, tr("Elige la carpeta de tus fotos"), tr("Lo que reveles se guarda aparte: tus originales no se tocan."), tr("Abrir carpeta"))
+            self.blank.say(self.fc, tr("Elige la carpeta de tus fotos"), tr("Lo que reveles se guarda aparte: tus originales no se tocan."), tr("Abrir carpeta"), works=True)
 
     def _soon(self, *_a) -> None:
         self.soon.start()
