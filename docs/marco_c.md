@@ -198,3 +198,14 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Fichas grandes (`Cards`): la imagen, el logo del módulo que lo abre, el nombre y qué es. Las miniaturas se leen a 420 px y se guardan 300 en memoria en vez de 1500 (parecida memoria); sin el marco, 132 px y 1500, como siempre.
 - En Más: Nueva entidad, Archivo elegido, Liberar espacio, Enlaces compartidos, Volver a leer y lo que no quepa en la barra.
 - Las barras de la nube encima de la rejilla, el tablero de la entidad y Por decidir se ven como hoy.
+
+## FASHION (trozo 13)
+
+- `fashion_frame.FashionDeck`. Selector: Prenda (Modelo, Tela, Color, Talla, Caída) · Estampado (Elegir, Imagen, Texto, Dorsal, Formas, Técnica, Capas) · Producción (Medidas, Ficha, DTF, Foto, Colecciones, Móvil). Ver y Más, siempre.
+- La prenda llega hasta los bordes y queda centrada en el hueco libre (`Hole`: la cámara de siempre, desplazada solo al pintar y al tocar; las imágenes que se guardan no cambian). El patrón, a su derecha; el reparto se puede arrastrar.
+- La talla, el material, «Aplicar a», los colores, la técnica y los ajustes del texto salen en dos páginas: la pieza es una y va a la que esté abierta.
+- Los puntos con número de cada pieza solo salen en Estampado, que es donde sirven.
+- La barra de arriba, la de abajo y la caja de herramientas de Fashion se esconden: lo suyo está en las tareas, en Ver y en Vista (zoom). GLB, vídeo girando, RENDER, versiones y proyectos, también en Más.
+- Colecciones ocupa la zona de trabajo; cualquier otra tarea vuelve a la prenda.
+- Dividida y estrecha: el patrón se queda pequeño con el panel abierto; al cerrarlo recupera el sitio.
+- Arreglado de paso, también sin el marco: pasar Fashion de Dividida a Una (o soltarla en otra ventana) cerraba el programa, porque Qt estrena contexto de dibujo (`GarmentViewer.initializeGL`).
