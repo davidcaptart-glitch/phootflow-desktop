@@ -293,7 +293,7 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   const mal = await pedir(deps, { accion: "entrar", correo: "x@y.test", contrasena: "no" },
     { auth: null, cabeceras: { "cf-connecting-ip": "1.2.3.4" } });
   if (tiene("limite_ver(text,integer)")) assert.equal(mal.status, 401, mal.txt);
-  else assert.deepEqual([mal.status, mal.body], [503, { error: "entrar_no_disponible" }]);
+  else assert.deepEqual([mal.status, mal.body], [409, { error: "entrar_no_disponible" }]);
 });
 
 test("un token con la firma falsa no entra, aunque la plataforma lo haya dejado pasar", async () => {

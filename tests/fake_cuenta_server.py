@@ -149,7 +149,7 @@ class FakeAuth:
             if "@" not in correo or not form.get("contrasena"):
                 return 400, {"error": "peticion"}
             if getattr(self, "sin_020", False):                    # servidor sin la 020: solo con el navegador
-                return 503, {"error": "entrar_no_disponible"}
+                return 409, {"error": "entrar_no_disponible"}
             n = self.tries[correo] = self.tries.get(correo, 0) + 1
             if n > 5:
                 return 429, {"error": "demasiadas"}

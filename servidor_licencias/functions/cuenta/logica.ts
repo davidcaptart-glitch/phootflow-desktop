@@ -203,9 +203,10 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   if (!CORREO.test(correo) || !clave) throw new Fallo(400, "peticion");
   const [gseg, gmax] = LIMITES_ENTRAR.global;
   const kg = "ent-g:" + await deps.hmac("entrar|global") + ":" + gseg;
-  // Sin la 020 no hay tope global: no se prueba ninguna contraseña aquí (queda el navegador, con CAPTCHA).
+  // Sin la 020 no hay tope global: no se prueba ninguna contraseña aquí (queda el navegador, con CAPTCHA). 409 y no
+  // 5xx: el programa lee un 5xx como «sin conexión».
   const vista = await deps.rpc("limite_ver", { clave: kg, segundos: gseg });
-  if (vista.error && SIN_023.includes(String(vista.error.code))) throw new Fallo(503, "entrar_no_disponible");
+  if (vista.error && SIN_023.includes(String(vista.error.code))) throw new Fallo(409, "entrar_no_disponible");
   if (vista.error) throw new Fallo(500, "servidor");
   const fallos = Number(vista.data);
   if (!Number.isFinite(fallos)) throw new Fallo(503, "servidor");
