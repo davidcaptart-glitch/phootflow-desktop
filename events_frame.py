@@ -642,7 +642,7 @@ class EventsDeck(FT.Deck):
         add("Favorita ★  (F)", lambda: m.set_fav(not ph.fav), has and idle, has and ph.fav)
         cmp_ = menu.addMenu(tr("Antes y después"))
         for mode, text in (("off", "Normal"), ("full", "Ver el antes"), ("v", "Cortina vertical"), ("h", "Cortina horizontal")):
-            add(text, lambda mode=mode: m.set_compare(mode), has, m.preview.cmp.mode == mode, cmp_)
+            add(text + {"full": "  (\\)", "v": "  (Y)"}.get(mode, ""), lambda mode=mode: m.set_compare(mode), has, m.preview.cmp.mode == mode, cmp_)
         add("Referencias", lambda: self.press("refs"), True, self.at == "refs")
         menu.addSeparator()
         add("Copiar la edición…  (Ctrl+C)", self.copy_edit, has and idle)
@@ -726,6 +726,12 @@ class EventsDeck(FT.Deck):
         self.view.ev_state.setStyleSheet(f'QLabel[st="ok"] {{ color: {T.OK}; }} QLabel[st="drop"] {{ color: {T.DANGER_TEXT}; }}')
         self.filters.setStyleSheet(FT.css(tone, self.fc.mode).replace("QWidget#mcPanel ", ""))
         self.view.grid.viewport().update()
+
+    def photo(self):
+        return self.view.preview
+
+    def can_compare(self) -> bool:
+        return self.mode() == "loupe" and self.has_photo() and self.at != "crop"
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         v, r = self.view, d["r"]

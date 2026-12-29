@@ -448,8 +448,8 @@ class EditCanvas(QWidget):
         if not st.split or r.width() <= 0:
             return False
         if st.mode == "v":
-            return abs(pt.x() - (r.x() + r.width() * st.pos)) < 14
-        return abs(pt.y() - (r.y() + r.height() * st.pos)) < 14
+            return abs(pt.x() - (r.x() + r.width() * st.pos)) < CMP.GRAB
+        return abs(pt.y() - (r.y() + r.height() * st.pos)) < CMP.GRAB
 
     def _start_pan(self, pt):
         self.zoom.start_pan(pt)

@@ -84,7 +84,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - El panel suelto se cierra al tocar la foto, menos en Máscaras, Recortar y Referencias, o con el pincel o el cuentagotas en la mano: se trabaja sobre ella.
 - El velo y las guías de la máscara solo se ven en Máscaras: al pasar a otro panel se esconden y al volver siguen como estaban. Con el marco apagado, como siempre: en todos los paneles.
 - Selector de arriba (D-505): `Deck.parts` = (clave, palabra, tareas). Solo sale si el módulo tiene más de `MANY` (10) tareas; lo que no está en ninguna parte se ve siempre. Studio:
-  «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover, Antes y Más. Va centrado a la altura del marco y, si no cabe,
+  «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover y Más. Va centrado a la altura del marco y, si no cabe,
   pegado encima de las tareas. Una tecla de otra parte lo cambia sola (`Deck.open`); se recuerda por módulo (`marco/<módulo>/part`); Tab lo esconde, F6 y Ctrl+K llegan.
   Con un panel abierto, al cambiar de parte se abre el último de esa parte; Recortar nunca se enciende solo.
 - Al mover un regulador, el panel se queda en ese renglón con una máscara (`Deck.lone`): esconder el panel de verdad cortaría el arrastre.
@@ -114,6 +114,16 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - `events_pick_ui.framed()` dice si va vestido. Con el marco apagado, las páginas de siempre. Encenderlo o apagarlo rehace la página abierta.
 - Capturas: `python tools/captura_adelanto.py <carpeta> marco 1366x768` y `python tools/captura_entregame.py <carpeta> marco 1366x768`.
   Pruebas en `tests/test_shell_inside.py` y `tests/test_events_frame.py`.
+
+### «Antes y después», junto a la foto (`compare_dock.py`, D-511)
+
+- La misma pieza en EVENTS, STUDIO y EDITS, en el mismo sitio: arriba a la derecha de la foto, a la izquierda del panel. «Antes» (pulsado = mientras
+  aprietas; un clic = se queda), cortina vertical y cortina horizontal; otro clic en lo elegido lo quita. Las teclas `\` e `Y` son las de siempre.
+- La da `Deck.photo()` (el lienzo con su `cmp`) y `Deck.can_compare()`; el módulo que los tenga la recibe sin nada más. La foto le deja su franja
+  (si quedan 400 px de foto). No sale al recortar, en Rejilla, en Comparar ni en la encuesta, y se aparta si se arrastra encima.
+- El «Antes» de la barra de STUDIO y EDITS se ha quitado; sigue en Más › «Antes y después», como en EVENTS.
+- Los letreros ANTES y DESPUÉS van por debajo de los grupos de arriba (`CompareState.top`).
+- Capturas: `python tools/captura_antes.py <carpeta> 1366x768 [events|studio|edits] [touch|pen]`. Pruebas en `tests/test_compare_dock.py`.
 
 ## Medido (1920×1080, cinco grupos, este PC)
 
@@ -159,7 +169,7 @@ Comprobado en Windows a 1920×1080, 1366×768 y al 125 %. Sin probar al 150 % ni
 ## EDITS (trozo 7)
 
 `edits_frame.EditsDeck` (dibujo `final/edits.png`). Nueve tareas, sin selector: caben a 1366.
-- **Tareas:** los seis grupos de siempre (Retoque, Pintar, Selección, Fotomontaje, Texto, Efectos), Fotos, Antes y Más. Debajo de cada una, su última herramienta;
+- **Tareas:** los seis grupos de siempre (Retoque, Pintar, Selección, Fotomontaje, Texto, Efectos), Fotos y Más. Debajo de cada una, su última herramienta;
   al volver a la tarea se recupera. Pulsar otra vez la que está puesta esconde o trae el panel.
 - **Herramientas** (`Tool`): en una segunda fila, encima de las tareas, con su tecla (la del perfil de atajos). Con el lápiz, en columna junto a las tareas; con lápiz, dedo o
   en un panel estrecho, sin las teclas. Los colores frontal y de fondo, al final de la fila de Pintar.

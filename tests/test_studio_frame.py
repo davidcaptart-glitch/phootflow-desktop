@@ -166,10 +166,10 @@ class Studio(FrameCase):
         d.bt["crop"].click()
         pump()
         self.assertFalse(v.crop_mode or d.at)                              # vuelve a como estaba: sin panel
-        d.bt["before"].click()
+        QTest.mouseClick(d.dock.b["full"], Qt.LeftButton)
         self.assertEqual(v.canvas.cmp.mode, "full")
         self.assertIsNotNone(self.wait(lambda: v.canvas.before))              # el antes llega (antes tiraba el hilo del revelado)
-        d.bt["before"].click()
+        QTest.mouseClick(d.dock.b["full"], Qt.LeftButton)
         self.assertEqual(v.canvas.cmp.mode, "off")
 
     def test_nothing_is_cut_at_the_right(self):
@@ -233,7 +233,7 @@ class Studio(FrameCase):
     def test_the_selector_shares_out_the_bar(self):
         d, f = self.deck(), self.f
         shown = lambda: {k for k, b in d.bt.items() if b.isVisible()}      # noqa: E731
-        always = {"photos", "move", "before", "more"}
+        always = {"photos", "move", "more"}
         d.picks["develop"].click()
         pump()
         self.assertEqual(shown(), always | {"presets", "light", "color", "effects", "detail"})
@@ -294,7 +294,7 @@ class Studio(FrameCase):
         pump()
         self.sh.resize(1100, 740)
         pump()
-        self.assertFalse({"photos", "before", "more"} & set(d.hidden) or set(d.hidden) & set(d.away()))
+        self.assertFalse({"photos", "more"} & set(d.hidden) or set(d.hidden) & set(d.away()))
         m = QMenu()
         d.fill_more(m)
         words = [a.text() for a in m.actions()]

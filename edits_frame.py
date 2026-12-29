@@ -71,13 +71,13 @@ def short_keys(tool: str) -> str:
 
 class EditsDeck(FT.Deck):
     env = "edits"
-    overflow = ("before", "effects", "text", "montage", "select", "paint")
+    overflow = ("effects", "text", "montage", "select", "paint")
 
     @property
     def specs(self):
         out = [(k, name, TIPS[k], tuple(TOOL_WORD[t] for t in tools)) for k, name, tools in EDL.GROUPS]
         return out + [None, ("photos", "Fotos", "Las fotos de la sesión: clic para abrir, arrastrar para añadirla como capa", ("888 de 888",)),
-                      ("before", "Antes", "Ver el antes (\\) o compararlo en la ventanilla (Y)", ()), ("more", "Más", "Lo demás de Edits", ())]
+                      ("more", "Más", "Lo demás de Edits", ())]
 
     # ------------------------------------------------------------ montar
     def build(self) -> None:
@@ -87,7 +87,7 @@ class EditsDeck(FT.Deck):
         self.sec, self._menu, self._tight = "tool", None, False
         self._look = False
         self.shut_by_you = {"tool": False, "props": False}
-        self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], self.before_menu if t[0] == "before" else None) for t in self.specs])
+        self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in self.specs])
         self._undo.append(lambda: EDL.select_group(v, v.ed_group))      # lo último: paleta y barra, como antes
         ctx = v.ed_portrait.parentWidget()
         self.hide_for_now(ctx)
@@ -414,7 +414,7 @@ class EditsDeck(FT.Deck):
         v = self.view
         if key == "photos":
             return f"{v.film.currentRow() + 1} de {v.film.count()}" if v.film.count() else FT.DASH
-        if key in ("before", "more"):
+        if key == "more":
             return ""
         tools = next(t for k, _n, t in EDL.GROUPS if k == key)
         t = v.tool if key == v.ed_group and v.tool in tools else self.used.get(key, tools[0])
@@ -424,8 +424,6 @@ class EditsDeck(FT.Deck):
         v = self.view
         if key == "photos":
             return self.film_on
-        if key == "before":
-            return v.canvas.cmp.mode != "off"
         if key == "more":
             return self._menu is not None
         return key == v.ed_group
@@ -436,8 +434,6 @@ class EditsDeck(FT.Deck):
         if key == "photos":
             self.film_on = not self.film_on
             self.fc.shell.s.setValue(self._key("film"), "1" if self.film_on else "0")
-        elif key == "before":
-            v.set_compare("off" if v.canvas.cmp.mode != "off" else getattr(self, "form", "full"))
         elif key == "more":
             self.more_menu(self.bt["more"])
         elif key in PAGES:
@@ -584,6 +580,12 @@ class EditsDeck(FT.Deck):
         h = lay.totalHeightForWidth(w - 31) if lay.hasHeightForWidth() else lay.sizeHint().height()
         return h + self.panel.head.sizeHint().height() + 40
 
+    def photo(self):
+        return self.view.canvas
+
+    def can_compare(self) -> bool:
+        return self.has_photo() and self.view.canvas.pm is not None
+
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         v, r, side = self.view, d["r"], self.pen_side()
         self.d = d
@@ -698,11 +700,6 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
 
     FORMS = (("off", "Normal"), ("full", "Ver el antes  (\\)"), ("v", "◧  Cortina vertical  (Y)"), ("h", "⬒  Cortina horizontal"))
 
-    def before_menu(self, b) -> None:
-        m = QMenu(b)
-        self._forms(m)
-        self._pop(m, b)
-
     def _forms(self, m: QMenu) -> None:
         for mode, text in self.FORMS:
             a = m.addAction(tr(text), lambda mode=mode: self._compare(mode))
@@ -710,8 +707,6 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
             a.setChecked(self.view.canvas.cmp.mode == mode)
 
     def _compare(self, mode: str) -> None:
-        if mode != "off":
-            self.form = mode
         self.view.set_compare(mode)
         self.sync()
 
@@ -733,12 +728,10 @@ QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone};
                 a.setChecked(bool(checked))
         words = {t[0]: t[1] for t in self.specs if t}
         for k in [t[0] for t in self.specs if t and t[0] in self.hidden]:
-            if k == "before":
-                self._forms(m.addMenu(tr("Antes")))
-            else:
-                add(words[k], lambda k=k: self.press(k), checked=self.is_on(k))
+            add(words[k], lambda k=k: self.press(k), checked=self.is_on(k))
         if self.hidden:
             m.addSeparator()
+        self._forms(m.addMenu(tr("Antes y después")))
         add("Panel de capas", lambda: self.press("layers"), checked=self.at == "layers")
         add("Referencias", lambda: self.press("refs"), checked=self.at == "refs")
         add("Exportar: formato, tamaño y calidad…", lambda: self.press("export"), checked=self.at == "export")

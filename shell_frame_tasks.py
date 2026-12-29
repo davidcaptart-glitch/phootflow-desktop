@@ -221,6 +221,7 @@ class _Shown(QObject):
 class Deck(QObject):
     """Lo que un módulo enseña en el marco: `specs` (las tareas), `value(clave)`, `press(clave)`, `page(clave)` y `overflow` (qué pasa a «Más»)."""
     env = ""
+    dock = None                       # «Antes y después» junto a la foto (`compare_dock`), en los módulos con `photo`
     overflow: tuple = ()
     parts: tuple = ()                 # (clave, palabra, tareas): el selector de arriba (D-505); lo que no está en ninguna sale siempre
 
@@ -242,6 +243,7 @@ class Deck(QObject):
         self.hidden: list[str] = []
         self.panel = Panel(self, view)
         self.extra: list[Group] = []   # otros grupos del módulo (la tira, el navegador…)
+        self._shut: list[Group] = []   # los que se veían al pasar a otro módulo
         self._aired: list = []
         self._undo.append(self._airless)
         self.panel.pin.setChecked(self.pinned())
@@ -263,6 +265,12 @@ class Deck(QObject):
         if self.parts and sum(1 for s in self.specs if s) > MANY:
             self._selector()
         self.build()
+        photo = self.photo()
+        if photo is not None:
+            import compare_dock as CD
+            self.dock = CD.Dock(self, photo, view.set_compare)
+            self.extra.append(self.dock)
+            self._undo.append(lambda: (photo.removeEventFilter(self.dock), setattr(photo.cmp, "top", 0)))
         for g in (self.bar, self.panel):
             import assistant_ui as AU
             g.setProperty(AU.AVOID, True)
@@ -386,9 +394,13 @@ class Deck(QObject):
     def drop(self) -> None:
         self.soon.stop()
         self.lone(None, False)
+        self.margin_layout().setContentsMargins(0, 0, 0, 0)       # antes que nada: con lo de siempre de vuelta, el hueco agrandaría la ventana
         for f in reversed(self._undo):
             f()
         self._undo = []
+        # lo prestado ya ha vuelto, pero PySide apunta de quién es cada cosa al buscarla y sigue creyéndola del panel: al borrarlo, los botones
+        # que la vista guarda dejarían de valer («already deleted»). Buscarla otra vez desde la vista lo pone bien
+        self.view.findChildren(QWidget)
         for g in (self.bar, self.panel, *self.extra):
             g.hide()
             g.shade.deleteLater()
@@ -560,7 +572,15 @@ class Deck(QObject):
                 if o is not self and getattr(o, "v_box", None) is not None:
                     o.v_box.hide()
         side = self.pen_side()
-        if self.view.isVisible():
+        if not self.view.isVisible():                    # otro módulo en su sitio: nada suyo queda encima
+            for g in self.extra:
+                if not g.isHidden():
+                    self._shut.append(g)
+                    g.hide()
+        else:
+            for g in self._shut:
+                g.show()
+            self._shut = []
             d = self.area()
             r = d["r"]
             low_h = self.fc.low if self.host is not self.view else 0
@@ -597,6 +617,8 @@ class Deck(QObject):
                 elif show and side:
                     m[0 if side == "left" else 2] = self.side_w() + EDGE_GAP + 8
             self.lay_extra(d, show, m)
+            if self.dock is not None:
+                self.dock.lay(d, show and self.can_compare(), m)
         if self.sel is not None:
             self.sel.setVisible(show and self.has_sel())
         lay = self.margin_layout()
@@ -609,6 +631,14 @@ class Deck(QObject):
                 g.raise_()
         if self.fc.pop is not None:
             self.fc.pop.raise_()
+
+    def photo(self):
+        """El lienzo con la foto y su «antes» (`cmp`), si el módulo lo tiene: con él sale «Antes y después» a su lado."""
+        return None
+
+    def can_compare(self) -> bool:
+        """¿Hay una foto a la vista que comparar? Al recortar, no."""
+        return True
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         """Los otros grupos del módulo; `m` = lo que se aparta la vista."""

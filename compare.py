@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QWidget
 
 MODES = ("off", "full", "v", "h")
+GRAB = 24          # a cuánto de la línea se coge: también con el dedo
 
 
 class CompareState:
@@ -22,6 +23,7 @@ class CompareState:
         self.mode = "off"
         self.pos = 0.5          # posición de la línea (0..1)
         self.dragging = False
+        self.top = 0            # lo que tapan por arriba los grupos del marco nuevo: los letreros van debajo
 
     @property
     def active(self) -> bool:
@@ -53,9 +55,10 @@ def _tag(p: QPainter, x: float, y: float, text: str):
 def paint(p: QPainter, r: QRectF, after, before, st: CompareState):
     """Dibuja el después y, según el modo, el antes en `r` (pixmaps ya escalables al mismo rectángulo)."""
     p.setRenderHint(QPainter.SmoothPixmapTransform)
+    ty = max(r.y(), st.top) + 8
     if st.mode == "full" and before is not None:
         p.drawPixmap(r.toRect(), before)
-        _tag(p, r.x() + 8, r.y() + 8, "ANTES")
+        _tag(p, r.x() + 8, ty, "ANTES")
         return
     p.drawPixmap(r.toRect(), after)
     if not st.split or before is None:
@@ -89,7 +92,7 @@ def paint(p: QPainter, r: QRectF, after, before, st: CompareState):
     p.setFont(f)
     p.drawText(QRectF(c.x() - 13, c.y() - 13, 26, 26), Qt.AlignCenter, "⇔" if st.mode == "v" else "⇕")
     if st.mode == "v":
-        _tag(p, r.x() + 8, r.y() + 8, "ANTES")
+        _tag(p, r.x() + 8, ty, "ANTES")
         p.save()
         f2 = QFont(p.font())
         f2.setPointSizeF(8)
@@ -97,9 +100,9 @@ def paint(p: QPainter, r: QRectF, after, before, st: CompareState):
         p.setFont(f2)
         w = p.fontMetrics().horizontalAdvance("DESPUÉS") + 14
         p.restore()
-        _tag(p, r.right() - w - 8, r.y() + 8, "DESPUÉS")
+        _tag(p, r.right() - w - 8, ty, "DESPUÉS")
     else:
-        _tag(p, r.x() + 8, r.y() + 8, "ANTES")
+        _tag(p, r.x() + 8, ty, "ANTES")
         _tag(p, r.x() + 8, r.bottom() - 28, "DESPUÉS")
 
 

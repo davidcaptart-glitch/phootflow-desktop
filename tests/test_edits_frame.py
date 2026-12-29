@@ -90,7 +90,7 @@ class Edits(FrameCase):
 
     def test_tasks_tools_and_keys(self):
         d, v = self.deck(), self.v
-        self.assertEqual([k for k in d.bt], ["retouch", "paint", "select", "montage", "text", "effects", "photos", "before", "more"])
+        self.assertEqual([k for k in d.bt], ["retouch", "paint", "select", "montage", "text", "effects", "photos", "more"])
         for k, _n, tools in EDL.GROUPS:
             if v.ed_group != k:
                 d.press(k)

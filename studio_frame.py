@@ -24,7 +24,6 @@ TASKS = [("photos", "Fotos", "Las fotos de la carpeta, con su filtro y sus estre
          ("brush", "Pincel", "Pincel de máscara (B): pinta la zona de la máscara elegida", ("888 px",)),
          ("ai", "IA", "Mejorar con IA y versión ilustrada", ("100 %",)), None,
          ("move", "Mover", "Mano: mover la foto ampliada. La rueda acerca y aleja", ("Encajar",)),
-         ("before", "Antes", "Ver el antes (\\) o compararlo en la ventanilla (Y)", ()),
          ("more", "Más", "Lo demás de Studio", ())]
 PAGES = {"presets": "Presets", "light": "Luz", "color": "Color", "effects": "Efectos", "detail": "Detalle", "masks": "Máscaras", "ai": "IA",
          "crop": "Recortar", "refs": "Referencias"}
@@ -53,7 +52,7 @@ class StudioDeck(FT.Deck):
         self.mine: dict[str, str] = {}                  # el último panel de cada parte
         self.zone, self.veil = True, False              # si se ven las guías de la máscara; si el velo estaba puesto al salir de Máscaras
         self.last: dict[tuple, str] = {}
-        specs = [t and (t[0], tr(t[1]), tr(t[2]), t[3], self.before_menu if t[0] == "before" else None) for t in TASKS]
+        specs = [t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in TASKS]
         self.add_tasks(specs)
         self.hide_for_now(v.st_ctx)
         self.hide_for_now(v.st_tools)
@@ -330,7 +329,7 @@ class StudioDeck(FT.Deck):
         it = v.cur
         if key == "photos":
             return f"{v.film.currentRow() + 1} de {v.film.count()}" if v.film.count() else FT.DASH
-        if key in ("before", "more"):
+        if key == "more":
             return ""
         if it is None or not it.settings:
             return FT.DASH
@@ -380,8 +379,6 @@ class StudioDeck(FT.Deck):
             return v.st_tool == "brush"
         if key == "crop":
             return bool(v.crop_mode) or self.at == "crop"
-        if key == "before":
-            return v.canvas.cmp.mode != "off"
         if key == "more":
             return self._menu is not None
         return self.at == key and not (key == "masks" and v.st_tool == "brush")
@@ -401,8 +398,6 @@ class StudioDeck(FT.Deck):
                 self.close() if self.at == "crop" else self.open("crop")
             else:
                 v.b_crop.toggle()
-        elif key == "before":
-            v.set_compare("off" if v.canvas.cmp.mode != "off" else getattr(self, "form", "full"))
         elif key == "more":
             self.more_menu(self.bt["more"])
         elif self.at == key:
@@ -491,6 +486,13 @@ class StudioDeck(FT.Deck):
         return h + lay.sizeHint().height() - v.st_stack.sizeHint().height() + 8
 
     # ------------------------------------------------------------ colocar lo demás
+    def photo(self):
+        return self.view.canvas
+
+    def can_compare(self) -> bool:
+        v = self.view
+        return v.cur is not None and v.canvas.pm is not None and not v.crop_mode and not v.survey.isVisible()
+
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         v, r = self.view, d["r"]
         self.d = d
@@ -562,18 +564,7 @@ class StudioDeck(FT.Deck):
         self._menu = None
         self.soon.start()
 
-    def before_menu(self, b) -> None:
-        v = self.view
-        m = QMenu(b)
-        for mode, text in (("off", "Normal"), ("full", "Ver el antes  (\\)"), ("v", "◧  Cortina vertical  (Y)"), ("h", "⬒  Cortina horizontal")):
-            a = m.addAction(tr(text), lambda mode=mode: self._compare(mode))
-            a.setCheckable(True)
-            a.setChecked(v.canvas.cmp.mode == mode)
-        self._pop(m, b)
-
     def _compare(self, mode: str) -> None:
-        if mode != "off":
-            self.form = mode
         self.view.set_compare(mode)
         self.sync()
 
@@ -596,12 +587,10 @@ class StudioDeck(FT.Deck):
             return a
         words = {t[0]: t[1] for t in TASKS if t}
         for k in [t[0] for t in TASKS if t and t[0] in self.hidden]:      # lo que no ha cabido
-            if k == "before":
-                self.before_sub(m)
-            else:
-                add(words[k], lambda k=k: self.press(k), checked=self.is_on(k))
+            add(words[k], lambda k=k: self.press(k), checked=self.is_on(k))
         if self.hidden:
             m.addSeparator()
+        self.before_sub(m)
         add("Referencias", lambda: self.press("refs"), checked=self.at == "refs")
         m.addSeparator()
         add("Copiar ajustes  (Ctrl+Mayús+C)", v.copy_settings, has)
@@ -623,9 +612,11 @@ class StudioDeck(FT.Deck):
         add("Retocar en Edits", lambda: v.cur and sh.studio_to_edits(v.cur.path), has)
 
     def before_sub(self, m: QMenu) -> None:
-        sub = m.addMenu(tr("Antes"))
+        sub = m.addMenu(tr("Antes y después"))
         for mode, text in (("off", "Normal"), ("full", "Ver el antes  (\\)"), ("v", "Cortina vertical  (Y)"), ("h", "Cortina horizontal")):
-            sub.addAction(tr(text), lambda mode=mode: self._compare(mode))
+            a = sub.addAction(tr(text), lambda mode=mode: self._compare(mode))
+            a.setCheckable(True)
+            a.setChecked(self.view.canvas.cmp.mode == mode)
 
     # ------------------------------------------------------------ zoom (en «Vista»)
     def zoom(self, what: str) -> None:
