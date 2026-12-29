@@ -454,6 +454,8 @@ class StudioDeck(FT.Deck):
             self.mine[self.part] = self.at
             key = self.mine.get(part, "")
             self.press(key if key and key != "crop" else {"develop": "light", "retouch": "masks"}[part])
+        if part == "develop" and self.view.st_tool in ("brush", "erase"):       # en Revelar no se ve encendido: un clic pintaría sin querer
+            SL.set_tool(self.view, None)
         super().choose(part)
 
     def tool(self, key: str) -> None:

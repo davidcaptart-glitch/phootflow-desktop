@@ -319,10 +319,32 @@ class Studio(FrameCase):
         import engine as E
 
         def meta(ph):
-            ph.iso, ph.meta = 400, {"exposure": "(0.005,)", "fnumber": "[14/5]", "focal": "[35]"}
+            ph.iso, ph.meta = 400, {"exposure": [(0.005,)], "fnumber": "[14/5]", "focal": "(35,)"}
         with mock.patch.object(E, "read_meta", meta):
             self.v._show_exif(self.v.cur)
         self.assertEqual(self.v.exif.text().split("   "), ["ISO 400", "1/200 s", "f/2.8", "35 mm"])
+
+    def test_the_brush_is_let_go_in_develop(self):
+        """En Revelar el pincel no está en la barra: si seguía encendido, un clic en la foto pintaba sin querer."""
+        d, v = self.deck(), self.v
+        d.choose("retouch")
+        d.press("brush")
+        self.assertEqual(v.st_tool, "brush")
+        d.choose("develop")
+        self.assertIsNone(v.st_tool)
+        self.assertFalse(v.st_pill.isVisible())
+
+    def test_a_broken_photo_does_not_show_the_one_before(self):
+        v = self.v
+        self.deck()
+        self.wait(lambda: v.canvas.pm)
+        try:
+            v._on_proxy("ERROR:" + v.cur.path + "|No se pudo abrir")
+            self.assertEqual((v.canvas.pm, v.canvas.before, v.canvas.msg), (None, None, "No se pudo abrir"))
+            v.canvas.grab()                                # el aviso se pinta entero, en varias líneas si hace falta
+        finally:
+            v.request(draft=False)
+            self.wait(lambda: v.canvas.pm)
 
     def test_pen_puts_them_on_the_other_side(self):
         d = self.deck()

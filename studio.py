@@ -325,7 +325,7 @@ class Canvas(QWidget):
         pm = self.pm
         if pm is None:
             p.setPen(QColor(T.MUTED))
-            p.drawText(self.rect(), Qt.AlignCenter, self.msg)
+            p.drawText(self._area(), Qt.AlignCenter | Qt.TextWordWrap, self.msg)
             return
         area = self._area()
         r = self.zoom.rect(area, pm.size())
@@ -2498,6 +2498,9 @@ class StudioView(QWidget):
         if path.startswith("ERROR:"):
             path, msg = path[6:].split("|", 1)
             if self.cur and self.cur.path == path:       # si ya se mira otra, no se tapa con este aviso
+                self.canvas.pm = self.canvas.before = None        # la de antes no se queda puesta como si fuera esta
+                self.hist.h = None
+                self.hist.update()
                 self.canvas.set(msg=msg)
             return
         if self.cur and self.cur.path == path:

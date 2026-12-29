@@ -2232,7 +2232,8 @@ def _tag(ratio: str) -> str:
 def _rat(v):
     """Racional EXIF desde lo que dé exifread (Ratio o lista) o desde la caché de la sesión ("[1/2500]", "7/2")."""
     try:
-        v = v[0] if isinstance(v, (list, tuple)) else v
+        while isinstance(v, (list, tuple)):               # algunos JPEG lo traen en una lista dentro de otra
+            v = v[0]
         if hasattr(v, "num"):
             return TiffImagePlugin.IFDRational(int(v.num), int(v.den) or 1)
         if isinstance(v, str):
