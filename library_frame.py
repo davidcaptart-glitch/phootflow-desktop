@@ -132,6 +132,9 @@ class LibraryDeck(FT.Deck):
         for g in list(v.grids):
             self.dress(g)
         self._undo.append(self._undress)
+        import shell_inside_old as OLD
+        OLD.wear(v)                                                       # el árbol, el tablero, la ficha y los avisos, con la letra de ahora
+        self._undo.insert(0, lambda: OLD.take_off(v))
         self.ready = True
         if v.panel.aid or self.pinned():
             self.open("file")

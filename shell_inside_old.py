@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import functools
 import re
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
-                               QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QWidget)
+                               QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QTableWidget, QWidget)
 
 import shell_buttons as B
 import shell_inside as IN
@@ -32,7 +33,7 @@ _GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
 _SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _WHITE = re.compile(r"(?<![-\w])color:\s*(?:white|#fff(?:fff)?|#f5f6fa)", re.I)
-_ACRONYMS = {"ia", "xmp", "zip", "raw", "lut", "jpg", "png", "pdf", "svg", "dxf", "dtf", "3d", "2d", "b/n", "cmyk", "rgb", "icc", "qr", "sku", "html", "hdr", "uv",
+_ACRONYMS = {"ia", "xmp", "zip", "raw", "lut", "jpg", "png", "pdf", "svg", "dxf", "dtf", "3d", "2d", "b/n", "cmyk", "rgb", "icc", "qr", "sku", "html", "hdr", "uv", "insights",
              "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj"}
 _NAMES = {"events", "studio", "edits", "graphics", "vector", "fashion", "flow", "library", "academy", "forms", "sculpt", "render", "video", "motion", "phootflow",
           "drive", "google", "lightroom", "photoshop"}
@@ -62,6 +63,8 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
             s = m[0]
             if _RGBA.search(s):
                 return veil + (_RGBA.search(s)[1]) + ")"
+            if _HEX.search(s) and "transparent" in s:                     # un reflejo que se apaga, no un relleno
+                return veil + ".16)"
             return tone if _HEX.search(s) else s
         block = TINTS.sub(veil + ".2)", _GRAD.sub(grad, block))
         block = _RGBA.sub(lambda m: veil + m[1] + ")", _HEX.sub(tone, block))
@@ -101,6 +104,8 @@ def sentence(s: str) -> str:
         if bare in _ACRONYMS or any(c.isdigit() for c in bare):
             return w
         low = w.lower()
+        if bare == "phootflow":
+            return low.replace("phootflow", "PhootFlow")
         if first or bare in _NAMES:
             i = next((i for i, c in enumerate(low) if c.isalpha()), 0)
             return low[:i] + low[i:i + 1].upper() + low[i + 1:]
@@ -142,6 +147,7 @@ QPushButton#flat {{ background: transparent; border-color: transparent; color: {
 QPushButton#flat:checked {{ color: {B.ink_of(tone)}; }}
 QPushButton#step {{ font-size: {px - 1}px; font-weight: 500; padding: 6px 9px; }}
 QPushButton#small {{ min-height: {hit - 6}px; padding: 0 9px; }}
+QPushButton:checked {{ font-weight: 500; }}
 QPushButton#seg {{ min-height: {hit - 6}px; border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 11px; font-weight: 600; }}
 QPushButton#seg:checked, QPushButton#chip:checked, QCheckBox#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; }}
 QFrame#segBar {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; }}
@@ -159,6 +165,7 @@ QAbstractItemView::indicator:checked {{ background: {tone}; border-color: {tone}
 QTabBar::tab {{ {text} font-size: 15px; min-height: {hit - 6}px; padding: 0 12px; color: {T.TEXT_SOFT}; }}
 QTabBar::tab:selected {{ color: {T.TEXT_STRONG}; border-bottom: 2px solid {tone}; }}
 QTableWidget, QTableView, QTreeView {{ {text} font-size: 14px; border-color: {T.EDGE}; selection-background-color: {veil}; }}
+QTreeView::item {{ min-height: {hit - 10}px; }}
 QHeaderView::section {{ {text} font-size: 14px; color: {T.TEXT_SOFT}; }}
 QProgressBar {{ background: {T.SURFACE_3}; max-height: 6px; border-radius: 3px; }}
 QProgressBar::chunk {{ background: {tone}; border-radius: 3px; }}
@@ -180,7 +187,7 @@ def frame_of(w: QWidget | None):
         fc = getattr(w, "frame_c", None)
         if fc is not None:
             return fc if fc.on else None
-        w = w.parentWidget()
+        w = w.parentWidget() or getattr(w, "dressed_by", None)           # una ventana suelta (Referencias flotante): por su panel
     return None
 
 
@@ -255,12 +262,16 @@ def _pink(ic: QIcon, size) -> bool:
     return bool(seen) and near > len(seen) * .8
 
 
+KEPT: "weakref.WeakSet" = weakref.WeakSet()
+
+
 class _Keeper(QObject):
     """Mientras viva la pantalla: la repasa al enseñarse, y viste lo que se le añade después."""
 
     def __init__(self, w: QWidget, key: str):
         super().__init__(w)
         self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.cols, self.seen = w, key, None, {}, {}, {}, {}, {}, set()
+        self.heads: list = []
         self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
         self.soon.timeout.connect(lambda: self.now is not None and self.fresh())
         w.installEventFilter(self)
@@ -297,11 +308,26 @@ class _Keeper(QObject):
                 if a and b and a.widget() and (isinstance(b.widget(), (QComboBox, QLineEdit, QAbstractSpinBox, QPushButton)) or b.layout() is not None and b.sizeHint().height() < h * 1.4):
                     a.widget().setMinimumHeight(h)
 
+    def _mine(self) -> list[QWidget]:
+        """Lo de dentro, menos lo que ya va vestido por su cuenta (Referencias dentro de un módulo): dos a la vez no acababan nunca."""
+        kids = self.w.findChildren(QWidget)
+        own = {c for c in kids if getattr(c, "_in_old", None) is not None}
+        if not own:
+            return kids
+        out = []
+        for c in kids:
+            p = c
+            while p is not self.w and p is not None and p not in own:
+                p = p.parentWidget()
+            if p is self.w:
+                out.append(c)
+        return out
+
     def fresh(self) -> None:
         """Los de dentro que traen su propia hoja, rótulos en mayúsculas o algo pintado con código."""
         tone, mode = self.now
         self._labels(IN.HIT.get(mode, 34))
-        for c in [self.w, *self.w.findChildren(QWidget)]:
+        for c in [self.w, *self._mine()]:
             css = c.styleSheet() if c is not self.w else ""
             if css and c.property("inTone") is None and (c not in self.was or css != modern(self.was[c], tone, mode)):
                 self.was[c] = css
@@ -334,6 +360,12 @@ class _Keeper(QObject):
             elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
                 self.pads[c] = c.lineEdit().textMargins()
                 c.lineEdit().setTextMargins(7, 0, 0, 0)
+            if isinstance(c, QTableWidget):
+                for i in range(c.columnCount()):
+                    it = c.horizontalHeaderItem(i)
+                    if it is not None and it.text().isupper() and sentence(it.text()) != it.text():
+                        self.heads.append((c, i, it.text()))
+                        it.setText(sentence(it.text()))
             if isinstance(c, QTableView):                                    # con la letra nueva, los títulos estrechos se cortaban
                 hh = c.horizontalHeader()
                 for i in range(hh.count()):
@@ -358,6 +390,10 @@ class _Keeper(QObject):
         for c, s in self.words.items():
             if shiboken6.isValid(c) and c.text() == sentence(s):
                 c.setText(s)
+        for c, i, s in self.heads:
+            if shiboken6.isValid(c) and c.horizontalHeaderItem(i) is not None and c.horizontalHeaderItem(i).text() == sentence(s):
+                c.horizontalHeaderItem(i).setText(s)
+        self.heads = []
         for c, m in self.pads.items():
             if shiboken6.isValid(c):
                 c.lineEdit().setTextMargins(m)
@@ -382,8 +418,17 @@ def wear(w: QWidget, key: str = "") -> None:
     old = getattr(w, "_in_old", None)
     if old is None:
         w._in_old = _Keeper(w, key)
+        KEPT.add(w._in_old)
     else:
         old.sync()
+
+
+def again() -> None:
+    """Lo que está a la vista, al encender o apagar el marco o cambiar de ratón a dedo: lo demás se repasa al enseñarse."""
+    import shiboken6
+    for k in list(KEPT):
+        if shiboken6.isValid(k) and shiboken6.isValid(k.w) and k.w.isVisible():
+            k.sync()
 
 
 def take_off(w: QWidget) -> None:

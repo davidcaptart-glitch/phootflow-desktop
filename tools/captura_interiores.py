@@ -257,6 +257,46 @@ def fashion_extra(v, shots: Shots) -> None:
         do("enviar a DTF", lambda: FDU.SendDialog(v.cfg_dir, v.doc, g, v.defn(), v).exec())
 
 
+def library_extra(sh, shots: Shots, tmp: str) -> None:
+    """Library con algo dentro: un cliente con su campaña, fotos dibujadas y un archivo elegido."""
+    import library_ui as LU
+    from tools.captura_antes import draw
+    v = sh.library_screen
+    v.sync_refresh = True
+    draw(os.path.join(tmp, "Boda en la ermita"))
+    v.cat.index_folder(os.path.join(tmp, "Boda en la ermita"))
+    who = v.cat.create_entity("client", "Marta y Hugo, la boda de primavera en la ermita", "Segunda sesión en junio")["ref"]
+    v.cat.create_entity("company", "Pan de la Plaza", "")
+    camp = v.cat.create_entity("campaign", "Boda de primavera", "")["ref"]
+    for aid in [a["id"] for a in v.cat.find()][:6]:
+        v.cat.relate("asset:" + aid, "belongs_to", camp)
+    v.cat.relate(who, "owns", camp)
+    v.reload_workspaces()
+    pump(1)
+
+    def shot(name, fn):
+        shots.now = name
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+        pump(.8)
+        shots.take(sh, "pantalla")
+
+    shot("una entidad", lambda: v.show_entity(who))
+    for p in ("explore", "pending", "models"):
+        shot(p, lambda p=p: v.go(p))
+    v.go("explore")
+    shot("un archivo elegido", lambda: v.results.setCurrentRow(1))
+    for name, make in (("elegir entidad", lambda: LU.EntityPicker(v.cat, parent=v)), ("relacionar", lambda: LU.RelateDialog(v.cat, who, v)),
+                       ("miembro", lambda: LU.MemberDialog(v.hub, who, v))):
+        shots.now = name
+        try:
+            make().exec()
+        except Exception:
+            traceback.print_exc()
+
+
 def main(dest: str, what: str, size=(1366, 768)) -> None:
     import app as A
     import entitlements as EN
@@ -313,6 +353,7 @@ def main(dest: str, what: str, size=(1366, 768)) -> None:
         SW.show_library(sh)
         pump(1.5)
         shot("Library")
+        library_extra(sh, shots, tmp)
     elif what != "shell":
         sh.switch(what, quiet=True)
         pump(.6)

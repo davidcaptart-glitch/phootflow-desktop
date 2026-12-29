@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 
 import brand_icons as BI
 import icons as IC
+import shell_inside_old as OLD
 import theme as T
 import ui as UI
 from diary_preview import NEEDS
@@ -882,9 +883,11 @@ class AssetPanel(QScrollArea):
                 seen.add(e["ref"])
                 how = "" if x["predicate"] in ("belongs_to", "via", "depicts") else \
                     f" ({sch.predicates.get(x['predicate'], {}).get('label', x['predicate'])})"
-                b = QPushButton(e["name"] + how)
+                text = e["name"] + how
+                cut = OLD.frame_of(self.win) is not None and len(text) > 30       # más largo ensanchaba la ficha y escondía el «+»
+                b = QPushButton(text[:29].rstrip() + "…" if cut else text)
                 b.setObjectName("chip")
-                b.setToolTip(sch.entity_label(etype))
+                b.setToolTip(f"{text} · {sch.entity_label(etype)}" if cut else sch.entity_label(etype))
                 b.clicked.connect(lambda _=False, r=e["ref"]: self.win.show_entity(r))
                 self.ent_flow.addWidget(b)
         if not seen:
@@ -1459,12 +1462,13 @@ def _monogram(name: str, color: str, size: int = 54) -> QPixmap:
     return pm
 
 
-def _entity_color(appearance: dict) -> str:
+def _entity_color(appearance: dict, w: QWidget | None = None) -> str:
+    """El color de la entidad; sin uno suyo, el de siempre (con el marco nuevo, `w` vestida, un gris: el magenta es solo de Exportar)."""
     cols = appearance.get("colors") or []
     c = cols[0] if cols else ""
     if isinstance(c, dict):
         c = c.get("hex", "")
-    return c if QColor(c).isValid() and c else T.ACCENT
+    return c if QColor(c).isValid() and c else "#4A5470" if w is not None and OLD.frame_of(w) is not None else T.ACCENT
 
 
 class StepCard(QFrame):
@@ -1871,6 +1875,7 @@ class EntityBoard(QWidget):
         h.addWidget(self.badge)
         h.addLayout(txt)
         h.addStretch(1)
+        self._head, self._head_text = h, txt
         h.addWidget(self.b_edit)
         h.addWidget(self.b_ws)
         h.addWidget(self.b_portal)
@@ -1911,10 +1916,16 @@ class EntityBoard(QWidget):
             return
         self.areas_view.set_entity(ref)
         ap = self.hub.appearance(ref)
-        color = _entity_color(ap)
+        color = _entity_color(ap, self)
+        new = OLD.frame_of(self) is not None
+        tint = "rgba(%d, %d, %d, 90)" % QColor(color).getRgb()[:3] if new else QColor(color).name() + "40"
         self.header.setStyleSheet(
             f"QFrame#libHeader {{ border-bottom: 1px solid {T.LINE}; background: qlineargradient(x1:0, y1:0, x2:1,"
-            f" y2:0, stop:0 {QColor(color).name()}40, stop:0.6 transparent); }}")
+            f" y2:0, stop:0 {tint}, stop:0.6 transparent); }}")
+        for w in (self.name, self.sub):                # un nombre largo, en dos líneas: con la letra nueva se cortaba
+            w.setWordWrap(new)
+            w.setMinimumWidth(230 if new else 0)
+        self._head.setStretchFactor(self._head_text, 12 if new else 0)
         logo = ap.get("logo")
         pm = self.scr.thumbs.get(logo) if logo else None
         if logo and pm is None:
@@ -2061,7 +2072,13 @@ class EntityTree(QTreeWidget):
         self.itemClicked.connect(self._clicked)
         self.text = ""
 
+    def retone(self, _tone: str) -> None:
+        """Sus filas llevan letra y color puestos a mano: se rehacen al encender o apagar el marco nuevo."""
+        it = self.currentItem()
+        self.fill(it.data(0, Qt.UserRole) if it is not None else None)
+
     def fill(self, select: str | None = None) -> None:
+        new = OLD.frame_of(self) is not None
         self.clear()
         cat = self.scr.cat
         sel_item = None
@@ -2069,14 +2086,15 @@ class EntityTree(QTreeWidget):
             ents = [e for t in types for e in cat.entities(type=t, text=self.text)]
             if not ents:
                 continue
-            g = QTreeWidgetItem([title.upper()])
+            g = QTreeWidgetItem([title if new else title.upper()])
             g.setFlags(Qt.ItemIsEnabled)
             g.setData(0, Qt.UserRole, None)
             f = g.font(0)
-            f.setPointSizeF(max(7.0, f.pointSizeF() - 1.5))
+            if not new:
+                f.setPointSizeF(max(7.0, f.pointSizeF() - 1.5))
             f.setBold(True)
             g.setFont(0, f)
-            g.setForeground(0, QColor(T.MUTED))
+            g.setForeground(0, QColor(T.TEXT_SOFT if new else T.MUTED))
             self.addTopLevelItem(g)
             for e in sorted(ents, key=lambda e: e["name"].lower()):
                 it = QTreeWidgetItem([e["name"]])
@@ -2111,7 +2129,7 @@ class EntityTree(QTreeWidget):
             it = QTreeWidgetItem([text])
             it.setFlags(Qt.ItemIsEnabled)
             it.setData(0, Qt.UserRole, data)
-            it.setForeground(0, QColor(T.ACCENT if data else T.MUTED))
+            it.setForeground(0, QColor(OLD.tone(self) if data else T.TEXT_SOFT if OLD.frame_of(self) is not None else T.MUTED))
             if data:
                 it.setToolTip(0, "Abre Explorar")
             self.addTopLevelItem(it)
