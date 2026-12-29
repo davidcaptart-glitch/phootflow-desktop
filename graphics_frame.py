@@ -102,6 +102,9 @@ class GraphicsDeck(FT.Deck):
     parts = (("design", "Diseñar", ("templates", "elements", "text", "photos", "draw")),
              ("style", "Estilo", ("brand", "styles", "bg", "fx")),
              ("adapt", "Adaptar", ("size", "versions", "series", "anim", "preview")))
+    icons = {"select": "elegir_2d", "templates": "plantillas", "elements": "elementos", "text": "texto", "photos": "fotos", "draw": "pluma", "brand": "marca",
+             "styles": "estilos", "bg": "fondo", "fx": "efectos", "size": "medida", "versions": "versiones", "series": "serie", "anim": "animar",
+             "preview": "vista_previa", "pages": "paginas", "layers": "capas", "more": "mas"}
     overflow = ("preview", "series", "templates", "elements", "photos", "styles", "pages")
     whole = tr("La página entera")
     ready = False
@@ -592,6 +595,10 @@ class GraphicsDeck(FT.Deck):
         if key == "layers":
             return str(len(els) or FT.DASH)
         return ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, las cifras; la letra, la marca, el color y la herramienta, en la ayuda."""
+        return "" if key in ("text", "draw", "brand", "bg", "fx") else value
 
     @staticmethod
     def _secs(x: float) -> str:

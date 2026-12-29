@@ -81,6 +81,26 @@ class Graphics(FrameCase):
     def near_words(self, d):
         return [w.text() for k in (QPushButton, QToolButton) for w in d.near.findChildren(k) if w.isVisible() and w.text()]
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import os
+
+        import shell_buttons as B
+        d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        b = d.bt["brand"]
+        self.assertEqual(b._small(b.value()), "")
+        self.assertTrue(b.toolTip().startswith("Sin marca\n"))
+        self.assertEqual(b.accessibleName(), "Marca, Sin marca")
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump()
+            for part, _w, _t in d.parts:
+                d.choose(part)
+                pump()
+                self.assertFalse([k for k, x in d.bt.items() if x.isVisible() and x.width() < x.sizeHint().width()], (mode, part))
+
     def test_home(self):
         """El inicio de Graphics no lleva mandos encima; al abrir un diseño, sí."""
         d, v = self.deck(), self.v
