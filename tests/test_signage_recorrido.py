@@ -153,6 +153,18 @@ class Recorrido(unittest.TestCase):
             self.v.set_status("production")
         self.assertEqual(self.v.doc["status"], "production")
 
+    def test_el_aviso_del_3d_se_lee_entero(self):
+        from signage.look_page import Tag
+        self.start(art=False)
+        x = Tag(self.v)
+        x.show()
+        x.setFont(self.app.font())
+        self.v.setStyleSheet("QLabel { font-weight: 900; letter-spacing: 1px; }")
+        self.pump()
+        self.assertGreaterEqual(x.width(), x.sizeHint().width())
+        self.v.setStyleSheet("")
+        x.deleteLater()
+
     # --- lo aprobado es lo aprobado
     def test_deshacer_el_desbloqueo_no_da_por_aprobado_lo_cambiado(self):
         self.start()

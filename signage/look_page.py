@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 import icons as I
@@ -41,6 +41,12 @@ class Tag(QLabel):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.adjustSize()
         self.move(10, 10)
+
+    def event(self, e) -> bool:
+        done = super().event(e)
+        if e.type() in (QEvent.Show, QEvent.Polish, QEvent.StyleChange, QEvent.FontChange):      # la letra del marco es más ancha
+            self.adjustSize()
+        return done
 
 
 class LookPage(PK.WorkPage):

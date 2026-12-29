@@ -20,7 +20,7 @@ from signage.measure_page import BASIC_FACE, number, shown
 FIELDS = (("roll_mm", "Ancho útil del rollo", "Lo que tu máquina imprime de ancho en ese vinilo"),
           ("overlap_mm", "Solape entre paños", "Lo que un paño monta sobre el otro"),
           ("excess_mm", "De más por cada lado", "Vinilo que se deja alrededor para colocarlo y recortar"))
-WAYS = (("auto", "El que gasta menos paños"), ("h", "Tumbados"), ("v", "De pie"))
+WAYS = (("auto", "Menos paños"), ("h", "Tumbados"), ("v", "De pie"))
 ODD = "#FFB057"                   # el otro color de los paños, para que se distingan los que se tocan
 
 
@@ -153,6 +153,7 @@ class PanelsPage(PK.WorkPage):
         for key, label in WAYS:
             w = self.ways[key] = QPushButton(label)
             w.setCheckable(True)
+            w.setToolTip({"auto": "El sentido que gasta menos paños", "h": "Cada paño, a lo largo", "v": "Cada paño, de arriba abajo"}[key])
             w.setCursor(Qt.PointingHandCursor)
             w.setStyleSheet(CHIP)
             w.clicked.connect(lambda _=False, k=key: self.set_way(k))
