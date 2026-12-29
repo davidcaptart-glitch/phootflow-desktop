@@ -28,6 +28,8 @@ from video.make_ui import Bring, MakeDialog, look
 from video.paint import title_image
 from video.player import Copies, Player, Renderer, Sounds
 import video_actions as VA
+import video.sound_ui as SU
+import video.voice as VO
 from video.stage import Full, Stage
 from video.store import STORE
 from video.timeline import Timeline, clock
@@ -41,11 +43,15 @@ TASKS = [("add", "Añadir", "Fotos y vídeos de tu equipo (Ctrl+I)"), ("music", 
          ("split", "Partir", "Partir por el cursor (S)"),
          ("remove", "Quitar", "Quitar del vídeo lo elegido (Supr). El archivo no se toca"), None,
          ("clip", "Trozo", "Duración, entrada, salida y encuadre"), ("step", "Paso", "Cómo se pasa del trozo anterior a este"),
-         ("color", "Color", "Luz, temperatura, contraste, color y estilo"), ("sound", "Sonido", "El volumen de lo elegido"), None,
-         ("format", "Formato", "La forma del vídeo. Cada una recuerda su encuadre")]
-SAMPLES = {"clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",), "format": ("16:9",)}      # lo más largo que enseñan: el ancho no baila
+         ("color", "Color", "Luz, temperatura, contraste, color y estilo"),
+         ("format", "Formato", "La forma del vídeo. Cada una recuerda su encuadre"), ("sound", "Volumen", "Cuánto suena lo elegido"),
+         ("record", "Grabar", "Grabar tu voz viendo el vídeo"), ("mix", "Pistas", "El volumen, el lado y el nivel de cada pista"),
+         ("clean", "Limpiar", "Quitar ruido y graves, igualar y aclarar la voz elegida"), ("level", "Nivel", "Con qué volumen sale el vídeo entero")]
+# el selector de arriba: lo que no está en ninguna parte sale siempre
+PARTS = (("cut", "Montar", ("add", "text", "clip", "step", "color", "format")), ("sound", "Sonido", ("record", "mix", "clean", "level")))
+SAMPLES = {"record": ("88:88",), "mix": ("88",), "clean": ("sí",), "level": ("Tal como está", "Televisión"), "clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",), "format": ("16:9",)}      # lo más largo que enseñan: el ancho no baila
 STEPS = {"": "Corte", "dissolve": "Suave", "black": "Por negro"}
-PANELS = {"text": "Texto", "clip": "Trozo", "step": "Paso", "color": "Color", "sound": "Sonido"}
+PANELS = {"text": "Texto", "clip": "Trozo", "step": "Paso", "color": "Color", "sound": "Volumen", "record": "Grabar voz", "mix": "Pistas", "clean": "Limpiar", "level": "Nivel final"}
 
 
 def wanted(settings) -> bool:
@@ -130,6 +136,17 @@ class Row(QWidget):
         return False
 
 
+class _Page(QWidget):
+    """Una página del panel: pide alto solo si es la que se ve."""
+
+    def __init__(self, stack):
+        super().__init__()
+        self.of = stack
+
+    def heightForWidth(self, w: int) -> int:
+        return super().heightForWidth(w) if self.of.currentWidget() is self else 0
+
+
 def _secs(v: int) -> str:
     return f"{v / 10:.1f} s".replace(".", ",")
 
@@ -144,6 +161,7 @@ class VideoView(QWidget):
         super().__init__()
         T.load_ui_fonts()
         self.cfg, self.im, self.open_page, self.job, self.full = cfg, None, "", None, None
+        self.part, self.sound = PARTS[0][0], None
         self.lost: list = []
         self.bringing, self.count = None, (0, 0)
         self.setObjectName("videoView")
@@ -161,6 +179,7 @@ class VideoView(QWidget):
         self.render, self.sounds, self.copies = Renderer(self, cfg), Sounds(cfg, self), Copies(cfg, self)
         self.render.ready.connect(self._ready)
         self.sounds.changed.connect(self._heard)
+        self.sounds.told.connect(lambda: self.sound.fill() if self.open_page == "clean" else None)
         self.render.start()
         self.sounds.start()
         self.copies.changed.connect(self._sync)
@@ -181,6 +200,13 @@ class VideoView(QWidget):
         self.setFocus()
         VA.attach(self)
 
+    @staticmethod
+    def tone() -> str:
+        return TONE
+
+    def lost_paths(self) -> set:
+        return {m["path"] for m in self.lost}
+
     @property
     def doc(self) -> dict:
         return self.ed.doc
@@ -188,7 +214,7 @@ class VideoView(QWidget):
     # ------------------------------------------------------------- montar
     def _css(self) -> str:
         text = T.ui_css(T.UI_TEXT)
-        return FT.css(TONE) + f"""
+        return FT.css(TONE) + SU.css(TONE) + f"""
 QWidget#videoView {{ background: {T.BG}; }}
 QLabel {{ {text} color: {T.TEXT_STRONG}; font-size: 15px; background: transparent; }}
 QLabel#vSoft {{ color: {T.TEXT_SOFT}; font-size: 14px; }}
@@ -272,14 +298,23 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.bt: dict[str, FT.Task] = {}
         for s in TASKS:
             if s is None:
-                h.addSpacing(7)
                 h.addWidget(SF._line(True, 30))
-                h.addSpacing(7)
                 continue
             b = self.bt[s[0]] = FT.Task(s[1], "", None, s[2], samples=[(s[1], x) for x in SAMPLES.get(s[0], ())])
             _tone(b)
             b.setAccessibleName(s[1])
             b.clicked.connect(lambda _=False, k=s[0]: self.press(k))
+            h.addWidget(b)
+        self.pick = SF.Group(self, "Parte de la barra de tareas")
+        self.pick.cut, self.pick.square = 14, True
+        h = QHBoxLayout(self.pick)
+        h.setContentsMargins(5, 0, 5, 0)
+        h.setSpacing(0)
+        self.picks = {}
+        for k, word, _t in PARTS:
+            b = self.picks[k] = B.WordButton(word)
+            _tone(b)
+            b.clicked.connect(lambda _=False, k=k: self.set_part(k))
             h.addWidget(b)
         self.notice = SF.Group(self, "Aviso")
         h = QHBoxLayout(self.notice)
@@ -314,7 +349,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         h.addStretch(1)
         v.addLayout(h)
         v.addStretch(1)
-        for g in (self.left, self.right, self.low, self.line, self.bar):
+        for g in (self.left, self.right, self.low, self.line, self.bar, self.pick):
             g.show()
 
     def _pages(self) -> None:
@@ -339,7 +374,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.page: dict[str, QWidget] = {}
 
         def page(key):
-            w = self.page[key] = QWidget()
+            w = self.page[key] = _Page(self.stack)
             lay = QVBoxLayout(w)
             lay.setContentsMargins(0, 4, 0, 0)
             lay.setSpacing(6)
@@ -452,7 +487,15 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.l_sound.setObjectName("vSoft")
         self.l_sound.setWordWrap(True)
         p.addWidget(self.l_sound)
+        self.b_line = QPushButton("Punto de volumen en el cursor")
+        self.b_line.setToolTip("Con dos o más, el volumen va de uno a otro. También con doble clic sobre la onda, en Sonido")
+        self.b_line.clicked.connect(self._point_here)
+        p.addWidget(self.b_line)
+        self.b_flat = QPushButton("Quitar los puntos")
+        self.b_flat.clicked.connect(lambda: self.act("Quitar los puntos", O.clear_points, self.tl.sel))
+        p.addWidget(self.b_flat)
         p.addStretch(1)
+        self.sound = SU.Pages(self, page, sec)
 
     def _keys(self) -> None:
         self.put_keys(self)
@@ -481,6 +524,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self._put_keys(w, {"Esc": lambda: self.full_screen(False)})
 
     def _space(self) -> None:
+        if self.sound.voice.state in (VO.COUNTING, VO.RECORDING):
+            self.sound.voice.stop()
+            return
         b = QApplication.focusWidget()
         if self.full is None and isinstance(b, QAbstractButton):
             b.click()                                  # llegó con Tab: Espacio lo pulsa
@@ -510,8 +556,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.update()
             return
         w, h = self.width(), self.height()
-        for g in (self.left, self.right, self.low, self.bar, self.notice):
+        for g in (self.left, self.right, self.low, self.bar, self.notice, self.pick):
             g.layout().activate()
+        pw = self.pick.layout().sizeHint().width()
+        self.pick.setGeometry((w - pw) // 2, GAP, pw, 46)
         self.left.setGeometry(GAP, GAP, self.left.layout().sizeHint().width(), 46)
         rw = self.right.layout().sizeHint().width()
         self.right.setGeometry(w - GAP - rw, GAP, rw, 46)
@@ -522,9 +570,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         up = 0 if b - a >= bw else 52                  # estrecha: las tareas, encima de deshacer
         x = max(a, min((w - bw) // 2, b - bw)) if not up else max(4, (w - bw) // 2)
         self.bar.setGeometry(x, h - GAP - 68 - up, bw, 68)
-        th = min(self.tl.wanted_height(), max(96, h // 3)) + 46
-        self.line.setGeometry(GAP, self.bar.y() - 14 - th, w - 2 * GAP, th)
-        self.panel.setGeometry(w - GAP - 300, TOP, 300, max(120, self.line.y() - TOP - 14))
+        th = min(self.tl.wanted_height(), max(96, h * 2 // 5 if self.tl.big else h // 3)) + 46
+        tall = self.tl.big and bool(self.open_page)    # Sonido: el panel, a todo lo alto, y la línea de tiempo a su lado
+        self.line.setGeometry(GAP, self.bar.y() - 14 - th, w - 2 * GAP - (314 if tall else 0), th)
+        self.panel.setGeometry(w - GAP - 300, TOP, 300, max(120, (self.line.geometry().bottom() + 1 if tall else self.line.y() - 14) - TOP))
         self._place_notice()
         self.start.setGeometry(self.canvas())
         self.stage.setGeometry(self.canvas())
@@ -570,6 +619,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._ask()
         self.tl.set_time(t, self.player.playing)
         self.bt["split"].setEnabled(self._cut_at() is not None)
+        if self.open_page == "sound":
+            self.b_line.setEnabled(self._point_at() is not None)
         self.l_time.setText(f"{clock(t, True)} / {clock(M.duration(self.doc), True)}")
 
     def _playing(self, on: bool) -> None:
@@ -601,6 +652,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _heard(self) -> None:
         self.player.refresh_sound()
+        self._gain()
         self.tl.update()
         self._sync()
 
@@ -619,6 +671,23 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     _sigs: dict = {}
 
     # ------------------------------------------------------------- todo cambio acaba aquí
+    def _gain(self) -> None:
+        """El nivel final que se oye: el último medido hasta que esté el nuevo. Se mide solo si hace falta."""
+        final = self.doc.get("final")
+        if not final:
+            self.player.gain = None
+        if self.ed._base is not None:
+            return
+        if final or self.open_page == "level":
+            import video.sound as S
+            got = self.sounds.levels.get(S.signature(self.doc))
+            if got is None:
+                self.sounds.measure(self.doc)
+            elif final:
+                self.player.gain = got["gain"]
+        else:
+            self.sounds.measure(None)
+
     def _changed(self, first: bool = False) -> None:
         self.lost = M.missing(self.doc)
         ids = {c["id"] for t in self.doc["tracks"] for c in t["clips"]}
@@ -631,6 +700,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.copies.want(self.doc)
             if not first:
                 self.save_soon.start()
+        self._gain()
         if self.player.t >= max(F(1, 1000), M.duration(self.doc)):
             self.player.seek(M.duration(self.doc))
         self._sync()
@@ -647,9 +717,18 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         m = self.doc["media"].get(c["media"]) if c and c.get("media") else None
         can = {"add": True, "music": True, "text": True, "split": self._cut_at() is not None, "remove": c is not None,
                "format": True, "clip": c is not None,
-               "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] != "photo")}
+               "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] != "photo"), "record": True,
+               "mix": M.frames(self.doc) > 0, "clean": bool(m and m["kind"] != "photo"), "level": M.frames(self.doc) > 0}
+        away = [t for k, _w, ts in PARTS if k != self.part for t in ts]
         for k, b in self.bt.items():
             b.setEnabled(can[k])
+            b.setVisible(k not in away)
+        for k, b in self.picks.items():
+            b.set_on(k == self.part)
+        for k in PARTS[1][2]:
+            self.bt[k].set_value(self.sound.value(k))
+        if self.tl.big:
+            self.tl.put_heads()
         tr = c.get("trans") if c else None
         self.bt["clip"].set_value(_secs(round(c["dur"] * 10)) if c else "")
         self.bt["step"].set_value(STEPS[tr["kind"] if tr else ""] if i > 0 else "")
@@ -671,6 +750,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._notices()
         if c and self.open_page:
             self._fill(kind, c, m, i)
+        if self.open_page:
+            self.sound.fill()
         if self.mc is not None:
             self.mc.soon.start()
 
@@ -718,6 +799,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             R["vol"].set(round(c["volume"] * 100))
             self.voice.setVisible(c.get("role") != "music")
             self.voice.setChecked(bool(c.get("voice")))
+            n = len(c.get("points") or [])
+            self.b_line.setEnabled(self._point_at() is not None)
+            self.b_flat.setVisible(n > 0)
+            self.b_flat.setText("Quitar los puntos" if n != 1 else "Quitar el punto")
             p = m["path"] if m else ""
             self.l_sound.setText(self.sounds.failed.get(p) or ("Preparando el sonido…" if p in self.sounds.todo else self._mute(p)))
 
@@ -728,9 +813,63 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         except OSError:
             return ""
 
+    def _point_at(self):
+        """El segundo del archivo elegido que hay bajo el cursor, si suena ahí."""
+        _k, c = self.picked()
+        t = self.player.t
+        return c["in"] + t - c["start"] if c and "volume" in c and c["start"] <= t < M.end(c) else None
+
+    def _point_here(self) -> None:
+        import sound_core.levels as SL
+        import numpy as np
+        t, c = self._point_at(), self.picked()[1]
+        if t is not None:
+            pts = c.get("points")
+            self.act("Punto de volumen", O.set_point, c["id"], t, float(SL.envelope(pts, np.array([float(t)]))[0]) if pts else 1.0)
+            self.set_part("sound")                         # donde se ve y se mueve
+            self.show_page("sound")
+
+    def set_part(self, part: str) -> None:
+        """Montar o Sonido: cambia la barra y la línea de tiempo."""
+        if part == self.part:
+            return
+        if self.open_page and self.open_page not in [t for k, _w, ts in PARTS if k == part for t in ts] and any(self.open_page in ts for _k, _w, ts in PARTS):
+            self.show_page("")
+        self.part = part
+        self.tl.set_big(part == "sound")
+        if self.mc is not None:
+            self.mc.set_part(part)
+        self._sync()
+        self.resizeEvent()
+
+    def voice_changed(self) -> None:
+        """El micrófono se abre, se cierra o cuenta: se dice siempre arriba, esté abierto el panel que esté."""
+        vo = self.sound.voice
+        busy = vo.state in (VO.COUNTING, VO.RECORDING)
+        for w in (self.tl, self.b_back, self.b_next, self.b_play, self.b_full):
+            w.setEnabled(not busy and (w is self.tl or M.frames(self.doc) > 0))
+        self.bt["record"].set_value(self.sound.value("record"))
+        self.stage.update()
+        self._notices()
+        if self.mc is not None and not self.mc.soon.isActive():
+            self.mc.soon.start()
+
+    def _mic_notice(self):
+        vo = self.sound.voice if self.sound is not None else None
+        if vo is None or vo.state == VO.CLOSED:
+            return None
+        if vo.state == VO.TESTING:
+            return "●  Micrófono abierto", "Cerrar", vo.close
+        if vo.state == VO.COUNTING:
+            return f"●  Micrófono abierto · empieza en {vo.left}", "Dejarlo", vo.stop
+        return f"●  Grabando · {SU._clock(vo.seconds)}", "Parar", vo.stop
+
     def _notices(self) -> None:
         text, word, do = "", "", None
-        if self.job is not None:
+        mic = self._mic_notice()
+        if mic:
+            text, word, do = mic
+        elif self.job is not None:
             e = self.job
             text, word, do = f"{e.stage or 'Sacando el vídeo'} · {round(e.progress * 100)} %", "Cancelar", e.cancel
         elif self.bringing is not None:
@@ -741,7 +880,12 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             word, do = "Buscar…", self.relink
         elif self._said:
             text, word, do = self._said
+        if (text, word) == self._told and self.notice.isVisibleTo(self) == bool(text):
+            self._notice_do = do or (lambda: None)
+            return
+        self._told = (text, word)
         self.l_notice.setText(text)
+        self.l_notice.setStyleSheet(f"color: {T.DANGER_TEXT}; font-weight: 600;" if mic else "")
         self.b_notice.set_text(word)
         self._notice_do = do or (lambda: None)
         self.notice.setVisible(bool(text))
@@ -754,14 +898,14 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         """Arriba, entre los dos grupos, para no tapar el vídeo; si no cabe, debajo."""
         if self.mc is not None:
             return self.mc.place_notice()
-        w, a, b = self.notice.layout().sizeHint().width(), self.left.geometry().right() + 13, self.right.x() - 12
+        w, a, b = self.notice.layout().sizeHint().width(), self.pick.geometry().right() + 13, self.right.x() - 12
         if b - a >= w:
-            self.notice.setGeometry(max(a, min((self.width() - w) // 2, b - w)), GAP, w, 46)
+            self.notice.setGeometry(b - w, GAP, w, 46)
         else:
             w = min(w, self.width() - 2 * GAP)
             self.notice.setGeometry((self.width() - w) // 2, TOP, w, 46)
 
-    _said = None
+    _said, _told = None, None
 
     def say(self, text: str, word: str = "Cerrar", do=None) -> None:
         def go():
@@ -805,6 +949,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.ed.redo()
 
     def _esc(self) -> None:
+        if self.sound.voice.state != VO.CLOSED:
+            self.sound.voice.stop()
+            return
         if not self.tl.cancel_drag() and not self.stage.cancel_drag():
             if self.open_page:
                 self.show_page("")
@@ -812,7 +959,15 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 self.tl.choose("")
 
     def show_page(self, key: str) -> None:
-        self.open_page = key
+        was, self.open_page = self.open_page, key
+        self.sound.left_page(was, key)
+        part = next((k for k, _w, ts in PARTS if key in ts), self.part)
+        if part != self.part:
+            self.set_part(part)
+        if key == "record" and was != key:
+            self.sound.find_mics()
+        if key == "level" and was != key:
+            self._gain()
         self.panel.setVisible(bool(key) and self.mc is None)
         if key:
             self.p_title.setText(PANELS[key])
@@ -1060,6 +1215,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def put_back(self, doc: dict) -> None:
         """El mismo vídeo en otro momento de su historial: Ctrl+Z empieza de nuevo desde ahí."""
+        self.sound.voice.close()
         saved, name = self.ed.history.saved, self.doc["name"]
         self.player.stop()
         self.ed = O.Editor(doc)
@@ -1070,6 +1226,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.renamed.emit()
 
     def open_doc(self, doc: dict) -> None:
+        self.sound.voice.close()
         self.player.stop()
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
@@ -1167,6 +1324,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.export_to(p)
 
     def export_to(self, path: str) -> None:
+        self.sound.voice.close()
         self.player.stop()
         self.save()
         self.job_from = self.path                      # al acabar puede haber otro abierto
@@ -1214,7 +1372,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         super().mousePressEvent(e)
 
     def save_now(self) -> bool:
-        """Al dejar el módulo o soltarlo: para de verse y se guarda."""
+        """Al dejar el módulo o soltarlo: suelta el micrófono, para de verse y se guarda."""
+        self.sound.voice.close()
         self.player.stop()
         return not M.frames(self.doc) or self.save()
 
@@ -1238,6 +1397,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     def shutdown(self) -> None:
         if self.gone:
             return
+        self.sound.voice.close()
         self.gone = True
         if self.job is not None:
             self.job.cancel()

@@ -89,6 +89,29 @@ class ExportTest(Base):
         on = np.flatnonzero(np.abs(y.astype(int)) > 6000)[0] / S.RATE
         self.assertAlmostEqual(on, 1.0, delta=0.003)
 
+    def test_cleaned_and_at_its_final_level(self):
+        import sound_core.levels as SL
+        from PySide6.QtCore import QCoreApplication
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        from video import sound_qt as SQ
+        self.add(V.photo(self.p("b.jpg")), dur=F(5))
+        for name, hz, level in (("grave", 40, .3), ("tono", 1000, .05)):
+            p = V.tone(self.p(name + ".wav"), 5, hz, level)
+            c = O.add_sound(self.doc, O.add_media(self.doc, dict(MD.probe(p), duration=F(5))), F(0), "ambient")
+            if name == "grave":
+                O.set_clean(self.doc, [c["id"]], rumble=80)
+        O.set_final(self.doc, "social")
+        e = X.Export(self.doc, os.path.join(self.out, "Nivel"), self.cfg, short=360).start()
+        self.assertEqual(e.wait(120), X.DONE, e.error)
+        y = np.fromfile(SQ.decode(e.path, self.cfg), np.int16).reshape(-1, 2)
+        m = SL.Meter()
+        m.feed(y[:S.RATE * 5].astype(np.float32) / 32768)
+        self.assertAlmostEqual(m.lufs(), -14, delta=.7)                # ya comprimido
+        self.assertLess(m.peak(), -.3)
+        f = np.abs(np.fft.rfft(y[S.RATE:2 * S.RATE, 0]))
+        self.assertGreater(f[1000], f[40] * 3)                         # el zumbido, que era seis veces más fuerte, casi no está
+
     def test_never_overwrites(self):
         self.add(V.photo(self.p("b.jpg")), dur=F(1, 5))
         with open(os.path.join(self.out, "Boda.mp4"), "w") as f:

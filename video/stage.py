@@ -96,10 +96,19 @@ class Stage(QWidget):
         if self.v.im is not None:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawImage(r, self.v.im)
-        if self.v.player.playing:
+        p.setRenderHint(QPainter.Antialiasing)
+        vo = self.v.sound.voice
+        if vo.state == "counting" and vo.left:               # cuenta atrás, grande y sobre el vídeo
+            c, k = r.center(), min(r.width(), r.height()) * .17
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(5, 7, 15, 190))
+            p.drawEllipse(c, k, k)
+            p.setPen(QColor(T.WHITE))
+            p.setFont(T.ui_font(T.UI_TITLE, max(20, int(k)), 600))
+            p.drawText(QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), Qt.AlignCenter, str(vo.left))
+        if self.v.player.playing or vo.state != "closed":
             p.end()
             return
-        p.setRenderHint(QPainter.Antialiasing)
         d = self.drag
         if d and d["moved"] and d["kind"] == "video":        # hasta dónde llega la foto, y tercios para encuadrar
             whole = self._whole(d["id"])

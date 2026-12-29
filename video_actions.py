@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 
+import sound_core.clean as SC
 import video.model as M
 import video.ops as O
 from actions import bind as AB
@@ -13,7 +14,7 @@ from actions import registry as R
 EMPTY = "Aún no hay vídeo: añade fotos o vídeos."
 WHY = {"split": "Pon el cursor dentro de un trozo para partirlo.", "remove": "Elige antes lo que quieres quitar.",
        "clip": "Elige antes un trozo.", "step": "Elige un trozo que tenga otro delante.", "color": "Elige antes una foto o un vídeo.",
-       "sound": "Elige antes un trozo con sonido o la música."}
+       "sound": "Elige antes un trozo con sonido o la música.", "clean": "Elige antes la voz o el sonido que quieres limpiar."}
 
 
 def handlers(v) -> dict:
@@ -38,6 +39,12 @@ def handlers(v) -> dict:
 
     def page(key):
         return need(lambda: v.show_page(key) if v.bt[key].isEnabled() else v.say(WHY[key]))
+
+    def clean(fn):
+        def go():
+            v.show_page("clean")
+            fn()
+        return need(lambda: go() if v.bt["clean"].isEnabled() else v.say(WHY["clean"]))
     h = {
         "file.new": v.new_doc, "file.rename": v.rename, "file.add": lambda: v.press("add"), "file.music": lambda: v.press("music"),
         "file.session": v.session_menu, "file.library": v.make_from_library, "file.save": v.save, "file.export": v.export,
@@ -48,7 +55,10 @@ def handlers(v) -> dict:
         "view.zoom_in": lambda: v.tl.zoom(1.4), "view.zoom_out": lambda: v.tl.zoom(1 / 1.4), "view.fit": v.tl.fit,
         **{"step." + k: need(lambda x=x: step(x)) for k, x, _n, _w in AV.STEPS},
         **{"format." + k: (lambda x=x: v.act("Formato", O.set_format, x)) for k, x, _n, _w in AV.FORMATS},
-        **{"panel." + k: page(k) for k, _n, _w in AV.PANELS},
+        **{"panel." + k: page(k) for k, _n, _w in AV.PANELS}, "panel.record": lambda: v.show_page("record"),
+        "sound.fix": clean(lambda: v.act("Arreglar la voz", O.set_clean, [v.tl.sel], **SC.FIX)),
+        "sound.even": clean(lambda: v.sound.alike() if v.sound.b_alike.isEnabled() else v.say("Hace falta más de un trozo para igualarlos.")),
+        **{"level." + k: need(lambda x=x: v.act("Nivel final", O.set_final, x)) for k, x, _n in AV.LEVELS},
     }
     return {"video." + k: f for k, f in h.items()}
 

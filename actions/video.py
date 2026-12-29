@@ -19,7 +19,10 @@ STEPS = (("cut", "", "Paso: corte", "sin transicion"), ("dissolve", "dissolve", 
 FORMATS = (("wide", "16:9", "Formato: horizontal 16:9", "youtube televisor pantalla"), ("tall", "9:16", "Formato: vertical 9:16", "reel story tiktok movil"),
            ("square", "1:1", "Formato: cuadrado 1:1", "instagram"))
 PANELS = (("clip", "Trozo: duración, entrada y encuadre", "largo recortar bordes ampliar"), ("step", "Paso entre dos trozos", "transicion fundido"),
-          ("color", "Color del trozo", "luz temperatura contraste estilo"), ("sound", "Sonido de lo elegido", "volumen fundido silencio voz musica"))
+          ("color", "Color del trozo", "luz temperatura contraste estilo"), ("sound", "Volumen de lo elegido", "sonido fundido silencio voz musica puntos"),
+          ("record", "Grabar voz…", "microfono locucion narracion voz en off toma"), ("mix", "Pistas y mezcla", "sonido audio panorama mudo solo medidor"),
+          ("clean", "Limpiar la voz", "ruido graves viento zumbido arreglar audio"), ("level", "Nivel final del sonido", "lufs volumen redes sonoridad saturar"))
+LEVELS = (("asis", "", "Nivel final: tal como está"), ("social", "social", "Nivel final: redes"), ("voice", "voice", "Nivel final: voz"), ("tv", "tv", "Nivel final: televisión"))
 
 ACTIONS = [
     # Archivo
@@ -41,6 +44,10 @@ ACTIONS = [
     *[_doc("step." + k, n, keywords=w) for k, _v, n, w in STEPS],
     *[_doc("format." + k, n, keywords="forma tamaño proporcion " + w) for k, _v, n, w in FORMATS],
     *[_a("panel." + k, n, kind="panel", keywords=w) for k, n, w in PANELS],
+    # Sonido
+    _a("sound.fix", "Arreglar la voz de un clic", effect="document", undo="history", keywords="limpiar ruido graves igualar"),
+    _a("sound.even", "Igualar el volumen entre trozos", effect="document", undo="history", keywords="nivelar voces"),
+    *[_doc("level." + k, n, keywords="lufs volumen sonoridad exportar") for k, _v, n in LEVELS],
     # Ver
     _a("view.play", "Reproducir o parar", ("Space",), keywords="play pausa ver"),
     _a("view.previous", "Una imagen atrás", ("Left",), repeat=True, keywords="fotograma"),

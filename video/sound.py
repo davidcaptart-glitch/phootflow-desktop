@@ -5,6 +5,7 @@ El sonido de cada archivo se saca una vez (`sound_qt.decode`) a una copia sin co
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from fractions import Fraction as F
 
@@ -165,6 +166,7 @@ class Mixer:
 
     def __init__(self, pcm, clean=None):
         self.pcm, self.cleaned, self.raw = pcm, clean, False
+        self.skip: tuple = ()                                        # trozos que no se oyen (la toma que se está repitiendo)
         self._master = None
 
     @classmethod
@@ -211,7 +213,7 @@ class Mixer:
                 m = doc["media"][c["media"]]
                 s0, s1 = at(c["start"]), at(M.end(c))
                 x0, x1 = max(a, s0), min(a + n, s1)
-                if x1 <= x0 or m["kind"] == "photo" or c["volume"] <= 0:
+                if x1 <= x0 or m["kind"] == "photo" or c["volume"] <= 0 or c["id"] in self.skip:
                     continue
                 src = self._source(m, c)
                 if src is None:
@@ -252,7 +254,7 @@ class Mixer:
 
     def render(self, doc: dict, a: int, n: int, gain: float | None = None) -> np.ndarray:
         """`n` muestras desde la `a`: int16 (n, 2). Pedirlo a trozos o de una vez da lo mismo. `gain` = los dB del nivel final (`settle`)."""
-        if gain is None:
+        if gain is None or not doc.get("final"):
             return limit(self.mix(doc, a, n) * 32768)
         k = (id(doc), gain, self.raw)
         if self._master is None or self._master[0] != k:
@@ -281,6 +283,42 @@ def settle(mix: Mixer, doc: dict, cancelled=None, tell=None) -> dict | None:
     """El nivel final de este vídeo (`sound_core.levels.settle`); None = tal como está."""
     f = doc.get("final")
     return SL.settle(lambda a, n: mix.mix(doc, a, n), total(doc), *TARGETS[f["target"]], cancelled, tell) if f else None
+
+
+def signature(doc: dict) -> str:
+    """Cambia si cambia algo de lo que se oye."""
+    keep = [{k: v for k, v in t.items() if k not in ("clips", "name")} | {"clips": [{k: v for k, v in c.items() if k not in ("color", "frame", "takes")} for c in t["clips"]]}
+            for t in doc["tracks"] if t["kind"] != "title"]
+    return hashlib.sha256(json.dumps([M.to_json(keep), doc.get("final"), str(total(doc))], sort_keys=True).encode()).hexdigest()
+
+
+def check(mix: Mixer, doc: dict, cancelled=None) -> dict:
+    """Cómo suena y cómo saldrá, para enseñarlo: lo de `settle`; tal como está, `gain` = None."""
+    got = settle(mix, doc, cancelled)
+    if got is None:
+        a, b = SL.measure(lambda a, n: mix.mix(doc, a, n), total(doc), cancelled)
+        got = {"gain": None, "before": a, "before_peak": b, "after": a, "after_peak": min(b, 0.0)}
+    return got
+
+
+def loudness(mix: Mixer, doc: dict, cid: str, cancelled=None) -> float:
+    """Los LUFS de un trozo por sí solo, con su limpieza y sin su volumen."""
+    c = M.find(doc, cid)[2]
+    src = mix._source(doc["media"][c["media"]], c)
+    if src is None:
+        return -120.0
+    p0, p1 = at(c["in"]), min(at(c["in"] + c["dur"]), len(src))
+    return SL.measure(lambda a, n: np.asarray(src[p0 + a:p0 + a + n], np.float32) / 32768, max(0, p1 - p0), cancelled)[0]
+
+
+def alike(mix: Mixer, doc: dict, ids: list[str], cancelled=None) -> dict:
+    """`{trozo: cuánto}` para que esos suenen igual de fuertes: el del medio manda. Lo que casi no suena se deja."""
+    got = {i: loudness(mix, doc, i, cancelled) for i in ids}
+    ok = [v for v in got.values() if v > SL.QUIET]
+    if len(ok) < 2:
+        return {}
+    aim = float(np.median(ok))
+    return {i: SL.lin(min(12.0, max(-12.0, aim - v))) for i, v in got.items() if v > SL.QUIET}
 
 
 def limit(x: np.ndarray) -> np.ndarray:

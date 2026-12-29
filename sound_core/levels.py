@@ -88,12 +88,17 @@ def peaks_of(x: np.ndarray, floor: float = 0.0) -> np.ndarray:
     n = len(x) - 2 * REACH
     if n <= 0:
         return np.zeros(0, np.float32)
-    out = np.abs(x[REACH:REACH + n]).max(1)
-    if floor and n > STEP:
-        for i in range(0, n, STEP):
-            m = min(STEP, n - i)
-            if np.abs(x[i:i + m + 2 * REACH]).max() * 2.5 > floor:
-                out[i:i + m] = _peaks(x[i:i + m + 2 * REACH], out[i:i + m])
+    size = np.abs(x).max(1)
+    out = size[REACH:REACH + n]
+    if floor and n > STEP:                               # en tandas largas: con la ventana abierta, muchos pasos cortos tardan diez veces más
+        top = np.maximum.reduceat(size, np.arange(0, len(size), STEP))
+        top = np.maximum(top, np.append(top[1:], 0))      # lo que mira cada tramo llega al siguiente
+        hot = np.zeros(-(-n // STEP) + 2, bool)
+        hot[1:-1] = top[:len(hot) - 2] * 2.5 > floor
+        out = out.copy()
+        for a, b in np.flatnonzero(np.diff(hot)).reshape(-1, 2) * STEP:
+            b = min(b, n)
+            out[a:b] = _peaks(x[a:b + 2 * REACH], out[a:b])
         return out
     return _peaks(x, out)
 

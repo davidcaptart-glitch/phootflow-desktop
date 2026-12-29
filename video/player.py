@@ -68,8 +68,11 @@ class Renderer(QThread):
 
 
 class Sounds(QThread):
-    """Prepara el sonido de los archivos, uno detrás de otro, sin parar la ventana."""
+    """Prepara el sonido de los archivos, uno detrás de otro, sin parar la ventana: lo saca, lo limpia si se ha pedido y mide el nivel final.
+    `ask(fn, then)` = algo suelto (medir los trozos): `fn(parar)` aquí y `then(resultado)` en la ventana."""
     changed = Signal()
+    told = Signal()                                  # cuánto lleva lo que se limpia
+    _made = Signal(object, object)
     woken = False
 
     def __init__(self, cfg: str, parent=None):
@@ -79,6 +82,26 @@ class Sounds(QThread):
         self.done: set = set()
         self.failed: dict = {}
         self.peaks: dict = {}                        # ruta → onda, para la línea de tiempo
+        self.clean: dict = {}                        # copia limpia que falta → (ruta, ajustes)
+        self.share = 0.0                             # lo que lleva la que se está limpiando
+        self.level = None                            # (firma, vídeo) que hay que medir
+        self.levels: dict = {}                       # firma → `sound.check`
+        self.asked: list = []
+        self._made.connect(lambda then, out: then(out))
+
+    def ask(self, fn, then) -> None:
+        with self.cond:
+            self.asked.append((fn, then))
+            self.cond.notify()
+
+    def measure(self, doc: dict | None) -> None:
+        """Mide el nivel de este vídeo (solo el último que se pida); None = deja de medir."""
+        with self.cond:
+            sig = doc and S.signature(doc)
+            if sig and self.level and self.level[0] == sig:         # ya está en ello
+                return
+            self.level = (sig, doc) if doc and sig not in self.levels else None
+            self.cond.notify()
 
     def want(self, doc: dict) -> None:
         if not self.woken and S.needed(doc):
@@ -90,10 +113,18 @@ class Sounds(QThread):
                 p = m["path"]
                 if p not in self.done and p not in self.failed and p not in self.todo and os.path.isfile(p):
                     self.todo.append(p)
+            now = {}
+            for m, how in S.to_clean(doc):
+                p = m["path"]
+                if p not in self.failed and os.path.isfile(p):
+                    q = S.clean_path(self.cfg, p, how)
+                    if q not in self.done and q not in self.failed:
+                        now[q] = (p, how)
+            self.clean = now
             self.cond.notify()
 
     def busy(self) -> bool:
-        return bool(self.todo)
+        return bool(self.todo or self.clean)
 
     def finish(self) -> None:
         with self.cond:
@@ -101,25 +132,77 @@ class Sounds(QThread):
             self.cond.notify()
         self.wait()
 
+    def _next(self):
+        """Lo siguiente: sacar, limpiar, lo pedido y, al final, medir."""
+        if self.todo:
+            return "take", self.todo[0]
+        q = next((q for q, (p, _h) in self.clean.items() if p in self.done), None)
+        if q:
+            return "clean", (q, *self.clean[q])
+        if self.asked:
+            return "ask", self.asked.pop(0)
+        return ("level", self.level) if self.level else None
+
     def run(self) -> None:
-        from video import sound_qt as SQ
         while True:
             with self.cond:
-                while not self.todo and not self.over:
+                while not self.over and not (job := self._next()):
                     self.cond.wait()
                 if self.over:
                     return
-                p = self.todo[0]
-            try:
-                self.peaks[p] = S.peaks(SQ.decode(p, self.cfg, cancelled=lambda: self.over))
-                self.done.add(p)
-            except SQ.Cancelled:
-                return
-            except Exception as e:  # noqa: BLE001 - se dice en la ventana; el resto sigue
-                self.failed[p] = str(e)
-            with self.cond:
-                self.todo.remove(p)
-            self.changed.emit()
+            getattr(self, "_do_" + job[0])(job[1])
+            if not self.over:
+                self.changed.emit()
+
+    def _do_take(self, p: str) -> None:
+        from video import sound_qt as SQ
+        try:
+            self.peaks[p] = S.peaks(SQ.decode(p, self.cfg, cancelled=lambda: self.over))
+            self.done.add(p)
+        except SQ.Cancelled:
+            return
+        except Exception as e:  # noqa: BLE001 - se dice en la ventana; el resto sigue
+            self.failed[p] = str(e)
+        with self.cond:
+            self.todo.remove(p)
+
+    def _share(self, k: float) -> None:
+        if k - self.share >= .05:
+            self.share = k
+            self.told.emit()
+
+    def _do_clean(self, job) -> None:
+        from sound_core.clean import Cancelled
+        q, p, how = job
+        self.share = 0.0
+        try:
+            S.make_clean(self.cfg, p, how, self._share, lambda: self.over or q not in self.clean)
+            self.done.add(q)
+        except Cancelled:                            # ya no hace falta, o se cierra
+            return
+        except Exception as e:  # noqa: BLE001 - se sigue oyendo como estaba
+            self.failed[q] = str(e)
+        with self.cond:
+            self.clean.pop(q, None)
+
+    def _do_ask(self, job) -> None:
+        fn, then = job
+        try:
+            out = fn(lambda: self.over)
+        except InterruptedError:
+            return
+        self._made.emit(then, out)
+
+    def _do_level(self, job) -> None:
+        sig, doc = job
+        try:
+            got = S.check(S.Mixer.cached(self.cfg), doc, lambda: self.over or self.level is not job)
+        except InterruptedError:
+            return
+        self.levels[sig] = got
+        with self.cond:
+            if self.level is job:
+                self.level = None
 
 
 class Copies(QThread):
@@ -190,6 +273,16 @@ class Player(QObject):
         self.tick.setInterval(8)
         self.tick.timeout.connect(self._step)
         self.a0 = self.sent = 0
+        self.quiet = False                            # se ve pero no se oye (grabando sin cascos)
+        self.gain = None                              # dB del nivel final; None = tal como está
+
+    def now(self) -> F:
+        """El instante que se está oyendo, sin redondear a una imagen."""
+        if not self.playing:
+            return self.t
+        if self.sink is None:
+            return self.start + F(self.clock.elapsed(), 1000)
+        return self.start + F(max(0, self.sent - (self.sink.bufferSize() - self.sink.bytesFree()) // 4), S.RATE)
 
     def seek(self, t) -> None:
         doc = self.get_doc()
@@ -222,7 +315,8 @@ class Player(QObject):
 
     def refresh_sound(self) -> None:
         """Ha llegado el sonido de otro archivo, o ha cambiado el montaje."""
-        self.mix = S.Mixer.cached(self.cfg)
+        old, self.mix = self.mix, S.Mixer.cached(self.cfg)
+        self.mix.raw, self.mix.skip = old.raw, old.skip
 
     # ------------------------------------------------------------- por dentro
     def _go(self) -> None:
@@ -257,17 +351,13 @@ class Player(QObject):
             return
         n = self.sink.bytesFree() // 4
         if n >= 480:
-            b = self.mix.render(self.get_doc(), self.a0 + self.sent, n).tobytes()
+            b = bytes(n * 4) if self.quiet else self.mix.render(self.get_doc(), self.a0 + self.sent, n, self.gain).tobytes()
             self.sent += self.out.write(b) // 4
 
     def _step(self) -> None:
         self._feed()
         doc = self.get_doc()
-        if self.sink is not None:
-            k = max(0, self.sent - (self.sink.bufferSize() - self.sink.bytesFree()) // 4)
-            t = self.start + F(k, S.RATE)
-        else:
-            t = self.start + F(self.clock.elapsed(), 1000)
+        t = self.now()
         end = M.duration(doc)
         if t >= end:
             self.stop()

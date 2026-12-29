@@ -160,7 +160,7 @@ class Screen(unittest.TestCase):
     def test_buttons_only_when_they_do_something(self):
         v = self.v
         v.tl.choose("")
-        self.assertEqual({k for k, b in v.bt.items() if b.isEnabled()}, {"add", "music", "text", "format"})     # el cursor, en el 0: no hay qué partir
+        self.assertEqual({k for k, b in v.bt.items() if b.isEnabled()}, {"add", "music", "text", "format", "record", "mix", "level"})     # el cursor, en el 0: no hay qué partir
         v.tl.choose(self.clips()[0]["id"])
         self.assertFalse(v.bt["step"].isEnabled())                                                     # el primero no tiene anterior
         v.tl.choose(self.clips()[1]["id"])

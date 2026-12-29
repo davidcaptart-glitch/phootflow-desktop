@@ -16,10 +16,11 @@ GAP = 12
 
 class VideoDeck(FT.Deck):
     env = "video"
-    overflow = ("sound", "step", "music", "color", "text", "remove", "clip")
+    overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level")
 
     def __init__(self, fc, view):
-        from video.view import PANELS, SAMPLES, TASKS
+        from video.view import PANELS, PARTS, SAMPLES, TASKS
+        self.parts = PARTS
         self.names = PANELS
         self.specs = tuple(t and (t[0], tr(t[1]), tr(t[2]), SAMPLES.get(t[0], ()), None) for t in TASKS) + (None, ("more", tr("Más"), tr("Lo demás de Video"), (), None))
         self._own = QVBoxLayout()                          # la vista se coloca sola: no tiene distribución que apartar
@@ -33,7 +34,7 @@ class VideoDeck(FT.Deck):
         low = v.minimumSize()
         self._undo.append(lambda: (v.setMinimumSize(low), v.resizeEvent()))
         v.setMinimumSize(320, 300)
-        for g in (v.left, v.right, v.low, v.bar, v.panel):
+        for g in (v.left, v.right, v.low, v.bar, v.panel, v.pick):
             self.hide_for_now(g)
         self.panel.pin.hide()                              # el de Video no se cierra al tocar el vídeo ni la línea de tiempo
         self.scroll = QScrollArea()
@@ -51,6 +52,12 @@ class VideoDeck(FT.Deck):
         self._undo.append(lambda: [b.set_mode("mouse") for b in self._transport()])
         self.keys = v.put_keys(self.panel)                 # con el panel fuera de la vista, sus teclas siguen valiendo en él
         self.at = v.open_page
+        v.set_part(self.part or v.part)
+
+    def set_part(self, part: str) -> None:
+        super().set_part(part)
+        if part and part != self.view.part:
+            self.view.set_part(part)
 
     def drop(self) -> None:
         v = self.view
@@ -160,12 +167,16 @@ class VideoDeck(FT.Deck):
         elif side:
             x1 -= self.side_w() + GAP
         floor = d["floor"] if side or self.host is v else min(d["floor"], d["bottom"] - self.fc.low - 4)
-        th = min(v.tl.wanted_height(), max(84, r.height() // 3)) + (62 if self.fc.mode == "touch" else 46)
+        th = min(v.tl.wanted_height(), max(84, r.height() * 2 // 5 if v.tl.big else r.height() // 3)) + (62 if self.fc.mode == "touch" else 46)
         line = QRect(x0, floor - th - 2, x1 - x0, th)
         left, right = x0, x1
         if show and self.at and self.has_panel():
             p = self.panel.geometry()
-            self.panel.setGeometry(p.x(), p.y(), p.width(), max(140, min(line.y() - GAP - d["top"], self.need_h(p.width()))))
+            if v.tl.big and side != "left" and x1 - x0 - p.width() >= 560:      # Sonido: el panel, a todo lo alto, y la línea de tiempo a su lado
+                self.panel.setGeometry(p.x(), p.y(), p.width(), max(140, min(line.bottom() + 1 - d["top"], self.need_h(p.width()))))
+                line.setRight(p.x() - 14)
+            else:
+                self.panel.setGeometry(p.x(), p.y(), p.width(), max(140, min(line.y() - GAP - d["top"], self.need_h(p.width()))))
             if x1 - x0 - p.width() - 14 >= 260:            # en uno muy estrecho, el panel va encima
                 left, right = (p.right() + 15, x1) if side == "left" else (x0, p.x() - 14)
         self.free = QRect(left, d["top"], max(80, right - left), max(60, line.y() - GAP - d["top"])).translated(-off)
@@ -185,9 +196,11 @@ class VideoDeck(FT.Deck):
         if self.host is not v:
             off = v.mapTo(self.host, QPoint(0, 0))
             a, b = (fc.left if fc.notice.isHidden() else fc.notice).geometry().right() + 13, fc.right.x() - 12
-            if b - a >= w:
-                n.setGeometry(QRect(max(a, min((self.host.width() - w) // 2, b - w)), fc.left.y(), w, h).translated(-off))
-                return
+            s = self.sel.geometry() if self.sel is not None and self.sel.isVisible() and self.sel.y() < fc.left.geometry().bottom() else None
+            for a, b in ((a, b),) if s is None else ((s.right() + 13, b), (a, s.x() - 12)):
+                if b - a >= w:
+                    n.setGeometry(QRect(max(a, min((self.host.width() - w) // 2, b - w)), fc.left.y(), w, h).translated(-off))
+                    return
         w = min(w, self.free.width())
         n.setGeometry(self.free.x() + (self.free.width() - w) // 2, self.free.y(), w, h)
 

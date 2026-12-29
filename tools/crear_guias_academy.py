@@ -1822,8 +1822,17 @@ Espacio reproduce y para. Las flechas van imagen a imagen, y F lo enseña a pant
 Pulsa **Texto** y escribe. Arrástralo en la propia imagen y agrándalo por las esquinas.
 
 ## 4. Pon música
-Pulsa **Música** y elige una canción que puedas usar. En **Sonido** cambias el volumen de lo elegido. Si alguien habla en un vídeo,
+Pulsa **Música** y elige una canción que puedas usar. En **Volumen** cambias cuánto suena lo elegido. Si alguien habla en un vídeo,
 elige ese trozo y marca **Aquí se habla**: la música baja sola mientras dura.
+
+Arriba, **Sonido** cambia las tareas de abajo por las del sonido:
+- **Grabar** abre el micrófono y graba tu voz viendo el vídeo. Puedes hacer varias tomas y quedarte con una. Mientras está abierto, lo
+  ves en rojo arriba.
+- **Pistas** tiene el volumen y el lado de cada pista. **Mudo** la calla y **Solo** deja oír solo esa.
+- **Limpiar** quita ruido y graves. **Arreglar la voz** lo hace todo de una vez, y **Oír el antes** te deja comparar.
+- **Nivel** elige con qué volumen sale el vídeo entero: para redes, para voz o para televisión.
+
+Para que un sonido suba o baje poco a poco, elígelo y haz doble clic sobre su onda: cada punto se arrastra. Con el botón derecho se quita.
 
 ## 5. Ajusta el color
 Con un trozo elegido, **Color** cambia la luz, la temperatura y el contraste, y tiene varios estilos.
