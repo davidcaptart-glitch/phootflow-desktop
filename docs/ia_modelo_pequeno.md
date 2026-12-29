@@ -304,3 +304,48 @@ Esto cambia una herramienta: se haría después del examen de la v9 y entraría 
 **Esta noche:** `noche_29-30.ps1` en las notas de coordinación (carpeta `kaggle`): comprueba la huella de la v9,
 pasa el examen de Graphics (≈65 min; pasa con más de 21/46, de 19 a 23 es lo mismo) y luego la práctica de 7 h
 (≈150 encargos). `-SinExamen` = solo la práctica.
+
+## 10 · Plantillas que se ven, ejemplos rehechos y el corrector con dos notas (29-12, tarde)
+
+**El interruptor** (`graphics_ai_templates`, variable `PHOOTFLOW_IA_PLANTILLAS=1`; apagado por defecto: el examen de
+esta noche va con la herramienta de siempre):
+- `graphics.templates.list` pide la medida (`size`) y de qué va (`query`) y da como mucho 10 de esa medida, con
+  cuántos marcos de foto lleva cada una (`photos`): primero las que más palabras de `query` tienen (nombre, grupo,
+  oficio y etiquetas), luego las que no llevan fotos, luego por nombre. Sin la lista de medidas.
+- Entran las 197 del catálogo de «Mis plantillas». Por qué daba 56: la IA solo miraba `G.TEMPLATES` (las de
+  `graphics_templates`, funciones); las de `template_kit` viven aparte, como datos, en
+  `assets/graphics/plantillas/*.json` (20 + 27 + 78 + 72), y solo las leía la ventana de «Mis plantillas». Su
+  medida se deduce del tamaño (187 son «Instagram vertical 4:5»). `templates.slots`, `doc.new` y `use_template`
+  las montan con `G.reflow`; los nombres que chocan llevan el oficio detrás.
+- El profesor: `templates.list` con el título del encargo como `query`, la primera con `photos` 0, sus huecos y
+  `doc.new`; si ninguna, de cero. Lo puede ver y aprender.
+- Rellenar va sin `page.fill`, `templates.slots`, `doc.read` y `page.hide_examples` (`FILL_BY_SIZE_DROP`): con
+  `page.write` no se usan y sus esquemas son ≈ 1 300 caracteres en cada encargo.
+- `graphics_ai_templates.set_on` lo cambia en marcha (vuelve a registrar `graphics.templates.list`).
+
+**Cuántos caben enteros en 4 864 tokens** (los caracteres de cada encargo entero, con la proporción que da los 388
+de 545 que midió Kaggle en la v9):
+
+| ejemplos de Graphics | caben enteros |
+|---|---|
+| los de antes (24 al 29-12) | 387 de 545 (71 %) |
+| rehechos, solo con la lista nueva | 182 de 450 (40 %) |
+| rehechos, con la lista nueva y rellenar sin lo que sobra | 370–392 de 450 (82–87 %) |
+
+La lista larga no era lo que no cabía: en la conversación solo va entera justo después de pedirla, luego va
+recortada. Lo que creció desde el 25-12 son las herramientas de rellenar (`page.write`, `page.add` y
+`page.hide_examples`) y la pista del paso: ≈ 420 tokens en cada encargo, con la mediana justo en el límite. Sin las
+de rellenar que sobran, la mediana baja de 4 708 a 4 350. El rango sale de dos cuentas: con la proporción de Kaggle
+(3,09 caracteres por token) y con la de `simular_trozos.py` (3,00, la prudente). FLOW y VECTOR siguen sin caber
+enteros (0 de 103): van por trozos, como hasta ahora. El apartado nuevo: 26 de 40 enteros.
+
+**Ejemplos rehechos** (`tools/rehacer_ejemplos_ia.py`): lo de antes, entero, en `subir-antes-2026-12-29/`. Nuevo
+apartado de 40 encargos y 450 de Graphics en `entrenar-rehecho-2026-12-29.jsonl`; de los archivos de antes quedan
+solo los de FLOW (61) y VECTOR (42), con su nombre, para que Kaggle los cuente como vistos. La nota de la próxima
+tanda no se compara con las anteriores (otro apartado), pero el cuaderno mide antes y después sobre el mismo.
+
+**El corrector con dos notas** (`crear_cuaderno.py`, en las notas de coordinación; copia de la v9 en
+`crear_cuaderno.v9.bak.py`): además de `score`, cada medida da `score_eq` (y `score_eq_40`, `scores_eq`,
+`plantilla_equivalente`): una plantilla de la última lista que vio, de la misma medida que la esperada y, si la lista
+dice cuántas fotos lleva, con las mismas, vale como la esperada (en `doc.new`, lo demás se corrige igual).
+`comparacion_eq` y `antes_eq`/`despues_eq` en «decidido» son solo para mirar: **quedarse o no sigue con `score`**.
