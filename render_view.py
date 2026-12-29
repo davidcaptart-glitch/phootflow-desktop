@@ -341,11 +341,17 @@ class RenderView(QWidget):
             self.open_id(rows[i]["id"])
 
     def rename(self) -> None:
+        import shell_rename as SRN
+        if SRN.here(self, self.doc["name"], self.set_name):
+            return
         n = self._name(tr("Nombre de la escena:"), self.doc["name"])
         if n:
-            self.doc["name"] = n[:200]
-            self.commit(tr("Cambiar el nombre"))
-            self.docChanged.emit()
+            self.set_name(n)
+
+    def set_name(self, n: str) -> None:
+        self.doc["name"] = n[:200]
+        self.commit(tr("Cambiar el nombre"))
+        self.docChanged.emit()
 
     def duplicate(self) -> None:
         if self.fresh:

@@ -941,6 +941,9 @@ def fill_photo_menu(v, menu, shell=None) -> list:
 
 
 def rename(v) -> None:
+    import shell_rename as SRN
+    if v.doc and SRN.here(v, v.doc.get("name", ""), lambda n: (v.name_edit.setText(n), v._rename())):
+        return
     name, ok = QInputDialog.getText(v, "Nombre del documento", "Nombre:", text=v.doc.get("name", "") if v.doc else "")
     if ok and name.strip():
         v.name_edit.setText(name.strip())

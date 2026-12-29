@@ -1580,12 +1580,18 @@ class SculptView(QWidget):
         return False
 
     def rename(self) -> None:
+        import shell_rename as SRN
+        if SRN.here(self, self.model.doc["name"], self.set_name):
+            return
         n = self._name(tr("Nombre de la figura:"), self.model.doc["name"])
         if n:
-            self.model.doc["name"] = n[:200]
-            self._touched("Cambiar el nombre")
-            self.ui.sync()
-            self.docChanged.emit()
+            self.set_name(n)
+
+    def set_name(self, n: str) -> None:
+        self.model.doc["name"] = n[:200]
+        self._touched("Cambiar el nombre")
+        self.ui.sync()
+        self.docChanged.emit()
 
     def duplicate(self) -> None:
         if self.busy or self.fresh:

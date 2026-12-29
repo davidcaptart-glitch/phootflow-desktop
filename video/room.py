@@ -580,11 +580,17 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         m.exec(self.b_name.mapToGlobal(self.b_name.rect().bottomLeft()))
 
     def rename(self) -> None:
+        import shell_rename as SRN
+        if SRN.here(self, self.doc["name"], self.set_name):
+            return
         name, ok = QInputDialog.getText(self, self.NAMING, "Nombre:", text=self.doc["name"])
         if ok and name.strip():
-            self.act("Cambiar el nombre", lambda d: d.update(name=name.strip()))
-            self.renamed.emit()
-            self.resizeEvent()
+            self.set_name(name.strip())
+
+    def set_name(self, name: str) -> None:
+        self.act("Cambiar el nombre", lambda d: d.update(name=name))
+        self.renamed.emit()
+        self.resizeEvent()
 
     def mousePressEvent(self, e):
         self.setFocus()

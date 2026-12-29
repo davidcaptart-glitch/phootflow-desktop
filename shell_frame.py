@@ -50,6 +50,7 @@ import shell_buttons as B
 import shell_frame_back as FBK
 import shell_frame_views as FV
 import shell_rail as SR
+import shell_rename as SRN
 import theme as T
 import ui
 from settings_link import tr
@@ -722,7 +723,8 @@ class Frame(QObject):
         self.b_p.clicked.connect(lambda: self.toggle("p"))
         self.sep = _line(True)
         self.b_name = B.FrameButton(arrow=True, weight=600)
-        self.b_name.clicked.connect(lambda: self.toggle("name"))
+        self.b_name.clicked.connect(lambda: SRN.clicked(self))          # las letras, cambiarlo; la flecha, tus trabajos
+        self.taps = SRN.Taps(self)
         self.b_back = FBK.button(self)                    # «Volver a Motion», con un viaje pendiente
         for w in (self.b_p, self.sep, self.b_name, self.b_back):
             h.addWidget(w)
@@ -1229,7 +1231,8 @@ class Frame(QObject):
         if (name, mod, tone) != self.b_name.property("mcName"):
             self.b_name.setProperty("mcName", (name, mod, tone))
             self.b_name.set_icon(pm if pm is not None else "trabajos")
-            self.b_name.setToolTip(f"{name}\n" + tr("Lo que tienes abierto y tus últimos trabajos"))
+            self.b_name.setToolTip(f"{name}\n" + (tr("Pincha en el nombre para cambiarlo; en la flecha, tus últimos trabajos") if SRN.target(self.shell)
+                                                   else tr("Lo que tienes abierto y tus últimos trabajos")))
             self.b_name.setAccessibleName(name + (f" · {mod}" if mod else ""))
         import ai_mode as AM
         ai = AM.get(s.s)

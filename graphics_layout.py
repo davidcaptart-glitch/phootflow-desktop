@@ -1020,6 +1020,9 @@ def _mirror(src: QMenu, title: str, parent: QMenu) -> QMenu:
 
 def rename(v) -> None:
     from PySide6.QtWidgets import QInputDialog
+    import shell_rename as SRN
+    if SRN.here(v, v.name.text(), lambda n: (v.name.setText(n), v._rename())):
+        return
     name, ok = QInputDialog.getText(v, "Cambiar el nombre", "Nombre del diseño:", text=v.name.text())
     if ok and name.strip():
         v.name.setText(name.strip())
