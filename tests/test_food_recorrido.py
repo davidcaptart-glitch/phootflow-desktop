@@ -86,9 +86,15 @@ class Recorrido(_Base):
         # lo mismo en las otras: se miran sin parar la ventana
         v.like()
         v.show_step("deliver")
-        v.same_on_others()
+        plans = [(p["state"], dict(p["plan"]["bg"])) for p in v.doc["photos"][1:]]
+        v.b_same.click()
         self.wait()
         self.assertEqual([p["state"] for p in v.doc["photos"][1:]], ["review"] * (self.N - 1))
+        self.assertTrue(all(p["plan"]["bg"]["kind"] == "slate" for p in v.doc["photos"][1:]))
+        v.undo()
+        self.assertEqual([(p["state"], dict(p["plan"]["bg"])) for p in v.doc["photos"][1:]], plans)
+        v.redo()
+        self.assertTrue(all(p["plan"]["bg"]["kind"] == "slate" for p in v.doc["photos"][1:]))
         # guardar y cambiar de foto mientras guarda: se apunta igual, y la segunda vez no sale «… 2»
         v.save_all()
         v.pick(v.doc["photos"][1]["id"])
