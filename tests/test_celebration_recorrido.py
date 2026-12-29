@@ -17,7 +17,7 @@ from tests.test_celebration_final import Drive2
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMenu
 
 import celebration.album as CA
 import celebration.delivery as CD
@@ -199,6 +199,20 @@ class Recorrido(unittest.TestCase):
         self.assertEqual(v.photos.sync(first["SONY"]["key"], first["NIKON"]["key"]), LATE)
         self.assertEqual({n: sum(x == i for x in v.photos.assigned.values()) for n, i in self.m.items()},
                          {"Ceremonia": 7, "Comida": 7, "Tarta": 7})
+        g = v.photos.grid                                   # «Pasar a un momento…», con el botón y su menú
+        g.clearSelection()
+        g.item(0).setSelected(True)
+        k = v.photos.selected_keys()[0]
+        was = v.photos.assigned[k]
+        for text in ("Tarta", "Por la hora"):
+            class Menu(QMenu):                               # `QMenu.exec` no se deja cambiar
+                def exec(self, *_a, t=text):
+                    next(x for x in self.actions() if t in x.text()).trigger()
+            with mock.patch("celebration.photos_view.QMenu", Menu):
+                self.assertTrue(v.photos.b_assign.isEnabled())
+                v.photos.b_assign.click()
+            self.assertEqual(v.photos.assigned[k], self.m["Tarta"] if text == "Tarta" else was)
+            v.photos.grid.item([v.photos.grid.item(i).data(256) for i in range(v.photos.grid.count())].index(k)).setSelected(True) if v.photos.selected_keys() != [k] else None
         self.go("selection")
         for i in self.m.values():
             v.selection.open_moment(i)

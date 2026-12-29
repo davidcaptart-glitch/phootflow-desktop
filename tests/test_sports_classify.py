@@ -259,7 +259,33 @@ class VistaClasificar(Base):
             self.assertEqual(v.frame.current(), "privacy")
             v.show_section("classify")
             v.t_cls.selectRow(0)
-            self.assertEqual(v.decide_selected("rejected"), 1)
+            states = lambda: SA.counts(SA.load(os.path.dirname(self.work), doc["id"], e["id"]))      # noqa: E731
+            B = v.cls_btns
+            self.assertTrue(B["confirm"].isEnabled() and B["reject"].isEnabled() and B["manual"].isEnabled())
+            B["confirm"].click()                                        # los botones, no sus funciones
+            self.assertEqual(states()["confirmed"], 1)
+            v.f_state.setCurrentIndex(v.f_state.findData(""))
+            v.f_state.activated.emit(v.f_state.currentIndex())
+            v.t_cls.selectRow(next(i for i, (_, _, a) in enumerate(v._cls_view) if a["state"] == "confirmed"))
+            B["reopen"].click()
+            self.assertEqual(states()["suggested"], 2)
+            for _s, _d, a in v._cls_view:
+                a["score"] = .95
+            v._cls_buttons()
+            self.assertTrue(B["high"].isEnabled())
+            B["high"].click()
+            self.assertEqual(states()["confirmed"], 2)
+            v.t_cls.selectAll()
+            B["reopen"].click()
+            v.t_cls.selectRow(0)
+            with unittest.mock.patch.object(V.QInputDialog, "getItem", lambda *a: ("", False)) as _:
+                B["manual"].click()                                     # cancelar no asigna nada
+            self.assertEqual(states()["suggested"], 2)
+            v.f_state.setCurrentIndex(v.f_state.findData("suggested"))
+            v.f_state.activated.emit(v.f_state.currentIndex())
+            v.t_cls.selectRow(0)
+            B["reject"].click()
+            self.assertEqual(states()["rejected"], 1)
             v.f_state.setCurrentIndex(v.f_state.findData(""))
             self.assertEqual(v.t_cls.rowCount(), 2)
             row = next(i for i, (_, _, a) in enumerate(v._cls_view) if a["state"] == "suggested")
@@ -267,7 +293,7 @@ class VistaClasificar(Base):
             self.assertTrue(v.assign_manual(("athlete", doc["athletes"][0]["id"])))
             d = SA.load(os.path.dirname(self.work), doc["id"], e["id"])
             self.assertEqual(SA.counts(d), {"suggested": 1, "confirmed": 1, "rejected": 1})
-            self.assertEqual(sum(1 for x in doc["log"] if x["action"] == "clasificar"), 3)
+            self.assertEqual(sum(1 for x in doc["log"] if x["action"] == "clasificar"), 7)
             v.undo()                                    # deshacer en el club no toca sports.json
             self.assertEqual(SA.counts(SA.load(os.path.dirname(self.work), doc["id"], e["id"]))["confirmed"], 1)
         finally:
