@@ -258,10 +258,21 @@ class Recorrido(unittest.TestCase):
         vuelto = [urllib.parse.parse_qs(urllib.parse.urlparse(x).query) for x in recibido]
         code = next((q["code"][0] for q in vuelto if "code" in q), None)
         self.assertTrue(code, recibido)
+        # G2: quien tenga la contraseña y abra una sesión justo ahora no se queda el «Permitir»
+        intruso = token_sin_codigo()
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "programa_vincular",
+                                  "codigo": "otro-codigo-cualquiera"}, intruso)[1].get("vinculado"), False)
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, intruso)[0], 403)
         st, tok = f.handle("POST", "/auth/v1/oauth/token", {}, {"grant_type": "authorization_code", "code": code,
                            "redirect_uri": ru, "client_id": "phootflow-desktop", "code_verifier": v}, "")
         self.assertEqual(st, 200)
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 403)
+        vin = f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "programa_vincular", "codigo": code},
+                       tok["access_token"])[1]                     # lo que hace el programa al volver
+        self.assertEqual(vin.get("vinculado"), True)
         self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 200)
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "programa_vincular", "codigo": code},
+                                  intruso)[1].get("vinculado"), False)          # una vez, y de esa sesión
         # 4b. Entrar otra vez desde el programa: Auth recuerda el «Permitir» y aprueba sola; la sesión nueva vale (G1)
         recibido.clear()
         vuelta = _Quiet(("127.0.0.1", 0), _Vuelta)
@@ -280,6 +291,7 @@ class Recorrido(unittest.TestCase):
         st, tok = f.handle("POST", "/auth/v1/oauth/token", {}, {"grant_type": "authorization_code", "code": code,
                            "redirect_uri": ru, "client_id": "phootflow-desktop", "code_verifier": v}, "")
         self.assertEqual(st, 200)
+        f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "programa_vincular", "codigo": code}, tok["access_token"])
         self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 200)
         # 5. Sin el móvil: un código guardado (en minúsculas vale), y luego hay que poner móvil nuevo
         self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "Usar un código de recuperación"),

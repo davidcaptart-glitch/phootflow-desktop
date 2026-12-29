@@ -586,7 +586,20 @@ class Account:
             st, u = _request(ep.user, token=tok["access_token"], opener=self.opener, apikey=self.anon)
             if st == 200:
                 tok["user"] = u
+        self._link_program(tok.get("access_token"), got["code"])
         return self._signed(tok, "oauth")
+
+    def _link_program(self, access: object, code: str) -> None:
+        """Con la verificación en dos pasos (D-491, G2), el «Permitir» con código vale para la sesión que enseñe el código
+        de autorización de esa petición: se enseña una vez, ya cambiado (no sirve para nada más). Sin red o en un
+        servidor sin los dos pasos no pasa nada: la sesión sigue igual."""
+        if not isinstance(access, str) or not code:
+            return
+        try:
+            _request(self.endpoints.account, json_body={"accion": "programa_vincular", "codigo": code}, token=access,
+                     opener=self.opener, apikey=self.anon)
+        except Exception:  # noqa: BLE001 — nunca impide entrar
+            log.info("cuenta.vincular_fallo")
 
     def sign_in_password(self, email: str, password: str) -> Person:
         """Entrar con correo y contraseña desde el propio programa (D-466), por la acción «entrar» de la función

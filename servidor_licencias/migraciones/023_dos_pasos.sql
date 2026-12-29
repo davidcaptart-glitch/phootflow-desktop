@@ -8,9 +8,11 @@
 --      poner_movil  usó una recuperación desde ESTA sesión: solo puede poner un móvil nuevo
 --      activar      todos lo necesitan (modo «todos», pasada la fecha) y aún no lo tiene
 --    Las sesiones del programa llegan por el servidor OAuth de Auth y la documentación no dice si conservan `aal2`. Por
---    eso «Permitir» pasa por `cuenta` (`identidad.consentir`, que exige `aal2` a quien tiene factor) y la sesión que el
---    programa estrena justo después hereda ese permiso (`consentimiento_min`). Quien autorice saltándose `cuenta`, con
---    solo la contraseña, obtiene una sesión que nadie acepta.
+--    eso «Permitir» pasa por `cuenta` (`identidad.consentir`, que exige `aal2` a quien tiene factor) y queda atado a ESA
+--    petición: se guarda la huella (HMAC de la función) del código de autorización que Auth da para el programa. El
+--    programa, tras cambiarlo por su sesión, lo enseña una vez (`consentimiento_usar`) y solo esa sesión hereda el
+--    permiso, en `consentimiento_min` minutos. Otra sesión abierta en ese rato con la contraseña no lo tiene (G2), y
+--    quien autorice saltándose `cuenta` obtiene una sesión que nadie acepta.
 --    No se cierra nada abierto: las sesiones de antes del primer factor de la persona siguen valiendo (D-491.4).
 -- B) Códigos de recuperación (10, solo su huella HMAC, un uso; usar uno quita el móvil en la función y deja poner otro
 --    solo desde esa sesión) y retirada sin nada en `retirada_dias` (3) días, con enlace para pararla (solo la huella del
@@ -46,6 +48,7 @@ create table if not exists identidad.consentimientos (
     id         bigserial primary key,
     uid        uuid not null references auth.users(id) on delete cascade,
     sesion     uuid not null,                       -- la de la web que dio «Permitir» con el código
+    huella     text not null check (huella ~ '^[0-9a-f]{64}$'),   -- HMAC del código de autorización de esa petición
     cuando     timestamptz not null default now(),
     usado_por  uuid                                 -- la sesión del programa que lo heredó (una sola)
 );
@@ -126,8 +129,6 @@ declare
     s record;
     rec record;
     primero timestamptz;
-    minutos integer := coalesce((identidad._dp('consentimiento_min') #>> '{}')::integer, 10);
-    c bigint;
 begin
     if modo = 'apagado' then return 'ok'; end if;
     select x.aal::text as aal, x.created_at into s from auth.sessions x where x.id = sesion and x.user_id = uid;
@@ -153,12 +154,9 @@ begin
         end if;
         select p.desde into primero from identidad.primer_factor p where p.uid = segundo_paso.uid;
         if s.created_at < primero then return 'ok'; end if;   -- abierta antes de tener el factor: no se cierra
-        select k.id into c from identidad.consentimientos k
-         where k.uid = segundo_paso.uid and (k.usado_por = segundo_paso.sesion
-                or (k.usado_por is null and s.created_at between k.cuando and k.cuando + make_interval(mins => minutos)))
-         order by (k.usado_por = segundo_paso.sesion) desc nulls last, k.cuando desc limit 1;
-        if c is not null then
-            update identidad.consentimientos k set usado_por = segundo_paso.sesion where k.id = c and k.usado_por is null;
+        -- el «Permitir» de una petición concreta, ya reclamado por esta sesión con su código (consentimiento_usar)
+        if exists (select 1 from identidad.consentimientos k where k.uid = segundo_paso.uid
+                    and k.usado_por = segundo_paso.sesion) then
             return 'ok';
         end if;
         return 'codigo';
@@ -167,8 +165,10 @@ begin
     return 'ok';
 end $$;
 
--- «Permitir» al programa: exige el código a quien tiene factor y deja constancia para la sesión que llega después.
-create or replace function identidad.consentir(uid uuid, sesion uuid) returns text
+-- «Permitir» al programa: exige el código a quien tiene factor. Sin `huella`, solo lo comprueba (antes de preguntar a
+-- Auth); con la huella del código de autorización que Auth acaba de dar, deja constancia para esa petición.
+drop function if exists identidad.consentir(uuid, uuid);
+create or replace function identidad.consentir(uid uuid, sesion uuid, huella text default null) returns text
 language plpgsql volatile security definer set search_path = '' as $$
 declare paso text := identidad.segundo_paso(uid, sesion);
 begin
@@ -177,10 +177,33 @@ begin
         if not exists (select 1 from auth.sessions x where x.id = sesion and x.user_id = uid and x.aal::text = 'aal2') then
             return 'codigo';                                 -- una sesión abierta antes del factor no da permiso
         end if;
-        insert into identidad.consentimientos (uid, sesion) values (uid, sesion);
-        perform identidad.evento(uid, 'programa_permitido');
+        if huella is not null then
+            if huella !~ '^[0-9a-f]{64}$' then raise exception 'formato'; end if;
+            insert into identidad.consentimientos (uid, sesion, huella) values (uid, sesion, huella);
+            perform identidad.evento(uid, 'programa_permitido');
+        end if;
     end if;
     return 'ok';
+end $$;
+
+-- La sesión del programa enseña el código de autorización que acaba de cambiar (ya no vale para nada más): si es el
+-- de un «Permitir» con código de los últimos `consentimiento_min` minutos, aún sin reclamar, y la sesión es posterior,
+-- esta sesión lo hereda. Una vez.
+create or replace function identidad.consentimiento_usar(uid uuid, sesion uuid, huella text) returns boolean
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+    minutos integer := coalesce((identidad._dp('consentimiento_min') #>> '{}')::integer, 10);
+    n integer;
+begin
+    if huella !~ '^[0-9a-f]{64}$' then raise exception 'formato'; end if;
+    update identidad.consentimientos k set usado_por = consentimiento_usar.sesion
+      from auth.sessions x
+     where k.uid = consentimiento_usar.uid and k.huella = consentimiento_usar.huella and k.usado_por is null
+       and k.cuando >= now() - make_interval(mins => minutos)
+       and x.id = consentimiento_usar.sesion and x.user_id = consentimiento_usar.uid and x.created_at >= k.cuando;
+    get diagnostics n = row_count;
+    if n > 0 then perform identidad.evento(uid, 'programa_vinculado'); end if;
+    return n > 0;
 end $$;
 
 -- Lo que enseña la web y el programa (nunca un código).
@@ -315,7 +338,8 @@ declare f text;
 begin
     foreach f in array array[
         'identidad._dp(text)', 'identidad.factor_verificado(uuid)', 'identidad._fijar_primer(uuid)', 'identidad._obligatorio()',
-        'identidad.segundo_paso(uuid,uuid)', 'identidad.consentir(uuid,uuid)', 'identidad.dos_pasos_estado(uuid,uuid)',
+        'identidad.segundo_paso(uuid,uuid)', 'identidad.consentir(uuid,uuid,text)',
+        'identidad.consentimiento_usar(uuid,uuid,text)', 'identidad.dos_pasos_estado(uuid,uuid)',
         'identidad.codigos_guardar(uuid,text[])', 'identidad.codigo_usar(uuid,uuid,text)',
         'identidad.retirada_pedir(uuid,uuid,text)', 'identidad.retirada_parar(text)',
         'identidad.retirada_parar_mia(uuid)', 'identidad.retirada_completar(uuid,uuid)',

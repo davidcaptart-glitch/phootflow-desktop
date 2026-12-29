@@ -21,7 +21,7 @@ function base(st) {
     const f = fn.replace(/^identidad\./, "");
     st.llamadas.push(f);
     const ok = (d) => ({ data: d, error: null });
-    const de023 = ["segundo_paso", "consentir", "dos_pasos_estado", "codigos_guardar", "codigo_usar", "retirada_pedir",
+    const de023 = ["segundo_paso", "consentir", "consentimiento_usar", "dos_pasos_estado", "codigos_guardar", "codigo_usar", "retirada_pedir",
       "retirada_parar", "retirada_parar_mia", "retirada_completar", "retiradas_avisar", "correo_de"];
     if (st.sin023 && de023.includes(f)) return { data: null, error: { code: "PGRST202", message: "x" } };
     switch (f) {
@@ -30,7 +30,12 @@ function base(st) {
       case "tocar": return ok(null);
       case "perfil": return ok({ id: U });
       case "segundo_paso": return ok(st.paso);
-      case "consentir": return ok(st.aal2 ? "ok" : "codigo");
+      case "consentir": if (st.aal2 && args.huella) st.apuntes.push(args.huella); return ok(st.aal2 ? "ok" : "codigo");
+      case "consentimiento_usar": {
+        const i = st.apuntes.indexOf(args.huella);
+        if (i < 0) return ok(false);
+        st.apuntes.splice(i, 1); return ok(true);
+      }
       case "dos_pasos_estado": return ok({ paso: st.paso, tiene: true, codigos: st.huellas.filter((h) => !st.usadas.has(h)).length });
       case "codigos_guardar": st.huellas = [...args.huellas]; st.usadas.clear(); return ok(10);
       case "codigo_usar":
@@ -50,7 +55,7 @@ function base(st) {
 
 function mundo(extra = {}) {
   const st = { paso: "ok", llamadas: [], lim: {}, huellas: [], usadas: new Set(), correos: [], quitados: 0,
-    consentidos: [], vistas: [], auto: false, aal2: false, ...extra };
+    consentidos: [], vistas: [], apuntes: [], auto: false, aal2: false, ...extra };
   const deps = {
     rpc: base(st), verificar: async (t) => t.endsWith(".firma"),
     hmac: async (t) => createHmac("sha256", "secreto-de-prueba").update(t).digest("hex"),
@@ -137,6 +142,35 @@ test("G1: la segunda vez Auth aprueba sola en el GET: el «Permitir» se apunta 
   // sin la 023, como antes: sin pedir nada
   const sin = mundo({ sin023: true, auto: true });
   assert.equal((await pedir(cuenta, sin.deps, { accion: "autorizacion", authorization_id: "abc" })).status, 200);
+});
+
+test("G2: el «Permitir» queda atado al código de esa petición: solo la sesión que lo enseña lo hereda, una vez", async () => {
+  const { st, deps } = mundo({ paso: "ok", aal2: true });
+  const r = await pedir(cuenta, deps, { accion: "consentir", authorization_id: "abc", aprobar: true }, tok({ aal: "aal2" }));
+  assert.equal(r.status, 200);
+  assert.equal(st.apuntes.length, 1);                            // la huella del código de la vuelta, no el código
+  assert.ok(!st.apuntes[0].includes("code=x") && /^[0-9a-f]{64}$/.test(st.apuntes[0]));
+  st.paso = "codigo";                                            // la sesión nueva del programa (o de otro)
+  let v = await pedir(cuenta, deps, { accion: "programa_vincular", codigo: "otro-codigo" });
+  assert.deepEqual(v.body, { vinculado: false, disponible: true });
+  v = await pedir(cuenta, deps, { accion: "programa_vincular", codigo: "x".repeat(8) });
+  assert.equal(v.body.vinculado, false);
+  // el código de la vuelta era «x»: corto, no pasa ni el formato; con uno de verdad
+  const { st: st2, deps: d2 } = mundo({ paso: "ok", aal2: true });
+  d2.consentir = async () => ({ status: 200, body: { redirect_url: "http://127.0.0.1:5000/callback?code=ABCdef123456&state=s" } });
+  await pedir(cuenta, d2, { accion: "consentir", authorization_id: "abc", aprobar: true }, tok({ aal: "aal2" }));
+  st2.paso = "codigo";
+  assert.equal((await pedir(cuenta, d2, { accion: "programa_vincular", codigo: "ABCdef123456" })).body.vinculado, true);
+  assert.equal((await pedir(cuenta, d2, { accion: "programa_vincular", codigo: "ABCdef123456" })).body.vinculado, false);
+  // denegar no apunta nada
+  const { st: st3, deps: d3 } = mundo({ paso: "ok", aal2: true });
+  d3.consentir = async () => ({ status: 200, body: { redirect_url: "http://127.0.0.1:5000/callback?error=access_denied" } });
+  await pedir(cuenta, d3, { accion: "consentir", authorization_id: "abc", aprobar: false }, tok({ aal: "aal2" }));
+  assert.equal(st3.apuntes.length, 0);
+  // sin la 023: el programa no tiene nada que vincular y entra igual
+  const sin = mundo({ sin023: true });
+  assert.deepEqual((await pedir(cuenta, sin.deps, { accion: "programa_vincular", codigo: "ABCdef123456" })).body,
+    { vinculado: false, disponible: false });
 });
 
 test("A: tienda y licencias también lo exigen", async () => {

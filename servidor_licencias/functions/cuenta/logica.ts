@@ -108,6 +108,7 @@ const LIMITES: Record<string, number> = {
 
 // Dos pasos: lo que se puede hacer sin haber puesto el código (según lo que diga `segundo_paso`).
 const EN_PASO: Record<string, string[]> = {
+  programa_vincular: ["codigo"],
   dos_pasos_estado: ["codigo", "poner_movil", "activar"],
   recuperar_con_codigo: ["codigo", "poner_movil"],
   retirada_pedir: ["codigo"],
@@ -387,6 +388,26 @@ function reautenticado(c: Claims, ahoraSeg: number): boolean {
   return ult > 0 && ahoraSeg - ult <= REAUTH_SEG;
 }
 
+// ¿Puede dar «Permitir»? (con la 023: el código si lo tiene). true = hay que apuntarlo; false = la base no tiene la 023.
+async function puedeConsentir(deps: Deps, uid: string, sesion: string): Promise<boolean> {
+  const { data, error } = await deps.rpc("consentir", { uid, sesion });
+  if (error && SIN_023.includes(String(error.code))) return false;
+  if (error) throw new Fallo(500, "servidor");
+  if (data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+  return true;
+}
+
+// Deja el «Permitir» atado a la petición: la huella del código que Auth da al programa en la vuelta. Sin el apunte, la
+// vuelta no se enseña (la sesión del programa no valdría).
+async function apuntarConsentimiento(deps: Deps, uid: string, sesion: string, url: string): Promise<void> {
+  let code: string | null = null;
+  try { code = new URL(url).searchParams.get("code"); } catch { /* no es una URL */ }
+  if (!code) return;                                          // «No, gracias» o error: no hay nada que heredar
+  const { data, error } = await deps.rpc("consentir", { uid, sesion, huella: await deps.hmac("oauth|" + code) });
+  if (error) throw new Fallo(503, "servidor");
+  if (data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+}
+
 export async function manejar(req: Request, deps: Deps): Promise<Response> {
   const h = cors(req.headers.get("Origin"), deps);
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
@@ -574,11 +595,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const id = texto(cuerpo.authorization_id, 128);
         if (!id || !/^[A-Za-z0-9._~-]+$/.test(id) || typeof cuerpo.aprobar !== "boolean") throw new Fallo(400, "peticion");
         if (!deps.consentir) throw new Fallo(503, "servidor");
-        if (cuerpo.aprobar) {
-          const { data, error } = await deps.rpc("consentir", { uid, sesion });
-          if (error && !SIN_023.includes(String(error.code))) throw new Fallo(500, "servidor");
-          if (!error && data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
-        }
+        const con023 = cuerpo.aprobar ? await puedeConsentir(deps, uid, sesion) : false;
         let r: { status: number; body: Record<string, unknown> };
         try {
           r = await deps.consentir(req.headers.get("Authorization")!.slice(7), id, cuerpo.aprobar);
@@ -587,6 +604,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         }
         const url = r.body?.redirect_url ?? r.body?.redirect_to;
         if (r.status !== 200 || typeof url !== "string") throw new Fallo(r.status === 404 ? 404 : 400, "consentimiento");
+        if (con023) await apuntarConsentimiento(deps, uid, sesion, url);
         return json(200, { redirect_url: url }, h);
       }
       case "autorizacion": {                    // la página «Permitir» pide aquí los datos de la petición del programa
@@ -595,9 +613,7 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const id = texto(cuerpo.authorization_id, 128);
         if (!id || !/^[A-Za-z0-9._~-]+$/.test(id)) throw new Fallo(400, "peticion");
         if (!deps.autorizacion) throw new Fallo(503, "servidor");
-        const { data, error } = await deps.rpc("consentir", { uid, sesion });
-        if (error && !SIN_023.includes(String(error.code))) throw new Fallo(500, "servidor");
-        if (!error && data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+        const con023 = await puedeConsentir(deps, uid, sesion);
         let r: { status: number; body: Record<string, unknown> };
         try {
           r = await deps.autorizacion(req.headers.get("Authorization")!.slice(7), id);
@@ -606,10 +622,22 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         }
         if (r.status !== 200) throw new Fallo(r.status === 404 ? 404 : 400, "consentimiento");
         const url = r.body?.redirect_url ?? r.body?.redirect_to;
-        if (typeof url === "string") return json(200, { redirect_url: url }, h);
+        if (typeof url === "string") {
+          if (con023) await apuntarConsentimiento(deps, uid, sesion, url);
+          return json(200, { redirect_url: url }, h);
+        }
         const cli = r.body?.client as Record<string, unknown> | undefined, us = r.body?.user as Record<string, unknown> | undefined;
         return json(200, { client: { name: typeof cli?.name === "string" ? cli.name : "" },
                            user: { email: typeof us?.email === "string" ? us.email : "" } }, h);
+      }
+      case "programa_vincular": {               // el programa, recién entrado por el navegador: enseña su código (G2)
+        const k = texto(cuerpo.codigo, 512);
+        if (!k || !/^[A-Za-z0-9._~-]{8,512}$/.test(k)) throw new Fallo(400, "peticion");
+        await limitar(deps, "u:" + await deps.hmac(uid) + ":vincular", 20);
+        const { data, error } = await deps.rpc("consentimiento_usar", { uid, sesion, huella: await deps.hmac("oauth|" + k) });
+        if (error && SIN_023.includes(String(error.code))) return json(200, { vinculado: false, disponible: false }, h);
+        if (error) throw new Fallo(500, "servidor");
+        return json(200, { vinculado: data === true, disponible: true }, h);
       }
       case "codigos_nuevos": {                  // con el código recién puesto: se enseñan una vez
         if (c.aal !== "aal2") throw new Fallo(403, "reautenticar");

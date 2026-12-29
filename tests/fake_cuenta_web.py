@@ -49,7 +49,7 @@ def _b64(o: dict) -> str:
     return base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b"=").decode()
 
 
-EN_PASO = {"dos_pasos_estado": ("codigo", "poner_movil", "activar"), "recuperar_con_codigo": ("codigo", "poner_movil"),
+EN_PASO = {"programa_vincular": ("codigo",), "dos_pasos_estado": ("codigo", "poner_movil", "activar"), "recuperar_con_codigo": ("codigo", "poner_movil"),
            "retirada_pedir": ("codigo",), "retirada_completar": ("codigo", "poner_movil")}
 _ALFA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -80,7 +80,7 @@ class FakeCuenta(FakeAuth):
         self.fam_aal: dict = {}          # familia -> "aal1" | "aal2"
         self.fam_born: dict = {}         # familia -> cuándo se abrió
         self.fam_ok: set = set()         # sesiones del programa que heredan un «Permitir» con código
-        self.consent_at: dict = {}       # uid -> cuándo dio «Permitir» con el código
+        self.consent_codes: dict = {}    # código de autorización -> (uid, cuándo): «Permitir» con el código (G2)
         self.granted: set = set()        # (uid, client_id) que ya dieron «Permitir»: Auth no vuelve a preguntar
         self.primer: dict = {}           # uid -> su primer factor
         self.rec: dict = {}              # uid -> {fam, desde}: recuperación, solo esa sesión pone móvil
@@ -136,16 +136,18 @@ class FakeCuenta(FakeAuth):
         u = self.fam_user.get(family)
         if nueva:
             self.fam_born[family] = time.time()
-            c = self.consent_at.get(u) if u else None
-            if c and time.time() - c < 600:                      # la sesión del programa tras «Permitir»
-                self.fam_ok.add(family)
-                self.consent_at.pop(u, None)
         viejo = out["access_token"]                             # el token lleva su nivel, como el de Auth
         nuevo = _b64({"alg": "none"}) + "." + _b64({"sub": u, "session_id": family, "role": "authenticated",
                                                      "aal": self.fam_aal.get(family, "aal1")}) + "." + viejo
         self.access[nuevo] = self.access.pop(viejo)
         out["access_token"] = nuevo
         return out
+
+    def _apuntar(self, uid: str, url: str) -> None:
+        """Como la función: con factor, el «Permitir» queda atado al código de esa vuelta."""
+        code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("code", [None])[0]
+        if code and self._verificados(uid):
+            self.consent_codes[code] = (uid, time.time())
 
     def _approve(self, aid: str, req: dict, uid: str) -> str:
         self.authz.pop(aid, None)
@@ -232,23 +234,33 @@ class FakeCuenta(FakeAuth):
             if self._verificados(uid):
                 if self.fam_aal.get(fam) != "aal2":
                     return 403, {"error": "segundo_factor", "paso": "codigo"}
-                self.consent_at[uid] = time.time()
             aid = str(form.get("authorization_id", ""))
             st, b = self.handle("GET", f"/auth/v1/oauth/authorizations/{aid}", {}, {}, bearer)
             if st != 200:
                 return (404 if st == 404 else 400), {"error": "consentimiento"}
             if "redirect_url" in b:
+                self._apuntar(uid, b["redirect_url"])
                 return 200, {"redirect_url": b["redirect_url"]}
             return 200, {"client": {"name": b["client"]["name"]}, "user": {"email": b["user"]["email"]}}
         if a == "consentir":
             if form.get("aprobar") is True and self._verificados(uid):
                 if self.fam_aal.get(fam) != "aal2":
                     return 403, {"error": "segundo_factor", "paso": "codigo"}
-                self.consent_at[uid] = time.time()
             aid = str(form.get("authorization_id", ""))
             st, b = self.handle("POST", f"/auth/v1/oauth/authorizations/{aid}/consent", {},
                                 {"action": "approve" if form.get("aprobar") is True else "deny"}, bearer)
-            return (200, {"redirect_url": b["redirect_url"]}) if st == 200 else (400, {"error": "consentimiento"})
+            if st != 200:
+                return 400, {"error": "consentimiento"}
+            if form.get("aprobar") is True:
+                self._apuntar(uid, b["redirect_url"])
+            return 200, {"redirect_url": b["redirect_url"]}
+        if a == "programa_vincular":             # el programa enseña el código que acaba de cambiar (G2)
+            c = self.consent_codes.get(str(form.get("codigo", "")))
+            ok = bool(c and c[0] == uid and time.time() - c[1] < 600 and self.fam_born.get(fam, 0) >= c[1])
+            if ok:
+                self.consent_codes.pop(str(form.get("codigo")))
+                self.fam_ok.add(fam)
+            return 200, {"vinculado": ok, "disponible": True}
         if a == "codigos_nuevos":
             if self.fam_aal.get(fam) != "aal2":
                 return 403, {"error": "reautenticar"}

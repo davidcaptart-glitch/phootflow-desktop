@@ -22,7 +22,9 @@ class Device(Base):
         a = self.signed()
         d = a.device()
         self.assertTrue(d["id"])
-        call = [f for p, f in self.fake.calls if p == "/functions/v1/cuenta"][0]
+        cuenta = [f for p, f in self.fake.calls if p == "/functions/v1/cuenta"]
+        self.assertEqual(cuenta[0]["accion"], "programa_vincular")    # primero enseña su código (dos pasos, G2)
+        call = [f for f in cuenta if f.get("accion") == "registrar_dispositivo"][0]
         self.assertEqual((call["accion"], call["tipo"], call["app"]),
                          ("registrar_dispositivo", "escritorio", CP.CLIENT_ID))
         self.assertEqual(len(call["equipo_huella"]), 32)
@@ -30,7 +32,7 @@ class Device(Base):
         self.assertNotEqual(call["equipo_huella"], license.fingerprint())   # no la huella de la licencia
         # Otra instancia lo lee sin red
         self.assertEqual(CP.Account(self.dir, self.fake.url).device()["id"], d["id"])
-        self.assertEqual(self.fake.count("/functions/v1/cuenta"), 1)
+        self.assertEqual(self.fake.count("/functions/v1/cuenta"), 2)          # vincular + registrar, nada más
 
     def test_idempotente_y_se_conserva_al_renovar(self):
         clock = Clock()

@@ -18,6 +18,8 @@ drop function if exists identidad.codigo_usar(uuid, uuid, text);
 drop function if exists identidad.codigos_guardar(uuid, text[]);
 drop function if exists identidad.dos_pasos_estado(uuid, uuid);
 drop function if exists identidad.consentir(uuid, uuid);
+drop function if exists identidad.consentir(uuid, uuid, text);
+drop function if exists identidad.consentimiento_usar(uuid, uuid, text);
 drop function if exists identidad.segundo_paso(uuid, uuid);
 drop function if exists identidad._obligatorio();
 drop function if exists identidad._fijar_primer(uuid);

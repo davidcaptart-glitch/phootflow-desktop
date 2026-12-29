@@ -76,11 +76,42 @@ class DosPasos023(unittest.TestCase):
         self.factor(u, hace_min=60)
         self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{self.sesion(u)}')"), "codigo")
         web = self.sesion(u, "aal2")
-        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{web}')"), "ok")
+        h = H()                                                 # huella del código de autorización de esa vuelta
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{web}')"), "ok")   # solo comprueba
+        self.assertEqual(self.sql("select count(*) from identidad.consentimientos where uid = '%s'" % u), "0")
+        self.assertEqual(self.sql(f"select identidad.consentir('{u}', '{web}', '{h}')"), "ok")
         prog = self.sesion(u)                                   # la del programa: aal1
+        self.assertEqual(self.paso(u, prog), "codigo")          # hasta que enseña su código
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{prog}', '{h}')"), "t")
         self.assertEqual(self.paso(u, prog), "ok")
         self.assertEqual(self.paso(u, prog), "ok")              # y sigue valiendo al renovarla
         self.assertEqual(self.paso(u, self.sesion(u)), "codigo")  # el permiso es para una sola
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{self.sesion(u)}', '{h}')"), "f")
+
+    def test_g2_otra_sesion_en_ese_rato_no_hereda_el_permitir(self):
+        """G2: el «Permitir» no se lo queda quien abra una sesión con la contraseña en esos minutos."""
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        web = self.sesion(u, "aal2")
+        h = H()
+        self.sql(f"select identidad.consentir('{u}', '{web}', '{h}')")
+        intruso = self.sesion(u)                                # pregunta antes que el programa
+        self.assertEqual(self.paso(u, intruso), "codigo")
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{intruso}', '{H()}')"), "f")
+        prog = self.sesion(u)
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{prog}', '{h}')"), "t")
+        self.assertEqual((self.paso(u, intruso), self.paso(u, prog)), ("codigo", "ok"))
+
+    def test_g2_el_codigo_caduca_y_la_sesion_ha_de_ser_posterior(self):
+        u = self.pg.user()
+        self.factor(u, hace_min=60)
+        web = self.sesion(u, "aal2")
+        vieja = self.sesion(u, hace_min=5)                      # anterior al «Permitir»
+        h = H()
+        self.sql(f"select identidad.consentir('{u}', '{web}', '{h}')")
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{vieja}', '{h}')"), "f")
+        self.sql(f"update identidad.consentimientos set cuando = now() - interval '11 minutes' where huella = '{h}'")
+        self.assertEqual(self.sql(f"select identidad.consentimiento_usar('{u}', '{self.sesion(u)}', '{h}')"), "f")
 
     def test_permitir_saltandose_la_funcion_no_sirve(self):
         u = self.pg.user()
