@@ -152,6 +152,7 @@ def run(c) -> None:
     c.over("conectar_drive", "Conectar tu Google Drive", A.DriveSetupDialog(m).exec)
     # ---- personas
     pb = m.people_bar
+    pb._index = pb.people.index()                        # la ventana real lo hace al leer las caras
     pid = pb.people.groups()[0]
     c.over("caras_de_una_persona", "Corregir las caras de una persona", PU.FacesDialog(pb, pid).exec, wait=1)
     c.over("exportar_personas", "Solo las fotos de unas personas", PU.ExportPeopleDialog(pb, [pid]).exec)
