@@ -16,7 +16,7 @@ import copy
 
 import numpy as np
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QPainterPath, QPainterPathStroker, QTransform
 
 import vector_bool as VBO
@@ -181,6 +181,59 @@ def _is_open(n: dict) -> bool:
     return False
 
 
+def _contours(path: QPainterPath) -> list[QPainterPath]:
+    """Cada contorno por separado, con sus curvas."""
+    out, i = [], 0
+    while i < path.elementCount():
+        e = path.elementAt(i)
+        if e.isMoveTo() or not out:
+            out.append(QPainterPath(QPointF(e.x, e.y)))
+        elif e.isCurveTo():
+            b, c = path.elementAt(i + 1), path.elementAt(i + 2)
+            out[-1].cubicTo(e.x, e.y, b.x, b.y, c.x, c.y)
+            i += 2
+        else:
+            out[-1].lineTo(e.x, e.y)
+        i += 1
+    for q in out:
+        q.closeSubpath()
+    return [q for q in out if q.elementCount() > 2]
+
+
+def _area(poly) -> float:
+    a = np.array([[q.x(), q.y()] for q in poly], float)
+    return .5 * float(np.dot(a[:, 0], np.roll(a[:, 1], -1)) - np.dot(a[:, 1], np.roll(a[:, 0], -1))) if len(a) > 2 else 0.0
+
+
+def _grow(g: QPainterPath, d: float, cap: str, join: str, miter: float) -> QPainterPath:
+    """La forma, `d` más grande. De la banda del trazador solo vale el borde de fuera: al pasar del centro de la forma el de dentro
+    se cruza consigo mismo cientos de veces y unirlo dejaba el programa parado medio minuto."""
+    st = _stroker(2 * d, cap, join, miter)
+    cs = _contours(g)
+    polys = [q.toFillPolygon() for q in cs]
+    big, holes = QPainterPath(), []
+    big.setFillRule(Qt.WindingFill)
+    for i, c in enumerate(cs):
+        p = c.pointAtPercent(0)
+        if sum(j != i and o.containsPoint(p, Qt.OddEvenFill) for j, o in enumerate(polys)) % 2:
+            holes.append(c)
+            continue
+        loops = st.createStroke(c).toSubpathPolygons() if d > 0 else [polys[i]]
+        edge = max(loops, key=lambda q: q.boundingRect().width() + q.boundingRect().height(), default=None)
+        if edge is not None:                                   # todos en el mismo sentido: donde se pisan, se suman
+            big.addPolygon(edge if _area(edge) >= 0 else type(edge)(list(reversed(list(edge)))))
+            big.closeSubpath()
+    big = big.simplified()
+    for c in holes:
+        r = c.boundingRect()
+        if min(r.width(), r.height()) <= 2 * d:                # se cierra entero
+            continue
+        ring = st.createStroke(c)
+        ring.setFillRule(Qt.WindingFill)
+        big = big.subtracted(c.subtracted(ring) if d > 0 else c)
+    return big
+
+
 def offset_subs(doc: dict, nid: str, d: float, join: str = "miter", miter: float = 4.0) -> list[dict]:
     """Contorno desplazado d unidades del mundo, en coordenadas del padre del objeto."""
     n = VM.find(doc, nid)[0]
@@ -197,15 +250,15 @@ def offset_subs(doc: dict, nid: str, d: float, join: str = "miter", miter: float
     s, T, back = _work((r.left() - pad, r.top() - pad, r.right() + pad, r.bottom() + pad))
     g = T.map(geo)
     cap = {"round": "round", "miter": "square"}.get(join, "butt")
+    if _is_open(n) and d <= 0:
+        return []
+    if d >= 0 and not _is_open(n):
+        res = _grow(g, abs(d) * s, cap, join, miter)
+        return VG.transform_subs(_clean(res, back), VG.inv(P))
     ring = _stroker(2 * abs(d) * s, cap, join, miter).createStroke(g)
     ring.setFillRule(Qt.WindingFill)
     if _is_open(n):
-        if d <= 0:
-            return []
         res = ring
-    elif d >= 0:
-        g.setFillRule(Qt.WindingFill)
-        res = g.united(ring)
     else:
         res = g.subtracted(ring)
     return VG.transform_subs(_clean(res, back), VG.inv(P))

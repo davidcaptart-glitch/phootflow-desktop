@@ -3,6 +3,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -148,6 +149,29 @@ class OffsetTest(unittest.TestCase):
             self.assertAlmostEqual(a, b, delta=0.3)
         d, h, out = self._offset(VM.line(0, 0, 10, 0, st=VM.style(fill=None, stroke="#000")), -5, "miter")
         self.assertEqual(out, [])
+
+
+class FarTest(unittest.TestCase):
+    """Más distancia que el tamaño de la forma: antes dejaba el programa parado medio minuto."""
+
+    def test_far_is_quick(self):
+        e = VM.ellipse(330, 640, 120, 110, VM.style(fill="#2B7A78", stroke=None))
+        t = VM.text("Olas & 8", 120, 300, VM.style(fill="#000000", stroke=None), size=190)
+        d = _doc(e, t)
+        t0 = time.time()
+        for dist in (300, 5000):
+            x0, y0, x1, y1 = VG.subs_bbox(VOF.offset_subs(d, e["id"], dist, "round"))
+            for a, b in zip((x0, y0, x1, y1), (210 - dist, 530 - dist, 450 + dist, 750 + dist)):
+                self.assertAlmostEqual(a, b, delta=.001 * (2 * dist + 240))
+        self.assertTrue(VOF.offset_subs(d, t["id"], 40, "round"))
+        self.assertLess(time.time() - t0, 6)
+
+    def test_holes_shrink_and_close(self):
+        ring = VM.path(VG.rect_subs(200, 200, 600, 500) + VG.ellipse_subs(420, 450, 120, 110), VM.style(fill="#000000", stroke=None, fill_rule="evenodd"))
+        d = _doc(ring)
+        near = VOF.offset_subs(d, ring["id"], 40, "miter")
+        self.assertEqual(sorted(round(VG.subs_bbox([s])[2] - VG.subs_bbox([s])[0]) for s in near), [160, 680])
+        self.assertEqual(len(VOF.offset_subs(d, ring["id"], 130, "miter")), 1)
 
 
 class UiTest(unittest.TestCase):
