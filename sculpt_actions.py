@@ -25,7 +25,7 @@ def handlers(v) -> dict:
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
         "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
-        "file.model": v.bring_model, "file.ai": lambda: v.create.start(), "color.clear": v.clear_paint, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
+        "file.model": v.bring_model, "file.ai": lambda: v.create.start(), "color.clear": v.clear_paint, "color.edges": v.edges_start, "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
@@ -44,7 +44,7 @@ def handlers(v) -> dict:
         return go
     for k in ("part.depth", "file.refresh", "file.duplicate", "file.save_version"):
         h[k] = need(h[k], False)
-    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "view.isolate"):
+    for k in ("part.propose", "part.unsculpt", "mask.clear", "mask.invert", "mesh.subdivide", "mesh.reduce", "mesh.remesh", "color.clear", "color.edges", "view.isolate"):
         h[k] = need(h[k], True)
     h = {"sculpt." + k: f for k, f in h.items()}
     nav = nav_handlers("sculpt", vw, lambda _t: v.set_brush(""), ui._views, ui.fit, ui.say)

@@ -23,9 +23,16 @@ medidas; la figura llega a IMPRESIÓN 3D con su tamaño; la mascota queda en la 
 Con 399 000 triángulos en total y el equipo ocupado: subir el detalle, 17 s; un trazo de prueba, 1,6 s; deshacer, 0,1 s; exportar a GLB,
 5,4 s (9 MB). Guardar no para la ventana.
 
+## Añadido el 29/12 (tanda 1 de las fichas 3D)
+
+- **Silueta**: un estilo más en «Estilo». Toda la figura en negro sobre blanco, para juzgar la forma.
+- **Llevar a IMPRESIÓN 3D**: la figura entera llega como una sola pieza enlazada a un trabajo nuevo, con vuelta aquí. Si ese trabajo ya la
+  tiene igual, se enseña ese. No une las partes: eso lo ofrece IMPRESIÓN 3D al revisar.
+- **Aristas y huecos** en «Color»: aclara lo que asoma y oscurece lo hundido de la parte elegida (`sculpt/edges.py`). Mover un regulador
+  rehace el mismo paso, no añade otro. Va encima de lo pintado y respeta la máscara.
+
 ## Lo que falta
 
-- **IMPRESIÓN 3D no se abre desde SCULPT**: hay que ir allí y traer la figura. Un botón, como el de RENDER, necesita lámina.
 - No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.
 - «Crear con IA» solo está probado con respuestas simuladas.
 

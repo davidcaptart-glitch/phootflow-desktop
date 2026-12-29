@@ -61,6 +61,7 @@ ACTIONS = [
     _doc("part.unsculpt", "Quitar lo esculpido de la parte", keywords="restablecer"),
     _doc("mask.clear", "Quitar la máscara", keywords="tapar"),
     _doc("mask.invert", "Invertir la máscara", keywords="tapar"),
+    _a("color.edges", "Aclarar aristas y oscurecer huecos", kind="panel", keywords="pintura seca desgaste sombra relieve pintar color"),
     _doc("color.clear", "Quitar todo lo pintado de la parte", keywords="color borrar pintura"),
     _doc("mesh.subdivide", "Subdividir la parte", ("Shift+D",), keywords="malla mas detalle triangulos poligonos"),
     _doc("mesh.reduce", "Reducir los triángulos de la parte…", keywords="malla menos poligonos decimar simplificar ligera"),

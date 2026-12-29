@@ -90,6 +90,8 @@ class SculptView(QWidget):
         self.shortcuts: list = []
         self._sculpting = "inflate"                          # el último pincel de esculpir
         self._tones = QTimer(self, interval=600, singleShot=True, timeout=self._paint_seen)
+        self._relief: tuple | None = None                   # (malla, ancho, versión, lo que sobresale): mover la fuerza no lo vuelve a medir
+        self._edges = QTimer(self, interval=180, singleShot=True, timeout=self.edge_shade)
         self.ui = PN.Ui(self)
         self.viewer = self.ui.viewer
         self.create = Create(self)
@@ -852,6 +854,61 @@ class SculptView(QWidget):
         if step:
             self._stroked(step)
             self.viewer.update()
+
+    # --- aristas y huecos: mover el regulador rehace el mismo paso, no añade otro
+    def edge_dials(self) -> tuple | None:
+        """Lo que dicen los reguladores si lo último que se ha hecho en esta parte ha sido con ellos."""
+        s = self.history.done[-1] if self.history.done else {}
+        return s.get("dials") if s.get("part") == self.sel else None
+
+    def edging(self) -> bool:
+        return self._edges.isActive()
+
+    def edges_soon(self) -> None:
+        self._edges.start()
+
+    def edges_start(self) -> None:
+        """Desde la búsqueda: abre «Color» y, si los reguladores están a cero, los pone a medias."""
+        if self.ui.tab != "color":
+            self.pick_tab("color")
+        side = self.ui.color_side.edges
+        if not side[0].value() and not side[1].value():
+            side[0].put(40)
+            side[1].put(40)
+        self.edges_soon()
+
+    def edge_shade(self) -> None:
+        """Aclara las aristas y oscurece los huecos de la parte elegida con lo que marcan los reguladores."""
+        from sculpt import edges as ED
+        p = self.part
+        if p is None or p["locked"]:
+            return
+        if self.busy or self.viewer._stroke:
+            self._edges.start()
+            return
+        m = self.model.mesh(p["id"])
+        if m.get("skin") is None:
+            self.work(lambda: SK.ensure(self.model, p["id"]), lambda _g, err: (self.show_model(), self.ui.say(claro(err)) if err else self._edges.start()), "Preparando para pintar:", quiet=True)
+            return
+        light, dark, wide = (a.value() for a in self.ui.color_side.edges)
+        again = self.edge_dials()
+        if again == (light, dark, wide):
+            return
+        if again:                                            # como si lo de antes no se hubiera hecho
+            self.history.undo()
+            self.history.undone.pop()
+        if self._relief is None or self._relief[0] is not m or self._relief[1:3] != (wide, m["rev"]):
+            self._relief = (m, wide, m["rev"], ED.relief(m, wide))
+        step = ED.shade(B.Sculptor(self.model, p["id"]), light / 100, dark / 100, wide, self._relief[3])
+        self.viewer.update()
+        if step:
+            step["dials"] = (light, dark, wide)
+            self._stroked(step)
+        elif again:
+            self._touched("Quitar aristas y huecos")
+            self.ui.color_side.sync()
+        elif light or dark:
+            self.ui.say("Esta parte es lisa: no tiene aristas ni huecos de ese ancho", 3000)
 
     def set_symmetry(self, on: bool) -> None:
         self.viewer.symmetry = PR.axis_of(self.model) if on else None

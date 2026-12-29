@@ -106,6 +106,14 @@ class ColorSide(QWidget):
         c.addWidget(label("Debajo se conserva su color", "fmHint", False))
         h.addLayout(c, 1)
         lay.addWidget(f)
+        from sculpt_panels import Amount                     # aquí: `sculpt_panels` importa esto
+        lay.addWidget(label("ARISTAS Y HUECOS", "fmLbl", False))
+        self.edges = [Amount("Aclarar aristas", 0, 100, "%", "Lo que sobresale, más claro, como gastado por el uso. Se mide en la forma de la parte elegida y se deshace como un trazo", 0),
+                      Amount("Oscurecer huecos", 0, 100, "%", "Lo que se hunde, más oscuro, como si se juntara la sombra. Lo tapado con la máscara no cambia", 0),
+                      Amount("Ancho", 0.1, 10, "mm", "Hasta dónde llega el claro o el oscuro desde la arista", 1)]
+        for a in self.edges:
+            a.moved.connect(lambda _x: v.edges_soon())
+            lay.addWidget(a)
         lay.addWidget(label("Lo de detrás también se pinta: gira la figura. Con la simetría, lo que pintas en un lado sale en el otro.", "fmHint"))
         lay.addStretch(1)
         b = button("Llevar a RENDER", v.to_render, "", True)
@@ -185,3 +193,20 @@ class ColorSide(QWidget):
         self.dot.setStyleSheet(f"background: {p['color'] if p else T.EDGE}; border-radius: 6px;")
         k = v.model._mesh.get(v.sel, {}).get("skin")
         self.clear.setEnabled(k is not None and k.painted)
+        self._edges()
+
+    def _edges(self) -> None:
+        """Los reguladores enseñan lo último que se ha hecho con ellos; si después se ha pintado o se ha elegido otra parte, vuelven a cero."""
+        from sculpt import edges as ED
+        v, p = self.v, self.v.part
+        for a in self.edges:
+            a.setEnabled(p is not None and not p["locked"])
+        if v.edging() or v.busy or any(a.bar.isSliderDown() for a in self.edges):
+            return
+        light, dark, wide = v.edge_dials() or (0, 0, None)
+        if p is not None:
+            most = 5 * ED.usual(v.model.mesh(p["id"]))
+            self.edges[2].range(0.1, max(1.0, round(most, 1)))
+            self.edges[2].put(wide if wide else most / 5)
+        self.edges[0].put(light)
+        self.edges[1].put(dark)
