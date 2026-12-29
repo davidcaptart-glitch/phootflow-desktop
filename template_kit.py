@@ -56,11 +56,13 @@ def load(name: str) -> dict:
 
 # ------------------------------------------------------------------ piezas
 def _color(style: dict, c):
-    """«ink» → #RRGGBB; «ink/40» = con 40 % de opacidad; un color escrito se queda igual."""
+    """«ink» → #RRGGBB; «ink/40» = con 40 % de opacidad; un color escrito se queda igual. «=tee» = la palabra «tee», no un color."""
     if isinstance(c, list):
         return [_color(style, x) for x in c]
     if not isinstance(c, str) or c.startswith("#"):
         return c
+    if c.startswith("="):
+        return c[1:]
     name, _, a = c.partition("/")
     if name not in style["colors"]:
         raise KeyError(f"El estilo «{style['id']}» no tiene el color «{name}».")

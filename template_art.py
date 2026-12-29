@@ -2185,5 +2185,210 @@ def trip(sign, ink, w=900, h=800) -> dict:
     return _vec(w, h, out)
 
 
+def _garment(kind, main, dark, light):
+    """Trazados de una prenda en una caja de 300 × 360: camiseta, jersey, pantalón, falda, vestido o abrigo."""
+    m = lambda pts: [(300 - x, y) for x, y in pts]  # noqa: E731
+    both = lambda half: poly(half + m(half)[::-1])  # noqa: E731
+    neck = smooth([(116, 18), (130, 40), (150, 46), (170, 40), (184, 18)], False)
+    if kind == "tee":
+        arm = [(74, 30), (8, 110), (60, 146), (92, 112)]
+        out = [fill(poly(arm), dark), fill(poly(m(arm)), dark), fill(both([(116, 18), (74, 30), (78, 344)]), main), line(neck, dark, 9)]
+        return out + [line(poly([(80, 326), (220, 326)], False), dark, 3)]
+    if kind == "sweater":
+        arm = [(78, 32), (40, 90), (10, 292), (58, 304), (86, 150)]
+        out = [fill(poly(arm), dark), fill(poly(m(arm)), dark), fill(both([(116, 18), (76, 32), (72, 320)]), main), fill(_rr(72, 312, 156, 34, 6), dark), line(neck, light, 14)]
+        for y in (110, 150):
+            out.append(line(poly([(76 + i * 14.8, y + (14 if i % 2 else 0)) for i in range(11)], False), light, 7))
+        return out + [line(poly([(x, 316), (x, 342)], False), main, 3) for x in range(84, 224, 14)]
+    if kind == "trousers":
+        out = [fill(poly([(76, 14), (224, 14), (246, 350), (170, 350), (150, 130), (130, 350), (54, 350)]), main), fill(poly([(76, 14), (224, 14), (227, 46), (73, 46)]), dark)]
+        out += [line(poly([(150, 46), (150, 130)], False), dark, 4), fill(circle(150, 30, 7), light), line(smooth([(82, 50), (100, 84), (76, 98)], False), dark, 4), line(smooth([(218, 50), (200, 84), (224, 98)], False), dark, 4)]
+        return out + [line(poly([(100, 110), (92, 346)], False), dark, 3), line(poly([(200, 110), (208, 346)], False), dark, 3)]
+    if kind == "skirt":
+        out = [fill(poly([(92, 40), (208, 40), (278, 330), (22, 330)]), main), fill(_rr(90, 22, 120, 32, 6), dark)]
+        return out + [fill(poly([(150 + a * 58, 54), (150 + a * 128, 330), (150 + a * 128 - 22, 330)]), dark) for a in (-.7, -.35, 0, .35, .7)] + [line(poly([(28, 316), (272, 316)], False), light, 5)]
+    if kind == "dress":
+        out = [fill(both([(104, 14), (92, 60), (106, 150), (34, 340)]), main), fill(poly([(106, 146), (194, 146), (200, 172), (100, 172)]), dark), fill(smooth([(116, 10), (128, 54), (150, 66), (172, 54), (184, 10)], False) + "Z", light)]
+        return out + [fill(circle(x, y, 7), light) for x, y in ((120, 214), (176, 206), (92, 286), (146, 268), (204, 280), (120, 320), (178, 324), (232, 326), (74, 326))]
+    arm = [(74, 34), (34, 96), (14, 262), (60, 270), (88, 150)]                                  # abrigo
+    out = [fill(poly(arm), dark), fill(poly(m(arm)), dark), fill(both([(112, 16), (72, 34), (62, 346)]), main), fill(poly([(112, 16), (150, 130), (188, 16), (150, 40)]), light)]
+    out += [fill(poly(p), dark) for p in ([(112, 16), (150, 130), (112, 96), (90, 40)], [(188, 16), (150, 130), (188, 96), (210, 40)])]
+    out.append(line(poly([(150, 130), (150, 346)], False), dark, 4))
+    out += [fill(circle(x, y, 7), light) for x in (132, 168) for y in (168, 214)]
+    return out + [fill(_rr(x, 250, 50, 14, 4), dark) for x in (84, 166)]
+
+
+def garment(kind, main, dark, light, w=300, h=360) -> dict:
+    """Una prenda extendida: tee, sweater, trousers, skirt, dress o coat."""
+    return _vec(w, h, _garment(kind, main, dark, light))
+
+
+def _shift(paths, dx, dy, k=1.0) -> list:
+    """Los mismos trazados, movidos y a otro tamaño."""
+    out = []
+    for p in paths:
+        d, num, axis = [], "", 0
+        for ch in p["d"] + " ":
+            if ch.isdigit() or ch in ".-" and not (ch == "-" and num):
+                num += ch
+                continue
+            if num:
+                d.append(_n(float(num) * k + (dy if axis else dx)))
+                axis, num = 1 - axis, ""
+            if ch != " " or d and d[-1] != " ":
+                d.append(ch)
+        q = {**p, "d": "".join(d).strip()}
+        if "stroke_w" in q:
+            q["stroke_w"] = round(q["stroke_w"] * k, 2)
+        out.append(q)
+    return out
+
+
+def _hook(cx, top, metal, w=9, half=92) -> list:
+    """Percha: gancho y hombros; la prenda cuelga debajo."""
+    return [line(smooth([(cx - 16, top + 22), (cx - 14, top + 6), (cx + 2, top), (cx + 16, top + 12), (cx + 10, top + 30), (cx, top + 42), (cx, top + 62)], False), metal, w),
+            line(poly([(cx - half, top + 104), (cx, top + 60), (cx + half, top + 104)], False), metal, w + 3)]
+
+
+def rail(bar, wheel, metal, items, w=1080, h=900) -> dict:
+    """Un perchero con ruedas y su ropa. `items` = [[prenda, color, sombra, detalle], …]."""
+    out = [fill(_rr(x, 40, 22, h - 96, 8), bar) for x in (60, w - 82)] + [fill(_rr(20, 30, w - 40, 24, 12), bar), fill(_rr(40, h - 130, w - 80, 20, 8), bar)]
+    out += [fill(circle(x, h - 34, 32), wheel) for x in (71, w - 71)] + [fill(circle(x, h - 34, 11), bar) for x in (71, w - 71)]
+    n = max(1, len(items))
+    k = min(1.75, (w - 170) / (n * 300 * .92))
+    step = 300 * k * .92
+    for i, it in enumerate(items):
+        cx = w / 2 + (i - (n - 1) / 2) * step
+        out += _hook(cx, 20, metal, 8, 86) + _shift(_garment(*it), cx - 150 * k, 92, k)
+    return _vec(w, h, out)
+
+
+def hanger(wood, metal, shade, w=900, h=460) -> dict:
+    """Una percha de madera vacía."""
+    out = [line(smooth([(396, 96), (388, 40), (440, 10), (494, 40), (486, 100), (450, 130), (450, 190)], False), metal, 20)]
+    out.append(fill(smooth([(450, 176), (500, 200), (860, 380), (884, 420), (850, 440), (640, 350), (450, 262), (260, 350), (50, 440), (16, 420), (40, 380), (400, 200)], k=9), wood))
+    out.append(line(smooth([(70, 412), (270, 314), (450, 226), (630, 314), (830, 412)], False), shade, 8))
+    return _vec(w, h, out)
+
+
+def catwalk(floor, edge, wall, light, seats, w=1080, h=1350) -> dict:
+    """Una pasarela en fuga, con focos y público a los lados."""
+    out = [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), wall)]
+    for i, x in enumerate((90, 330, 750, 990)):
+        out += [fill(poly([(x - 16, 60), (x + 16, 60), (540 + (x - 540) * .5 + 150, h * .62), (540 + (x - 540) * .5 - 150, h * .62)]), light + "2E"), fill(_rr(x - 34, 0, 68, 66, 12), seats)]
+    out += [fill(poly([(430, h * .40), (650, h * .40), (980, h), (100, h)]), floor), line(poly([(430, h * .40), (100, h)], False), edge, 10), line(poly([(650, h * .40), (980, h)], False), edge, 10)]
+    for r in range(5):
+        t = r / 4
+        y, s = h * (.47 + .43 * t ** 1.4), 26 + 62 * t
+        gap = 150 + 330 * t ** 1.2
+        for side in (-1, 1):
+            for j in range(3):
+                x = 540 + side * (gap + j * s * 2.3)
+                if not s <= x <= w - s:
+                    continue
+                out += [fill(circle(x, y - s * 1.1, s * .56), seats), fill(smooth([(x - s, y + s * 1.2), (x - s * .8, y - s * .3), (x, y - s * .5), (x + s * .8, y - s * .3), (x + s, y + s * 1.2)]), seats)]
+    return _vec(w, h, out)
+
+
+def model(skin, hair, coat, dark, light, leg, w=420, h=1150) -> dict:
+    """Alguien que desfila con abrigo largo."""
+    out = [fill(poly(p), c) for p, c in (([(176, 720), (226, 720), (206, 1090), (166, 1090)], leg), ([(214, 720), (268, 720), (300, 1050), (258, 1060)], leg), ([(160, 1080), (212, 1080), (212, 1130), (120, 1130)], dark), ([(252, 1050), (304, 1040), (330, 1096), (246, 1096)], dark))]
+    out += [fill(_rr(186, 150, 48, 80, 14), skin), fill(circle(210, 98, 62, 74), skin), fill(smooth([(146, 110), (140, 46), (200, 10), (268, 34), (284, 110), (262, 90), (226, 56), (170, 70)], k=8), hair), fill(circle(270, 34, 34), hair)]
+    out += [fill(smooth([(110, 240), (66, 420), (40, 610), (84, 622), (132, 420)], k=9), dark), fill(smooth([(310, 240), (356, 410), (392, 590), (350, 606), (290, 420)], k=9), dark), fill(circle(62, 636, 22), skin), fill(circle(374, 616, 22), skin)]
+    out += [fill(poly([(170, 206), (108, 236), (120, 480), (76, 830), (344, 830), (300, 480), (312, 236), (250, 206)]), coat), fill(poly([(170, 206), (210, 380), (250, 206), (210, 236)]), light)]
+    out += [fill(poly([(170, 206), (210, 380), (150, 330), (132, 226)]), dark), fill(poly([(250, 206), (210, 380), (270, 330), (288, 226)]), dark), fill(poly([(117, 470), (303, 470), (306, 510), (113, 510)]), dark), line(poly([(210, 510), (210, 826)], False), dark, 5)]
+    return _vec(w, h, out)
+
+
+def woven(ground, thread, edge, stitch, w=1000, h=640, step=16) -> dict:
+    """Una etiqueta tejida cosida a la prenda: trama, orillo y cuatro puntadas."""
+    out = [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), ground)]
+    out += [line(poly([(0, y), (w, y)], False), thread, 2) for y in range(step // 2, h, step)]
+    out += [fill(poly([(0, y), (w, y), (w, y + 26), (0, y + 26)]), edge) for y in (0, h - 26)]
+    for x, y, a, b in ((14, 48, 1, 1), (w - 14, 48, -1, 1), (14, h - 48, 1, -1), (w - 14, h - 48, -1, -1)):
+        out += [line(poly([(x - a * 34, y + b * i * 15), (x + a * 26, y + b * i * 15 + b * 8)], False), stitch, 7) for i in range(4)]
+    return _vec(w, h, out)
+
+
+def jeans(denim, dark, seam, patch, button, w=800, h=1150) -> dict:
+    """Un vaquero de frente, con pespuntes, bolsillos y remaches."""
+    leg = [(140, 40), (60, 1110), (330, 1110), (400, 440), (470, 1110), (740, 1110), (660, 40)]
+    out = [fill(poly(leg), denim), fill(poly([(140, 40), (660, 40), (667, 130), (133, 130)]), dark), fill(poly([(60, 1110), (64, 1050), (336, 1050), (330, 1110)]), dark), fill(poly([(740, 1110), (736, 1050), (464, 1050), (470, 1110)]), dark)]
+    st = lambda p: line(p, seam, 5)  # noqa: E731
+    out += [st(poly([(134, 118), (666, 118)], False)), st(poly([(140, 54), (660, 54)], False)), st(poly([(66, 1040), (336, 1040)], False)), st(poly([(734, 1040), (464, 1040)], False))]
+    out += [fill(smooth([(160, 134), (190, 236), (290, 250), (312, 134)], False) + "Z", dark), fill(smooth([(640, 134), (610, 236), (510, 250), (488, 134)], False) + "Z", dark)]
+    out += [st(smooth([(150, 134), (184, 250), (296, 264), (322, 134)], False)), st(smooth([(650, 134), (616, 250), (504, 264), (478, 134)], False)), st(smooth([(400, 134), (400, 380), (446, 330), (454, 134)], False)), st(poly([(400, 380), (400, 440)], False))]
+    out += [fill(_rr(x, 26, 30, 116, 6), denim) for x in (220, 550)] + [line(_rr(x, 26, 30, 116, 6), dark, 4) for x in (220, 550)]
+    out += [fill(circle(400, 86, 22), button), fill(circle(400, 86, 9), dark)] + [fill(circle(x, y, 9), button) for x, y in ((160, 146), (312, 146), (640, 146), (488, 146))]
+    return _vec(w, h, out + [fill(poly([(120, 640), (250, 624), (262, 744), (112, 756)]), patch)] + [line(poly([(x, y), (x + 4, y + 22)], False), seam, 6) for x, y in ((130, 628), (166, 624), (202, 619), (238, 614), (124, 742), (160, 740), (196, 737), (236, 734))])
+
+
+def sewing(body, dark, metal, wheel, cloth_, thread, table, w=1080, h=800) -> dict:
+    """Una máquina de coser con su tela y su bobina."""
+    out = [fill(_rr(0, 690, w, 60, 10), table), fill(_rr(150, 590, 800, 104, 26), dark)]
+    out += [fill(smooth([(210, 250), (240, 190), (820, 180), (900, 230), (910, 594), (700, 594), (690, 400), (640, 360), (380, 360), (360, 440), (230, 440)], k=14), body), fill(circle(922, 320, 62), wheel), fill(circle(922, 320, 20), dark)]
+    out += [fill(_rr(286, 430, 28, 90, 6), metal), line(poly([(300, 510), (300, 596)], False), metal, 9), fill(_rr(262, 574, 80, 16, 6), metal)]
+    out += [fill(smooth([(0, 600), (120, 570), (330, 588), (560, 580), (580, 604), (420, 640), (380, 740), (300, 790), (120, 770), (0, 790)], k=9), cloth_), line(poly([(0, 648), (300, 596)], False), thread, 5)]
+    out += [fill(_rr(560, 80, 90, 104, 8), thread), fill(_rr(546, 70, 118, 16, 6), metal), fill(_rr(546, 176, 118, 14, 6), metal), line(smooth([(560, 120), (440, 96), (330, 160), (300, 250), (300, 440)], False), thread, 4)]
+    out += [fill(circle(770, 300, 36), metal), line(poly([(770, 300), (792, 278)], False), dark, 8), fill(circle(770, 420, 28), metal), line(poly([(770, 420), (770, 398)], False), dark, 7)]
+    return _vec(w, h, out)
+
+
+def tapemeasure(tape_, ink, w=1080, h=120, step=30) -> dict:
+    """Una cinta de medir estirada."""
+    out = [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), tape_)]
+    return _vec(w, h, out + [line(poly([(x, 0), (x, h * (.62 if i % 5 == 0 else .34))], False), ink, 5 if i % 5 == 0 else 3) for i, x in enumerate(range(step // 2, w, step))])
+
+
+def filmroll(film_, shade, core, hole, colors, w=1080, h=620) -> dict:
+    """Un rollo de film a medio desenrollar con estampados encima."""
+    out = [fill(poly([(160, 140), (w, 140), (w, 560), (160, 560)]), film_)]
+    for i, x in enumerate(range(330, w, 190)):
+        c = colors[i % len(colors)]
+        out.append(fill(circle(x, 250, 62), c) if i % 2 == 0 else fill(poly([(x + 74 * math.cos(-math.pi / 2 + a * math.pi / 5) * (1 if a % 2 == 0 else .45), 250 + 74 * math.sin(-math.pi / 2 + a * math.pi / 5) * (1 if a % 2 == 0 else .45)) for a in range(10)]), c))
+        c = colors[(i + 1) % len(colors)]
+        out.append(fill(_rr(x - 64, 390, 128, 104, 20), c) if i % 2 else fill(poly([(x, 380), (x + 70, 500), (x - 70, 500)]), c))
+    out += [fill(_rr(70, 60, 190, 560, 90), shade), fill(_rr(40, 60, 170, 560, 84), film_), fill(circle(125, 120, 70, 54), shade), fill(circle(125, 120, 44, 34), core), fill(circle(125, 120, 28, 20), hole)]
+    return _vec(w, h, out)
+
+
+def heatpress(body, dark, plate, cloth_, print_, led, w=1000, h=820) -> dict:
+    """Una plancha térmica abierta con una camiseta encima."""
+    out = [fill(_rr(120, 700, 760, 80, 18), dark), fill(poly([(700, 700), (860, 700), (880, 220), (800, 200)]), dark), fill(_rr(90, 600, 620, 56, 12), body), fill(_rr(330, 650, 140, 60, 8), dark)]
+    out += [fill(poly([(60, 596), (740, 596), (690, 540), (110, 540)]), cloth_), fill(poly([(290, 584), (520, 584), (500, 552), (310, 552)]), print_)]
+    out += [fill(poly([(150, 330), (170, 270), (850, 160), (866, 220)]), body), fill(poly([(150, 330), (866, 220), (870, 250), (154, 362)]), plate), line(smooth([(500, 214), (380, 120), (200, 130), (110, 190)], False), dark, 34), fill(_rr(66, 164, 84, 50, 24), body)]
+    out += [fill(_rr(640, 60, 190, 116, 16), dark), fill(_rr(660, 80, 150, 54, 8), led)]
+    out += [line(smooth([(x, 500), (x - 16, 470), (x + 14, 440), (x, 400)], False), print_, 9) for x in (280, 400, 520)]
+    return _vec(w, h, out)
+
+
+def washer(body, shade, rim, glass, water, foam, knob, c1, c2, w=800, h=960) -> dict:
+    """Una lavadora con la colada dando vueltas."""
+    out = [fill(_rr(20, 10, 760, 900, 40), body), fill(_rr(60, 900, 100, 50, 10), shade), fill(_rr(640, 900, 100, 50, 10), shade), fill(poly([(20, 170), (780, 170), (780, 182), (20, 182)]), shade)]
+    out += [fill(_rr(70, 60, 220, 74, 14), shade), fill(circle(690, 96, 42), knob), line(poly([(690, 96), (712, 70)], False), body, 9), fill(circle(570, 96, 16), knob), fill(circle(510, 96, 16), knob)]
+    out += [fill(circle(400, 540, 286), rim), fill(circle(400, 540, 236), glass)]
+    wave_ = [(170 + 460 * i / 12, 560 + 18 * math.sin(i * 1.3)) for i in range(13)]
+    out.append(fill(smooth(wave_ + [(612, 640), (540, 726), (400, 772), (260, 726), (188, 640)], k=9), water))
+    out += [fill(smooth([(250, 520), (330, 430), (430, 470), (450, 560), (350, 620)]), c1), fill(smooth([(420, 600), (520, 520), (570, 600), (500, 700), (410, 690)]), c2)]
+    out += [fill(circle(x, y, r), foam) for x, y, r in ((226, 556, 26), (268, 574, 18), (560, 552, 24), (600, 578, 16), (330, 700, 14), (384, 560, 12), (480, 744, 11))]
+    return _vec(w, h, out + [line(smooth([(236, 470), (270, 390), (340, 346)], False), foam, 16)])
+
+
+def siesta(sky, bands, sun, palm, trunk, net, skin, hat, w=1000, h=900) -> dict:
+    """Atardecer a franjas con dos palmeras y alguien en la hamaca."""
+    out = [fill(circle(500, 420, 380), sun)]
+    out += [fill(poly([(100, y), (900, y), (900, y + t), (100, y + t)]), sky) for y, t in ((470, 12), (530, 18), (594, 26), (666, 34), (746, 60))]
+    for x, s in ((170, 1), (830, -1)):
+        out.append(fill(smooth([(x - 20, 860), (x - 4 + s * 16, 560), (x + s * 40, 270), (x + s * 62, 270), (x + 24 + s * 14, 560), (x + 24, 860)], k=8), trunk))
+        for a in (-2.9, -2.3, -1.6, -.9, -.2):
+            q, t = np.array([x + s * 50, 270.]), np.array([x + s * 50 + 190 * math.cos(a), 300 + 130 * math.sin(a) + 40 * abs(math.cos(a))])
+            mid = (q + t) / 2 + np.array([0, -44])
+            out.append(fill(smooth([tuple(q), tuple(mid + [0, -20]), tuple(t), tuple(mid + [0, 22])]), palm))
+    out += [line(poly([(196, 560), (290, 620)], False), net, 8), line(poly([(804, 560), (710, 620)], False), net, 8)]
+    out += [fill(smooth([(330, 610), (430, 590), (560, 620), (690, 600), (640, 700), (400, 700)], k=8), bands[0]), fill(circle(356, 584, 40), skin), fill(circle(350, 566, 78, 18), hat), fill(circle(350, 552, 40, 26), hat)]
+    out.append(fill(smooth([(284, 616), (340, 690), (500, 734), (660, 690), (716, 616), (690, 740), (500, 806), (310, 740)], k=8), net))
+    return _vec(w, h, out + [line(smooth([(330 + i * 8, 706 + i * 30), (500, 752 + i * 22), (670 - i * 8, 706 + i * 30)], False), bands[1], 7) for i in range(2)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
