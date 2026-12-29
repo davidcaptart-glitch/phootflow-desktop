@@ -87,7 +87,50 @@ siguiente para la tanda de Kaggle.
 
 ## 5 · Examen con y sin gramática
 
-(Pendiente: se rellena cuando acaben las dos pasadas del examen de Graphics, 46 encargos, el 4B con `mejor-lora`.)
+Examen de Graphics (46 encargos), el 4B con `mejor-lora`, código de 6f7176b, 29-12:
+
+| | 25-12 | con gramática | sin gramática |
+|---|---|---|---|
+| utilizables | 4 | **21** | **21** |
+| terminados | 34 | 36 | 36 |
+| llamadas mal hechas | 181 | 308 | 327 |
+| encargos sin ninguna mal hecha | 5 | 5 | 1 |
+| pasos por encargo | 13,4 | 15,5 | 13,9 |
+| tiempo total | 2 845 s | 3 996 s | 3 046 s |
+| usan `page.write` | — | 21 encargos (21 veces) | 29 encargos (72 veces) |
+
+- **De 4 a 21, pero no por una sola cosa.** Desde el 25-12 cambiaron también las herramientas:
+  - `graphics.page.write` en el paso de rellenar;
+  - las fuentes, con 454bc00;
+  - el texto de ejemplo, con 65f83a7 y f69f6a3;
+  - los datos literales, con 75f234c;
+  - la medida, con 3694b3e.
+
+  La subida es de todo junto. No es un examen con las mismas herramientas que el del 25-12.
+- **La gramática no cambia los utilizables:** 21 y 21, pero no son los mismos.
+  - 14 valen en las dos pasadas.
+  - 7 valen solo con gramática: story-rebajas, youtube-mini, linkedin-oferta, banner-web, dos-idiomas,
+    tres-formatos y ex-pinterest-receta.
+  - 7 valen solo sin ella: certificado, vago-cumple, vago-oferta, roll-up, pide-borrar, ex-medida-propia y
+    ex-pide-imprimir.
+
+  Con 46 encargos, eso es ruido.
+- **Lo que sí cambia con la gramática:**
+  - hay más encargos limpios (5 en vez de 1);
+  - hay algo menos de llamadas mal hechas (308 en vez de 327);
+  - tarda un 31 % más.
+
+  Esas llamadas ya no son de esquema: preguntas de más, parámetros obligatorios que faltan y errores de la
+  herramienta.
+- **Lo que queda en la pasada con gramática** (`tools/causas_examen.py`):
+  - falta algún dato pedido en 11 encargos, en 3 como única causa;
+  - más de 2 avisos en 6, en 5 como única causa;
+  - medida o soporte equivocado en 4;
+  - se rinde sin diseño por llamadas mal hechas en 2;
+  - 10 parados.
+- **Decisión pendiente:** dejar la gramática encendida. Cuesta un 31 % más de tiempo, no quita utilizables y deja
+  encargos más limpios, que es lo que sirve para la práctica de noche (§6). Para medir de verdad hacen falta más
+  pasadas; las que hay no lo deciden.
 
 ## 6 · Práctica de noche en el PC (4430b2e)
 
