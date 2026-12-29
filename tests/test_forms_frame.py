@@ -115,6 +115,35 @@ class Forms(FrameCase):
         pm.save(os.path.join(os.environ["PF_CAPTURAS"], name + ".png"))
 
     # ------------------------------------------------------------ pieza
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea, cada herramienta de las filas y la cabecera del croquis, con su dibujo y su nombre, sin cortarse."""
+        import os
+
+        import shell_buttons as B
+        self.addCleanup(lambda: self.sh.menus.input.set_mode("mouse", True))
+        d, v = self.deck(), self.v
+        self.assertEqual((set(d.icons), set(d.tb) - set(OF.ROW_ICON)), (set(d.bt), set()))
+        self.assertFalse([n for n in {*d.icons.values(), *OF.ROW_ICON.values(), "de_frente", "dejarlo", "terminar"} if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        self.piece()
+        v.set_tool("fillet")
+        d.sync()
+        b = d.bt["combine"]
+        self.assertEqual((b.icon_name, b._small(b.value()), b.accessibleName()), ("redondeo", "", "Combinar, Redondeo"))
+        v.set_tool("select")
+        fid = next(f["id"] for f in v.part["features"] if f["type"] == "sketch")
+        for inside in (False, True):
+            if inside:
+                v.open_sketch(fid)
+            for mode in ("mouse", "pen", "touch"):
+                self.sh.menus.input.set_mode(mode, True)
+                self.idle()
+                for task in ("touch", "rules") if inside else ("place", "draw", "volume", "combine", "shop"):
+                    if d.task != task:
+                        d.press(task)
+                    self.idle()
+                    ws = [x for x in (*d.bt.values(), *d.tb.values(), d.rest, d.h_front, d.h_no, d.h_yes) if x.isVisible()]
+                    self.assertFalse([x._word for x in ws if x.width() < x.sizeHint().width()], (mode, task))
+
     def test_piece_tasks_rows_and_views(self):
         d, v = self.deck(), self.v
         v.started = False

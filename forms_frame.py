@@ -28,7 +28,6 @@ import shell_buttons as B
 import shell_frame_tasks as FT
 import qt_gc
 import theme as T
-from edits_frame import Tool
 from forms_canvas import fine_step
 from forms_weld_view import WP
 from shell_frame import EDGE_GAP, Group, _line
@@ -60,6 +59,18 @@ MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "ge
 WORD = {"sketch": "Cara", "push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "thread": "Rosca", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
         "wl_end": "Tapa, pie o placa", "add": "Añadir"}
 LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir", "bend": "Doblar por una línea", "fold": "Desde un perfil", "thread": "Rosca por fuera"}
+# el dibujo de cada herramienta de las filas (`assets/interfaz/barra/`), con la clave de `self.tb`: (¿es del croquis?, herramienta)
+ROW_ICON = {(False, k): n for k, n in {
+    "move": "mover_3d", "rotate": "girar", "sketch": "croquis", "pl_xy": "plano_suelo", "pl_xz": "plano_frente", "pl_yz": "plano_lado", "helper": "auxiliar",
+    "vector": "de_vector", "push": "empujar", "sweep": "barrido", "loft": "transicion", "revolve": "revolucion", "gear": "engranajes", "fillet": "redondeo",
+    "chamfer": "chaflan", "shell": "vaciado", "hole": "agujero", "thread": "rosca_fuera", "slot": "ranura", "union": "unir", "subtract": "restar",
+    "intersect": "intersecar", "split": "partir", "fit": "ajuste_impresion", "dim": "medir", "laser": "laser", "mass": "peso", "flange": "pestana",
+    "bend": "doblar_linea", "fold": "perfil_chapa", "unfold": "desplegar", "wl_line": "esqueleto", "wl_rect": "rect", "wl_member": "trozo_perfil",
+    "wl_gusset": "cartela", "wl_end": "tapa_placa", "wl_corner": "inglete", "wl_bead": "soldar", "wl_list": "lista_corte", "skim": "planear", "add": "crear",
+    "copy": "duplicar", "fixed": "pieza_fija", "faces": "cara_cara", "axes": "eje_eje", "angle": "angulo", "clash": "choques", "list": "lista_corte"}.items()}
+ROW_ICON.update({(True, k): n for k, n in {
+    "trim": "retocar_tecnico", "round": "redondear", "horizontal": "r_horizontal", "vertical": "r_vertical", "parallel": "r_paralela", "perpendicular": "r_perpendicular",
+    "tangent": "r_tangente", "equal": "r_igual", "midpoint": "r_medio", "concentric": "r_concentrica", "symmetric": "r_simetrica", "fixed": "r_fija"}.items()})
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
 CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
@@ -168,6 +179,11 @@ class Section(QPushButton):
 class FormsDeck(FT.Deck):
     env = "forms"
     parts = (("piece", "Pieza", BARS["piece"]), ("sheet", "Chapa", BARS["sheet"]), ("weld", "Soldada", BARS["weld"]), ("asm", "Ensamblaje", BARS["asm"]))
+    icons = {"select": "elegir_2d", "place": "mover_3d", "a_add": "piezas", "a_join": "cara_cara", "a_clash": "choques", "a_list": "lista_corte", "a_mass": "peso",
+             "draw": "croquis", "volume": "empujar", "combine": "unir", "dims": "medir", "flange": "pestana", "bends": "pliegues", "unfold": "desplegar",
+             "review": "revisar_pieza", "shop": "laser", "w_lines": "esqueleto", "w_members": "trozo_perfil", "w_corners": "inglete", "w_beads": "soldar",
+             "w_after": "planear", "w_list": "lista_corte", "line": "linea", "rect": "rect", "circle": "circulo", "arc": "arco", "polygon": "poligono",
+             "touch": "retocar_tecnico", "cota": "cota", "rules": "restricciones", "magnet": "iman", "more": "mas"}
     overflow = ("magnet", "shop", "dims", "place", "review", "a_mass", "a_list", "w_after", "w_beads", "rules", "touch", "polygon", "arc")
     whole = "La pieza entera"
     ready = False
@@ -233,11 +249,11 @@ class FormsDeck(FT.Deck):
                         continue
                     sk = kind == "sketch"
                     word = RULES[k] if k in RULES else {"trim": "Recortar", "round": "Redondear"}.get(k) if sk else LONG.get(k) or WORD.get(k) or info[k][0]
-                    b = Tool(tr(word), self._keys(k, sk, kind), self.env, tr(info[k][1]) if k in info and not sk else tr(word))
+                    b = B.ToolButton(ROW_ICON[sk, k], tr(word), self._keys(k, sk, kind), self.env, tr(info[k][1]) if k in info and not sk else tr(word))
                     self.tb[sk, k] = b
                     b.setParent(g)
                     b.clicked.connect(lambda _=False, k=k: self.pick(k))
-        self.rest = Tool("···", "", self.env, tr("Lo demás de esta tarea"))
+        self.rest = B.ToolButton("mas", tr("Más"), "", self.env, tr("Lo demás de esta tarea"))
         self.rest.setParent(g)
         self.rest.clicked.connect(lambda: self._pop(self._fill_rest, self.rest))
         self.left_out: list = []
@@ -258,9 +274,10 @@ class FormsDeck(FT.Deck):
         h.setContentsMargins(14, 0, 5, 0)
         h.setSpacing(0)
         self.h_name = QLabel()
-        self.h_front = Tool(tr("De frente"), "Ctrl+8", self.env, tr("Vuelve a mirar el croquis de frente, si lo has girado"))
+        self.h_front = B.ToolButton("de_frente", tr("De frente"), "Ctrl+8", self.env, tr("Vuelve a mirar el croquis de frente, si lo has girado"))
         self.h_front.clicked.connect(lambda: self.view.sketch_front())
-        self.h_no, self.h_yes = Tool(tr("Cancelar"), "Esc", self.env, tr("Lo deja como estaba al abrirlo")), Tool(tr("Terminar"), tr("Intro"), self.env, tr("Se queda con lo hecho"))
+        self.h_no = B.ToolButton("dejarlo", tr("Cancelar"), "Esc", self.env, tr("Lo deja como estaba al abrirlo"))
+        self.h_yes = B.ToolButton("terminar", tr("Terminar"), tr("Intro"), self.env, tr("Se queda con lo hecho"))
         self.h_no.clicked.connect(lambda: self.view.cancel_sketch() if self.view.skt else self.view.inside and self.view.inside.cancel())
         self.h_yes.clicked.connect(lambda: self.view.finish_sketch() if self.view.skt else self.view.inside and self.view.inside.finish())
         h.addWidget(self.h_name)
@@ -697,6 +714,22 @@ class FormsDeck(FT.Deck):
                 return "" if a.hits is None else str(len(a.hits))
         return ""
 
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, lo que se cuenta y el paso del imán; la herramienta y cómo es la esquina, en la ayuda."""
+        return "" if key in ("place", "volume", "combine", "dims", "shop", "touch", "w_corners") else value
+
+    def _group_icons(self) -> None:
+        """Volumen, Combinar y Taller enseñan la última herramienta usada; el nombre no cambia."""
+        bar = self.bar_of()
+        for key in ("volume", "combine", "shop", "touch"):
+            if key not in BARS.get(bar, ()):
+                continue
+            k = (bar == "sketch", self.used.get((bar, key)))
+            name, b = ROW_ICON.get(k, self.icons[key]), self.bt[key]
+            if b.icon_name != name:
+                b.icon_name = name
+                b.update()
+
     def is_on(self, key: str) -> bool:
         if key == "more":
             return self._menu is not None
@@ -1064,6 +1097,7 @@ class FormsDeck(FT.Deck):
         for (s, k), b in self.tb.items():
             b.set_key(self.env, shade)
             b.set_on(s == sk and k == tool and k not in RULES)
+        self._group_icons()
         for b in (self.rest, self.h_front, self.h_no, self.h_yes):
             b.set_key(self.env, shade)
         text = self.editing()
