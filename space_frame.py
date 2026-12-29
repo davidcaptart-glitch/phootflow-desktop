@@ -50,6 +50,7 @@ ICONS = {
     "lighting": "luz", "plans": "planos", "marketing": "folleto", "video": "vista_previa", "project": "trabajo", "vehicle": "vehiculo", "production": "taller",
     "real_photo": "camara", "club": "escudo", "teams": "grupos", "athletes": "dorsal", "classify": "clasificar", "finder": "buscar", "sales": "precio",
     "body_mapping": "cuerpo", "styles": "estilos",
+    "live.now": "camara", "live.review": "revisar", "live.wall": "presentar", "live.guests": "movil",
     "jewelry.design": "anillo", "jewelry.photos": "camara", "illustration.panel": "personas"}
 
 

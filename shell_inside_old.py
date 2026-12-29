@@ -34,7 +34,7 @@ _SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _WHITE = re.compile(r"(?<![-\w])color:\s*(?:white|#fff(?:fff)?|#f5f6fa)", re.I)
 _ACRONYMS = {"ia", "xmp", "zip", "raw", "lut", "jpg", "png", "pdf", "svg", "dxf", "dtf", "3d", "2d", "b/n", "cmyk", "rgb", "icc", "qr", "sku", "html", "hdr", "uv", "insights",
-             "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj", "rip", "ppp", "cnc", "grbl", "dcp", "nif"}
+             "sat", "pc", "id", "url", "csv", "epub", "gif", "mp4", "usb", "glb", "stl", "obj", "rip", "ppp", "cnc", "grbl", "dcp", "nif", "kb", "mb", "gb", "tb"}
 _NAMES = {"events", "studio", "edits", "graphics", "vector", "fashion", "flow", "library", "academy", "forms", "sculpt", "render", "video", "motion", "phootflow",
           "drive", "google", "lightroom", "photoshop"}
 
@@ -75,7 +75,7 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
         block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
         if caps:
             block = re.sub(r"(?<![-\w])color:[^;]*;?", "", re.sub(r"font-(?:size|weight):[^;]*;?", "", block))
-            block += f" {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; color: {T.TEXT_SOFT};"
+            block += f" {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; padding-top: 3px; qproperty-indent: 0; color: {T.TEXT_SOFT};"
         elif "font-size: 19px" in block or re.search(r"font-size: (?:2\d|3\d)px", block):
             block += f" {T.ui_css(T.UI_TITLE)} font-weight: 600;"
         if _full(block, tone):
@@ -134,7 +134,7 @@ QPlainTextEdit, QTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_H
 QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {T.TEXT_STRONG}; }}
 QLabel#muted, QLabel#meta, QLabel#version, QLabel#empty {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
 QLabel#faint {{ font-size: 14px; color: {T.MUTED}; }}
-QLabel#h1 {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; }}
+QLabel#h1 {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; padding-top: 4px; qproperty-indent: 0; }}
 QPushButton#primary, QPushButton#stepNext {{ min-height: {hit - 2}px; padding: 0 16px; border: 1px solid {tone}; border-radius: 9px; background: {tone}; color: {T.INK}; font-weight: 700; }}
 QPushButton#primary:hover, QPushButton#stepNext:hover {{ background: {QColor(tone).lighter(112).name()}; }}
 QPushButton#primary:focus {{ border: 2px solid {T.TEXT_STRONG}; }}
