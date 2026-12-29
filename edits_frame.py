@@ -219,6 +219,16 @@ class EditsDeck(FT.Deck):
         p.addWidget(inner)
         inner.show()
         self.hide_for_now(v.props_title)
+        said = v.txt_bar.itemAt(0).widget()              # «Selección»: con ella los botones no caben; lo que explica, en el cuadro
+        self.hide_for_now(said)
+        tip = v.txt_rich.toolTip()
+        v.txt_rich.setToolTip(said.toolTip())
+        self._undo.append(lambda: v.txt_rich.setToolTip(tip))
+        for x in inner.findChildren(QLabel):             # las herramientas ya no están a la izquierda
+            if "a la izquierda" in x.text():
+                old_t = x.text()
+                x.setText(tr("Elige una tarea y su herramienta abajo y pinta sobre la foto, o añade una capa con «＋ Capa». Cada herramienta crea su capa la primera vez."))
+                self._undo.append(lambda x=x, t=old_t: x.setText(t))
         self._undo.append(lambda: (p.removeWidget(inner), area.setWidget(inner), inner.show()))
         lay.addStretch(1)
         for cb in body.findChildren(QComboBox):
@@ -377,7 +387,7 @@ class EditsDeck(FT.Deck):
 
     def sync_blank(self) -> None:
         v, c = self.view, self.view.canvas
-        if v.cur is not None or c.pm is not None:
+        if self.has_photo():
             return self.blank.hide()
         self.blank.setGeometry(c.rect())
         if v.film.count():
@@ -453,6 +463,12 @@ class EditsDeck(FT.Deck):
         super().close()
         self.fc.shell.s.setValue(self._key("open"), "0")
 
+    def has_photo(self) -> bool:
+        return self.view.cur is not None or self.view.canvas.pm is not None
+
+    def has_panel(self) -> bool:                         # sin foto, ni capas ni herramientas: solo qué hacer
+        return self.at != "layers" or self.has_photo()
+
     def pinned(self) -> bool:                            # «Capas» sale fijado de fábrica
         v = self.fc.shell.s.value(self._key("pin"), True)
         return v if isinstance(v, bool) else str(v).lower() in ("1", "true")
@@ -500,6 +516,9 @@ class EditsDeck(FT.Deck):
     def _place_sel(self, d: dict) -> int:
         """Las herramientas, pegadas encima de las tareas (con el lápiz, a su lado)."""
         side, r = self.pen_side(), d["r"]
+        if not self.has_photo():
+            self.row.setGeometry(self.bar.x(), self.bar.y(), 0, 0)
+            return 0
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
         room, bare = r.width() - 2 * EDGE_GAP, self.fc.mode in ("pen", "touch")
         self._fill_row(cls, bool(side), bare)
@@ -570,7 +589,7 @@ class EditsDeck(FT.Deck):
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         v, r, side = self.view, d["r"], self.pen_side()
         self.d = d
-        self.row.setVisible(show)
+        self.row.setVisible(show and self.has_photo())
         if show and self.film_on:
             x = d["left"] if side != "left" else self.row.geometry().right() + 13
             right = r.right() + 1 - EDGE_GAP if side != "right" else self.row.x() - 12

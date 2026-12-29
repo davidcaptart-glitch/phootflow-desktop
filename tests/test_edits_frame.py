@@ -66,6 +66,7 @@ class Edits(FrameCase):
         d = self.deck()
         d.sync()
         self.assertTrue(d.blank.isVisible() and d.blank.go.isVisible())
+        self.assertFalse(d.row.isVisible() or d.panel.isVisible())       # sin foto, ni herramientas ni capas
 
     def test_b_everything_goes_back(self):
         EDL.select_group(self.v, "paint")                               # la primera vez, los colores entran en la paleta
@@ -137,6 +138,21 @@ class Edits(FrameCase):
         self.assertEqual(d.sec, "props")
         self.assertTrue(d.props_box.isVisible())
         v.undo()
+
+    def test_no_layer_is_wider_than_the_panel(self):
+        import edits_adjust as EA
+        d, v = self.deck(), self.v
+        wide = {}
+        for k, make in [(k, v.add_adjust) for k in EA.ADJUSTMENTS] + [(k, v.add_layer) for k in ("portrait", "text", "paint")]:
+            n = len(v.doc["layers"])
+            make(k)
+            QTest.qWait(60)
+            d.sync()
+            if d.body.minimumSizeHint().width() > d.width_of("layers") - 24:
+                wide[k] = d.body.minimumSizeHint().width()
+            self.assertGreater(len(v.doc["layers"]), n, k)
+            v.undo()
+        self.assertEqual(wide, {})
 
     def test_photos_and_empty(self):
         d, v = self.deck(), self.v
