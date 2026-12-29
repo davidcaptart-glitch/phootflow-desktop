@@ -160,6 +160,12 @@ class TestConvert(Base):
         with open(src, "rb") as f:
             self.assertEqual(f.read(), before)
 
+    def test_how_far_apart_two_shapes_are(self):
+        p = self.file("a.sldprt", M.box().data())
+        C.convert(p, self.to("a.step"))
+        s = solid.open_part(p, self.dir)["solids"][0]
+        self.assertLess(max(solid.run({"apart": [[s["path"]], self.to("a.step")]}, self.dir)["apart"]), 1e-6)
+
     def test_two_shapes_in_one_file(self):
         src = self.file("d.sldprt", M.box().data(), M.cylinder().data(), M.box().data() + b"")
         self.fails("configs", C.convert, src, self.to("d.step"))

@@ -25,7 +25,9 @@ def main() -> int:
             data = json.load(f)
         from OCP.BRepTools import BRepTools
         out["load_ms"] = round((time.perf_counter() - t) * 1000)
-        if data.get("path"):
+        if data.get("apart"):
+            out["apart"] = apart(*data["apart"])
+        elif data.get("path"):
             out["solids"] = other(data["path"])
         else:
             out["solids"] = []
@@ -227,19 +229,61 @@ def each(shape, kind: str) -> list:
     return out
 
 
+def _mass(s):
+    """(volumen, área) sumando cara a cara. OCCT los integra de dos maneras y las dos fallan a veces: la normal, hasta un 0,5 % con
+    contornos complicados; la que pide precisión, un 0,002 % en superficies de giro. Donde no coinciden, decide una malla fina."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepGProp import BRepGProp_Domain, BRepGProp_Face, BRepGProp_Sinert, BRepGProp_Vinert
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.BRepTools import BRepTools
+    from OCP.GProp import GProp_GProps
+    from OCP.TopAbs import TopAbs_Orientation as O
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Pnt
+    faces, meshed = each(s, "FACE"), None
+    both = []
+    for f in faces:
+        row = []
+        for one in (BRepGProp_Vinert, BRepGProp_Sinert):            # todas las caras contra el mismo origen: así se pueden sumar
+            row.append(tuple(one(BRepGProp_Face(TopoDS.Face(f)), BRepGProp_Domain(TopoDS.Face(f)), gp_Pnt(0, 0, 0), *eps)
+                             for eps in ((), (1e-7,))))             # el recorrido del borde se gasta: uno nuevo cada vez
+        both.append(row)
+    size = [sum(abs(row[k][0].Mass()) for row in both) or 1.0 for k in (0, 1)]
+    out = GProp_GProps(), GProp_GProps()
+    for f, row in zip(faces, both):
+        pick = [plain for plain, _ in row]
+        if any(abs(p.Mass() - q.Mass()) > 1e-8 * size[k] for k, (p, q) in enumerate(row)):
+            if meshed is None:
+                meshed = BRepMesh_IncrementalMesh(s, 2e-6 * size[1] ** 0.5 * 30, False, 0.1)
+            at = TopLoc_Location()
+            m = BRep_Tool.Triangulation_s(TopoDS.Face(f), at)
+            if m is not None:
+                move, flip = at.Transformation(), f.Orientation() == O.TopAbs_REVERSED
+                p = [m.Node(i).Transformed(move).XYZ() for i in range(1, m.NbNodes() + 1)]
+                vol = area = 0.0
+                for i in range(1, m.NbTriangles() + 1):
+                    a, b, c = (p[k - 1] for k in m.Triangle(i).Get())
+                    n = b.Subtracted(a).Crossed(c.Subtracted(a))
+                    vol += a.Dot(n) / 6
+                    area += n.Modulus() / 2
+                pick = [min(pair, key=lambda g: abs(g.Mass() - real)) for pair, real in zip(row, (-vol if flip else vol, area))]
+        for total, g in zip(out, pick):
+            total.Add(g)
+    if meshed is not None:
+        BRepTools.Clean_s(s)
+    return out
+
+
 def measure(s) -> dict:
     """Volumen, área, caras, tolerancia, si es válido y cuántas aristas no separan dos caras (0 = cerrado)."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRep import BRep_Tool
     from OCP.BRepBndLib import BRepBndLib
     from OCP.BRepCheck import BRepCheck_Analyzer
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
     from OCP.TopoDS import TopoDS
     from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as IndexedMap
-    v, a, box = GProp_GProps(), GProp_GProps(), Bnd_Box()
-    BRepGProp.VolumeProperties_s(s, v)              # sin pedir precisión: el modo que la pide se desvía 2e-5 en superficies de giro
-    BRepGProp.SurfaceProperties_s(s, a)
+    v, a, box = *_mass(s), Bnd_Box()
     BRepBndLib.AddOptimal_s(s, box, False, False)
     bad, table = [], IndexedMap()
     uses: dict = {}
@@ -276,8 +320,76 @@ def why(face) -> list[str]:
     return sorted(s.name.replace("BRepCheck_", "") for s in out if s.name != "BRepCheck_NoError")
 
 
+SAMPLES = 1500                          # puntos por pieza al medir la distancia entre dos
+
+
+def apart(ours: list, path: str) -> list[float]:
+    """Lo más que se separan dos piezas, en mm: de puntos de la primera a la segunda y al revés. Es la comparación que vale: no
+    depende de cómo integre OCCT los volúmenes."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.BRepTools import BRepTools
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
+
+    def join(shapes):
+        c, b = TopoDS_Compound(), BRep_Builder()
+        b.MakeCompound(c)
+        for s in shapes:
+            b.Add(c, s)
+        return c
+    a = []
+    for p in ours:
+        a.append(TopoDS_Shape())
+        BRepTools.Read_s(a[-1], p, BRep_Builder())
+    a, b = join(a), join(_shapes(path))
+    out = []
+    for one, two in ((a, b), (b, a)):
+        BRepMesh_IncrementalMesh(one, 0.05, False, 0.3)
+        faces, worst = each(one, "FACE"), 0.0
+        most = max(4, SAMPLES // max(1, len(faces)))
+        look = BRepExtrema_DistShapeShape()
+        look.LoadS2(two)
+        for f in faces:
+            at = TopLoc_Location()
+            m = BRep_Tool.Triangulation_s(TopoDS.Face(f), at)
+            n = m.NbNodes() if m is not None else 0
+            for i in range(1, n + 1, max(1, n // most)):
+                p = m.Node(i).Transformed(at.Transformation())
+                look.LoadS1(BRepBuilderAPI_MakeVertex(p).Vertex())
+                look.Perform()
+                d = look.Value()
+                worst = max(worst, d if d <= MAX_TOL else min(d, _onto(p, two)))
+        out.append(worst)
+    return out
+
+
+def _onto(p, shape) -> float:
+    """La distancia de un punto a la cara que lo tiene justo encima: la función general se la salta cuando cae en un borde."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    from OCP.TopAbs import TopAbs_State
+    from OCP.TopoDS import TopoDS
+    best = math.inf
+    for f in map(TopoDS.Face, each(shape, "FACE")):
+        q = GeomAPI_ProjectPointOnSurf(p, BRep_Tool.Surface_s(f))
+        if q.NbPoints() and q.LowerDistance() < min(best, MAX_TOL):
+            c = BRepClass_FaceClassifier()
+            c.Perform(f, q.NearestPoint(), MAX_TOL / 2)
+            if c.State() != TopAbs_State.TopAbs_OUT:
+                best = q.LowerDistance()
+    return best
+
+
 def other(path: str) -> list:
     """Los sólidos de un STEP o un IGES, medidos igual: para comparar."""
+    return [measure(q) for q in _shapes(path)]
+
+
+def _shapes(path: str) -> list:
     if path.lower().endswith((".stp", ".step")):
         from OCP.STEPControl import STEPControl_Reader as R
     else:
@@ -295,7 +407,7 @@ def other(path: str) -> list:
         w.Add(s)
         w.Perform()
         got = [BRepBuilderAPI_MakeSolid(TopoDS.Shell(q)).Solid() for q in each(w.SewedShape(), "SHELL")]
-    return [measure(q) for q in got]
+    return got
 
 
 if __name__ == "__main__":
