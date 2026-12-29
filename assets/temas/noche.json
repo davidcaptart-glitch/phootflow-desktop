@@ -22,6 +22,7 @@
   "ACCENT": "#F50D8A",
   "ACCENT_HOVER": "#FF3DA3",
   "ACCENT_PRESS": "#C90A71",
+  "ACCENT_FILL": "#F50D8A",
   "VIOLET": "#7B2FF7",
   "VIOLET_LIGHT": "#9b6bff",
   "WHITE": "#ffffff",

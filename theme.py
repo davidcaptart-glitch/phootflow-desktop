@@ -22,6 +22,7 @@ ICON = "#aeb3c2"
 ACCENT = "#F50D8A"      # magenta PhootFlow
 ACCENT_HOVER = "#FF3DA3"
 ACCENT_PRESS = "#C90A71"
+ACCENT_FILL = "#F50D8A"  # el magenta como relleno, con letra blanca encima (Exportar); hoy es ACCENT
 VIOLET = "#7B2FF7"      # final del degradado de la acción principal
 OK = "#4cc38a"
 WARN = "#e8b04a"

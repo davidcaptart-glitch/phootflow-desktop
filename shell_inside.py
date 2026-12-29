@@ -81,7 +81,7 @@ def css(tone: str, mode: str = "mouse") -> str:
     text, title = T.ui_css(T.UI_TEXT), T.ui_css(T.UI_TITLE)
     hit = HIT.get(mode, 34)
     px = 17 if mode == "touch" else 15
-    ink = B.ink_of(tone)
+    ink, line = B.ink_of(tone), B.tone_of(tone)
     return f"""
 QLabel, QPushButton, QCheckBox, QRadioButton, QComboBox, QLineEdit, QListWidget, QToolButton {{ {text} font-size: {px}px; }}
 QLabel {{ background: transparent; color: {T.TEXT_STRONG}; }}
@@ -91,20 +91,20 @@ QLabel#inSoft {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
 QLabel#inStrong {{ font-weight: 600; }}
 QLabel#inTone {{ font-weight: 600; color: {ink}; }}
 QFrame#inCard {{ background: {T.SURFACE_2}; border: 0; border-radius: 11px; }}
-QFrame#inCard[on="true"] {{ border: 2px solid {tone}; }}
+QFrame#inCard[on="true"] {{ border: 2px solid {line}; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
 QPushButton {{ min-height: {hit - 2}px; padding: 0 12px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3};
     color: {T.TEXT_STRONG}; font-weight: 500; }}
 QPushButton:hover {{ background: {T.SURFACE_4}; border-color: {T.EDGE_HOVER}; }}
 QPushButton:focus {{ border-color: {T.TEXT_STRONG}; }}
-QPushButton:checked, QPushButton#inMain {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QPushButton:checked, QPushButton#inMain {{ background: {tone}; border-color: {tone}; color: {T.INK}; font-weight: 700; }}
 QPushButton#inMain:focus {{ border-color: {T.TEXT_STRONG}; }}
 QPushButton:disabled {{ color: {T.MUTED}; background: {T.SURFACE_2}; border-color: {T.EDGE}; }}
 QPushButton#inQuiet {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; text-align: left; padding: 0 4px; }}
 QPushButton#inQuiet:hover {{ color: {T.TEXT_STRONG}; background: {T.SURFACE_3}; }}
 QPushButton#inQuiet:focus {{ border-color: {T.TEXT_STRONG}; }}
 QLineEdit, QComboBox {{ min-height: {hit - 2}px; padding: 0 11px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3};
-    color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.CHROME}; }}
+    color: {T.TEXT_STRONG}; selection-background-color: {tone}; selection-color: {T.INK}; }}
 QLineEdit:focus, QComboBox:focus {{ border: 1px solid {T.TEXT_STRONG}; }}
 QLineEdit:disabled, QComboBox:disabled {{ color: {T.MUTED}; }}
 QLineEdit#inName {{ background: transparent; border-color: transparent; font-weight: 600; padding: 0 6px; }}
@@ -119,7 +119,7 @@ QCheckBox:focus, QRadioButton:focus {{ color: {T.WHITE}; text-decoration: underl
 QListWidget {{ background: transparent; border: 0; outline: 0; }}
 QListWidget::item {{ border-radius: 9px; color: {T.TEXT_STRONG}; }}
 QListWidget::item:hover {{ background: {T.SURFACE_3}; }}
-QListWidget::item:selected {{ background: {T.SURFACE_3}; border-left: 4px solid {tone}; border-radius: 0; color: {T.TEXT_STRONG}; }}
+QListWidget::item:selected {{ background: {T.SURFACE_3}; border-left: 4px solid {line}; border-radius: 0; color: {T.TEXT_STRONG}; }}
 """
 
 
@@ -355,7 +355,7 @@ class Slider(QWidget):
         p.drawLine(QPointF(4, y), QPointF(self.width() - 4, y))
         a, b = self._x(self.start), self._x(self._v)
         if abs(a - b) > .5:
-            p.setPen(QPen(QColor(tone), 4, Qt.SolidLine, Qt.RoundCap))
+            p.setPen(QPen(QColor(B.tone_of(tone)), 4, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(a, y), QPointF(b, y))
         p.setPen(QPen(QColor(T.TEXT_STRONG if self.hasFocus() else T.CHROME), 2 if self.hasFocus() else 1))
         p.setBrush(QColor(T.WHITE if ok else T.MUTED))
@@ -417,7 +417,7 @@ def mark(kind: str, size: int = 16, color: str = "") -> QPixmap:
         p.setPen(QPen(QColor(c), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(QColor(c))
         p.drawPath(tri)
-        p.setPen(QPen(QColor(T.CHROME), 1.8, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QColor(T.INK), 1.8, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(8, 6), QPointF(8, 9.6))
         p.drawPoint(QPointF(8, 12.2))
         p.end()
@@ -642,7 +642,7 @@ def paint_photo(p: QPainter, r: QRect, pm: QPixmap | None, on_: bool, sign: str,
                   QRect(at.x(), at.y(), k, at.height()), QRect(at.right() - k + 1, at.y(), k, at.height())):
             p.fillRect(x, c)
         if on_:                                          # un filo oscuro por dentro: se ve sobre cualquier foto
-            p.setPen(QPen(QColor(T.CHROME), 1))
+            p.setPen(QPen(QColor(T.INK), 1))
             p.setBrush(Qt.NoBrush)
             p.drawRect(at.adjusted(k, k, -k - 1, -k - 1))
     return at

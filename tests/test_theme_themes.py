@@ -47,6 +47,17 @@ class Temas(unittest.TestCase):
         self.assertEqual((d["id"], d["c"]["SURFACE"].upper(), d["c"]["OPEN_ERR"]), ("dia", "#FCFCFE", d["c"]["DANGER"]))
         self.assertIn(d["c"]["SURFACE"], d["qss"])
 
+    def test_fill_and_tone(self):
+        """El color de un módulo rellena igual en los dos temas; escrito, de día es el oscuro."""
+        code = "import json, shell_buttons as B, brand_icons as BI; print(json.dumps([[B.color_of(k), B.tone_of(B.color_of(k)), B.contrast(B.tone_of(B.color_of(k)), B.under(0))] " \
+               "for k in ('ws:' + w for w in BI.SPACE_GRADIENT)] + [B.color_of('studio', 'PF-PHO'), B.tone_of(B.color_of('studio', 'PF-PHO')), B.INK]))"
+        for tid, tone in (("noche", "#FFB42D"), ("dia", "#905B06")):
+            *spaces, fill, line, ink = json.loads(subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "PHOOTFLOW_TEMA": tid, "QT_QPA_PLATFORM": "offscreen"},
+                                                                 capture_output=True, text=True, check=True).stdout)
+            self.assertEqual((fill, line, ink.upper()), ("#FFB42D", tone, "#07090F"))
+            for c, t, k in spaces:
+                self.assertTrue(c == t if tid == "noche" else k >= 4.5, (tid, c, t, k))
+
     def test_a_wrong_theme_is_the_night(self):
         for t in ("no existe", "../../theme", ""):
             self.assertEqual(T.load_theme(t)["id"], "noche")

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 import brand_icons as BI
 import theme as T
 
-INK = T.CHROME                    # el texto sobre un botón lleno de color
+INK = T.INK                       # el texto sobre un botón lleno de color
 CUT = 13                          # la esquina cortada de una tarea
 SIZES = {                         # tarea: palabra, valor, alto y margen, según con qué se trabaja
     "mouse": {"word": 19, "value": 14, "h": 54, "pad": 12},
@@ -76,8 +76,29 @@ def under(photo: int, alpha: float = .94) -> QColor:
     return QColor.fromRgbF(*(alpha * v + (1 - alpha) * photo for v in (c.redF(), c.greenF(), c.blueF())))
 
 
+DAY = _lum(QColor(T.SURFACE)) > .4                      # paneles claros (D-522): el color de un módulo rellena igual, pero no se lee escrito
+_TONES = {m["fill"].upper(): m["tone"] for m in T.THEME["modules"].values()}
+
+
+def tone_of(color: str) -> str:
+    """Ese color para escribir, dibujar o hacer un borde fino. De noche, el mismo. De día, su tono oscuro: el del tema, o (un espacio) oscurecido hasta leerse."""
+    if not DAY:
+        return color
+    c = QColor(color)
+    if c.name().upper() in _TONES:
+        return _TONES[c.name().upper()]
+    dark = under(0)
+    for _ in range(40):
+        if contrast(c, dark) >= 4.85:
+            break
+        c = QColor.fromRgbF(*(v * .94 for v in (c.redF(), c.greenF(), c.blueF())))
+    return c.name()
+
+
 def ink_of(color: str) -> str:
-    """Ese color para escribir un valor: aclarado lo justo para leerse (4,5) aunque debajo haya una foto blanca."""
+    """Ese color para escribir un valor: aclarado lo justo para leerse (4,5) aunque debajo haya una foto blanca. De día, su tono oscuro."""
+    if DAY:
+        return tone_of(color)
     c, white = QColor(color), under(1)
     for _ in range(20):
         if contrast(c, white) >= 4.6:
@@ -567,7 +588,7 @@ class WordButton(QAbstractButton):
             return
         x = r.left() + s["pad"]
         if self.here and not on:
-            p.fillRect(QRectF(x, self.height() - 4, 26, 3), QColor(self._color))
+            p.fillRect(QRectF(x, self.height() - 4, 26, 3), QColor(tone_of(self._color)))
         if self.pm is not None:
             z = self.pm.deviceIndependentSize()
             p.drawPixmap(QPointF(x, (self.height() - z.height()) / 2), self.pm)
