@@ -406,6 +406,16 @@ class PureTest(unittest.TestCase):
 
 
 
+class Lines(unittest.TestCase):
+    def test_lines_alike(self):
+        self.assertEqual(P.wrap("Tres días junto al mar", len, 18), ["Tres días", "junto al mar"])
+        self.assertEqual(P.wrap("Hola mar", len, 18), ["Hola mar"])
+        for room in range(6, 30):
+            got = P.wrap("uno dos tres cuatro cinco seis", len, room)
+            self.assertEqual(" ".join(got), "uno dos tres cuatro cinco seis")
+            self.assertLessEqual(max(map(len, got)), room)
+
+
 class Talking(unittest.TestCase):
     """La onda y la música que baja cuando se habla."""
 

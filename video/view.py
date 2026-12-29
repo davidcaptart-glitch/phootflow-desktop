@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from fractions import Fraction as F
 
-from PySide6.QtCore import QPointF, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
@@ -25,6 +25,7 @@ import video.media as MD
 import video.model as M
 import video.ops as O
 from video.make_ui import Bring, MakeDialog, look
+from video.paint import title_image
 from video.player import Copies, Player, Renderer, Sounds
 from video.stage import Full, Stage
 from video.store import STORE
@@ -36,11 +37,12 @@ GAP, TOP = SF.EDGE_GAP, 76
 FMT = {"16:9": "Horizontal", "9:16": "Vertical", "1:1": "Cuadrado"}
 TASKS = [("add", "Añadir", "Fotos y vídeos de tu equipo (Ctrl+I)"), ("music", "Música", "Una canción o un sonido de tu equipo"),
          ("text", "Texto", "Escribir un título donde está el cursor"), None,
-         ("split", "Partir", "Partir por el cursor (S)"), ("join", "Unir", "Unir con el siguiente lo que se partió (Ctrl+J)"),
+         ("split", "Partir", "Partir por el cursor (S)"),
          ("remove", "Quitar", "Quitar del vídeo lo elegido (Supr). El archivo no se toca"), None,
          ("clip", "Trozo", "Duración, entrada, salida y encuadre"), ("step", "Paso", "Cómo se pasa del trozo anterior a este"),
-         ("color", "Color", "Luz, temperatura, contraste, color y estilo"), ("sound", "Sonido", "El volumen de lo elegido")]
-SAMPLES = {"clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",)}      # lo más largo que enseñan: el ancho no baila
+         ("color", "Color", "Luz, temperatura, contraste, color y estilo"), ("sound", "Sonido", "El volumen de lo elegido"), None,
+         ("format", "Formato", "La forma del vídeo. Cada una recuerda su encuadre")]
+SAMPLES = {"clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",), "format": ("16:9",)}      # lo más largo que enseñan: el ancho no baila
 STEPS = {"": "Corte", "dissolve": "Suave", "black": "Por negro"}
 PANELS = {"text": "Texto", "clip": "Trozo", "step": "Paso", "color": "Color", "sound": "Sonido"}
 
@@ -217,10 +219,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _groups(self) -> None:
         self.b_name = self._frame_button(self._name_menu, "", "", "El vídeo abierto: cambiarle el nombre, otro nuevo o los de antes", arrow=True, weight=600)
-        self.b_format = self._frame_button(self._format_menu, "", "crop", "La forma del vídeo. Cada una recuerda su encuadre", arrow=True)
         self.b_export = self._frame_button(self.export, "Exportar", "export", "Guardar el vídeo en MP4 (Ctrl+E)", primary=True)
         self.left = self._group("Vídeo abierto", self.b_name)
-        self.right = self._group("Exportar", self.b_format, self.b_export)
+        self.right = self._group("Exportar", self.b_export)
         self.b_undo = self._frame_button(self.undo, "", "undo", "Deshacer (Ctrl+Z)")
         self.b_redo = self._frame_button(self.redo, "", "redo", "Rehacer (Ctrl+Y)")
         self.low = self._group("Deshacer", self.b_undo, self.b_redo)
@@ -358,6 +359,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.text.setAccessibleName("El texto del título")
         self.text.textChanged.connect(self._typed)
         p.addWidget(self.text)
+        self.b_two = QPushButton("Ponerlo en dos líneas")
+        self.b_two.setToolTip("Lo parte por el medio. Vale para todas las formas del vídeo")
+        self.b_two.clicked.connect(lambda: self.act("Dos líneas", O.set_text, self.tl.sel, self.two_lines()))
+        p.addWidget(self.b_two)
         self.font_box = QComboBox()
         self.font_box.setAccessibleName("Letra")
         self.font_box.activated.connect(lambda _i: self.act("Letra", O.set_text, self.tl.sel, font=self.font_box.currentText()))
@@ -366,10 +371,20 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.b_ink.clicked.connect(self._ink_color)
         p.addWidget(self.b_ink)
         row(p, "size", "Tamaño", 3, 30, 9, "Tamaño del título", lambda d, c, x: O.set_text(d, c, size=x), unit=str)
+        self.b_pos = QPushButton("Posición  ›")
+        self.b_pos.setCheckable(True)
+        self.b_pos.setToolTip("También se arrastra en la propia imagen")
+        self.b_pos.toggled.connect(self._show_pos)
+        p.addWidget(self.b_pos)
         row(p, "tx", "De izquierda a derecha", 0, 100, 50, "Mover el título", lambda d, c, x: O.set_text(d, c, x=x / 100), unit=pct)
         row(p, "ty", "De arriba abajo", 0, 100, 82, "Mover el título", lambda d, c, x: O.set_text(d, c, y=x / 100), unit=pct)
+        self._show_pos(False)
         p.addStretch(1)
         p = page("clip")
+        self.b_join = QPushButton("Unir con el siguiente")
+        self.b_join.setToolTip("Vuelve a juntar lo que se partió (Ctrl+J)")
+        self.b_join.clicked.connect(lambda: self.press("join"))
+        p.addWidget(self.b_join)
         row(p, "dur", "Duración", 1, 200, 40, "Duración", lambda d, c, x: O.set_duration(d, [c], F(x, 10)), unit=_secs)
         row(p, "fin", "Entrada suave", 0, 50, 0, "Entrada suave", lambda d, c, x: O.set_fades(d, c, fade_in=F(x, 10)), unit=_secs)
         row(p, "fout", "Salida suave", 0, 50, 0, "Salida suave", lambda d, c, x: O.set_fades(d, c, fade_out=F(x, 10)), unit=_secs)
@@ -603,20 +618,21 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         i = next((n for n, x in enumerate(clips) if x is c), -1)
         m = self.doc["media"].get(c["media"]) if c and c.get("media") else None
         can = {"add": True, "music": True, "text": True, "split": self._cut_at() is not None, "remove": c is not None,
-               "join": 0 <= i < len(clips) - 1 and O.can_join(self.doc, c["id"], clips[i + 1]["id"]), "clip": c is not None,
+               "format": True, "clip": c is not None,
                "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] != "photo")}
         for k, b in self.bt.items():
             b.setEnabled(can[k])
         tr = c.get("trans") if c else None
         self.bt["clip"].set_value(_secs(round(c["dur"] * 10)) if c else "")
         self.bt["step"].set_value(STEPS[tr["kind"] if tr else ""] if i > 0 else "")
+        self.bt["format"].set_value(self.doc["format"])
+        self.b_join.setVisible(0 <= i < len(clips) - 1 and O.can_join(self.doc, c["id"], clips[i + 1]["id"]))
         self.bt["sound"].set_value(f"{round(c['volume'] * 100)} %" if can["sound"] else "")
         if self.open_page and not can[self.open_page] or self.open_page == "text" and kind != "title":
             self.show_page("")
         for k, b in self.bt.items():
             b.set_on(k == self.open_page)
         self.b_name.set_text(self.b_name.fontMetrics().elidedText(self.doc["name"], Qt.ElideRight, 260))
-        self.b_format.set_text(f"{FMT[self.doc['format']]} {self.doc['format']}")
         self.b_undo.setEnabled(self.ed.history.can_undo())
         self.b_redo.setEnabled(self.ed.history.can_redo())
         self.b_export.setEnabled(M.frames(self.doc) > 0 and self.job is None)
@@ -636,6 +652,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 self.text.blockSignals(True)
                 self.text.setPlainText(c["text"])
                 self.text.blockSignals(False)
+            self.b_two.setVisible(bool(self.two_lines()))
             if not self.font_box.count():
                 from video.paint import fonts
                 self.font_box.addItems(list(fonts()))
@@ -777,7 +794,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         return None
 
     def press(self, key: str) -> None:
-        if not self.bt[key].isEnabled():
+        if key in self.bt and not self.bt[key].isEnabled():
             return
         if key == "add":
             import engine as E
@@ -793,8 +810,11 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 self.tl.choose(got[1]["id"])
         elif key == "join":
             clips = M.main_track(self.doc)["clips"]
-            i = [c["id"] for c in clips].index(self.tl.sel)
-            self.act("Unir", O.join, clips[i]["id"], clips[i + 1]["id"])
+            i = next((n for n, c in enumerate(clips[:-1]) if c["id"] == self.tl.sel), None)
+            if i is not None and O.can_join(self.doc, clips[i]["id"], clips[i + 1]["id"]):
+                self.act("Unir", O.join, clips[i]["id"], clips[i + 1]["id"])
+        elif key == "format":
+            self._format_menu()
         elif key == "remove":
             self.act("Quitar", O.remove, [self.tl.sel])
         elif key == "text" and self.picked()[0] != "title":
@@ -915,6 +935,24 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self._say_bad(b.bad)
         self.bring(paths, then=go)
 
+    def _show_pos(self, on: bool) -> None:
+        self.b_pos.setText("Posición  " + ("⌄" if on else "›"))
+        for k in ("tx", "ty"):
+            self.rows[k].setVisible(on)
+
+    def two_lines(self) -> str:
+        """El título elegido partido en dos, si es de una línea y va justo de ancho en esta forma; si no, «»."""
+        kind, c = self.picked()
+        if kind != "title" or "\n" in c["text"].strip() or " " not in c["text"].strip():
+            return ""
+        w, h = M.size_for(self.doc["format"], 540)
+        got = title_image(c["text"], c["style"], w, h)
+        if got is None or got[0].shape[1] < w * .8:
+            return ""
+        words = c["text"].split()
+        i = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+        return " ".join(words[:i]) + "\n" + " ".join(words[i:])
+
     def _typed(self) -> None:
         if self.picked()[0] == "title":
             self._try(lambda: self.ed.do("Escribir", O.set_text, self.tl.sel, self.text.toPlainText(), key="texto"))
@@ -939,7 +977,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             a = m.addAction(f"{name} · {f}", lambda f=f: self.act("Formato", O.set_format, f))
             a.setCheckable(True)
             a.setChecked(f == self.doc["format"])
-        m.exec(self.b_format.mapToGlobal(self.b_format.rect().bottomLeft()))
+        b = self.bt["format"]
+        m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
 
     def relink(self) -> None:
         for m in list(self.lost):

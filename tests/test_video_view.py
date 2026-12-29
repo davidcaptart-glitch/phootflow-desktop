@@ -147,8 +147,9 @@ class Screen(unittest.TestCase):
         v.press("split")
         self.assertEqual([c["dur"] for c in self.clips()][:2], [2, 2])
         v.tl.choose(self.clips()[0]["id"])
-        self.assertTrue(v.bt["join"].isEnabled())
-        v.press("join")
+        v.press("clip")
+        self.assertTrue(v.b_join.isVisible())
+        v.b_join.click()
         self.assertEqual(len(self.clips()), 3)
         v.tl.choose(self.clips()[1]["id"])
         v.press("remove")
@@ -159,7 +160,7 @@ class Screen(unittest.TestCase):
     def test_buttons_only_when_they_do_something(self):
         v = self.v
         v.tl.choose("")
-        self.assertEqual({k for k, b in v.bt.items() if b.isEnabled()}, {"add", "music", "text"})     # el cursor, en el 0: no hay qué partir
+        self.assertEqual({k for k, b in v.bt.items() if b.isEnabled()}, {"add", "music", "text", "format"})     # el cursor, en el 0: no hay qué partir
         v.tl.choose(self.clips()[0]["id"])
         self.assertFalse(v.bt["step"].isEnabled())                                                     # el primero no tiene anterior
         v.tl.choose(self.clips()[1]["id"])
@@ -192,6 +193,24 @@ class Screen(unittest.TestCase):
         self.assertEqual((t["text"], t["start"]), ("Hola, mar", 1))
         v.undo()
         self.assertEqual(v.picked()[1]["text"], "Escribe aquí")
+
+    def test_two_lines_offered_when_tight(self):
+        v = self.v
+        v.player.seek(F(1))
+        c = v.act("t", O.add_title, "Tres días junto al mar", F(0), F(3))
+        v.tl.choose(c["id"])
+        v.press("text")
+        self.assertFalse(v.b_two.isVisible())                    # en horizontal cabe de sobra
+        v.act("f", O.set_format, "9:16")
+        self.assertEqual(v.bt["format"].value(), "9:16")
+        self.assertTrue(v.b_two.isVisible())
+        v.b_two.click()
+        self.assertEqual(v.picked()[1]["text"], "Tres días\njunto al mar")
+        self.assertEqual(v.text.toPlainText(), "Tres días\njunto al mar")
+        self.assertFalse(v.b_two.isVisible())
+        self.assertFalse(v.rows["tx"].isVisible())
+        v.b_pos.click()
+        self.assertTrue(v.rows["tx"].isVisible())
 
     def test_step_and_shape(self):
         v = self.v

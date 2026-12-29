@@ -150,6 +150,30 @@ def _font(name: str, px: int):
         return ImageFont.load_default(px)
 
 
+def wrap(text: str, width, room: float) -> list[str]:
+    """En las líneas que hagan falta, parecidas de largo: «Tres días / junto al mar», no «Tres días junto al / mar»."""
+    def fill(room):
+        out, cur = [], ""
+        for word in text.split(" "):
+            if cur and width(cur + " " + word) > room:
+                out.append(cur)
+                cur = word
+            else:
+                cur = cur + " " + word if cur else word
+        return out + [cur]
+    best = fill(room)
+    if len(best) > 1:
+        lo, hi = max(width(w) for w in text.split(" ")), room
+        while hi - lo > max(1.0, room / 200):
+            mid = (lo + hi) / 2
+            got = fill(mid)
+            if len(got) == len(best):
+                best, hi = got, mid
+            else:
+                lo = mid
+    return best
+
+
 def title_image(text: str, st: dict, w: int, h: int) -> tuple[np.ndarray, int, int] | None:
     """(BGRA premultiplicado, x, y). El tamaño va en % del lado corto: el mismo título vale para los tres formatos."""
     from PIL import Image, ImageColor, ImageDraw, ImageFilter
@@ -161,14 +185,7 @@ def title_image(text: str, st: dict, w: int, h: int) -> tuple[np.ndarray, int, i
     font = _font(st["font"], px)
     lines = []
     for ln in text.strip("\n").split("\n"):                         # lo que no cabe baja de línea
-        cur = ""
-        for word in ln.split(" "):
-            if cur and probe.textlength(cur + " " + word, font=font) > room:
-                lines.append(cur)
-                cur = word
-            else:
-                cur = cur + " " + word if cur else word
-        lines.append(cur)
+        lines += wrap(ln, lambda s: probe.textlength(s, font=font), room)
     text, gap = "\n".join(lines), round(px * 0.2)
     x0, y0, x1, y1 = probe.multiline_textbbox((0, 0), text, font=font, spacing=gap, align=st["align"])
     if x1 - x0 > room:                                              # una palabra más larga que la pantalla
