@@ -128,6 +128,7 @@ class RenderView(QWidget):
         v.selectionChanged.connect(self._picked)
         v.cameraChanged.connect(self._camera)
         v.hitWith.connect(self._hit)
+        v.shineAt.connect(self._shine)
         v.regionDrawn.connect(self.set_region)
         v.lightPicked.connect(lambda i: self.select("light", i))
         v.lightMoved.connect(self._light_moved)
@@ -619,7 +620,15 @@ class RenderView(QWidget):
         return n["id"] if n else nid
 
     def set_tool(self, tool: str) -> None:
-        """select | move | rotate | scale | measure | paint | dropper | focus | region."""
+        """select | move | rotate | scale | measure | paint | dropper | focus | region | shine."""
+        if tool == "shine":
+            if self.empty:
+                return
+            if self.light() is None:                   # la principal, o una nueva
+                if not self.doc["lights"]:
+                    self.add_light("area")
+                self.select("light", self.doc["lights"][0]["id"])
+            self.ui.say(tr("Toca la pieza donde quieres el brillo de «{}», o arrastra sobre ella. Esc, para acabar.").format(self.light()["name"]), 6000)
         if tool == "region":
             if self.shot() is None:
                 self.ui.say(tr("Añade antes una cámara."))
@@ -629,7 +638,7 @@ class RenderView(QWidget):
             if self.viewer.layout3d.cams[self.viewer.layout3d.main].ortho:
                 self.viewer.set_view("persp")
             self.ui.say(tr("Arrastra un recuadro sobre el encuadre: solo se renderiza esa zona. Un clic la quita."))
-        if tool in ("paint", "dropper", "focus", "region"):
+        if tool in ("paint", "dropper", "focus", "region", "shine"):
             if tool == "paint" and not self.brush and not self.mat_id:
                 self.ui.show_tab("materials")
                 self.ui.say(tr("Elige antes un material y luego toca la pieza."))
@@ -767,6 +776,21 @@ class RenderView(QWidget):
         if li:
             LT.aim(li, LT.subject(self.sc)[0])
             self.commit(tr("Apuntar la luz"))
+
+    def _shine(self, hit: dict, look, done: bool) -> None:
+        """La luz elegida, a donde su brillo cae en lo tocado."""
+        li = self.light()
+        if li is None:
+            return
+        li["on"] = True
+        ok = LT.shine(li, self.sc, hit, look)
+        if not done:
+            self.viewer.sc["lights"] = self.doc["lights"]
+            self.ui.light_values()
+            return
+        self.commit(tr("Brillo donde tocas"))
+        if not ok:
+            self.ui.say(tr("Ahí el brillo tendría que venir de debajo del suelo: la luz se queda lo más baja que puede."), 5000)
 
     def _light_moved(self, _i: str, done: bool) -> None:
         if done:

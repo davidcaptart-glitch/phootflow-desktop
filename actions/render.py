@@ -52,6 +52,7 @@ ACTIONS = [
     _a("view.live", "Vista en vivo", ("Shift+V",), kind="toggle", keywords="previsualizar resultado"),
     _a("view.camera", "Ver por la cámara", ("Shift+0",), kind="toggle", keywords="encuadre"),
     _a("view.focus", "Tocar dónde enfocar", kind="tool", keywords="diafragma profundidad campo nitido"),
+    _a("view.shine", "Poner el brillo donde toques", kind="tool", keywords="luz reflejo destello colocar"),
     _a("view.compare", "Antes / después del render", ("\\",), kind="toggle", keywords="comparar anterior"),
     # Salida
     _a("output.region", "Renderizar solo una zona", ("R",), kind="tool", keywords="region recuadro trozo parte recorte"),

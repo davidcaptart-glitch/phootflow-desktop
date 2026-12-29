@@ -7,7 +7,7 @@ import os
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox,
                                QStackedWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -1005,7 +1005,16 @@ class Ui(QObject):
         self.l_solo = QPushButton(tr("Ver solo esta luz"))
         self.l_solo.setCheckable(True)
         self.l_solo.clicked.connect(lambda on: v.solo_light(bool(on)))
-        g.addWidget(flow(button("Apuntar al objeto", v.aim_light), self.l_solo))
+        self.l_shine = QPushButton(tr("Brillo donde toques"))
+        self.l_shine.setCheckable(True)
+        self.l_shine.setToolTip(tr("Toca la pieza y la luz se coloca para que su brillo caiga ahí"))
+        self.l_shine.clicked.connect(lambda on: v.set_tool("shine" if on else "select"))
+        for b in (self.l_shine, self.l_solo):         # elegido va en negrita: que no se le corten las letras
+            f = QFont(b.font())
+            f.setPixelSize(13)
+            f.setBold(True)
+            b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(b.text()) + 32)
+        g.addWidget(flow(self.l_shine, button("Apuntar al objeto", v.aim_light), self.l_solo))
         _w, g = self._group(lay, "ENTORNO")
         self.e_kind = Pick("Luz de", [(k, e["name"]) for k, e in glsl.ENVIRONMENTS.items()] + [("photo", "Foto de 360°…")], self._env_kind)
         g.addWidget(self.e_kind)
@@ -1358,6 +1367,7 @@ class Ui(QObject):
             c = LT.subject(v.sc)[0]
             self.l_name.setText(f"{li['name']} · {tr(LT.TYPE_NAMES[li['type']])}")
             put(self.l_on, li["on"])
+            put(self.l_shine, v.tool() == "shine")
             put(self.l_sh, li["shadow"])
             self.l_ev.set(li["ev"])
             self.l_k.set(li["kelvin"] or 6500)

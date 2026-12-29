@@ -3,7 +3,7 @@
 - **Vista en vivo:** cuando se deja de tocar, la imagen de verdad (`render3d.still`) con pocas muestras tapa el visor; al
   mover algo vuelve la vista rápida. La exposición medida se usa en las dos.
 - **Luces:** se ven como su forma, se eligen con un clic y se arrastran alrededor de lo que se fotografía, siempre mirándolo.
-- **Modos de un clic** (`mode`): «paint» pone un material, «dropper» lo copia y «focus» enfoca ahí. El módulo decide qué hace.
+- **Modos de un clic** (`mode`): «paint» pone un material, «dropper» lo copia y «focus» enfoca ahí; con «shine» la luz sigue al cursor. El módulo decide qué hace.
 - **Zona** (modo «region»): se arrastra un recuadro sobre el encuadre de la toma; un clic la quita. Con zona, la vista en vivo
   solo pinta esa parte.
 """
@@ -28,7 +28,7 @@ from render3d.viewer import DRAG, SceneViewer
 ACCENT = BI.ACCENT["render"]
 WAIT = 260                                   # ms sin tocar nada antes de la vista en vivo
 SAMPLES = 72
-MODES = ("paint", "dropper", "focus", "region")
+MODES = ("paint", "dropper", "focus", "region", "shine")
 
 
 def light_corners(li: dict, at) -> np.ndarray:
@@ -43,6 +43,7 @@ def light_corners(li: dict, at) -> np.ndarray:
 class StudioViewer(SceneViewer):
     cad = True
     hitWith = Signal(str, object)            # (modo, lo tocado)
+    shineAt = Signal(object, object, bool)   # (lo tocado, hacia dónde se mira, si ya se ha soltado)
     lightPicked = Signal(str)
     lightMoved = Signal(str, bool)           # (luz, ¿ya se ha soltado?)
     regionDrawn = Signal(object)             # [x0, y0, x1, y1] en partes del encuadre, o None = quitarla
@@ -58,6 +59,7 @@ class StudioViewer(SceneViewer):
         self.note = ""                       # se lee siempre abajo a la izquierda de lo que se ve
         self.light = ""                      # la elegida
         self._grab_light: dict | None = None
+        self._shine: tuple | None = None     # lo último tocado con «shine»
         self._band: list | None = None       # la zona que se está arrastrando: [x0, y0, x1, y1] del encuadre
         self._live_img: QImage | None = None
         self._live_rect = QRectF()
@@ -266,6 +268,8 @@ class StudioViewer(SceneViewer):
         if self.mode == "region" and e.button() == Qt.LeftButton and self.frame() is not None:
             self._band = self._in_frame(x, y) * 2
             return
+        if self.mode == "shine" and e.button() == Qt.LeftButton and not self._press and self._shine_to(x, y):
+            return
         got = self.light_under(x, y) if e.button() == Qt.LeftButton and not self._press and not self.mode else None
         if got:
             li = next(v for v in self.sc["lights"] if v["id"] == got[0])
@@ -281,7 +285,20 @@ class StudioViewer(SceneViewer):
             return
         super().mousePressEvent(e)
 
+    def _shine_to(self, x: float, y: float) -> bool:
+        hit, ray = self.pick(x, y), self.layout3d.ray(x, y, self.width(), self.height())
+        nd = SC.node(self.sc, hit["node"]) if hit else None
+        if nd is None or nd.get("role") == "backdrop":
+            return False
+        self._shine = hit, ray[2]
+        self.shineAt.emit(*self._shine, False)
+        self.touch()
+        return True
+
     def mouseMoveEvent(self, e) -> None:
+        if self._shine:
+            self._shine_to(e.position().x(), e.position().y())
+            return
         if self._band:
             self._band[2:] = self._in_frame(e.position().x(), e.position().y())
             self.update()
@@ -304,6 +321,10 @@ class StudioViewer(SceneViewer):
             self.touch()
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._shine and e.button() == Qt.LeftButton:
+            got, self._shine = self._shine, None
+            self.shineAt.emit(*got, True)
+            return
         if self._band and e.button() == Qt.LeftButton:
             band, self._band = self._band, None
             self.regionDrawn.emit(SH.region(band))

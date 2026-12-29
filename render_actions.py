@@ -93,7 +93,7 @@ def handlers(v) -> dict:
         "material.library": lambda: ui.show_tab("materials"), "material.apply": lambda: v.set_tool("paint"),
         "material.dropper": lambda: v.set_tool("dropper"),
         "view.live": lambda: ui.set_live(not v.viewer.live), "view.camera": lambda: v.look_through(not v.through),
-        "view.focus": lambda: v.set_tool("focus"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),
+        "view.focus": lambda: v.set_tool("focus"), "view.shine": lambda: v.set_tool("shine"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),
         "output.region": lambda: v.set_tool("region"), "output.region_off": lambda: v.set_region(None),
         "output.image": out("image"), "output.turntable": out("turntable"), "output.video": out("path"),
         "output.all": lambda: (v.output.update(kind="image"), v.render(all_shots=True)), "output.quality": quality,

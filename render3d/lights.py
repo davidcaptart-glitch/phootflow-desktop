@@ -56,6 +56,45 @@ def aim(li: dict, target) -> None:
         li["dir"] = (d / np.linalg.norm(d)).tolist()
 
 
+def smooth_normal(sc: dict, hit: dict) -> np.ndarray:
+    """La normal con la que brilla lo tocado (`pick.pick_scene`): la suavizada de la malla, no la de su triángulo."""
+    nd = SC.node(sc, hit["node"])
+    p = sc["meshes"][nd["mesh"]]["prims"][hit["prim"]]
+    m, t = SC.world_matrices(sc)[nd["id"]], p["tri"][hit["tri"]]
+    q = p["pos"][t] @ m[:3, :3].T + m[:3, 3]
+    a, b, c = q[1] - q[0], q[2] - q[0], hit["point"] - q[0]
+    g = np.array([[a @ a, a @ b], [a @ b, b @ b]])
+    u, v = np.linalg.solve(g, [a @ c, b @ c]) if abs(np.linalg.det(g)) > 1e-18 else (0.0, 0.0)
+    n = np.linalg.inv(m[:3, :3]).T @ (np.array([1 - u - v, u, v]) @ p["nrm"][t])
+    n = n / max(np.linalg.norm(n), 1e-30)
+    n = -n if n @ hit["normal"] < 0 else n
+    return n if n @ hit["normal"] > 0.2 else hit["normal"]
+
+
+def shine(li: dict, sc: dict, hit: dict, look) -> bool:
+    """Pone la luz donde su brillo cae en el punto tocado, visto desde `look` (hacia dónde se mira), con la misma luz sobre el
+    sujeto. False si ese brillo solo saldría desde debajo del suelo: se queda lo más cerca que puede."""
+    c, r, floor = subject(sc)
+    p, d = np.asarray(hit["point"], float), np.asarray(look, float) / np.linalg.norm(look)
+    n = smooth_normal(sc, hit)
+    if n @ d > -0.02:                                          # casi de canto: la suavizada ya mira al otro lado
+        n = hit["normal"]
+    out = d - 2 * (d @ n) * n
+    lux = lux_at(li, c)
+    dist = 3 * r if li["type"] == "sun" else _reach(li, p)
+    low = max(-0.95, min(0.95, (floor + 0.15 * r - p[1]) / dist)) if li["type"] != "sun" else -0.02
+    ok = bool(out[1] >= low)
+    if not ok:
+        flat = np.array([out[0], 0.0, out[2]])
+        flat = flat / np.linalg.norm(flat) if np.linalg.norm(flat) > 1e-6 else np.array([0.0, 0.0, 1.0])
+        out = flat * math.sqrt(1 - low * low) + [0.0, low, 0.0]
+    li["dir"] = (-out).tolist()
+    if li["type"] != "sun":
+        li["pos"] = (p + out * dist).tolist()
+        set_lux(li, c, lux)
+    return ok
+
+
 def _reach(li: dict, target) -> float:
     return max(float(np.linalg.norm(np.asarray(target, float) - li["pos"])), 1.0)
 
