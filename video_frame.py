@@ -4,7 +4,7 @@ La vista (`video.room.Room`) ya nació con esta forma: aquí solo se cambian sus
 el marco; las tareas son sus `TASKS` y cada una hace `view.press(clave)`; el panel enseña las mismas páginas (`view.stack`)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtWidgets import QFrame, QMenu, QScrollArea, QSizePolicy, QVBoxLayout
 
 import shell_frame_tasks as FT
@@ -221,6 +221,7 @@ class VideoDeck(FT.Deck):
     def paint(self, tone: str) -> None:
         self.panel.setStyleSheet(self.view._css() + FT.css(tone, self.fc.mode) + self._round())
         import shell_inside as IN
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)      # solo se desplaza hacia abajo
         IN.dress(self.view.stack, *self.look, self.fc.mode or "mouse")
 
     def _round(self) -> str:

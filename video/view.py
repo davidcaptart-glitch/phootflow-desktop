@@ -218,6 +218,7 @@ class VideoView(Room):
         for k, tip in (("fin", "Entrada suave"), ("fout", "Salida suave")):
             self.rows[k].setToolTip(tip + ": aparece o se va poco a poco")
             self.rows[k].bar.setAccessibleName(tip)
+            self.rows[k].bar.setMinimumWidth(40)
         self.b_frame, q = self._fold(q, "Posición", "También se arrastra en la propia imagen")
         row(q, "fx", "De izquierda a derecha", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, x=x / 100), unit=pct)
         row(q, "fy", "De arriba abajo", 0, 100, 50, "Encuadre", lambda d, c, x: O.set_frame(d, c, y=x / 100), unit=pct)
@@ -240,9 +241,9 @@ class VideoView(Room):
         self.frame_box.layout().addWidget(self.b_shot)
         self.b_fresh = QPushButton("Actualizar")
         self.b_fresh.clicked.connect(lambda: self.update_motion([self.doc["media"][self.picked()[1]["media"]]["orig"]]))
+        row(q, "msize", "Tamaño", 5, 200, 100, "Tamaño de la animación", lambda d, c, x: O.set_place(d, c, size=x / 100), unit=pct)
         for w in (self.b_motion, self.b_fresh, self.l_motion):
             q.addWidget(w)
-        row(q, "msize", "Tamaño", 5, 200, 100, "Tamaño de la animación", lambda d, c, x: O.set_place(d, c, size=x / 100), unit=pct)
         self.b_place, q = self._fold(q, "Posición", "También se arrastra en la propia imagen")
         row(q, "mx", "De izquierda a derecha", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, x=x / 100), unit=pct)
         row(q, "my", "De arriba abajo", 0, 100, 50, "Mover la animación", lambda d, c, x: O.set_place(d, c, y=x / 100), unit=pct)
