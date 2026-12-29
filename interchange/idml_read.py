@@ -419,7 +419,7 @@ class _Reader:
             s = FT.new_para_style(doc, st.names.get(sid, sid), **props)
             self.pmap[sid] = s["id"]
         for sid, s in zip(list(self.pmap), [FT.para_style(doc, v) for v in self.pmap.values()]):
-            base = st.para[sid].get("BasedOn", "")
+            base = st.para.get(sid, {}).get("BasedOn", "")   # el estilo raíz puede no venir en Styles.xml
             if base in self.pmap:
                 s["based_on"] = self.pmap[base]
         for sid in st.char:

@@ -233,6 +233,27 @@ class IdmlReadTest(unittest.TestCase):
         self.assertIn("Sangrías y espacio entre párrafos", changed)
         self.assertIn("Tramos con otra fuente", changed)
 
+    def test_without_root_paragraph_style(self):
+        """Hay IDML (SimpleIDML, InDesign Server) sin el «[No paragraph style]» en Styles.xml: se abren igual."""
+        import re
+        import zipfile
+        out = os.path.join(self.tmp, "sin_raiz.idml")
+        with zipfile.ZipFile(self.path) as zi, zipfile.ZipFile(out, "w") as zo:
+            for info in zi.infolist():
+                data = zi.read(info.filename)
+                if info.filename == "Resources/Styles.xml":
+                    data = re.sub(rb'<ParagraphStyle Self="ParagraphStyle/\$ID/\[No paragraph style\]".*?</ParagraphStyle>',
+                                  b"", data, flags=re.S)
+                    self.assertNotIn(b"[No paragraph style]\" Name", data)
+                zo.writestr(info, data)
+        doc, rep = IR.read(out)
+        names = {p["name"] for p in FT.styles(doc)["para"]}
+        self.assertTrue({"[Sin estilo de párrafo]", "Cuerpo", "Título"} <= names)
+        cue = next(p for p in FT.styles(doc)["para"] if p["name"] == "Cuerpo")
+        tit = next(p for p in FT.styles(doc)["para"] if p["name"] == "Título")
+        self.assertEqual(tit["based_on"], cue["id"])
+        self.assertTrue(any(s["text"].startswith("Empieza") for s in doc["stories"].values()))
+
     def test_colors_shapes_and_effects(self):
         doc, rep = self.read()
         els = doc["pages"][0]["elements"]
