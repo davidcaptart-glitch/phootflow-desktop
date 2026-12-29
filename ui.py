@@ -155,7 +155,7 @@ class SideSheet(QDialog):
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
         self.setObjectName("sheet")
         self.setModal(True)
-        self._w = width
+        self._w = self._own_w = width
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
@@ -179,11 +179,19 @@ class SideSheet(QDialog):
         self.lay.setSpacing(0)
         sc.setWidget(self.body)
         v.addWidget(sc, 1)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def add(self, w):
         self.lay.addWidget(w)
 
+    def retone(self, tone: str) -> None:
+        import shell_inside_old as OLD
+        self._w = OLD.wide(self, self._own_w, int(self._own_w * 1.24), int(self._own_w * 1.42))        # con la letra nueva, los campos piden más ancho
+
     def open_at(self, anchor: QWidget, side: str = "left"):
+        import shell_inside_old as OLD
+        OLD.wear(self)
         win = anchor.window()
         g = win.geometry()
         x = g.x() if side == "left" else g.right() - self._w

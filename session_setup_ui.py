@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSettings, QSize, Qt
+from PySide6.QtCore import QTimer, QSettings, QSize, Qt
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
@@ -21,6 +21,7 @@ import luts as L
 import session_presets as SP
 import session_setup as SS
 import styles as S
+import shell_inside_old as OLD
 import theme as T
 import ui as UI
 from textos import claro
@@ -51,7 +52,8 @@ class OptionCard(QPushButton):
         h = QHBoxLayout(self)
         h.setContentsMargins(12, 9, 12, 9)
         h.setSpacing(10)
-        ic = QLabel()
+        ic = self.ic = QLabel()
+        self.icon_name = icon
         ic.setPixmap(I.pixmap(icon, 20, T.ACCENT_HOVER))
         ic.setAlignment(Qt.AlignTop)
         col = QVBoxLayout()
@@ -71,6 +73,11 @@ class OptionCard(QPushButton):
             self.setFixedWidth(width)
         self.setMinimumHeight(58)
         self.setSizePolicy(QSizePolicy.Fixed if width else QSizePolicy.Preferred, QSizePolicy.Fixed)
+
+    def retone(self, tone: str) -> None:
+        self.ic.setPixmap(I.pixmap(self.icon_name, 20, tone or T.ACCENT_HOVER))
+        self.title.setWordWrap(bool(tone))        # la letra nueva es más ancha: un nombre largo, en dos líneas
+        QTimer.singleShot(0, self, lambda: (self.layout().invalidate(), self.updateGeometry()))
 
     def sizeHint(self):
         lay = self.layout()
@@ -201,6 +208,13 @@ class SessionSetupDialog(QDialog):
         wrap.setLayout(right)
         root.addWidget(wrap, 1)
         self.refresh()
+        OLD.wear(self)
+
+    def retone(self, tone: str) -> None:
+        """Con la letra del marco nuevo: la columna no queda bajo su barra y los tipos caben en tres columnas."""
+        self.findChild(QFrame, "presetCol").setFixedWidth(OLD.wide(self, 290, 308, 320))
+        if tone and not self.isVisible():
+            self.resize(min(1310, max(1120, self.screen().availableGeometry().width() - 20)), 780)
 
     # ------------------------------------------------------------ preconfiguraciones
     def _build_presets(self) -> QWidget:
