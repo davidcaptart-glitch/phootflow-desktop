@@ -92,6 +92,40 @@ class Graphics(FrameCase):
         self.f.set_on(False)
         self.assertEqual(self.sh.tablet_btn.styleSheet(), was)        # apagado, el botón de siempre
 
+    def doc(self):
+        return G.json.dumps({k: x for k, x in self.v.d.items() if k not in ("modified", "updated", "page")}, sort_keys=True)
+
+    def test_one_undo_for_many(self):
+        """Cierre 29/12: animar o dar opacidad a varios a la vez es un paso, y la medida que ya tiene no se vuelve a pedir."""
+        d = self.deck()
+        self.pick(self.shape, self.text)
+        was, n = self.doc(), len(self.v.undo_st)
+        d.animate("fade")
+        self.assertEqual([e.get("anim") for e in self.v.selected()], ["fade", "fade"])
+        self.assertEqual(len(self.v.undo_st), n + 1)
+        self.v.undo()
+        self.assertEqual(self.doc(), was)
+        n = len(self.v.undo_st)
+        d.resize("Instagram vertical 4:5")
+        self.assertEqual(len(self.v.undo_st), n)
+        d.resize("Story / Reel")
+        d.resize("Story / Reel")                                          # doble clic
+        self.assertEqual(len(self.v.undo_st), n + 1)
+
+    def test_nothing_to_do_is_off_and_says_so(self):
+        d = self.deck()
+        d.choose("adapt")
+        for page, on in (("versions", {"version_new"}), ("series", {"team_series"})):
+            d.open(page)
+            pump()
+            bs = {str(b.property("aid")).rsplit(".", 1)[-1]: b.isEnabled() for b in d.own[page].findChildren(QPushButton) if b.property("aid")}
+            self.assertEqual({k for k, x in bs.items() if x}, on, page)
+        h = self.v.action_handlers()
+        for k in ("versions_export", "version_main", "version_update", "series_versions_undo"):
+            with mock.patch.object(self.v, "_nothing") as said:
+                h["graphics.file." + k]()
+            said.assert_called_once()
+
     def test_icons_with_their_name(self):
         """D-512: cada tarea con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
         import os

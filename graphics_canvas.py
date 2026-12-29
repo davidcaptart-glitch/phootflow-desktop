@@ -735,7 +735,7 @@ class Canvas(QGraphicsView):
             if not pr.adjusted(0, -40 / s, 0, 0).intersects(rect):
                 continue
             tl = self.mapFromScene(pr.topLeft())
-            p.setPen(QColor("#FFFFFF" if j == cur and n > 1 else VC["muted"]))
+            p.setPen(QColor(T.TEXT_STRONG if j == cur and n > 1 else VC["muted"]))
             p.drawText(QPointF(tl.x(), tl.y() - 8),
                        f"{j + 1:02d} - {self.d.get('name', '')}" if j == 0 or n == 1 else f"{j + 1:02d}")
         p.restore()

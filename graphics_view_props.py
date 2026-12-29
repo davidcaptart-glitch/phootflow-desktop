@@ -139,7 +139,8 @@ class PropsMixin:
         if it:
             it.sync()
         self.canvas.viewport().update()
-        self.commit(coalesce=f"{el['id']}:{key}")
+        ids = [e["id"] for e in self.selected()]              # lo mismo a varios a la vez: un solo Ctrl+Z
+        self.commit(coalesce=f"{','.join(ids) if el['id'] in ids else el['id']}:{key}")
 
     def build_props(self):
         self._clear_props()
@@ -579,7 +580,7 @@ class PropsMixin:
             return hit[1]
         S = 36
         pm = QPixmap(S, S)
-        pm.fill(QColor("#2a2f3d"))
+        pm.fill(QColor(T.SURFACE_3))
         p = QPainter(pm)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
         k = (S - 4) / max(el["w"], el["h"], 1e-6)
@@ -626,14 +627,16 @@ class PropsMixin:
             th.setPixmap(self._layer_thumb(el))
             h.addWidget(th)
             name = QLabel(("▣ " if head else "") + (el.get("name") or G.layer_name(el)))
-            name.setStyleSheet("background: transparent;" + ("color: #7d8395;" if el.get("hidden") else ""))
+            name.setStyleSheet("background: transparent;" + (f"color: {T.MUTED};" if el.get("hidden") else ""))
             h.addWidget(name, 1)
-            for key, on_txt, off_txt, tip in (("hidden", "◌", "👁", "Ver / ocultar"),
-                                              ("locked", "🔒", "🔓", "Bloquear / desbloquear")):
-                b = QToolButton()
+            for key, on_icon, off_icon, on_tip, off_tip in (("hidden", "eye_off", "eye", "Mostrar", "Ocultar"),
+                                                            ("locked", "lock", "unlock", "Desbloquear", "Bloquear")):
+                b, on = QToolButton(), bool(el.get(key))
                 b.setAutoRaise(True)
-                b.setText(on_txt if el.get(key) else off_txt)
-                b.setToolTip(tip)
+                b.setIcon(I.icon(on_icon if on else off_icon, 18, T.TEXT_STRONG if on else T.MUTED))
+                b.setIconSize(QSize(18, 18))
+                b.setToolTip(on_tip if on else off_tip)
+                b.setAccessibleName(f"{on_tip if on else off_tip} {el.get('name') or G.layer_name(el)}")
                 b.clicked.connect(lambda _=False, el=el, key=key: self._layer_toggle(el, key))
                 h.addWidget(b)
             it.setSizeHint(QSize(0, 42))

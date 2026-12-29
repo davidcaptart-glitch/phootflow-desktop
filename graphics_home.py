@@ -27,8 +27,8 @@ import icons as I
 import theme as T
 from textos import coma
 
-TILE = "#161a25"        # fondo de las tarjetas
-TILE_HOVER = "#1d2230"
+TILE = T.SURFACE_3        # fondo de las tarjetas
+TILE_HOVER = T.SURFACE_4
 # color de cada grupo (accesos rápidos y miniaturas de tamaño): degradados propios sobre el magenta y el violeta
 GROUP_COLORS = {
     "Redes sociales": ("#F50D8A", "#FF6FB5"), "Impresión": ("#7B2FF7", "#A57BFF"),
@@ -42,7 +42,7 @@ QFrame#gRail {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
 QToolButton#gRailBtn {{ background: transparent; border: none; border-radius: 8px; color: {T.MUTED};
     padding: 6px 2px; font-size: 8pt; }}
 QToolButton#gRailBtn:hover {{ background: {TILE_HOVER}; color: {T.TEXT}; }}
-QToolButton#gRailBtn:checked {{ background: #24102b; color: {T.TEXT_STRONG}; }}
+QToolButton#gRailBtn:checked {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 QLabel#gH2 {{ font-size: 15pt; font-weight: 600; color: {T.TEXT_STRONG}; padding-top: 6px; }}
 QLabel#gEmpty {{ color: {T.MUTED}; padding: 18px 2px; }}
 QPushButton#gLink {{ background: transparent; border: none; color: {T.TEXT}; font-weight: 600; padding: 4px 6px; }}
@@ -52,21 +52,21 @@ QPushButton#gMore {{ background: transparent; border: 1px solid {T.LINE}; border
 QPushButton#gMore:hover {{ background: {TILE_HOVER}; }}
 QPushButton#gSeg {{ background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.25);
     border-radius: 13px; padding: 4px 16px; min-height: 18px; color: white; }}
-QPushButton#gSeg:checked {{ background: white; color: {T.CHROME}; font-weight: 600; }}
+QPushButton#gSeg:checked {{ background: {T.WHITE}; color: {T.INK}; font-weight: 600; }}
 QLineEdit#gSearch {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 12px; padding: 12px 16px;
     font-size: 11pt; color: {T.TEXT_STRONG}; }}
 QLineEdit#gSearch:focus {{ border-color: {T.ACCENT}; }}
 QToolButton#gQuick {{ background: transparent; border: none; color: {T.TEXT}; font-size: 8.5pt; padding: 2px; }}
-QToolButton#gQuick:hover {{ color: white; }}
+QToolButton#gQuick:hover {{ color: {T.TEXT_STRONG}; }}
 QPushButton#gChip {{ background: {TILE}; border: 1px solid {T.LINE}; border-radius: 12px; padding: 4px 14px;
     color: {T.TEXT}; }}
-QPushButton#gChip:checked {{ background: #3a1030; border-color: {T.ACCENT}; color: white; }}
+QPushButton#gChip:checked {{ background: {T.SURFACE_4}; border-color: {T.ACCENT}; color: {T.TEXT_STRONG}; }}
 QListWidget#gCards {{ background: transparent; border: none; outline: none; }}
 QDialog#gCreate {{ background: {T.CHROME}; }}
 QPushButton#gCat {{ background: transparent; border: none; border-radius: 8px; text-align: left; padding: 9px 12px;
     color: {T.TEXT}; font-size: 10pt; }}
 QPushButton#gCat:hover {{ background: {TILE_HOVER}; }}
-QPushButton#gCat:checked {{ background: #2a1233; color: white; font-weight: 600; }}
+QPushButton#gCat:checked {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; font-weight: 600; }}
 QLabel#gH1 {{ font-size: 21pt; font-weight: 600; color: {T.TEXT_STRONG}; }}
 """
 
@@ -166,7 +166,7 @@ def quick_icon(name: str, group: str, side: int = 46) -> QIcon:
     p.setBrush(_grad(r, a, b))
     p.drawEllipse(r)
     s = int(side * 0.5)
-    p.drawPixmap(int((side - s) / 2), int((side - s) / 2), I.pixmap(name, s, "#FFFFFF"))
+    p.drawPixmap(int((side - s) / 2), int((side - s) / 2), I.pixmap(name, s, T.WHITE))
     p.end()
     return QIcon(pm)
 
@@ -933,8 +933,8 @@ class CreateDialog(QDialog):
         self._custom_preview()
         b = QPushButton("Crear diseño nuevo")
         b.setObjectName("primary")
-        b.setStyleSheet("QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #F50D8A, "
-                        "stop:1 #7B2FF7); border: none; border-radius: 8px; color: white; font-weight: 600; "
+        b.setStyleSheet(f"QPushButton {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); "
+                        f"border: none; border-radius: 8px; color: {T.WHITE}; font-weight: 600; "
                         "padding: 10px 22px; }")
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda: self._pick(("custom", self.cw.value(), self.ch.value(), self.cu.currentText())))

@@ -15,13 +15,14 @@ from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QLabel, QSli
 
 import graphics_engine as G
 import graphics_textfx as TFX
+import theme as T
 
 TILE = 84
 _icons: dict = {}
 
 TILE_QSS = ("QToolButton { background: transparent; border: 2px solid transparent; border-radius: 8px; "
-            "padding: 2px; font-size: 8pt; } QToolButton:hover { border-color: #3A3F55; } "
-            "QToolButton:checked { border-color: #8B5CF6; }")
+            f"padding: 2px; font-size: 8pt; }} QToolButton:hover {{ border-color: {T.EDGE_HOVER}; }} "
+            f"QToolButton:checked {{ border-color: {T.VIOLET_LIGHT}; }}")
 
 
 def _icon(props: dict, font_ok: bool = True) -> QIcon:

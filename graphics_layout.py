@@ -38,7 +38,7 @@ TITLES = {k: n for k, n, _ in RAIL} | {"tools": "Herramientas", "mine": "Mis dis
 # páginas de `view.tabs`: las 7 de graphics.py (0 Diseño, 1 Elementos, 2 Fotos, 3 Herramientas, 4 Míos, 5 Marca,
 # 6 Texto) y las de aquí detrás
 OLD_KEY = {0: "templates", 1: "elements", 2: "photos", 3: "tools", 4: "mine", 5: "brand", 6: "text"}
-TPL_FIRST = ("Bodas", "Comunión y bautizo", "Deporte", "Redes sociales")   # chips a la vista; el resto, en «Más ▾»
+TPL_FIRST = ("Bodas", "Comunión y bautizo", "Deporte")   # chips a la vista; el resto, en «Más ▾»
 FX_QUICK = ("none", "shadow", "lift", "outline", "neon")   # + «Curvo» (texto en arco)
 KIND = {"text": "Texto", "image": "Foto", "shape": "Forma", "vector": "Vector", "qr": "Código QR", "group": "Grupo"}
 
@@ -93,7 +93,7 @@ QSlider#glZoom::sub-page:horizontal {{ height: 4px; border-radius: 2px; backgrou
 QSlider#glZoom::handle:horizontal {{ width: 10px; height: 10px; margin: -3px 0; border-radius: 5px; background: {T.WHITE}; }}
 QFrame#glPageBar {{ background: transparent; }}
 QFrame#glPageBar QLabel {{ color: {T.MUTED}; font-size: 12px; }}
-QLabel#glHint {{ color: {T.TEXT_SOFT}; font-size: 12px; background: rgba(5,7,15,217); padding: 7px 12px; border-radius: 15px; }}
+QLabel#glHint {{ color: {T.TEXT_SOFT}; font-size: 12px; background: {T.CHROME}; padding: 7px 12px; border-radius: 15px; }}
 QFrame#glPop {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QFrame#glPop QPushButton#glFx {{ height: 48px; min-height: 48px; border-radius: 10px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
@@ -101,7 +101,7 @@ QFrame#glPop QPushButton#glFx:checked {{ border-color: {VIOLET}; background: {T.
 QFrame#glPop QPushButton#glFx:hover {{ color: {T.WHITE}; }}
 QFrame#glPop QLabel {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
 QFrame#glPop QSlider::groove:horizontal {{ height: 30px; border-radius: 7px; background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; }}
-QFrame#glPop QSlider::sub-page:horizontal {{ border-radius: 7px; background: rgba(155,107,255,82); }}
+QFrame#glPop QSlider::sub-page:horizontal {{ border-radius: 7px; background: {VIOLET}; }}
 QFrame#glPop QSlider::handle:horizontal {{ width: 2px; background: {VIOLET}; }}
 """
 
@@ -313,7 +313,8 @@ def _build_left(v) -> None:
     tpl.setFrameShape(QFrame.NoFrame)
     tpl.setStyleSheet("QListWidget { background: transparent; }")
     tv.addWidget(tpl, 1)
-    tv.addWidget(_chip("Nuevo diseño con otro tamaño…", v.open_create_dialog))
+    v.gl_new_size = _chip("Nuevo diseño con otro tamaño…", v.open_create_dialog)
+    tv.addWidget(v.gl_new_size)
     v.gl_index["templates"] = tabs.addTab(tp, "Plantillas")
     # Fotos y Subidos: lo que había en la pestaña Fotos, en dos
     ph = tabs.widget(2).layout()
@@ -586,7 +587,7 @@ def _popup_btn(tb, txt, build, tip="", on=False) -> QToolButton:
     b.setPopupMode(QToolButton.InstantPopup)
     b.setCursor(Qt.PointingHandCursor)
     if on:
-        b.setStyleSheet(f"border-color: {VIOLET}; color: #FFFFFF;")
+        b.setStyleSheet(f"border-color: {VIOLET}; color: {T.TEXT_STRONG};")
     m = QMenu(b)
     m.setStyleSheet("QMenu { background: transparent; border: 0; padding: 0; }")
     wa = QWidgetAction(m)
@@ -851,7 +852,7 @@ def _effects_pop(v, tb, sel, lay, menu) -> None:
             sw.setCursor(Qt.PointingHandCursor)
             sw.setToolTip(c)
             sw.setStyleSheet(f"QPushButton {{ border-radius: 18px; background: {c}; border: 2px solid "
-                             f"{'#FFFFFF' if c.upper() == cur_c else '#2A3144'}; }}")
+                             f"{T.TEXT_STRONG if c.upper() == cur_c else T.EDGE}; }}")
             sw.clicked.connect(lambda _=False, c=c: (tb._apply("color", c), menu.close()))
             row.addWidget(sw)
         row.addStretch(1)

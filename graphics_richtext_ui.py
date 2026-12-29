@@ -14,6 +14,7 @@ from PySide6.QtGui import (QColor, QFont, QTextBlockFormat, QTextCharFormat, QTe
 from PySide6.QtWidgets import QColorDialog, QGraphicsTextItem, QHBoxLayout, QLabel, QPushButton, QTextEdit
 
 import graphics_engine as G
+import theme as T
 
 K_PROP = QTextFormat.UserProperty + 1   # tamaño relativo del tramo (1 = el del elemento)
 BASE_PT = 11.0
@@ -128,7 +129,7 @@ class RichTextBox(_Formatting, QTextEdit):
         self.setTabChangesFocus(True)
         col = G.qcolor(el.get("color", "#000000"))
         bg = "#F2F2F4" if col.lightness() < 140 else "#16181F"
-        self.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid #3A3F4B; "
+        self.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE_HOVER}; "
                            "border-radius: 4px; padding: 2px; }")
         f = QFont(el.get("font", "Segoe UI"))
         f.setPointSizeF(BASE_PT)
@@ -266,7 +267,7 @@ def selection_bar(box, colors) -> QHBoxLayout:
     col.setObjectName("seg")
     col.setFixedWidth(30)
     col.setToolTip("Color de lo seleccionado (clic derecho: quitarlo)")
-    col.setStyleSheet("font-weight: 700; color: #F50D8A;")
+    col.setStyleSheet(f"font-weight: 700; color: {T.ACCENT};")
 
     def pick():
         from PySide6.QtWidgets import QMenu

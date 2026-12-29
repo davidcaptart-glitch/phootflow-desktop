@@ -138,7 +138,7 @@ class SaveDialog(QDialog):
         self.c_versions = QCheckBox(f"Guardar también sus {nv} versiones" if nv != 1 else
                                     "Guardar también su versión")
         self.c_versions.setChecked(nv > 0)
-        self.c_versions.setEnabled(nv > 0)
+        self.c_versions.setVisible(nv > 0)
         self.c_colors = QCheckBox("Poner los colores de cada club")
         self.c_colors.setChecked(True)
         h = QHBoxLayout()
@@ -362,9 +362,9 @@ class LibraryDialog(QDialog):
             n, pages = 1 + len(t["design"].get("versions") or []), len(t["design"].get("pages") or [0])
             size = f"{pages} páginas" if pages > 1 and n == 1 else f"{n} formato{'s' if n != 1 else ''}"
             tag = " · del catálogo" if GT.is_catalog(t) else ""
-            it = QListWidgetItem(blank,
-                                 f"{t['name']}\n{size} · usada {t.get('uses', 0)} "
-                                 f"{'vez' if t.get('uses', 0) == 1 else 'veces'}{tag}")
+            uses = t.get("uses", 0)
+            used = f" · usada {uses} {'vez' if uses == 1 else 'veces'}" if uses else ""
+            it = QListWidgetItem(blank, f"{t['name']}\n{size}{used}{tag}")
             it.setData(Qt.UserRole, t["id"])
             it.setData(Qt.UserRole + 1, t)
             it.setToolTip("\n".join(x for x in (t["name"], t.get("use_name", ""), t.get("notice", "")) if x))

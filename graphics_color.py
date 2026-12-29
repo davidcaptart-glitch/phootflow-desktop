@@ -80,7 +80,7 @@ class ColorButton(QPushButton):
                 b.setFixedSize(24, 24)
                 b.setToolTip(c[:7].upper())
                 b.setCursor(Qt.PointingHandCursor)
-                b.setStyleSheet(f"QToolButton {{ background: {G.qcolor(c).name()}; border: 1px solid #3A3F4B; "
+                b.setStyleSheet(f"QToolButton {{ background: {G.qcolor(c).name()}; border: 1px solid {T.EDGE_HOVER}; "
                                 "border-radius: 4px; } QToolButton:hover { border: 2px solid white; }")
                 b.clicked.connect(lambda _=False, c=c: (m.close(), self._pick(c)))
                 g.addWidget(b, i // 8, i % 8)

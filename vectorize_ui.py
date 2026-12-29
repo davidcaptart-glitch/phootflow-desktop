@@ -303,6 +303,9 @@ class ConvertToVectorDialog(QDialog):
             btns.addWidget(b)
             self.common.append(b)
         btns.addStretch(1)
+        right.addLayout(btns)                                  # en dos filas: en una no caben en una pantalla de 1366
+        btns = QHBoxLayout()
+        btns.addStretch(1)
         close = QPushButton("Cerrar")
         close.setObjectName("ghost")
         close.clicked.connect(self.reject)

@@ -22,11 +22,12 @@ import graphics_engine as G
 import graphics_online as O
 import ui as PUI
 from textos import claro
+import theme as T
 
 MIME = "application/x-phootflow-online"
 MODES = [("icons", "Gráficos"), ("stickers", "Stickers"), ("photos", "Fotos"), ("fonts", "Fuentes"),
          ("recent", "Recientes")]
-THUMB_COLOR = "#E6E8EF"  # los iconos de un color se ven claros sobre el panel oscuro
+THUMB_COLOR = T.TEXT_STRONG  # los iconos de un color se leen sobre el panel, de noche y de día
 
 
 _registered: dict[str, list[str]] = {}   # archivo → familias (para no registrar dos veces)
@@ -53,7 +54,7 @@ def _name_pixmap(name: str, font: QFont | None = None, data: bytes | None = None
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)
-    p.setPen(QColor("#E6E8EF"))
+    p.setPen(QColor(T.TEXT_STRONG))
     if data is not None:
         raw = QRawFont(QByteArray(data), 21)
         if raw.isValid():
@@ -212,7 +213,7 @@ class ElementsPanel(QWidget):
         self.chips_area.setWidgetResizable(True)
         self.chips_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.chips_area.setFrameShape(QScrollArea.NoFrame)
-        self.chips_area.setMaximumHeight(96)
+        self.chips_area.setMaximumHeight(76)
         v.addWidget(self.chips_area)
 
         self.info = QLabel("")
@@ -241,8 +242,9 @@ class ElementsPanel(QWidget):
         self.more_btn = QPushButton("Cargar más")
         self.more_btn.clicked.connect(self.load_more)
         v.addWidget(self.more_btn)
-        self.credit = QLabel("Gráficos: Iconify (colecciones MIT, Apache, OFL, CC BY…) · Fotos: Openverse y Pexels · "
-                             "Fuentes: Google Fonts, Fontshare y las tuyas. Doble clic o arrastra al lienzo.")
+        self.credit = QLabel("Doble clic o arrastra al lienzo. ⓘ De dónde sale")
+        self.credit.setToolTip("Gráficos: Iconify (colecciones MIT, Apache, OFL, CC BY…)\nFotos: Openverse y Pexels\n"
+                               "Fuentes: Google Fonts, Fontshare y las tuyas")
         self.credit.setObjectName("faint")
         self.credit.setWordWrap(True)
         v.addWidget(self.credit)
@@ -411,7 +413,7 @@ class ElementsPanel(QWidget):
 
     def _placeholder(self, w=64, h=64):
         pm = QPixmap(w, h)
-        pm.fill(QColor(255, 255, 255, 14))
+        pm.fill(QColor(T.SURFACE_3))
         return QIcon(pm)
 
     def _add_icon_items(self, gen, ids):

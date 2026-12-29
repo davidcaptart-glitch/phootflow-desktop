@@ -29,9 +29,10 @@ TABS = {"templates": "templates", "elements": "elements", "text": "text", "photo
 KEY_OF = {"tools": "draw", "uploads": "photos"}
 DRAW = ("pen", "direct", "rect", "ellipse")
 P, A = "graphics.object.", "graphics.file."
-FOOT = {"templates": ((tr("Mis plantillas…"), A + "my_templates"), (tr("Packs de diseños…"), A + "packs"), (tr("Mis diseños"), "mine")),
+FOOT = {"templates": ((tr("Mis plantillas…"), A + "my_templates"), (tr("Packs de diseños…"), A + "packs"), (tr("Mis diseños"), "mine"),
+                      (tr("Otro tamaño…"), A + "new")),
         "elements": ((tr("Código QR…"), P + "qr"), (tr("Dibujo de VECTOR…"), A + "place_vector"), (tr("PDF o Illustrator…"), A + "place_pdf"),
-                     (tr("Texturas y partículas…"), P + "generator")),
+                     (tr("Texturas y más…"), P + "generator")),
         "photos": ((tr("Añadir imagen o logo…"), A + "add_image"),)}
 FX_PHOTO = ((tr("Quitar fondo…"), P + "remove_bg"), (tr("La persona sale del marco"), P + "pop_out"), (tr("Quitar la persona delante"), P + "front_remove"),
             (tr("Ampliar con IA…"), P + "upscale"), (tr("Vectorizar imagen…"), P + "vectorize"), (tr("Texto detrás de la persona"), P + "text_behind"))
@@ -139,7 +140,7 @@ class GraphicsDeck(FT.Deck):
         row = v.gl_left.parentWidget().layout()
         rail = next(it.layout().itemAt(0).widget() for it in (row.itemAt(i) for i in range(row.count())) if it.layout() is not None)
         bar = v.page_strip.parentWidget()
-        for w in (rail, v.gl_left, v.gl_right, v.gl_bottom, bar, v.tools_col, v.hint_bar, v.gl_pagebtns, v.gl_hint):
+        for w in (rail, v.gl_left, v.gl_right, v.gl_bottom, bar, v.tools_col, v.hint_bar, v.gl_pagebtns, v.gl_hint, v.gl_new_size):
             self.hide_for_now(w)
         self.put(v.gl_left, "setVisible", self._left)
         self.put(v.gl_right, "setVisible", lambda on: on and self.ready and self.open("layers"))
@@ -696,7 +697,8 @@ class GraphicsDeck(FT.Deck):
         self.sync()
 
     def resize(self, name) -> None:
-        if name:
+        same = bool(name) and not self._size_copy and G.size_label(G.design_from_preset(name)) == G.size_label(self.view.d)
+        if name and not same:                              # un doble clic pide la medida dos veces
             (self.view.copy_resized if self._size_copy else self.view.resize_design)(name)
             self._size_copy = False
             self.soon.start()
@@ -772,9 +774,15 @@ class GraphicsDeck(FT.Deck):
                 self.size_now = found
                 self.sizes.viewport().update()
         elif key == "versions":
-            self.none[key].setVisible(not d.get("versions"))
+            import graphics_versions as GV
+            some, on = bool(GV.stored(d).get("versions")), GV.active(d) is not GV.MAIN
+            self.none[key].setVisible(not some)
+            self._can(key, {"versions_export": some, "version_main": on, "version_update": on or bool(some and GV.behind(d))})
         elif key == "series":
+            some = bool(v.series_band.series)
             self.none[key].setVisible(v.series_band.isHidden())
+            self._can(key, {"series_apply_all": some, "series_back": some, "series_versions": some,
+                            "series_versions_undo": bool(some and getattr(v, "_series_versions_step", None))})
         elif key == "anim":
             self.anim_note.setText(tr("Cómo entra lo elegido") if sel else tr("Elige en la página lo que quieres animar."))
             for k, b in self.anim_btn.items():
@@ -799,6 +807,13 @@ class GraphicsDeck(FT.Deck):
                 b.setEnabled(len(sel) > 1)
 
     # ------------------------------------------------------------ la barra de lo elegido
+    def _can(self, key: str, on: dict) -> None:
+        """Lo que ahora no tiene nada que hacer, apagado."""
+        for b in self.own[key].findChildren(QPushButton):
+            k = str(b.property("aid") or "").rsplit(".", 1)[-1]
+            if k in on:
+                b.setEnabled(on[k])
+
     def _trim(self, sel) -> None:
         """Deja a la vista lo de cada día; «···» enseña lo demás."""
         tb, v = self.view.taskbar, self.view

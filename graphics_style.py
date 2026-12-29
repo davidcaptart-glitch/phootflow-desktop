@@ -36,8 +36,8 @@ import ui as PUI
 
 # Distribución de VectorCraft (github.com/storytold/vectorcraft, MIT o Apache-2.0) con los colores de PhootFlow:
 # negro azulado de la interfaz, herramienta activa en magenta, selección azul y guías inteligentes en magenta.
-VC = dict(app=T.CHROME, panel=T.SURFACE, panel2=T.SURFACE_2, field=T.SURFACE_2, canvas="#14161c", border=T.LINE,
-          text=T.TEXT, muted=T.MUTED, faint=T.FAINT, tool="#4a1036", tool_line=T.ACCENT,
+VC = dict(app=T.CHROME, panel=T.SURFACE, panel2=T.SURFACE_2, field=T.SURFACE_2, canvas=T.PASTEBOARD, border=T.LINE,
+          text=T.TEXT, muted=T.MUTED, faint=T.FAINT, tool=T.SURFACE_4, tool_line=T.ACCENT,
           accent=T.ACCENT, accent_hi=T.ACCENT_HOVER, select="#4C82F7", guide="#E8489A")
 ACCENT = QColor(VC["select"])
 GUIDE = QColor(VC["guide"])
@@ -51,8 +51,8 @@ QFrame#vcRight {{ background: {VC['panel']}; border-left: 1px solid {VC['border'
 QFrame#vcDocTab {{ background: {VC['app']}; border-bottom: 1px solid {VC['border']}; }}
 QFrame#vcHint, QFrame#vcStatus {{ background: {VC['app']}; border-top: 1px solid {VC['border']}; }}
 QLabel {{ background: transparent; }}
-QLabel#vcDocName {{ font-weight: 600; color: #F2F3F6; }}
-QLabel#vcSection {{ font-size: 10pt; color: #EEF0F4; padding-top: 8px; }}
+QLabel#vcDocName {{ font-weight: 600; color: {T.TEXT_STRONG}; }}
+QLabel#vcSection {{ font-size: 10pt; color: {T.TEXT_STRONG}; padding-top: 8px; }}
 QLabel#vcKind {{ color: {VC['muted']}; }}
 QLabel#muted, QLabel#meta {{ color: {VC['muted']}; }}
 QLabel#faint {{ color: {VC['faint']}; }}
@@ -62,7 +62,7 @@ QMenuBar::item {{ padding: 5px 9px; background: transparent; border-radius: 3px;
 QMenuBar::item:selected {{ background: {VC['panel2']}; }}
 QMenu {{ background: {VC['panel']}; border: 1px solid {VC['border']}; padding: 4px; }}
 QMenu::item {{ padding: 5px 24px 5px 14px; border-radius: 3px; }}
-QMenu::item:selected {{ background: {VC['panel2']}; color: white; }}
+QMenu::item:selected {{ background: {VC['panel2']}; color: {T.TEXT_STRONG}; }}
 QMenu::item:disabled {{ color: {VC['faint']}; }}
 QMenu::separator {{ height: 1px; background: {VC['border']}; margin: 4px 6px; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QFontComboBox {{
@@ -75,12 +75,12 @@ QComboBox QAbstractItemView {{ background: {VC['panel']}; border: 1px solid {VC[
     selection-background-color: {VC['panel2']}; }}
 QPushButton {{ background: {VC['panel2']}; border: 1px solid {VC['border']}; border-radius: 4px; padding: 5px 10px;
     color: {VC['text']}; }}
-QPushButton:hover {{ background: #343945; }}
-QPushButton:checked {{ background: {VC['tool']}; border-color: {VC['tool_line']}; color: white; }}
+QPushButton:hover {{ background: {T.SURFACE_3}; }}
+QPushButton:checked {{ background: {VC['tool']}; border-color: {VC['tool_line']}; color: {T.TEXT_STRONG}; }}
 QPushButton:disabled {{ color: {VC['faint']}; }}
 QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET});
-                       border: none; color: white; font-weight: 600; }}
-QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_HOVER}, stop:1 #9150ff); }}
+                       border: none; color: {T.WHITE}; font-weight: 600; }}
+QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_HOVER}, stop:1 {T.VIOLET}); }}
 QPushButton#ghost, QPushButton#flat {{ background: transparent; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {VC['panel2']}; }}
 QPushButton#vcTool {{ background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 0; }}
@@ -90,7 +90,7 @@ QPushButton#vcIcon {{ background: transparent; border: none; border-radius: 4px;
 QPushButton#vcIcon:hover {{ background: {VC['panel2']}; }}
 QPushButton#vcIcon:checked {{ background: {VC['tool']}; }}
 QPushButton#vcQuick {{ background: {VC['panel2']}; border: none; border-radius: 4px; padding: 7px 6px; }}
-QPushButton#vcQuick:hover {{ background: #383D49; }}
+QPushButton#vcQuick:hover {{ background: {T.SURFACE_3}; }}
 QPushButton#seg {{ background: transparent; border: none; border-radius: 4px; padding: 4px 8px; }}
 QPushButton#seg:checked {{ background: {VC['tool']}; }}
 QPushButton#small {{ padding: 3px 8px; }}
@@ -101,26 +101,26 @@ QFrame#vcTask QPushButton:hover {{ background: {VC['panel2']}; }}
 QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; color: {VC['muted']}; padding: 6px 12px; border-radius: 5px;
     margin: 4px 2px; }}
-QTabBar::tab:selected {{ background: {VC['panel2']}; color: #F2F3F6; font-weight: 600; }}
+QTabBar::tab:selected {{ background: {VC['panel2']}; color: {T.TEXT_STRONG}; font-weight: 600; }}
 QTabBar::tab:hover {{ color: {VC['text']}; }}
 QTabWidget#libTabs QTabBar::tab {{ padding: 4px 7px; margin: 2px 1px; font-weight: 400; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ color: {VC['text']}; padding: 2px; border-radius: 4px; }}
-QListWidget::item:selected {{ background: {VC['panel2']}; color: white; }}
-QListWidget::item:hover {{ background: #2A2E37; }}
+QListWidget::item:selected {{ background: {VC['panel2']}; color: {T.TEXT_STRONG}; }}
+QListWidget::item:hover {{ background: {T.SURFACE_3}; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 9px; }}
-QScrollBar::handle:vertical {{ background: #3A3F4B; border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical {{ background: {T.EDGE_HOVER}; border-radius: 4px; min-height: 30px; }}
 QScrollBar:horizontal {{ background: transparent; height: 9px; }}
-QScrollBar::handle:horizontal {{ background: #3A3F4B; border-radius: 4px; min-width: 30px; }}
+QScrollBar::handle:horizontal {{ background: {T.EDGE_HOVER}; border-radius: 4px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
-QSlider::groove:horizontal {{ height: 3px; background: #3A3F4B; border-radius: 1px; }}
-QSlider::handle:horizontal {{ background: #E3E6EC; width: 11px; height: 11px; margin: -4px 0; border-radius: 5px; }}
+QSlider::groove:horizontal {{ height: 3px; background: {T.EDGE}; border-radius: 1px; }}
+QSlider::handle:horizontal {{ background: {T.TEXT_STRONG}; width: 11px; height: 11px; margin: -4px 0; border-radius: 5px; }}
 QCheckBox {{ spacing: 7px; background: transparent; }}
-QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 3px; border: 1px solid #4A505D;
+QCheckBox::indicator {{ width: 13px; height: 13px; border-radius: 3px; border: 1px solid {T.EDGE_HOVER};
     background: {VC['field']}; }}
 QCheckBox::indicator:checked {{ background: {VC['select']}; border-color: {VC['select']}; }}
-QToolTip {{ background: {VC['panel2']}; color: white; border: 1px solid {VC['border']}; padding: 4px 6px; }}
+QToolTip {{ background: {VC['panel2']}; color: {T.TEXT_STRONG}; border: 1px solid {VC['border']}; padding: 4px 6px; }}
 """
 
 # barra superior con el degradado de PhootFlow, barra lateral de iconos, panel desplegable y tira de páginas
@@ -144,19 +144,19 @@ QFrame#gRail {{ background: {VC['app']}; border-right: 1px solid {VC['border']};
 QToolButton#gRailBtn {{ background: transparent; border: none; border-radius: 8px; color: {VC['muted']};
     padding: 6px 1px; font-size: 7.5pt; }}
 QToolButton#gRailBtn:hover {{ color: {VC['text']}; background: {VC['panel2']}; }}
-QToolButton#gRailBtn:checked {{ color: white; background: {VC['tool']}; }}
+QToolButton#gRailBtn:checked {{ color: {T.TEXT_STRONG}; background: {VC['tool']}; }}
 QFrame#gFlyout {{ background: {VC['panel']}; border-right: 1px solid {VC['border']}; }}
 QFrame#gPagebar {{ background: {VC['canvas']}; }}
-QPushButton#gAddPage {{ background: transparent; border: 1px solid #3A3F4B; border-radius: 6px; padding: 7px;
+QPushButton#gAddPage {{ background: transparent; border: 1px solid {T.EDGE_HOVER}; border-radius: 6px; padding: 7px;
     font-weight: 600; }}
 QPushButton#gAddPage:hover {{ background: {VC['panel2']}; }}
 QPushButton#gTextBtn {{ background: {VC['panel2']}; border: 1px solid {VC['border']}; border-radius: 6px;
     text-align: left; padding: 10px 12px; }}
-QPushButton#gTextBtn:hover {{ background: #343945; }}
+QPushButton#gTextBtn:hover {{ background: {T.SURFACE_3}; }}
 """
 
 
-def vc_icon(name: str, size: int = 22, color: str = "#D9DCE3") -> QIcon:
+def vc_icon(name: str, size: int = 22, color: str = T.ICON) -> QIcon:
     """Iconos de línea dibujados (estilo VectorCraft), sin archivos ni fuentes de iconos."""
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.transparent)
@@ -294,13 +294,13 @@ def _swatch_icon(col: str, size=16) -> QIcon:
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     if len(col) == 9 and col.endswith("00"):
-        p.setPen(QPen(QColor("#888"), 1))
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
         p.drawRect(0, 0, size - 1, size - 1)
         p.setPen(QPen(QColor(T.DANGER), 2))
         p.drawLine(1, size - 2, size - 2, 1)
     else:
         p.fillRect(0, 0, size, size, G.qcolor(col))
-        p.setPen(QPen(QColor("#555"), 1))
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
         p.drawRect(0, 0, size - 1, size - 1)
     p.end()
     return QIcon(pm)

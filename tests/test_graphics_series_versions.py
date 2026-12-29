@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import tests._qt_env  # noqa: F401
 from PySide6.QtWidgets import QApplication
@@ -127,4 +128,6 @@ class SeriesDialogTest(unittest.TestCase):
             self.assertEqual(len(G.load(it["design"])["versions"]), 2)
         self.assertEqual(GSVU.undo_series(v), 8)
         self.assertFalse(v.d.get("versions"))
-        self.assertEqual(v.action_handlers()["graphics.file.series_versions_undo"](), 0)
+        with mock.patch.object(v, "_nothing") as said:                        # ya no queda nada que deshacer: lo dice
+            v.action_handlers()["graphics.file.series_versions_undo"]()
+        said.assert_called_once()

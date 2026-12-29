@@ -44,7 +44,7 @@ class SeriesDialog(QDialog):
             self.kind.addItem(n, k)
         self.kind.setCurrentIndex(max(0, self.kind.findData(self.s.get("kind", "basket"))))
         self.season = QLineEdit(self.s.get("season", "26/27"))
-        self.season.setMaximumWidth(90)
+        self.season.setFixedWidth(76)
         self.word = QComboBox()
         self.word.addItem("La categoría", "{category}")
         self.word.addItem("CAMPEONES", "CAMPEONES")
@@ -90,6 +90,11 @@ class SeriesDialog(QDialog):
         tv = QVBoxLayout(teams)
         tv.setContentsMargins(0, 6, 0, 0)
         tv.addWidget(self.table, 1)
+        self.empty = QLabel("Todavía no hay equipos. Pulsa «Añadir equipo…» y elige su foto de grupo, o «Recortar varias…» para traerlos todos.")
+        self.empty.setObjectName("muted")
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        tv.addWidget(self.empty, 1)
         self.tabs.addTab(teams, "Equipos")
         self.style_page = TSU.StylePage(self)
         self.tabs.addTab(self.style_page, "Estilo de todos")
@@ -108,7 +113,7 @@ class SeriesDialog(QDialog):
         self.apply_btn = QPushButton("Poner al día los carteles")
         self.apply_btn.clicked.connect(self.update_all_bg)
         self._update_job = None
-        exp = QPushButton("Exportar todos…")
+        exp = self.exp_btn = QPushButton("Exportar todos…")
         exp.setObjectName("primary")
         exp.clicked.connect(self.export_all)
         close = QPushButton("Cerrar")
@@ -138,6 +143,10 @@ class SeriesDialog(QDialog):
     def fill(self):
         import team_series_style_ui as TSU
         self.table.setRowCount(len(self.s["items"]))
+        self.table.setVisible(bool(self.s["items"]))
+        self.empty.setVisible(not self.s["items"])
+        for b in (self.apply_btn, self.exp_btn):
+            b.setEnabled(bool(self.s["items"]))
         for r, it in enumerate(self.s["items"]):
             th = QTableWidgetItem()
             icon = self._thumb(it)

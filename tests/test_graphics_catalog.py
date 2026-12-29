@@ -62,7 +62,7 @@ class TestCatalogInGraphics(unittest.TestCase):
         lib.use_box.setCurrentIndex(1)
         lib.fill()
         self.assertTrue(0 < lib.grid.count() < n)
-        self.assertEqual(len(GT.uses(list(self.all.values()))), 60)
+        self.assertEqual(len(GT.uses(list(self.all.values()))), 110)
 
     def test_card_has_every_text_by_name_and_each_photo(self):
         import graphics_mytemplates_ui as GTU

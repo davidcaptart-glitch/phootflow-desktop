@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLa
 import graphics_engine as G
 import graphics_home as GH
 import graphics_magic as M
+import theme as T
 
 
 class StylesStrip(QWidget):
@@ -224,7 +225,7 @@ class SessionDialog(QDialog):
         self.grid.blockSignals(True)
         self.grid.clear()
         ph = QPixmap(96, 96)
-        ph.fill(QColor("#222"))
+        ph.fill(QColor(T.SURFACE_3))
         for i, p in enumerate(self.photos):
             it = QListWidgetItem(QIcon(ph), "")
             it.setData(Qt.UserRole, i)
@@ -290,7 +291,7 @@ class SessionDialog(QDialog):
         for name, _ in M.proposals(ph[:8], self.aspects, use_thumbs=True):
             keys.append(("tpl", name))
         blank = QPixmap(170, 170)
-        blank.fill(QColor(255, 255, 255, 14))
+        blank.fill(QColor(T.SURFACE_3))
         for key in keys:
             if key[0] == "album":
                 n = len(M.album(ph, key[1], aspects=self.aspects, use_thumbs=True)["pages"])

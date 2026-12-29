@@ -47,11 +47,11 @@ class TaskBar(QFrame):
         self.owner = owner
         self.setObjectName("gCtx")
         self.setFixedHeight(46)
-        self.setStyleSheet("QFrame#gCtx { background: #0d1018; border-bottom: 1px solid #23283a; } "
+        self.setStyleSheet(f"QFrame#gCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }} "
                            "QFrame#gCtx QPushButton { padding: 4px 9px; } "
-                           "QFrame#gCtx QToolButton { padding: 4px 9px; background: transparent; color: #D9DCE3; "
-                           "border: 1px solid #2b3142; border-radius: 6px; } "
-                           "QFrame#gCtx QToolButton:hover { background: #1b2030; }")
+                           f"QFrame#gCtx QToolButton {{ padding: 4px 9px; background: transparent; color: {T.TEXT}; "
+                           f"border: 1px solid {T.EDGE}; border-radius: 6px; }} "
+                           f"QFrame#gCtx QToolButton:hover {{ background: {T.SURFACE_3}; }}")
         # nunca ensancha la ventana: si no cabe todo, se desplaza en horizontal (rueda o barra fina)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         outer = QHBoxLayout(self)
@@ -113,7 +113,7 @@ class TaskBar(QFrame):
     def _sep(self):
         f = QFrame()
         f.setFixedSize(1, 24)
-        f.setStyleSheet("background: #2b3142;")
+        f.setStyleSheet(f"background: {T.EDGE};")
         self.h.addWidget(f)
 
     def _apply(self, key, val, refit=False):

@@ -137,6 +137,9 @@ class _RecipeHistory:
         return HT.png(G.thumbnail(v.d, v.canvas.cache, HT.SIDE)) if v.d else None
 
 
+NO_VERSIONS = "Este diseño no tiene otras versiones todavía. Créalas con «Otra versión de este diseño…»."
+
+
 class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     thumbs_ready = Signal(int, bytes)
 
@@ -317,7 +320,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         import graphics_templates as GT
         order = {g: i for i, g in enumerate(GT.GROUPS)}
         blank = QPixmap(110, 110)
-        blank.fill(QColor(255, 255, 255, 14))
+        blank.fill(QColor(T.SURFACE_3))
         self._tpl_todo = []
         for name in sorted(G.TEMPLATES, key=lambda n: order.get(G.TEMPLATE_GROUP.get(n, ""), 99)):
             it = QListWidgetItem(QIcon(blank), name)
@@ -346,7 +349,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         phv.setContentsMargins(4, 8, 4, 4)
         up = _btn("  Subir archivos", "primary", "Fotos, logos (PNG, SVG) o RAW: se guardan en «Subidos» para "
                   "usarlos en cualquier diseño. También puedes soltarlos aquí", self.upload_files)
-        up.setIcon(I.icon("cloud", 16, "#FFFFFF"))
+        up.setIcon(I.icon("cloud", 16, T.WHITE))
         phv.addWidget(up)
         t = QLabel("TUS SUBIDAS")
         t.setObjectName("cardTitle")
@@ -525,7 +528,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         h.setContentsMargins(8, 6, 12, 6)
         h.setSpacing(2)
         home = _btn("", "gTopBtn", "Inicio: tus diseños, plantillas y crear uno nuevo", self.open_home)
-        home.setIcon(I.icon("events", 18, "#FFFFFF"))
+        home.setIcon(I.icon("events", 18, T.WHITE))
         home.setIconSize(QSize(18, 18))
         h.addWidget(home)
         arch = PUI.collapse_menubar(menubar, self, h, 1)
@@ -553,9 +556,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         h.addWidget(rs)
         h.addSpacing(6)
         self.top_undo = _btn("", "gTopBtn", "Deshacer (Ctrl+Z)", self.undo)
-        self.top_undo.setIcon(I.icon("undo", 18, "#FFFFFF"))
+        self.top_undo.setIcon(I.icon("undo", 18, T.WHITE))
         self.top_redo = _btn("", "gTopBtn", "Rehacer (Ctrl+Y)", self.redo)
-        self.top_redo.setIcon(QIcon(I.pixmap("undo", 18, "#FFFFFF").transformed(QTransform().scale(-1, 1))))
+        self.top_redo.setIcon(QIcon(I.pixmap("undo", 18, T.WHITE).transformed(QTransform().scale(-1, 1))))
         for b_ in (self.top_undo, self.top_redo):
             b_.setIconSize(QSize(18, 18))
             h.addWidget(b_)
@@ -644,7 +647,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         more.setText("▾")
         more.setToolTip("Duplicar, mover o eliminar la página")
         more.setPopupMode(QToolButton.InstantPopup)
-        more.setStyleSheet("QToolButton { border: 1px solid #3A3F4B; border-radius: 6px; padding: 6px 10px; } "
+        more.setStyleSheet(f"QToolButton {{ border: 1px solid {T.EDGE_HOVER}; border-radius: 6px; padding: 6px 10px; }} "
                            "QToolButton::menu-indicator { image: none; }")
         more.setMenu(self._page_menu())
         row.addSpacing(4)
@@ -1183,11 +1186,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.team_series": self.open_team_series,
             "graphics.file.series_apply_all": lambda: self.series_band.apply_all(),
             "graphics.file.series_versions": lambda: __import__("graphics_series_versions_ui").open_series(self),
-            "graphics.file.series_versions_undo": lambda: __import__("graphics_series_versions_ui").undo_series(self),
+            "graphics.file.series_versions_undo": lambda: __import__("graphics_series_versions_ui").undo_series(self) or self._nothing(
+                "No hay versiones de una serie que deshacer."),
             "graphics.file.series_back": lambda: self.series_band.back_to_series(),
             "graphics.file.version_new": lambda: __import__("graphics_versions_ui").open_create(self),
-            "graphics.file.versions_export": lambda: __import__("graphics_versions_ui").export_all(self),
-            "graphics.file.version_main": lambda: __import__("graphics_versions_ui").switch(self, None),
+            "graphics.file.versions_export": lambda: (__import__("graphics_versions_ui").export_all(self) if self._has_versions()
+                                                      else self._nothing(NO_VERSIONS)),
+            "graphics.file.version_main": lambda: (__import__("graphics_versions_ui").switch(self, None) if self._has_versions()
+                                                   else self._nothing(NO_VERSIONS)),
             "graphics.file.version_update": self._version_update,
             "graphics.file.save_template": lambda: __import__("graphics_mytemplates_ui").save_as_template(self),
             "graphics.file.my_templates": lambda: __import__("graphics_mytemplates_ui").open_library(self),
@@ -1471,6 +1477,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.commit()
             self.rebuild()
 
+    def _has_versions(self) -> bool:
+        import graphics_versions as GV
+        return bool(GV.stored(self.d).get("versions"))
+
+    def _nothing(self, text: str) -> None:
+        """Una orden que ahora no tiene nada que hacer (Ctrl+K, el menú): lo dice."""
+        QMessageBox.information(self, "PhootFlow", text)
+
     def _version_update(self):
         """«Ponerla al día» la versión abierta (o la primera que se haya quedado atrás)."""
         import graphics_versions as GV
@@ -1481,6 +1495,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             vid = late[0]["id"] if late else None
         if vid is not None:
             GVU.update_version(self, vid)
+        else:
+            self._nothing("Todas las versiones están al día." if self._has_versions() else NO_VERSIONS)
 
     def load_design(self, d: dict):
         if self._last:
@@ -1713,7 +1729,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self._photo_paths = paths
         self.photos.clear()
         ph = QPixmap(112, 112)
-        ph.fill(QColor("#222"))
+        ph.fill(QColor(T.SURFACE_3))
         for p in paths:
             it = QListWidgetItem(QIcon(ph), "")
             it.setData(Qt.UserRole, p)
@@ -2522,7 +2538,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         files += self._upload_links()
         self.uploads.clear()
         ph = QPixmap(96, 96)
-        ph.fill(QColor("#222"))
+        ph.fill(QColor(T.SURFACE_3))
         self._upload_todo = []
         for p in files:
             it = QListWidgetItem(QIcon(ph), "")

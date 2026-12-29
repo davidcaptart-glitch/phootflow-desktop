@@ -142,7 +142,7 @@ class TemplatesViewTest(unittest.TestCase):
         self.assertEqual(t["folder"], "Club Ribera")
         lib = GTU.LibraryDialog(v)
         self.assertEqual(lib.grid.count(), 1 + len(GT.catalog()))
-        self.assertIn("2 formatos · usada 0 veces", lib.grid.item(0).text())
+        self.assertTrue(lib.grid.item(0).text().endswith("\n2 formatos"))        # sin usar todavía: no dice «0 veces»
         use = GTU.UseDialog(v, GT.get(self.cfg, t["id"]))
         use.e_title.setText("TORNEO DE PRIMAVERA")
         self.assertEqual(use.fits["title"][1].text(), "cabe")
