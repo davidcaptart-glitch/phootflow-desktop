@@ -292,7 +292,7 @@ class Row(QFrame):
         self.name = QLabel(FM.STEP_NAMES[step])
         self.name.setStyleSheet("font-weight: 600;")
         self.box = QCheckBox()
-        self.box.setToolTip("Aplicarlo o no")
+        self.box.setToolTip(f"{FM.STEP_NAMES[step]}: aplicarlo o no")
         self.sub = QLabel("")
         self.sub.setObjectName("muted")
         self.sub.setWordWrap(True)
