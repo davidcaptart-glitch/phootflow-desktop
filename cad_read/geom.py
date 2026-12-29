@@ -31,6 +31,7 @@ def _basis(knots, deg: int, t):
 
 
 def _span(knots, deg: int, t, k):
+    """Cox–de Boor en el tramo `k` de cada `t`."""
     out = np.zeros((len(t), deg + 1))
     out[:, 0] = 1.0
     for d in range(1, deg + 1):
@@ -44,28 +45,32 @@ def _span(knots, deg: int, t, k):
     return out, k - deg
 
 
-def _basis2(knots, deg: int, t):
-    """Lo mismo con sus dos primeras derivadas, (sin salir de los nudos): ([3, puntos, deg+1], índice de la primera)."""
-    out = np.zeros((3, len(t), deg + 1))
-    out[0], first = _basis(knots, deg, t)
-    k = first + deg
-    for order in (1, 2):
-        if deg < order:
-            break
-        low = np.zeros((len(t), deg + 1))               # las de grado menor, en el mismo tramo
-        low[:, order:], _ = _span(knots, deg - order, t, k)
-        for d in range(deg - order + 1, deg + 1):       # derivar es subir de grado restando vecinas
-            nxt = np.zeros_like(low)
-            for r in range(deg - d, deg + 1):
-                i = k - deg + r
-                h = knots[i + d] - knots[i]
-                nxt[:, r] += low[:, r] * d / np.where(h > 0, h, np.inf)
-                if r < deg:
-                    h = knots[i + d + 1] - knots[i + 1]
-                    nxt[:, r] -= low[:, r + 1] * d / np.where(h > 0, h, np.inf)
-            low = nxt
-        out[order] = low
-    return out, first
+class _Spans:
+    """Las funciones de una B-spline preparadas como polinomios de cada tramo: evaluarlas con sus derivadas es multiplicar matrices."""
+
+    def __init__(self, knots, deg: int):
+        self.knots, self.deg, self.n = np.asarray(knots, float), deg, len(knots) - deg - 1
+        k = np.arange(deg, self.n)
+        lo, h = self.knots[k], self.knots[k + 1] - self.knots[k]
+        x = (np.arange(deg + 1) + 0.5) / (deg + 1)      # tantos puntos dentro del tramo como coeficientes
+        val, _ = _span(self.knots, deg, (lo[:, None] + h[:, None] * x).ravel(), np.repeat(k, deg + 1))
+        self.m = np.linalg.solve(np.vander(x, deg + 1, increasing=True), val.reshape(len(k), deg + 1, deg + 1))
+        self.h = np.where(h > 0, h, 1.0)
+        i = np.arange(deg + 1)
+        self.one, self.two = np.maximum(i, 0), i * (i - 1)
+
+    def __call__(self, t):
+        """([valor, primera y segunda derivada] de las `deg`+1 funciones que cuentan, índice de la primera). `t`, dentro de los nudos."""
+        d = self.deg
+        k = np.clip(np.searchsorted(self.knots, t, side="right") - 1, d, self.n - 1)
+        h = self.h[k - d]
+        x = np.ones((len(t), d + 3))                    # x[:, i + 2] = potencia i; las dos primeras columnas no cuentan
+        u = (t - self.knots[k]) / h
+        for i in range(1, d + 1):
+            x[:, i + 2] = x[:, i + 1] * u
+        m = self.m[k - d]
+        return np.stack([np.einsum("ij,ijk->ik", w, m) for w in
+                         (x[:, 2:], x[:, 1:-1] * self.one / h[:, None], x[:, :-2] * self.two / (h * h)[:, None])]), k - d
 
 
 def flat_knots(c) -> np.ndarray:
@@ -248,7 +253,8 @@ def _net(s):
         pl = np.asarray(s["poles"], float)
         w = np.asarray(s["weights"], float) if s.get("weights") else np.ones(pl.shape[:-1])
         h = np.concatenate([pl * w[..., None], w[..., None]], -1)
-        k = (np.repeat(np.asarray(s["uknots"], float), s["umults"]), np.repeat(np.asarray(s["vknots"], float), s["vmults"])) if "uknots" in s else (flat_knots(s),)
+        k = (_Spans(np.repeat(s["uknots"], s["umults"]), s["udegree"]), _Spans(np.repeat(s["vknots"], s["vmults"]), s["vdegree"])) \
+            if "uknots" in s else (_Spans(flat_knots(s), s["degree"]),)
         if len(_ready) > 256:
             _ready.clear()
         got = _ready[id(s["poles"])] = (s["poles"], s.get("weights"), *k, h)
@@ -285,15 +291,15 @@ def jet(s, uv):
     u, v = uv[:, 0], uv[:, 1]
     if s["type"] == "bspline":
         ku, kv, h = _net(s)
-        u, v = np.clip(uv[:, 0], ku[0], ku[-1]), np.clip(uv[:, 1], kv[0], kv[-1])
-        (bu, fu), (bv, fv) = _basis2(ku, s["udegree"], u), _basis2(kv, s["vdegree"], v)
+        u, v = np.clip(uv[:, 0], ku.knots[0], ku.knots[-1]), np.clip(uv[:, 1], kv.knots[0], kv.knots[-1])
+        (bu, fu), (bv, fv) = ku(u), kv(v)
         g = h[(fu[:, None] + np.arange(s["udegree"] + 1))[:, :, None], (fv[:, None] + np.arange(s["vdegree"] + 1))[:, None, :]]
         return _straight(_over({(i, j): np.einsum("ij,ik,ijkl->il", bu[i], bv[j], g) for i, j in ORDERS}), uv[:, 0] - u, uv[:, 1] - v)
     c = s["curve"]                      # de giro: el perfil en u y la vuelta en v
     if c["type"] == "bspline":
         k, h = _net(c)
-        far, u = u, np.clip(u, k[0], k[-1])
-        b, f = _basis2(k, c["degree"], u)
+        far, u = u, np.clip(u, k.knots[0], k.knots[-1])
+        b, f = k(u)
         g = h[f[:, None] + np.arange(c["degree"] + 1)]
         zero = np.zeros((len(u), 4))
         q = _over({(i, j): zero if j else np.einsum("ij,ijl->il", b[i], g) for i, j in ORDERS})
@@ -318,9 +324,9 @@ NEAR = 2e-5                             # mm: lo más que una superficie prolong
 BEYOND = 0.5                            # cuánto se deja prolongar una superficie por cada lado, en partes de su ancho
 
 
-def _free(s, pts):
+def _free(s, pts, last=None):
     """`signed` de una superficie curva libre."""
-    got = foot(s, pts)
+    got = foot(s, pts, last)
     if got is None:
         return None
     _, j = got
@@ -328,16 +334,20 @@ def _free(s, pts):
     return np.sum((pts - j[0, 0]) * n, 1), n
 
 
-def foot(s, pts):
+def foot(s, pts, last=None):
     """(parámetros, derivadas ahí) del punto de una superficie libre más cercano a cada uno: el punto más cercano, por una rejilla y Newton con la curvatura. Los puntos de un
-    cruce pueden quedar fuera del borde: el archivo cuenta con que la superficie sigue."""
+    cruce pueden quedar fuera del borde: el archivo cuenta con que la superficie sigue. `last`: un dict que guarda dónde acabó, para
+    empezar ahí la próxima vez con esos mismos puntos algo movidos."""
     dom = _domain(s)
     if dom is None:
         return None
     (u0, u1), (v0, v1), nu, nv, turn = dom
     size = np.array([u1 - u0, v1 - v0])
-    grid, q = _grid(s, dom)
-    uv = np.concatenate([grid[np.argmin(np.sum((q[None] - some[:, None]) ** 2, 2), axis=1)] for some in np.array_split(pts, len(pts) // 64 + 1)])
+    if last and len(last["uv"]) == len(pts):
+        uv = last["uv"]
+    else:
+        grid, q = _grid(s, dom)
+        uv = np.concatenate([grid[np.argmin(np.sum((q[None] - some[:, None]) ** 2, 2), axis=1)] for some in np.array_split(pts, len(pts) // 64 + 1)])
     round_u = s["type"] == "revolution" and s["curve"]["type"] != "bspline"
     lo = np.array([-np.inf if round_u else u0 - BEYOND * size[0], -np.inf if turn else v0 - BEYOND * size[1]])
     hi = np.array([np.inf if round_u else u1 + BEYOND * size[0], np.inf if turn else v1 + BEYOND * size[1]])
@@ -363,6 +373,8 @@ def foot(s, pts):
         uv, j = new, nj
         if moved < 1e-11:
             break
+    if last is not None:
+        last["uv"] = uv
     return uv, j
 
 
@@ -416,17 +428,17 @@ def _grid(s, dom):
     return got[2:]
 
 
-def signed(s, pts):
+def signed(s, pts, last=None):
     """(distancia con signo, normal hacia fuera) de unos puntos a una superficie de las sencillas; None si no lo es."""
     if s["type"] == "offset":
-        got = signed(s["base"], pts)
+        got = signed(s["base"], pts, last)
         return got and (got[0] - s["d"], got[1])
     if s.get("spine"):                  # redondeo de bola: a un radio del camino de su centro
         pts = np.atleast_2d(np.asarray(pts, float))
         d = pts - spline_points(s["spine"], nearest(s["spine"], pts))
         return np.linalg.norm(d, axis=1) - s["ball"], unit(d)
     if s["type"] in FREE:
-        return _free(s, np.atleast_2d(np.asarray(pts, float)))
+        return _free(s, np.atleast_2d(np.asarray(pts, float)), last)
     if s["type"] not in ANALYTIC:
         return None
     pts = np.atleast_2d(np.asarray(pts, float))
@@ -451,8 +463,9 @@ def signed(s, pts):
 def onto_both(s1, s2, pts, steps: int = 30):
     """Lleva unos puntos al cruce de dos superficies sencillas, por el camino más corto (Newton). None si no se puede."""
     p = np.array(pts, float)
+    l1, l2 = {}, {}
     for _ in range(steps):
-        a, b = signed(s1, p), signed(s2, p)
+        a, b = signed(s1, p, l1), signed(s2, p, l2)
         if a is None or b is None:
             return None
         (d1, n1), (d2, n2) = a, b
