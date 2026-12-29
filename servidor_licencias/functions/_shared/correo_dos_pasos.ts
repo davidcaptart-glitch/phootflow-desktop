@@ -22,6 +22,22 @@ export function retiradaPedida(para: string, efectiva: string, parar: string): M
   ].join("\n") };
 }
 
+// La ayuda del backoffice (027): dos personas del equipo han aprobado acortar la espera. Mismo enlace para pararla.
+export function retiradaAyudada(para: string, efectiva: string, parar: string): Mensaje {
+  return { para, asunto: "Vamos a quitar tu verificación en dos pasos, como pediste al soporte", texto: [
+    "Hola:",
+    "",
+    "Has pedido ayuda al soporte de PhootFlow porque no tienes el móvil ni un código guardado. Tras comprobarlo, vamos a",
+    `quitar la verificación en dos pasos de tu cuenta el ${fecha(efectiva)}. Después entra con tu contraseña y pon un móvil nuevo.`,
+    "",
+    "Si no lo has pedido tú, páralo ahora con este enlace (vale una vez):",
+    parar,
+    "",
+    "También se para si entras con el código de tu móvil.",
+    ...pie,
+  ].join("\n") };
+}
+
 export function retiradaRecordatorio(para: string, efectiva: string): Mensaje {
   return { para, asunto: "Recuerda: se va a quitar tu verificación en dos pasos", texto: [
     "Hola:",

@@ -450,7 +450,11 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       if (!t || !/^[0-9a-f]{64}$/.test(t)) throw new Fallo(400, "peticion");
       const ip = ipFiable(req);
       await limitar(deps, "parar:" + await deps.hmac("ip|" + (ip || "-")), 60);
-      const u = await llamar(deps, "retirada_parar", { huella_parar: await deps.hmac("parar|" + t) });
+      let u = await llamar(deps, "retirada_parar", { huella_parar: await deps.hmac("parar|" + t) });
+      if (!u) {                                  // los de la ayuda del backoffice (027) guardan el SHA-256
+        const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("parar|" + t)));
+        u = await llamar(deps, "retirada_parar", { huella_parar: Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("") });
+      }
       if (typeof u === "string" && UUID.test(u)) await avisar(deps, u, retiradaParada);
       return json(200, { parada: typeof u === "string" && UUID.test(u) }, h);
     }

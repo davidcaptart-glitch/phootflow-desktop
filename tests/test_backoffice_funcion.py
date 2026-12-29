@@ -24,6 +24,9 @@ class BackofficeFuncion(unittest.TestCase):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
         self.assertIn("pass 4", r.stdout)
+        r = run_node(archivo="backoffice_ayuda.test.mjs")
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+        self.assertIn("pass 4", r.stdout)
         r = run_node(archivo="backoffice_pagos.test.mjs")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
         self.assertIn("pass 4", r.stdout)
@@ -46,6 +49,26 @@ class BackofficeFuncion(unittest.TestCase):
             r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_pagos.test.mjs")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
             self.assertIn("pass 5", r.stdout)
+        finally:
+            pg.stop()
+
+    @unittest.skipIf(available(), available())
+    def test_ayuda_dos_pasos_con_base(self):
+        """Trozo D (027): dos personas, la espera acortada y la dueña de verdad aún puede pararla."""
+        pg = Pg("pf-ayuda-fn")
+        try:
+            pg.start()
+        except RuntimeError as e:
+            self.skipTest(str(e))
+        try:
+            pg.base(hasta="014")
+            for m in ("023_dos_pasos.sql", "024_backoffice_usuarios.sql", "027_dos_pasos_ayuda.sql"):
+                pg.apply(m)
+            r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_ayuda.test.mjs")
+            self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
+            self.assertIn("pass 5", r.stdout)
+            pg.apply("027_dos_pasos_ayuda_down.sql")          # sin ayudadas en marcha: vuelve atrás
+            self.assertEqual(pg.sql("select to_regclass('licencia.dos_pasos_ayudas') is null"), "t")
         finally:
             pg.stop()
 

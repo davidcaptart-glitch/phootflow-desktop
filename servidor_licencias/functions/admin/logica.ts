@@ -15,6 +15,7 @@ import permisos from "../_shared/admin_permisos.json" with { type: "json" };
 import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
 import { Huerfano, procesar } from "../pagos/logica.ts";
 import { type Correo, invitacionFounder } from "../_shared/correo.ts";
+import { retiradaAyudada } from "../_shared/correo_dos_pasos.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
@@ -66,13 +67,23 @@ const PERMISO: Record<string, string | null> = {
   // Pagos (D-492, migración 025)
   pagos: "pagos.ver", pago: "pagos.ver", mas_dias: "pagos.gracia",
   inicio: "inicio.ver",
+  // Dos pasos, ayuda a quien se quedó fuera (D-491, migración 027): proponer y aprobar, dos personas distintas
+  dos_pasos: "clientes.ver", ayudas: "clientes.ver", ayuda_proponer: "dos_pasos.ayudar",
+  ayuda_aprobar: "dos_pasos.aprobar", ayuda_rechazar: "dos_pasos.ayudar",
 };
+const COMPROBADO = new Set(["factura", "correo", "videollamada", "documento", "otro"]);
+// El token del enlace para parar: 32 bytes al azar en hex; en la base, su SHA-256 (la función `cuenta` lo reconoce).
+export async function tokenParar(): Promise<{ token: string; huella: string }> {
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) => x.toString(16).padStart(2, "0")).join("");
+  return { token, huella: await huellaToken("parar|" + token) };
+}
 const FILTROS_PAGO = new Set(["todos", "al_dia", "impago", "cancelado", "devuelto"]);
 const FILTROS = new Set(["todos", "gratuitos", "de_pago", "impago", "founders", "bloqueados"]);
 const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, ya_reabierta: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
   ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
   precio_usado: 409, es_admin: 409, ya_bloqueada: 409, no_bloqueada: 409, falta_motivo: 400,
-  no_impagada: 409 };
+  no_impagada: 409, sin_factor: 409, ayuda_pendiente: 409, ya_decidida: 409, caducada: 409, misma_persona: 409,
+  a_ti_mismo: 409, formato: 400 };
 
 class Fallo extends Error {
   status: number;
@@ -535,6 +546,53 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const rr = r as { antes: string; despues: string };
         await auditar("cuenta:" + cuenta, { estado: rr.antes }, { estado: rr.despues });
         return json(200, rr, h);
+      }
+      case "dos_pasos": {
+        const cuenta = uuid(cuerpo.cuenta);
+        const r = await llamar(deps, "licencia.admin_dos_pasos", { cuenta });
+        if (!r) throw new Fallo(404, "no_existe");
+        return json(200, r, h);
+      }
+      case "ayudas":
+        return json(200, { filas: await llamar(deps, "licencia.admin_ayudas", {}) }, h);
+      case "ayuda_proponer": {
+        const cuenta = uuid(cuerpo.cuenta);
+        const comprobado = texto(cuerpo.comprobado, 20) ?? "";
+        const horas = cuerpo.espera_horas === undefined ? 24 : cuerpo.espera_horas as number;   // un número, no "24"
+        if (!COMPROBADO.has(comprobado) || typeof horas !== "number" || !Number.isInteger(horas) || horas < 24 || horas > 72) {
+          throw new Fallo(400, "peticion");
+        }
+        const r = await llamar(deps, "licencia.admin_ayuda_proponer", { cuenta, quien: uid, motivo, comprobado,
+          espera_horas: horas });
+        await auditar("cuenta:" + cuenta, null, { ayuda: (r as { id: number }).id, comprobado, espera_horas: horas });
+        return json(200, r, h);
+      }
+      case "ayuda_aprobar": {
+        const ayuda = cuerpo.ayuda as number;
+        if (typeof ayuda !== "number" || !Number.isSafeInteger(ayuda) || ayuda <= 0) throw new Fallo(400, "peticion");
+        if (!deps.correo || !deps.env.web) throw new Fallo(503, "sin_correo");   // sin el aviso, no hay retirada
+        const { token, huella } = await tokenParar();
+        const r = await llamar(deps, "licencia.admin_ayuda_aprobar", { ayuda, quien: uid, huella_parar: huella }) as
+          { id: number; cuenta: string; efectiva: string; correo: string | null };
+        try {
+          if (!r.correo) throw new Error("sin correo");
+          await deps.correo.enviar(retiradaAyudada(r.correo, String(r.efectiva), deps.env.web.replace(/\/+$/, "") +
+            "/parar-retirada#t=" + token));
+        } catch (e) {
+          await llamar(deps, "licencia.admin_ayuda_anular", { ayuda });
+          await auditar("cuenta:" + r.cuenta, { ayuda }, { anulada: "sin_correo" });
+          console.error("ayuda " + (e instanceof Error ? e.message.slice(0, 80) : "correo"));
+          throw new Fallo(503, "sin_correo");
+        }
+        await auditar("cuenta:" + r.cuenta, { ayuda }, { efectiva: r.efectiva });
+        return json(200, { id: r.id, cuenta: r.cuenta, efectiva: r.efectiva }, h);
+      }
+      case "ayuda_rechazar": {
+        const ayuda = cuerpo.ayuda as number;
+        if (typeof ayuda !== "number" || !Number.isSafeInteger(ayuda) || ayuda <= 0) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_ayuda_rechazar", { ayuda, quien: uid }) as { cuenta: string };
+        await auditar("cuenta:" + r.cuenta, { ayuda }, { rechazada: true });
+        return json(200, r, h);
       }
       case "inicio": {
         // una sola consulta; cada parte sale solo si el papel la puede ver

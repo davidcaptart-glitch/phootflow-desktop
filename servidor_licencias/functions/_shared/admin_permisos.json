@@ -23,7 +23,9 @@
     "sesiones.cerrar": "Cerrar todas las sesiones de una cuenta (tendrá que volver a entrar)",
     "cuentas.bloquear": "Bloquear y desbloquear una cuenta (solo el dueño, D-492)",
     "pagos.gracia": "Dar más días a un impago antes de que deje de funcionar (con motivo)",
-    "inicio.ver": "Ver Inicio: lo que pide atención y cómo va (cada parte, según los demás permisos)"
+    "inicio.ver": "Ver Inicio: lo que pide atención y cómo va (cada parte, según los demás permisos)",
+    "dos_pasos.ayudar": "Proponer acortar la espera para quitar los dos pasos a quien se quedó fuera (con motivo; hace falta que otra persona lo apruebe, D-491)",
+    "dos_pasos.aprobar": "Aprobar lo que propuso OTRA persona del backoffice para acortar esa espera (solo el dueño, con motivo)"
   },
   "roles": {
     "owner": [
@@ -49,7 +51,9 @@
       "founder.invitar",
       "sesiones.cerrar",
       "cuentas.bloquear",
-      "pagos.gracia"
+      "pagos.gracia",
+      "dos_pasos.ayudar",
+      "dos_pasos.aprobar"
     ],
     "soporte": [
       "inicio.ver",
@@ -63,7 +67,8 @@
       "errores.contacto",
       "catalogo.ver",
       "founder.ver",
-      "sesiones.cerrar"
+      "sesiones.cerrar",
+      "dos_pasos.ayudar"
     ],
     "finanzas": [
       "inicio.ver",
@@ -87,6 +92,8 @@
     "catalogo.editar",
     "sesiones.cerrar",
     "cuentas.bloquear",
-    "pagos.gracia"
+    "pagos.gracia",
+    "dos_pasos.ayudar",
+    "dos_pasos.aprobar"
   ]
 }
