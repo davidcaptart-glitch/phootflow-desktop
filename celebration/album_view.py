@@ -374,7 +374,7 @@ class AlbumSection(QObject):
         return t, sub
 
     def _undo_btn(self) -> QPushButton:
-        b = VK.button("Deshacer", "ghost", "undo")
+        b = VK.button("Deshacer", "ghost", "undo", "Deshace el último cambio del álbum")
         b.clicked.connect(self.undo)
         self.undos = getattr(self, "undos", []) + [b]
         return b
@@ -1234,6 +1234,7 @@ class AlbumSection(QObject):
         self.pf_n.setText(why or ("Con un aviso rojo te pregunta antes de guardar." if bad else ""))
         no = self.flow_reason()
         self.b_flow.setEnabled(not no)
+        self.b_flow.setToolTip(no)
         self.fl_n.setText(no + " El álbum y el PDF los haces igual desde aquí." if no else
                           "Se abre en FLOW, página a página, y vuelves aquí cuando acabes.")
 

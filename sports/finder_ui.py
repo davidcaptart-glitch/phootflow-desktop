@@ -580,6 +580,7 @@ class FinderPage(QWidget):
         self.b_copy.setVisible(has)
         self.b_copy.setEnabled(has and not self.read_only and F.can_export(a)[0])
         blocked = has and not F.can_export(a)[0]
+        self.b_copy.setToolTip(F.can_export(a)[1] if blocked else "")
         self.banner.setVisible(blocked)
         out = self.view.copies_text(a["id"]) if has and not self.read_only else ""
         self.out_text.setText("⚠ " + out + "." if out else "")

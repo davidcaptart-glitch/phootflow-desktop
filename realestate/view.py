@@ -596,9 +596,11 @@ class RealEstateView(QWidget):
             s.changed.connect(self.hdr_preview)
             self.h_sl[k] = s
             f.addRow(label, s)
-        self.h_deghost = QCheckBox("Antifantasmas (algo se movió entre tomas)")
+        self.h_deghost = QCheckBox("Antifantasmas")
+        self.h_deghost.setToolTip("Si algo se movió entre las tomas (una cortina, una persona), que no salga doble")
         self.h_deghost.setChecked(True)
-        self.h_align = QCheckBox("Alinear (cámara en mano o pulso)")
+        self.h_align = QCheckBox("Alinear las tomas")
+        self.h_align.setToolTip("Si las hiciste con la cámara en la mano o el trípode se movió")
         self.h_align.setChecked(True)
         for c in (self.h_deghost, self.h_align):
             c.toggled.connect(lambda _: self.hdr_preview())

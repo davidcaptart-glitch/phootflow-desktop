@@ -218,6 +218,7 @@ class CullSection(QObject):
             w.setVisible(bool(ps))
         self.b_go.setText(f"Revisar {'la' if s['out'] == 1 else 'las'} {s['out']}" if s["out"] else "Nada que revisar")
         self.b_go.setEnabled(s["out"] > 0)
+        self.b_go.setToolTip("" if s["out"] else "No hay ninguna foto propuesta para descartar")
         for (_c, n, t), v, x in zip(self.nums, (s["total"], s["stay"], s["out"]), (
                 "fotos de la noche" + (f" · {s['hand_out']} ya descartadas por ti" if s["hand_out"] else ""), "se quedan",
                 f"propuestas para descartar · EVENTS diría {s['events']}")):
