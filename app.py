@@ -660,6 +660,8 @@ class LearnDialog(QDialog):
         row.addWidget(self.b_cancel)
         row.addWidget(self.b_go)
         v.addLayout(row)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _pick(self, edit):
         d = QFileDialog.getExistingDirectory(self, "Elegir carpeta", edit.text())
@@ -812,6 +814,8 @@ class DriveSetupDialog(QDialog):
         self._timer.timeout.connect(self._scan)
         self._timer.start(1500)
         self._scan()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _set(self, path: str):
         self.path = path
@@ -3398,6 +3402,8 @@ class ModeDialog(QDialog):
         row.addWidget(self.b_open)
         v.addLayout(row)
         self._sync()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _sync(self):
         t = self.picker.selected()

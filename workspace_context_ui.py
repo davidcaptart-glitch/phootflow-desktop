@@ -364,6 +364,8 @@ class ProfileManager(QDialog):
         close.clicked.connect(self.accept)
         v.addWidget(close, 0, Qt.AlignRight)
         self._fill()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     # ------------------------------------------------------------ lista
     def _fill(self, select: str = ""):
@@ -524,6 +526,8 @@ class ProfileEditor(QDialog):
         box.accepted.connect(self._ok)
         box.rejected.connect(self.reject)
         f.addRow(box)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _ok(self):
         if not self.name.text().strip():
@@ -595,6 +599,8 @@ class RulesManager(QDialog):
         close.clicked.connect(self.accept)
         v.addWidget(close, 0, Qt.AlignRight)
         self._fill()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _save(self):
         self.RU.save(self.cfg_dir, self.data)
@@ -724,6 +730,8 @@ class RuleEditor(QDialog):
         box.accepted.connect(self._ok)
         box.rejected.connect(self.reject)
         f.addRow(box)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _ok(self):
         if not self.name.text().strip():
@@ -787,6 +795,8 @@ class MemoryDialog(QDialog):
         close.clicked.connect(self.accept)
         v.addWidget(close, 0, Qt.AlignRight)
         self._fill()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _fill(self):
         from PySide6.QtWidgets import QListWidgetItem
