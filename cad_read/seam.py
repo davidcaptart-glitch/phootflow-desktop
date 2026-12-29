@@ -228,7 +228,7 @@ def _join(part, f, s, way, around, ang) -> None:
         ends.append(_cut(part, f, k, s, way, at))
     _turn(s, way, at)
     line = _line(part, s, way, at, ends)
-    part["edges"].append({"curve": line, "flip": False, "a": ends[0], "b": ends[-1] if len(ends) == 2 else _tip(part, s), "tol": 0.0})
+    part["edges"].append({"curve": line, "flip": False, "a": ends[0], "b": ends[-1] if len(ends) == 2 else _tip(part, s, ends[0]), "tol": 0.0})
     n = len(part["edges"]) - 1
     _direct(part, n, f, around, s)
     first = f["loops"][around[0]]
@@ -316,14 +316,42 @@ def _turn(s, way: str, at: float) -> None:
     s["x"] = (r @ np.array(s["x"])).tolist()
 
 
-def _tip(part, s) -> int:
+def _tip(part, s, ring: int = -1) -> int:
     """La punta donde se cierra una cara de un solo aro."""
     p, a = np.array(s["p"]), np.array(s["axis"])
     if s["type"] == "cone":
         return _vertex(part, p - a * s["r"] * s["cos"] / s["sin"])
     if s["type"] == "sphere":
         return _vertex(part, p + a * s["r"])
+    at = _on_axis(part, s, ring)
+    if at is not None:
+        return _vertex(part, at)
     raise CadError("unknown", "superficie de giro cerrada en punta")
+
+
+def _on_axis(part, s, ring: int):
+    """Donde el perfil de una superficie de giro toca su eje; si lo toca dos veces, la punta más cercana al aro."""
+    c, p, a = s["curve"], np.array(s["p"]), np.array(s["axis"])
+    if c["type"] == "line":
+        return None
+    t = np.linspace(*(_range(c) if c["type"] == "bspline" else (0.0, TAU)), 721)
+
+    def off(x):
+        return np.linalg.norm(np.cross(G.curve_points(c, x) - p, a), axis=1)
+    d, found = off(t), []
+    for k in range(len(t)):
+        lo, hi = t[max(0, k - 1)], t[min(len(t) - 1, k + 1)]
+        if d[k] > d[max(0, k - 1)] or d[k] > d[min(len(t) - 1, k + 1)]:
+            continue
+        for _ in range(12):
+            x = np.linspace(lo, hi, 21)
+            j = int(np.argmin(off(x)))
+            lo, hi = x[max(0, j - 1)], x[min(20, j + 1)]
+        if off(x)[j] < 1e-6:
+            q = G.curve_points(c, x[j:j + 1])[0]
+            found.append(p + a * float((q - p) @ a))
+    q = np.array(part["vertices"][ring]["p"])
+    return min(found, key=lambda z: float(np.linalg.norm(z - q)), default=None)
 
 
 def _line(part, s, way: str, at: float, ends) -> dict:

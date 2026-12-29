@@ -93,6 +93,17 @@ class TestShapes(unittest.TestCase):
         inner = {"type": "cylinder", "p": (0, 0, 0), "axis": Z, "x": X, "r": 4.0}
         self.check(half_drum({"type": "offset", "base": inner, "d": 1.0}), v, 4)
 
+    def test_a_dome_turned_from_a_curve_ends_in_a_point(self):
+        poles = [[5.0, 0.0, 0.0], [5.0, 0.0, 6.0], [0.0, 0.0, 6.0]]
+        side = {"type": "revolution", "p": (0, 0, 0), "axis": Z, "curve": {
+            "type": "bspline", "degree": 2, "poles": poles, "weights": None, "knots": [0.0, 1.0], "mults": [3, 3]}}
+        t = np.polynomial.Polynomial([0, 1])
+        r, z = 5 * (1 - t) ** 2 + 10 * t * (1 - t), 12 * t * (1 - t) + 6 * t ** 2
+        v = (r ** 2 * z.deriv()).integ()
+        volume = math.pi * (v(1) - v(0))
+        p = part([], [(circle((0, 0, 0), Z, X, 5.0), None, None)], [(plane((0, 0, 0), neg(Z)), F, [[(0, F)]]), (side, T, [[(0, T)]])])
+        self.check(p, volume, 2, 1e-2)
+
     def test_a_wall_swept_from_a_closed_curve(self):
         """Como la guarda el archivo: una curva periódica con los nudos sin repetir, que da la vuelta entera."""
         n, r = 60, 5.0
