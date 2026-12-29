@@ -244,15 +244,15 @@ _ready: dict = {}                       # los números de cada B-spline, listos:
 def _net(s):
     """(nudos u, nudos v, polos con su peso) de una B-spline."""
     got = _ready.get(id(s["poles"]))
-    if got is None or got[0] is not s["poles"]:
+    if got is None or got[0] is not s["poles"] or got[1] is not s.get("weights"):
         pl = np.asarray(s["poles"], float)
         w = np.asarray(s["weights"], float) if s.get("weights") else np.ones(pl.shape[:-1])
         h = np.concatenate([pl * w[..., None], w[..., None]], -1)
         k = (np.repeat(np.asarray(s["uknots"], float), s["umults"]), np.repeat(np.asarray(s["vknots"], float), s["vmults"])) if "uknots" in s else (flat_knots(s),)
         if len(_ready) > 256:
             _ready.clear()
-        got = _ready[id(s["poles"])] = (s["poles"], *k, h)
-    return got[1:]
+        got = _ready[id(s["poles"])] = (s["poles"], s.get("weights"), *k, h)
+    return got[2:]
 
 
 def _over(q):
@@ -314,11 +314,22 @@ def jet(s, uv):
     return {(0, 0): p + turn(c0 - p, 0), (1, 0): turn(c1, 0), (2, 0): turn(c2, 0), (0, 1): turn(c0 - p, 1), (0, 2): turn(c0 - p, 2), (1, 1): turn(c1, 1)}
 
 
+NEAR = 2e-5                             # mm: lo más que una superficie prolongada se aparta de la del archivo
 BEYOND = 0.5                            # cuánto se deja prolongar una superficie por cada lado, en partes de su ancho
 
 
 def _free(s, pts):
-    """`signed` de una superficie curva libre: el punto más cercano, por una rejilla y Newton con la curvatura. Los puntos de un
+    """`signed` de una superficie curva libre."""
+    got = foot(s, pts)
+    if got is None:
+        return None
+    _, j = got
+    n = unit(np.cross(j[1, 0], j[0, 1]))
+    return np.sum((pts - j[0, 0]) * n, 1), n
+
+
+def foot(s, pts):
+    """(parámetros, derivadas ahí) del punto de una superficie libre más cercano a cada uno: el punto más cercano, por una rejilla y Newton con la curvatura. Los puntos de un
     cruce pueden quedar fuera del borde: el archivo cuenta con que la superficie sigue."""
     dom = _domain(s)
     if dom is None:
@@ -352,8 +363,46 @@ def _free(s, pts):
         uv, j = new, nj
         if moved < 1e-11:
             break
-    n = unit(np.cross(j[1, 0], j[0, 1]))
-    return np.sum((pts - j[0, 0]) * n, 1), n
+    return uv, j
+
+
+def longer(s, uv):
+    """Una B-spline que llega hasta esos parámetros: por el lado que se quede corta, un tramo recto más (como `_straight`). Las de
+    dentro no cambian. Con pesos solo es exacta si en ese borde van todos a la par; si no, se mide y, a más de `NEAR`, None."""
+    out = dict(s)
+    w = np.asarray(s["weights"], float) if s.get("weights") else np.ones(np.shape(s["poles"])[:2])
+    pl = np.concatenate([np.asarray(s["poles"], float) * w[..., None], w[..., None]], -1)
+
+    def slope(edge, inner, rate):
+        d = (edge - inner) * rate
+        c = d[:, 3] / edge[:, 3]
+        return d - (c.max() + c.min()) / 2 * edge
+
+    for way, at in (("u", 0), ("v", 1)):
+        k, m, deg = list(out[way + "knots"]), list(out[way + "mults"]), out[way + "degree"]
+        size = k[-1] - k[0]
+        before, after = k[0] - float(uv[:, at].min()), float(uv[:, at].max()) - k[-1]
+        if max(before, after) <= 1e-9 * size:
+            continue
+        pl = pl if way == "u" else pl.swapaxes(0, 1)
+        step = np.arange(1, deg + 1)[:, None, None] / deg
+        if after > 1e-9 * size:
+            far = after + 0.01 * size
+            d = slope(pl[-1], pl[-2], deg / (k[-1] - k[-2]))
+            pl = np.concatenate([pl, pl[-1] + step * far * d])
+            k, m = k + [k[-1] + far], m[:-1] + [deg, deg + 1]
+        if before > 1e-9 * size:
+            far = before + 0.01 * size
+            d = slope(pl[0], pl[1], -deg / (k[1] - k[0]))
+            pl = np.concatenate([(pl[0] - step * far * d)[::-1], pl])
+            k, m = [k[0] - far] + k, [deg + 1, deg] + m[1:]
+        pl = pl if way == "u" else pl.swapaxes(0, 1)
+        out.update({way + "knots": k, way + "mults": m})
+    out["poles"] = (pl[..., :3] / pl[..., 3:]).tolist()
+    out["weights"] = pl[..., 3].tolist() if s.get("weights") else None
+    if (pl[..., 3] <= 0).any() or np.abs(surface_points(out, uv) - jet(s, uv)[0, 0]).max() > NEAR:
+        return None
+    return out
 
 
 def _grid(s, dom):

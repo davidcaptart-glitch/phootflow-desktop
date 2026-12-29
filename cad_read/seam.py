@@ -40,7 +40,34 @@ def sew(part: dict) -> dict:
     for i, e in enumerate(part["edges"]):
         t = span(part, i)
         e["t"] = [min(t), max(t)]
+    for f in part["faces"]:
+        _reach(part, f)
     return part
+
+
+def _reach(part, f) -> None:
+    """Si una cara se sale del borde de su superficie, se la prolonga: el archivo cuenta con que sigue recta y el motor de sólidos
+    la seguiría a su manera."""
+    s = f["surface"]
+    base = s["base"] if s["type"] == "offset" else s
+    if base["type"] != "bspline" or s.get("spine"):
+        return
+    pts = []
+    for loop in f["loops"]:
+        for i, _ in loop if isinstance(loop, list) else ():
+            e = part["edges"][i]
+            pts.append(G.curve_points(e["curve"], np.linspace(*e["t"], 9)))
+    if not pts:
+        return
+    uv, _ = G.foot(base, np.concatenate(pts))
+    lo, hi = np.array([[base[w][0], base[w][-1]] for w in ("uknots", "vknots")]).T
+    uv = np.where((uv < lo - 1e-6 * (hi - lo)) | (uv > hi + 1e-6 * (hi - lo)), uv, np.clip(uv, lo, hi))
+    if np.all((uv >= lo) & (uv <= hi)):
+        return
+    more = G.longer(base, uv)
+    if more is None:
+        raise CadError("unknown", "una cara fuera del borde de su superficie")
+    f["surface"] = {**s, "base": more} if s["type"] == "offset" else more
 
 
 def _no_slits(loop: list) -> list:

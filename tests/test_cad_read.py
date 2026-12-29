@@ -130,6 +130,16 @@ class TestGeometry(Base):
         np.testing.assert_allclose(out[0, 0], edge[0, 0] + 0.3 * edge[1, 0], atol=1e-12)
         np.testing.assert_allclose(out[2, 0], 0, atol=1e-12)
 
+    def test_a_longer_surface_is_the_same_one_going_on_straight(self):
+        plain = self.surface()
+        even = {**plain, "weights": np.outer([1, 1.2, 0.8, 1, 1.1, 0.9], [1, 0.7, 1, 1.3, 1]).tolist()}
+        for s in (plain, even):
+            more = geom.longer(s, np.array([[-0.2, 0.5], [1.3, 2.4]]))
+            uv = np.array([[-0.1, 0.4], [0.4, 0.9], [1.25, 1.0], [0.7, 2.3], [1.2, 2.2]])
+            np.testing.assert_allclose(geom.surface_points(more, uv), geom.jet(s, uv)[0, 0], atol=1e-9)
+            self.assertEqual(sum(more["umults"]), len(more["poles"]) + 4)
+        self.assertIsNone(geom.longer(self.surface(True), np.array([[1.3, 0.5]])))
+
     def test_the_nearest_point_far_away_and_past_the_edge(self):
         s = self.surface()
         uv = np.array([[0.2, 0.3], [0.5, 1.0], [0.8, 1.9]])

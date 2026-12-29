@@ -191,6 +191,60 @@ class _Geo:
         s["ball"], s["spine"] = abs(r1), spine
         return s
 
+    def _blend_points(self, n):
+        """Los puntos de un redondeo por sus propios parámetros: u, el del camino del centro; v, de 0 a 1 por el arco de un apoyo al otro."""
+        surface = self.surface(n.id)        # comprueba antes que es de los que se saben hacer
+        (s1, r1), (s2, r2) = self._rolling(n)
+        o1, o2 = ({"type": "offset", "base": s, "d": r} for s, r in ((s1, r1), (s2, r2)))
+        spine, node = surface["spine"], self.x.get(n["spine"])
+        if node.kind == "INTERSECTION":
+            where = self._chart(node, o1, o2, spine)
+        elif node.kind in ("CIRCLE", "ELLIPSE", "B_CURVE"):
+            own = self.curve(n["spine"])
+            where = lambda u: G.curve_points(own, u)  # noqa: E731
+        else:
+            raise CadError("unknown", f"curva sobre un redondeo de {node.kind}")
+        back = _sign(node)
+
+        def at(uv):
+            c = G.onto_both(o1, o2, where(uv[:, 0]))
+            a, b = -r1 * G.signed(s1, c)[1], -r2 * G.signed(s2, c)[1]
+            v = uv[:, 1] if back else 1 - uv[:, 1]      # el sentido, medido en 28 aristas de piezas libres: caen a menos de 1e-5 mm
+            w = np.arccos(np.clip(np.sum(a * b, 1) / r1 ** 2, -1, 1))
+            return c + (np.sin((1 - v) * w)[:, None] * a + np.sin(v * w)[:, None] * b) / np.sin(w)[:, None]
+        return at
+
+    def _chart(self, n, s1, s2, c):
+        """Los puntos de un cruce por su parámetro: entre dos puntos de la lista va con lo que se avanza por la tangente del primero,
+        y cada tramo a la escala que hace que no haya saltos (manual, INTERSECTION)."""
+        chart = self.x.get(n["chart"])
+        p = np.array(chart["hvec"], float) * MM
+        step = np.diff(p, axis=0)
+        size = np.linalg.norm(step, axis=1)
+        tan = G.unit(np.cross(G.signed(s1, p)[1], G.signed(s2, p)[1]))
+        near = np.vstack([step, step[-1:]])
+        tan *= np.where(np.sum(tan * near, 1) < 0, -1.0, 1.0)[:, None]
+        ahead, behind = np.sum(tan[:-1] * step, 1) / size, np.sum(tan[1:] * step, 1) / size
+        f = np.empty(len(size))
+        f[0] = chart["base_scale"]
+        for i in range(1, len(f)):
+            f[i] = f[i - 1] * behind[i - 1] / ahead[i]
+        t = chart["base_parameter"] + np.concatenate([[0.0], np.cumsum(size * f / MM)])
+        own = G.nearest(c, p)               # dónde cae cada punto en nuestra B-spline
+        if np.any(np.diff(own) <= 0):
+            raise CadError("mismatch", "camino de un redondeo desordenado")
+
+        def at(u):
+            i = np.clip(np.searchsorted(t, u, side="right") - 1, 0, len(f) - 1)
+            want = (u - t[i]) * MM * ahead[i] / f[i]
+            lo, hi = own[i], own[i + 1]
+            for _ in range(50):
+                m = (lo + hi) / 2
+                less = np.sum((G.spline_points(c, m) - p[i]) * tan[i], 1) < want
+                lo, hi = np.where(less, m, lo), np.where(less, hi, m)
+            return G.spline_points(c, (lo + hi) / 2)
+        return at
+
     def _note(self, n, err: float, what: str) -> None:
         if not err <= FIT:
             raise CadError("unknown", f"{what} con un error de {err:.3g} mm")
@@ -325,7 +379,11 @@ class _Geo:
         f = G.flat_knots(c)
         lo, hi = f[c["degree"]], f[-c["degree"] - 1]
 
+        on_blend = self._blend_points(host) if host.kind == "BLENDED_EDGE" else None
+
         def at(t):
+            if on_blend:
+                return on_blend(G.spline_points(c, t))
             uv = G.spline_points(c, t) * scale
             if base["type"] not in G.FREE:
                 return G.surface_points(base, uv) if not d else _no("offset")
