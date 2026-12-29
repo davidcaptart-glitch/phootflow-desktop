@@ -26,7 +26,7 @@ import theme as T
 
 PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6")          # el magenta de antes y sus vecinos
 VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF")
-TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
+TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22|1a0b1c|120b22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
 _HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
 _RGBA = re.compile(r"rgba\(\s*(?:245\s*,\s*13\s*,\s*138|123\s*,\s*47\s*,\s*247)\s*,\s*([\d.]+%?)\s*\)")
 _GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
@@ -405,7 +405,7 @@ class _Keeper(QObject):
             elif isinstance(c, QAbstractButton) and c.isCheckable() and not c.icon().isNull() \
                     and c.icon().cacheKey() != self.icons.get(c, (None, 0))[1] and _pink(c.icon(), c.iconSize()):
                 own = c.icon()
-                c.setIcon(_lit(own, c.iconSize(), tone))
+                c.setIcon(_lit(own, c.iconSize(), T.CHROME if c.objectName() == "chip" else tone))       # la opción elegida va llena: su dibujo, en tinta
                 self.icons[c] = own, c.icon().cacheKey()
             elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
                 self.pads[c] = c.lineEdit().textMargins()

@@ -54,6 +54,7 @@ class Shots(QObject):
         if type(w).__name__ == "SideSheet":
             w.resize(w._w, self.size[1] - 48)
         pump(.35)
+        pump(.1)
         file = f"{self.tag.replace(':', '_')}_{len(self.rows):02d}_{re.sub('[^0-9A-Za-z]+', '_', name)}.png"
         w.grab().save(os.path.join(self.dest, file))
         self.rows.append({"kind": kind, "class": f"{type(w).__module__}.{name}", "title": w.windowTitle(), "from": self.now, "size": [w.width(), w.height()],
@@ -74,6 +75,80 @@ class Shots(QObject):
                 o.reject()
         except RuntimeError:
             pass
+
+
+def academy_extra(sh, shots) -> None:
+    """Academy entera: sus tres páginas, una ficha, buscar sin resultados, los editores y la receta guiada."""
+    from academy.ui.analyze_ui import AnalyzeDialog
+    from academy.ui.builder import RecipeEditor
+    from academy.ui.editor import TutorialEditor
+    sh.switch("studio", quiet=True)
+    w = sh.open_academy()
+    w.setProperty("shot", True)
+    w.resize(*shots.size)
+    pump(.5)
+
+    def page(name):
+        shots.now = name
+        shots.take(w, "pantalla")
+    ts = w.store.tutorials()
+    for i, t in enumerate(ts[:3]):
+        w.store.set_progress(t["id"], (.4, .7, 1.0)[i]) if hasattr(w.store, "set_progress") else None
+    for k in ("discover", "tutorials", "learning"):
+        w.go(k)
+        pump(.4)
+        page("Academy: " + k)
+    w.go("tutorials")
+    w.open_tutorial(ts[0]["id"])
+    pump(.5)
+    page("Academy: ficha")
+    w.side.hide()
+    for f in w.findChildren(QLineEdit):
+        if f.isVisible():
+            f.setText("zzzz nada así")
+    pump(.5)
+    page("Academy: sin resultados")
+    st = w.store
+    rec = next(iter(st.recipes()), None)
+    for make in (lambda: TutorialEditor(st, ts[0], w), lambda: RecipeEditor(st, rec, w), lambda: AnalyzeDialog(w)):
+        try:
+            d = make()
+            d.show()
+            pump(.5)
+        except Exception:
+            traceback.print_exc()
+    w.hide()
+    try:
+        sh.run_recipe(rec["id"])
+        pump(.6)
+    except Exception:
+        traceback.print_exc()
+
+
+def more_extra(sh, shots, shot, tmp: str) -> None:
+    """Lo común que la vuelta de siempre no abre: Inicio en lista y en diario, Colaboración y Referencias desplegadas."""
+    import shell_welcome as WL
+    import shell_welcome_host as WH
+    for k in WL.STYLES if isinstance(WL.STYLES, dict) else [s[0] if isinstance(s, tuple) else s for s in WL.STYLES]:
+        sh.s.setValue(WL.STYLE_KEY, k)
+        WH.show(sh)
+        pump(.6)
+        shot("Inicio: " + str(k))
+    sh.switch("graphics", quiet=True)
+    pump(.6)
+    v = sh.view("graphics")
+    if hasattr(v, "refs_fold"):
+        import graphics_engine as G
+        v.load_design(G.new_design(1080, 1350, name="Prueba"))
+        v.open_editor()
+        v.refs_fold.set_open(True) if hasattr(v.refs_fold, "set_open") else v.refs_fold.open()
+        pump(.6)
+        shot("Referencias abiertas")
+    host = getattr(sh, "history_host", None)
+    if host is not None:
+        host.show_collab(True)
+        pump(.8)
+        shot("Colaboración abierta")
 
 
 def quiet(shots: Shots) -> None:
@@ -387,6 +462,10 @@ def main(dest: str, what: str, size=(1366, 768)) -> None:
         pump(1.5)
         shot("Library")
         library_extra(sh, shots, tmp)
+    elif what == "academy":
+        academy_extra(sh, shots)
+    elif what == "mas":
+        more_extra(sh, shots, shot, tmp)
     elif what != "shell":
         sh.switch(what, quiet=True)
         pump(.6)

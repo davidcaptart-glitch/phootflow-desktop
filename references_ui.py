@@ -424,10 +424,13 @@ class ReferencesPanel(QWidget):
                    "muted", True)
         t.setAlignment(Qt.AlignCenter)
         v.addWidget(t)
+        self._long = []
         for text, fn in (("Archivo… (Ctrl+Mayús+R)", self.add_from_files),
                          ("Desde una URL (se guarda el origen)", self.add_from_url),
                          ("De otros proyectos… (las de LIBRARY)", self.add_from_others)):
-            v.addWidget(_btn(text, "ghost", fn=fn))
+            b = _btn(text, "ghost", fn=fn)
+            v.addWidget(b)
+            self._long.append((b, text))
         main = _btn("Añadir referencias", "primary")
         main.setMenu(self._add_menu())
         v.addWidget(main)
@@ -436,6 +439,12 @@ class ReferencesPanel(QWidget):
         v.addWidget(ai)
         v.addStretch(2)
         return w
+
+    def retone(self, tone: str) -> None:
+        """Con la letra nueva, lo del paréntesis no cabía: pasa a la ayuda del botón."""
+        for b, text in self._long:
+            b.setText(text.partition(" (")[0] if tone else text)
+            b.setToolTip(text if tone else "")
 
     def _build_detail(self) -> QWidget:
         box = QFrame()

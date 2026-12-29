@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
-                               QTabWidget,
+                               QScrollArea, QTabWidget,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 import actions as A
@@ -50,7 +50,12 @@ class TutorialEditor(QDialog):
             v.addWidget(note)
         tabs = QTabWidget()
         v.addWidget(tabs, 1)
-        tabs.addTab(self._build_main(), "Ficha")
+        page = QScrollArea()                       # si no cabe (portátil, letra mayor), se desplaza en vez de pisarse
+        page.setWidgetResizable(True)
+        page.setFrameShape(QScrollArea.NoFrame)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.setWidget(self._build_main())
+        tabs.addTab(page, "Ficha")
         tabs.addTab(self._build_source(), "Fuente")
         tabs.addTab(self._build_tools(), "Herramientas")
         tabs.addTab(self._build_guide(), "Guía")

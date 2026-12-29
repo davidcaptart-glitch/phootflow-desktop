@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QF
 import actions as A
 import actions.bind as AB
 import icons as I
+import shell_inside_old as OLD
 import theme as T
 import ui as UI
 from academy import model as M
@@ -398,6 +399,9 @@ def paint_thumb(p, rect, env: str, minutes: int = 0, progress: float = 0.0, seen
     from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
     import brand_icons as BI
     acc = BI.ACCENT.get(env.split(":")[0] if not env.startswith("ws:") else "", T.VIOLET)
+    fc = OLD.frame_of(p.device()) if isinstance(p.device(), QWidget) else None
+    if fc is not None and env in BI.ACCENT:                    # con el marco nuevo, el color que tiene ahora cada módulo
+        acc = fc.color(env)
     r = QRectF(rect)
     path = QPainterPath()
     path.addRoundedRect(r, 10, 10)
