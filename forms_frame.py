@@ -18,6 +18,7 @@ import forms_colors_ui as CUI
 import forms_inplace_view as FIV
 import forms_panels as FPN
 import forms_prefs as FPR
+import forms_sweep_card as SW
 import forms_weld_view as FWV
 import icons
 import settings_link as SL
@@ -41,7 +42,7 @@ RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "e
 ROWS = {
     "piece": {"place": ("move", "rotate"), "draw": ("rect", "line", "circle", "arc", "polygon", "helper", "vector"), "volume": ("push", "sweep", "loft", "revolve", "gear"),
               "combine": ("fillet", "chamfer", "shell", "hole", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim",), "shop": SHOP},
-    "sheet": {"flange": ("flange",), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
+    "sheet": {"flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
              "w_after": ("hole", "skim", "rect", "circle", "push"), "w_list": ("wl_list", "mass", "laser")},
     "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy"), "a_join": ("fixed", "faces", "axes", "angle"), "a_clash": ("clash",), "a_list": ("list", "laser"),
@@ -53,9 +54,9 @@ BARS = {"piece": FREE, "sheet": ("flange", "bends", "unfold", "review", "shop"),
         "weld": ("w_lines", "w_members", "w_corners", "w_beads", "w_after", "w_list"), "asm": ("place", "a_add", "a_join", "a_clash", "a_list", "a_mass"),
         "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules")}
 MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "gem_many", "gem_size", "gem_off")), ("Acabar", ("text3d", "skim", "material", "bucket")))
-WORD = {"push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
+WORD = {"push": "Empujar", "laser": "Láser", "dim": "Medir", "mass": "Peso", "helper": "Auxiliar", "fit": "Ajuste", "fold": "Perfil", "vector": "De VECTOR", "wl_line": "Línea", "wl_rect": "Rectángulo",
         "wl_end": "Tapa, pie o placa", "add": "Añadir"}
-LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir"}
+LONG = {"push": "Empujar / tirar", "mass": "Peso y centro", "laser": "Piezas para láser", "add": "Añadir pieza", "angle": "Ángulo", "fit": "Ajuste para imprimir", "bend": "Doblar por una línea", "fold": "Desde un perfil"}
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
 CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
@@ -175,7 +176,7 @@ class FormsDeck(FT.Deck):
              ("volume", "Volumen", "Empujar, barrido, transición y revolución", ("Transición",), None),
              ("combine", "Combinar", "Redondeo, chaflán, vaciado, agujero, unir, restar y partir", ("Intersecar",), None),
              ("dims", "Cotas", "Medir de punta a punta. Las cotas se cambian en el árbol", ("Medir",), None),
-             ("flange", "Pestaña", "Toca las aristas donde quieres una pestaña", ("90°",), None), ("bends", "Pliegues", "La lista de pliegues, en su orden", ("88",), None),
+             ("flange", "Doblar", "Una pestaña en un borde, por una línea, o la chapa entera desde su perfil", ("90°",), None), ("bends", "Pliegues", "La lista de pliegues, en su orden", ("88",), None),
              ("unfold", "Desplegar", "La chapa abierta, para VECTOR o DXF", (), None), ("review", "Revisar", "Lo que hay que mirar antes de cortar", ("88 avisos",), None),
              ("shop", "Taller", "Piezas para láser, y peso y centro", ("Láser",), None),
              ("w_lines", "Líneas", "El esqueleto: líneas en el espacio, con su largo", ("88",), None), ("w_members", "Trozos", "Perfiles, cartelas, tapas, pies y placas", ("88",), None),
@@ -407,6 +408,8 @@ class FormsDeck(FT.Deck):
 
             def options():
                 fill()
+                if v_tool(ui) in SW.WAYS:                                 # su botón ya está en la tarjeta: uno por panel
+                    ui.apply_btn.hide()
                 self._wrap(lay)
             self.put(ui, "options", options)
             main, props = ui.apply_btn, ui._fill_props
@@ -530,7 +533,7 @@ class FormsDeck(FT.Deck):
     # ------------------------------------------------------------ qué es lo abierto
     def is_sheet(self) -> bool:
         p = self.view.part
-        return any(f["type"] == "flange" and not f.get("off") for f in p["features"]) or bool(self.view.ui.sheet.sheet) and any(f["type"] == "import" for f in p["features"])
+        return any(f["type"] in ("flange", "bend", "fold") and not f.get("off") for f in p["features"]) or bool(self.view.ui.sheet.sheet) and any(f["type"] == "import" for f in p["features"])
 
     def real(self) -> str:
         v = self.view
@@ -602,7 +605,7 @@ class FormsDeck(FT.Deck):
     def tool_changed(self, tool: str) -> None:
         """Una tecla, un clic en la fila o el propio FORMS han cambiado de herramienta."""
         self._kinds()
-        if self.bar_of() == "piece" and tool in ("flange", "unfold"):
+        if self.bar_of() == "piece" and tool in ("flange", "bend", "fold", "unfold"):
             self.set_part("sheet")
         elif self.part == "sheet" and self.view.asm is None and not self.view.skt and any(tool in t for k, t in ROWS["piece"].items() if k != "shop"):
             self.set_part("piece")
@@ -650,11 +653,11 @@ class FormsDeck(FT.Deck):
             return tr(WORD.get(t) or _INFO()[t][0]) if t else ""
         d, w = v.ui.sheet, v.ui.weld
         if key == "flange":
-            f = next((f for f in reversed(v.part["features"]) if f["type"] == "flange"), None)
+            f = next((f for f in reversed(v.part["features"]) if f["type"] in ("flange", "bend")), None)
             a = f and f.get("angle", 90)
             return (f"{a:g}".replace(".", ",") + "°" if isinstance(a, (int, float)) else "") if f else ""
         if key == "bends":
-            n = len((d.u or {}).get("bends") or ()) or sum(len(f["edges"]) for f in v.part["features"] if f["type"] == "flange" and not f.get("off"))
+            n = len((d.u or {}).get("bends") or ()) or sum(len(f["edges"] if f["type"] == "flange" else f.get("lines") or ()) - (f["type"] == "fold") for f in v.part["features"] if f["type"] in ("flange", "bend", "fold") and not f.get("off"))
             return str(n) if n else ""
         if key == "review":
             if d.fix.r is None:

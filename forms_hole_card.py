@@ -52,10 +52,10 @@ def _combo(ui, text: str, items, now, done, tip: str = "") -> None:
     ui._row(text, c)
 
 
-def _field(ui, text: str, value, done, empty: str = "", tip: str = "") -> None:
+def _field(ui, text: str, value, done, empty: str = "", tip: str = "", unit: str = "mm") -> None:
     from forms_panels import Measure
-    e = Measure(value, ui.reads, "mm", True)
-    e.setPlaceholderText(tr(empty or "mm"))
+    e = Measure(value, ui.reads, unit, True)
+    e.setPlaceholderText(tr(empty or unit))
     e.setToolTip(tr(tip or "Un número o una cuenta con tus parámetros"))
     was = e.text()
 

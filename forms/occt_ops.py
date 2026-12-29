@@ -696,7 +696,7 @@ class State:
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear") and s.get("op") == "new"):
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold") and s.get("op") == "new"):
         return s["id"]
     if t == "combine":
         return s["target"]
@@ -714,7 +714,7 @@ def _target(st: State, s: dict) -> str:
         ids = [r.get("body") or st.first for r in s["faces"]] if s["faces"] != "sides" else [k] if (k := _plane_home(st, s["plane"])) else []
     if t == "relief":
         ids = [s["face"].get("body") or st.first]
-    if t in ("hole", "slot", "extrude", "revolve", "tube") and s.get("sketch") and not ids:
+    if t in ("hole", "slot", "extrude", "revolve", "tube", "bend", "fold") and s.get("sketch") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [k] if (k := _plane_home(st, pl)) else []
     elif t in ("push", "skim", "gems", "fillet", "chamfer", "shell", "flange") and "loop" not in s:
@@ -1716,7 +1716,17 @@ def op_helper(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_bend(st: State, s: dict) -> None:
+    from .occt_bend import op_bend as go
+    go(st, s)
+
+
+def op_fold(st: State, s: dict) -> None:
+    from .occt_bend import op_fold as go
+    go(st, s)
+
+
+APPLY = {"bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()

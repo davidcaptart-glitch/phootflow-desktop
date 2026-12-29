@@ -112,9 +112,9 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale")
-MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear")             # lo que hace material y puede empezar un cuerpo
-REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear")      # lo que se puede repetir
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold")
+MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold")             # lo que hace material y puede empezar un cuerpo
+REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear", "fold")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
@@ -122,7 +122,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada"}
 MAX_COPIES = 500
 
 
@@ -595,6 +595,37 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["edges"] = f.get("edges") or []
         if not s["edges"]:
             raise ValueError("No hay aristas elegidas")
+    elif t in ("bend", "fold"):
+        from . import sheet as SH
+        src = f.get("sketch")
+        if kinds.get(src) != "sketch":
+            raise ValueError("No encuentro su croquis")
+        if src in failed:
+            raise ValueError("Su croquis tiene un fallo")
+        s["sketch"], s["radius"], sk = src, _positive(f["radius"], vals, "El radio interior"), solved[src]["solved"]
+        if t == "fold":
+            s["op"], s["length"], th = f.get("op", "new"), PA.number(f["length"], vals), _positive(f["thickness"], vals, "El espesor de la chapa")
+            if s["op"] not in OPS:
+                raise ValueError(f"No conozco «{s['op']}»")
+            if s["length"] <= 0:
+                raise ValueError("El ancho de la chapa tiene que ser mayor que cero")
+            s["both"], s["back"], way = bool(f.get("both")), bool(f.get("back")), SH.chain(sk, f.get("lines"))
+            s["loop"] = SH.fold_loop([(k, b, a) for k, a, b in reversed(way)] if f.get("other") else way, th, s["radius"])
+            return
+        s["angle"], s["start"] = PA.number(90 if f.get("angle") is None else f["angle"], vals) * (-1 if f.get("down") else 1), bool(f.get("start"))
+        s["k"] = PA.number(SH.K if f.get("k") is None else f["k"], vals)
+        if not 0 < abs(s["angle"]) < 180:
+            raise ValueError("Una chapa se dobla más de 0° y menos de 180°")
+        if not 0 < s["k"] <= SH.K_MAX:
+            raise ValueError("El factor K tiene que ser más de 0 y como mucho 0,5")
+        have = {e["id"]: e for e in sk["entities"]}
+        ids = f.get("lines") or [k for k, e in have.items() if e["type"] == "line" and not e.get("construction")]
+        if any(k not in have for k in ids):
+            raise _Lost("La línea por donde se dobla ya no existe")
+        if not ids or any(have[k]["type"] != "line" for k in ids):
+            raise ValueError("Una chapa se dobla por una línea recta")
+        s["lines"] = [{"id": k, "a": SK.xy(sk, have[k]["a"]), "b": SK.xy(sk, have[k]["b"])} for k in ids]
+        s["flip"] = [k for k in f.get("flip") or [] if k in ids]
     elif t == "fix":
         s["steps"] = f.get("steps") or []
         if not s["steps"]:

@@ -138,6 +138,19 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   restricción «fija» del punto (`at` = {"0": [cuenta, lo que daba]}, `forms/solve.py`); si mueves el punto a mano, se queda donde lo dejas.
 - «Encajar», sin pieza todavía, enseña también los planos auxiliares.
 
+## Doblar una chapa (29/12/2026)
+
+- «Doblar», en Chapa: se dibuja una línea encima de la chapa y se toca (o varias: una caja sale de una vez). Ángulo, radio interior, hacia arriba o
+  hacia abajo, y si la línea queda en medio del pliegue o es donde empieza. «Que gire el otro lado» cambia la parte que se queda quieta. Elegida en el
+  árbol, el ángulo se cambia tirando de su asa.
+- La franja que se dobla se cuenta igual que en «Desplegar» (giro × (radio + K × espesor), K 0,44 si no se ha puesto otro): abierta, la chapa vuelve a
+  medir lo que se dibujó. Es un punto de partida, como ya dice «Desplegar».
+- «Desde un perfil»: el canto dibujado con líneas seguidas, sin cerrar. La línea es una cara de la chapa; en cada esquina, un pliegue.
+- Las dos se abren con «Desplegar», a VECTOR o a DXF, como una pestaña.
+- No se puede: doblar si en la franja cae un agujero o un borde inclinado (se dice, con los mm de la franja), 180° o más, ni un perfil con curvas.
+- `forms/occt_bend.py` (operaciones `bend` y `fold`), `forms/sheet.py` (`chain`, `fold_loop`), `forms_bend_card.py`. Pruebas: `tests/test_forms_bend.py` y
+  `tests/test_forms_bend_view.py`.
+
 ## Cómo repetirlo
 
 ```

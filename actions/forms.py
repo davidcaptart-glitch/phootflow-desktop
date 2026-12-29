@@ -52,6 +52,8 @@ TOOLS = {
     "gem_off": ("gems.remove", "Gemas: quitar", (), "joyeria piedra borrar"),
     "text3d": ("finish.relief", "Grabar y relieve", ("Shift+X",), "texto letras 3d logo dibujo hundido marcar rotular"),
     "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
+    "bend": ("sheet.bend", "Chapa: doblar por una línea", (), "plegar pliegue angulo caja plegado"),
+    "fold": ("sheet.fold", "Chapa doblada desde un perfil", (), "plegar canto perfil escuadra u z omega bandeja soporte"),
     "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
     "mass": ("check.mass", "Peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio volumen superficie"),
     "laser": ("check.laser", "Piezas para láser", (), "cortar chapa plancha dxf bruto contorno oxicorte plasma"),

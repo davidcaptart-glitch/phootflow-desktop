@@ -75,6 +75,13 @@ def width(angle: float, r: float, t: float, rule: dict) -> float:
 def profile(path: list, t: float) -> dict:
     """El canto de una chapa plegada como croquis cerrado, para darle largo con «Dar volumen». `path` = largos rectos y
     pliegues (grados, radio interior) alternos: [46, (90, 2), 26]; grados > 0 = hacia arriba. Los largos son los rectos."""
+    low, top = _bands(path, t)
+    (p0, _), (q0, _), (_, p1), (_, q1) = (_tips(e) for e in (low[0], top[0], low[-1], top[-1]))
+    return _sketch([*low, *top, {"type": "line", "a": p0, "b": q0}, {"type": "line", "a": p1, "b": q1}], None)
+
+
+def _bands(path: list, t: float) -> tuple[list, list]:
+    """Las dos caras del canto, tramo a tramo, desde (0, 0) hacia +x: la de abajo y la de arriba."""
     x = y = a = 0.0
     low, top = [], []                                          # el lado de abajo y el de arriba, en el mismo orden
     for s in path:
@@ -99,9 +106,82 @@ def profile(path: list, t: float) -> dict:
         x, y = o[0] + big * math.sin(a), o[1] - big * math.cos(a)
     if not low:
         raise ValueError("Falta el perfil")
-    (p0, _), (q0, _), (_, p1), (_, q1) = (_tips(e) for e in (low[0], top[0], low[-1], top[-1]))
-    return _sketch([*low, *top, {"type": "line", "a": p0, "b": q0}, {"type": "line", "a": p1, "b": q1}], None)
+    return low, top
 
+
+def chain(sk: dict, pick=None) -> list[tuple]:
+    """Las líneas rectas de un croquis resuelto, en fila: [(id, de, a)]. `ValueError` si no van seguidas de punta a punta."""
+    have = {e["id"]: e for e in sk["entities"]}
+    if pick and any(k not in have for k in pick):
+        e = ValueError("Una línea del perfil ya no existe")
+        e.code = "lost"
+        raise e
+    es = [have[k] for k in pick] if pick else [e for e in sk["entities"] if e["type"] != "point" and not e.get("construction")]
+    if not es:
+        raise ValueError("El croquis no tiene ninguna línea")
+    if any(e["type"] != "line" for e in es):
+        raise ValueError("El perfil de la chapa se dibuja con líneas rectas: las esquinas las redondea ella")
+    left = [(e["id"], M.xy(sk, e["a"]), M.xy(sk, e["b"])) for e in es]
+    near = lambda p, q: math.dist(p, q) < 1e-5  # noqa: E731
+    count = lambda p: sum(near(p, q) for x in left for q in x[1:])  # noqa: E731
+    if any(count(p) > 2 for x in left for p in x[1:]):
+        raise ValueError("El perfil se ramifica: una chapa va por un solo camino")
+    free = [(i, k) for i, x in enumerate(left) for k in (1, 2) if count(x[k]) == 1]
+    if not free:
+        raise ValueError("El perfil está cerrado: deja una esquina abierta, por donde se juntan los bordes")
+    if len(free) > 2:
+        raise ValueError("El perfil está partido: hay líneas que no se tocan")
+    i, k = free[0]
+    out = []
+    while i is not None:
+        e, a, b = left.pop(i)
+        out.append((e, a, b) if k == 1 else (e, b, a))
+        i, k = next(((j, m) for j, x in enumerate(left) for m in (1, 2) if near(x[m], out[-1][2])), (None, 1))
+    return out
+
+
+def fold_loop(way: list[tuple], t: float, r: float) -> list[dict]:
+    """El canto de una chapa que sigue unas líneas dibujadas (`chain`), con sus esquinas dobladas a `r` mm de radio interior. La línea es una de
+    sus caras, hasta donde se cruzarían; la chapa queda a su izquierda. Cada cara se llama como su línea: `.a` la dibujada, `.b` la otra."""
+    turns, cuts = [], [0.0]
+    for (_, a, b), (_, _, c) in zip(way, way[1:]):
+        g = (math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0]) + math.pi) % (2 * math.pi) - math.pi
+        if abs(abs(g) - math.pi) < 1e-6:
+            raise ValueError("El perfil vuelve sobre sí mismo: una chapa no se dobla del todo en una esquina")
+        turns.append(0.0 if abs(g) < 1e-9 else g)
+        cuts.append(0.0 if not turns[-1] else (r + t if g > 0 else r) * math.tan(abs(g) / 2))
+    cuts.append(0.0)
+    path, names = [], []
+    for i, (e, a, b) in enumerate(way):
+        s = math.dist(a, b) - cuts[i] - cuts[i + 1]
+        if s < 1e-3:
+            raise ValueError(f"En el tramo de {num(math.dist(a, b))} mm no caben sus pliegues: tiene que medir más de {num(cuts[i] + cuts[i + 1])} mm, o el radio ser menor")
+        path.append(s)
+        names.append(e)
+        if i < len(turns) and turns[i]:
+            path.append((math.degrees(turns[i]), r))
+            names.append(f"{e}.{way[i + 1][0]}")
+    low, top = _bands(path, t)
+    (_, o, z) = way[0]
+    c, d = ((z[k] - o[k]) / math.dist(o, z) for k in (0, 1))
+    at = lambda p: (o[0] + c * p[0] - d * p[1], o[1] + d * p[0] + c * p[1])  # noqa: E731
+    out = []
+
+    def put(e, name, fwd):
+        a, b = _tips(e)
+        if e["type"] == "line":
+            a, b = (a, b) if fwd else (b, a)
+            out.append({"id": name, "fwd": True, "kind": "line", "a": at(a), "b": at(b)})
+            return
+        ccw = e["sweep"] > 0                                   # el motor los quiere siempre antihorarios
+        out.append({"id": name, "fwd": ccw == fwd, "kind": "circle", "c": at(e["c"]), "r": e["r"], "a": at(a if ccw else b), "b": at(b if ccw else a)})
+    for e, n in zip(low, names):
+        put(e, n + ".a", True)
+    put({"type": "line", "a": _tips(low[-1])[1], "b": _tips(top[-1])[1]}, "end", True)
+    for e, n in zip(reversed(top), reversed(names)):
+        put(e, n + ".b", False)
+    put({"type": "line", "a": _tips(top[0])[0], "b": _tips(low[0])[0]}, "start", True)
+    return out
 
 def flange_loop(angle: float, r: float, length: float, t: float) -> list[dict]:
     """El canto de una pestaña con su pliegue, saliendo hacia +x desde el canto de la chapa (x = 0, y de 0 a t) y subiendo.

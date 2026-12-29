@@ -133,6 +133,11 @@ class Forms(FrameCase):
         self.assertEqual((d.task, d.value("combine")), ("combine", "Redondeo"))
         self.assertTrue(ui.opt_w["fillet.r"].isVisible() and d.panel.isAncestorOf(ui.opt_w["fillet.r"]) and ui.apply_btn.isVisible())
         self.shot("1_pieza_redondeo")
+        v.set_tool("fold")                                                # lo que trae su botón en la tarjeta no lo lleva dos veces, y va en Chapa
+        self.idle()
+        self.assertEqual((d.part, d.task, ui.apply_btn.isHidden(), v.ui.bend_go.isVisible()), ("sheet", "flange", True, True))
+        v.set_tool("fillet")
+        self.idle()
         d.press("combine")
         self.assertEqual((v.tool, d.task), ("select", ""))
         # las vistas, junto al nombre

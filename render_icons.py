@@ -122,6 +122,8 @@ P = {
         '<rect x="2.5" y="9" width="5" height="6" rx="1"/>'),
     'circular': ('<circle cx="12" cy="12" r="7.5" stroke-dasharray="2 2.6"/><circle cx="12" cy="4.5" r="2.3"/><circle cx="5.5" cy="15.8" r="2.3"/><circle cx="18.5" cy="15.8" r="2.3"/>',
         '<circle cx="12" cy="4.5" r="2.3"/>'),
+    'bend': ('<path d="M3 19h9l7-11"/><path d="M3 15h7l6-9.500"/>', '<path d="M11 21v-8" stroke-dasharray="2 2"/>'),
+    'fold': ('<path d="M3 18h5v-8h8V5h5"/>', '<path d="M3 21h8v-8h8V8h2"/>'),
     'fit': ('<path d="M3 21V9h5v7h8V9h5v12Z"/><path d="M10.5 3h3v10h-3z"/>',
         '<path d="M10.5 3h3v10h-3z"/>'),
     'split': ('<rect x="2.5" y="7" width="6.5" height="10" rx="1"/><rect x="15" y="7" width="6.5" height="10" rx="1"/><path d="M12 3v18" stroke-dasharray="2 2"/>',

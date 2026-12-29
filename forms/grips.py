@@ -319,7 +319,34 @@ def _gear(part, f, shown, frames, vals, common):
     return out
 
 
-KINDS = {"gear": _gear, "extrude": _extrude, "hole": _hole, "fillet": _edge, "chamfer": _edge, "revolve": _revolve, "linear": _linear, "circular": _circular, "flange": _flange}
+def _bend(part, f, shown, frames, vals, common):
+    """El ángulo, tirando de lo que ha girado con la primera línea."""
+    mine = f"{f['id']}/{f['lines'][0]}/" if f.get("lines") else f["id"] + "/"
+    curl = next((x for x in shown.faces if x["kind"] == "cylinder" and any(n in (mine + "in", mine + "out") for n in x["names"])), None)
+    flat = [x for x in shown.faces if x["kind"] == "plane" and any(n.startswith(mine) and "/side/" not in n[:len(mine) + 5] for n in x["names"])]
+    if curl is None or not flat:
+        return []
+    u, o = np.array(curl["axis"], float), np.array(curl["at"], float)
+    flat = [x for x in flat if abs(float(np.array(x["frame"]["n"], float) @ u)) < 1e-6 and
+            abs(abs(float((np.array(x["center"], float) - o) @ np.array(x["frame"]["n"], float))) - curl["radius"]) < 1e-4] or flat[:1]
+    x = max(flat, key=lambda x: x["area"])
+    at, c = np.array(x["center"], float), np.array(curl["center"], float)
+    if float(np.cross(u, at - o) @ (at - c)) < 0:              # al abrir más el ángulo, sigue alejándose del pliegue
+        u = -u
+    a = PA.number(90 if f.get("angle") is None else f["angle"], vals)
+    return [Grip(f["id"], "angle", "turn", at, abs(a), "Cambiar el ángulo del pliegue", dir=u, o=o, unit="°", least=1.0, most=179.0, step=15.0, sign=1.0 if a >= 0 else -1.0)]
+
+
+def _fold(part, f, shown, frames, vals, common):
+    top = _face(shown, f["id"] + "/end")
+    if top is None or top["kind"] != "plane":
+        return []
+    v = PA.number(f["length"], vals)
+    return [Grip(f["id"], "length", "line", np.array(top["center"], float), v, "Cambiar el ancho de la chapa", dir=np.array(top["frame"]["n"], float), least=0.5,
+                 gain=2.0 if f.get("both") else 1.0)]
+
+
+KINDS = {"bend": _bend, "fold": _fold, "gear": _gear, "extrude": _extrude, "hole": _hole, "fillet": _edge, "chamfer": _edge, "revolve": _revolve, "linear": _linear, "circular": _circular, "flange": _flange}
 
 
 def of_line(part: dict, line: str, member: str, common: dict | None = None) -> list[Grip]:
