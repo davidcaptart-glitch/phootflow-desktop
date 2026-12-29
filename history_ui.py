@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsOpacityEf
 
 import icons as I
 import settings_link as SL
+import shell_inside_old as OLD
 import theme as T
 from textos import claro
 
@@ -279,7 +280,7 @@ class Curtain(QWidget):
         p.setClipRect(QRect(r.left(), r.top(), cut - r.left(), r.height()))
         p.drawPixmap(r, self.a)
         p.setClipping(False)
-        p.fillRect(QRect(cut - 1, r.top(), 2, r.height()), QColor(T.ACCENT))
+        p.fillRect(QRect(cut - 1, r.top(), 2, r.height()), QColor(OLD.tone(self)))
         p.end()
 
     def mouseMoveEvent(self, e):

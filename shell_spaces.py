@@ -243,6 +243,8 @@ class SpacesScreen(QWidget):
         self.scroll.setStyleSheet("QScrollArea { background: transparent; }")
         outer.addWidget(self.scroll, 1)
         self.cards: dict[str, _Card] = {}
+        import shell_inside_old as OLD
+        OLD.wear(self, "inicio")
 
     def show_for(self, ent, pins: list[str], current: str = "") -> None:
         self._ent, self.pins, self.current = ent, list(pins), current

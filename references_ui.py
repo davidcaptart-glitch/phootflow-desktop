@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDial
                                QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 import icons as I
+import shell_inside_old as OLD
 import theme as T
 from references import fetch as RF
 from references import model as RM
@@ -323,6 +324,7 @@ class ReferencesPanel(QWidget):
         self._build()
         self._shortcuts()
         self.refresh()
+        OLD.wear(self)
 
     # ------------------------------------------------------------------ construcción
     def _build(self):
@@ -936,7 +938,7 @@ class FloatWindow(QWidget):
 
     def __init__(self, panel: ReferencesPanel):
         super().__init__(None, Qt.Tool | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
-        self.panel = panel
+        self.panel = self.dressed_by = panel
         self.rid: str | None = None
         self.setObjectName("refsFloat")
         self.setAttribute(Qt.WA_DeleteOnClose, False)
@@ -979,6 +981,7 @@ class FloatWindow(QWidget):
         self._alt = QTimer(self)
         self._alt.setInterval(80)
         self._alt.timeout.connect(self._check_alt)
+        OLD.wear(self)
         self._alt.start()
 
     def ids(self) -> list[str]:

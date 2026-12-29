@@ -24,6 +24,7 @@ import recent_works_ui as RWU
 import settings_link as SL
 import shell_shortcuts_ui as SSU
 import shell_welcome as W
+import shell_inside_old as OLD
 import theme as T
 
 tr = SL.tr
@@ -82,7 +83,7 @@ class _Paint(RWU.Paint):
             p.save()
             p.setRenderHint(QPainter.Antialiasing)
             on = bool(o.state & QStyle.State_Selected)
-            p.setPen(QColor(T.ACCENT) if on else Qt.NoPen)
+            p.setPen(QColor(OLD.tone(o.widget)) if on else Qt.NoPen)
             p.setBrush(QColor(T.SURFACE_3 if on else T.SURFACE_2))
             p.drawRoundedRect(QRectF(full).adjusted(1, 1, -1, -1), 8, 8)
             p.restore()
@@ -98,7 +99,7 @@ class _Paint(RWU.Paint):
             box.moveRight(full.right() - 9.5)
             p.save()
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QColor(TAG[tag[1]]))
+            p.setPen(QColor(T.TEXT_STRONG if tag[1] == "new" and OLD.frame_of(o.widget) is not None else TAG[tag[1]]))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(box, 10, 10)
             p.setFont(f)

@@ -1120,6 +1120,18 @@ class Frame(QObject):
         host = getattr(getattr(s, "panes", None), "host", None)
         return self.env in SB.NAMES and w is not None and (w is s.made(self.env) or w is host)
 
+    @staticmethod
+    def _plain(key: str, pm: QPixmap) -> QPixmap:
+        """El dibujo de Ajustes, de los enlaces o de «¿Qué hace cada módulo?», en claro: en su pestaña de siempre va en magenta."""
+        if key not in ("settings", "links", "modules") or pm.isNull():
+            return pm
+        out = QPixmap(pm)
+        p = QPainter(out)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        p.fillRect(out.rect(), QColor(T.TEXT_STRONG))
+        p.end()
+        return out
+
     def _title(self) -> tuple[str, QPixmap | None, str]:
         """Lo que se ve ahora: nombre, dibujo y módulo."""
         import shell_wiring as SW
@@ -1129,7 +1141,7 @@ class Frame(QObject):
             return tr("Abrir un trabajo"), None, ""
         tab = t.tabs.get(t.current)
         if t.current and t.current not in SB.NAMES and tab is not None:            # Library, Ajustes, Inicio…
-            return tab.name.text(), tab.icon.pixmap(), ""
+            return tab.name.text(), self._plain(t.current, tab.icon.pixmap()), ""
         if s.stack.currentWidget() is getattr(s, "library_screen", None) and "library" in t.tabs:      # con una ventana suelta delante
             return t.tabs["library"].name.text(), t.tabs["library"].icon.pixmap(), ""
         ws = SW.current_space(s)
@@ -1599,7 +1611,7 @@ class Frame(QObject):
                 out.append((k, name or SB.NAMES[k], SB.NAMES[k] if name else tr("Sin nada abierto"),
                             BI.pixmap(k, 26, env=self.opened_in.get(k) or self.shade(k))))
             else:
-                out.append((k, t.tabs[k].name.text(), tr("Pantalla"), t.tabs[k].icon.pixmap()))
+                out.append((k, t.tabs[k].name.text(), tr("Pantalla"), self._plain(k, t.tabs[k].icon.pixmap())))
         return out
 
     def _fill_name(self, v) -> None:

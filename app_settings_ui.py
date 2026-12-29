@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame,
                                QWidget)
 
 import app_settings as AS
+import shell_inside_old as OLD
 import theme as T
 import settings_link as SL
 from textos import claro
@@ -167,8 +168,8 @@ class Toggle(QAbstractButton):
         r = QRectF(0, 0, 36, 20)
         if self.isChecked():
             g = QLinearGradient(0, 0, 36, 20)
-            g.setColorAt(0, QColor(PINK))
-            g.setColorAt(1, QColor(VIOLET))
+            g.setColorAt(0, QColor(OLD.tone(self, PINK)))
+            g.setColorAt(1, QColor(OLD.tone(self, VIOLET)))
             p.setBrush(g)
         else:
             p.setBrush(QColor(EDGE))
@@ -176,7 +177,7 @@ class Toggle(QAbstractButton):
         if not self.isEnabled():
             p.setOpacity(0.45)
         p.drawRoundedRect(r, 10, 10)
-        p.setBrush(QColor(WHITE))
+        p.setBrush(QColor(T.CHROME if self.isChecked() and OLD.frame_of(self) is not None else WHITE))
         p.drawEllipse(QRectF(18 if self.isChecked() else 2, 2, 16, 16))
         p.end()
 
@@ -277,6 +278,12 @@ def label(text: str, name: str, wrap: bool = False) -> QLabel:
     return lb
 
 
+def legend_text(tone: str = "") -> str:
+    return (f"<b style='color:{tone or PINK_SOFT}'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
+            f"el panel de la sesión. <b style='color:{tone or VIOLET_SOFT}'>NUEVO</b> = ya existe por dentro y aquí "
+            "tiene por fin dónde cambiarse.")
+
+
 def tag(kind: str) -> QLabel | None:
     if kind == "moved":
         return label(AS.LEGEND[0], "ajMoved")
@@ -319,7 +326,7 @@ class ScreensMap(QWidget):
         for n, s in enumerate(order, 1):
             r = QRectF(ox + (s.x - x0) * k + 3, oy + (s.y - y0) * k + 3, s.w * k - 6, s.h * k - 6)
             on = s.id == self.primary
-            pa.setPen(QPen(QColor(T.ACCENT if on else EDGE_HI), 2))
+            pa.setPen(QPen(QColor(OLD.tone(self) if on else EDGE_HI), 2))
             pa.setBrush(QColor(T.SURFACE))
             pa.drawRoundedRect(r, 7, 7)
             f = QFont(self.font())
@@ -422,6 +429,7 @@ class Page(QWidget):
         head.setSpacing(12)
         ic = QLabel()
         ic.setPixmap(svg_pixmap(key, 24, PINK_SOFT))
+        ic.retone = lambda tone: ic.setPixmap(svg_pixmap(key, 24, tone or PINK_SOFT))
         head.addWidget(ic, 0, Qt.AlignTop)
         tv = QVBoxLayout()
         tv.setSpacing(3)
@@ -535,6 +543,7 @@ class SettingsScreen(QWidget):
         self.show_section("general")
         self._later = QTimer(self, singleShot=True, interval=400, timeout=self._build_next)
         self._later.start()
+        OLD.wear(self)
 
     def _ensure(self, key: str) -> None:
         if key in self._unbuilt:
@@ -623,13 +632,22 @@ class SettingsScreen(QWidget):
         return nav
 
     @staticmethod
-    def _nav_icon(key: str):
+    def _nav_icon(key: str, lit: str = PINK_SOFT):
         from PySide6.QtGui import QIcon
         ic = QIcon()
         ic.addPixmap(svg_pixmap(key, 17, T.ICON), QIcon.Normal, QIcon.Off)
-        ic.addPixmap(svg_pixmap(key, 17, PINK_SOFT), QIcon.Normal, QIcon.On)
-        ic.addPixmap(svg_pixmap(key, 17, PINK_SOFT), QIcon.Active, QIcon.On)
+        ic.addPixmap(svg_pixmap(key, 17, lit), QIcon.Normal, QIcon.On)
+        ic.addPixmap(svg_pixmap(key, 17, lit), QIcon.Active, QIcon.On)
         return ic
+
+    def retone(self, tone: str) -> None:
+        """Con el marco nuevo (`shell_inside_old`): los dibujos y la leyenda, sin magenta; apagado, los de siempre."""
+        for key, b in self.nav_btns.items():
+            b.setIcon(self._nav_icon(key, tone or PINK_SOFT))
+        self.search_box.setFixedHeight(OLD.wide(self, 36, 38, 48))
+        self.search.setStyleSheet("QLineEdit { min-height: 0; border: 0; padding: 0; background: transparent; }" if tone else "")
+        for lb in self.findChildren(QLabel, "ajLegend"):
+            lb.setText(legend_text(tone))
 
     def _help(self, key: str) -> QFrame:
         title, text, items = AS.HELP[key]
@@ -659,9 +677,7 @@ class SettingsScreen(QWidget):
                 ih.addWidget(label(t, "ajItemText", True), 1)
                 v.addWidget(it)
         v.addStretch(1)
-        legend = label(f"<b style='color:{PINK_SOFT}'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
-                       f"el panel de la sesión. <b style='color:{VIOLET_SOFT}'>NUEVO</b> = ya existe por dentro y aquí "
-                       "tiene por fin dónde cambiarse.", "ajLegend", True)
+        legend = label(legend_text(), "ajLegend", True)
         legend.setProperty("assistantAvoid", True)   # la mascota se queda en el hueco de la ayuda, encima de esto,
         v.addWidget(legend)                          # fuera de la lista de ajustes
         return f
@@ -710,7 +726,7 @@ class SettingsScreen(QWidget):
         self.search_box.setProperty("on", bool(q))
         self.search_box.style().unpolish(self.search_box)
         self.search_box.style().polish(self.search_box)
-        self.search_icon.setPixmap(svg_pixmap("search", 15, PINK_SOFT if q else T.MUTED))
+        self.search_icon.setPixmap(svg_pixmap("search", 15, OLD.tone(self, PINK_SOFT) if q else T.MUTED))
         first = ""
         pages = self.pages if q else self._pages     # buscar mira en todas: se terminan de rellenar
         for key, _t, _s in AS.SECTIONS:

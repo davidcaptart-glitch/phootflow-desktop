@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHB
                                QWidget)
 
 import shell_welcome as W
+import shell_inside_old as OLD
 import theme as T
 
 QSS = f"""
@@ -243,6 +244,7 @@ class WelcomeScreen(QWidget):
         self.pages = QStackedWidget()
         root.addWidget(self.pages, 1)
         self.page = {}
+        OLD.wear(self, "inicio")                # de ningún módulo: en claro
 
     # -------------------------------------------------------- datos
     def set_data(self, ent=None, name: str = "", recents=(), profiles=(), tutorials=(), spaces=(),
@@ -319,7 +321,8 @@ class WelcomeScreen(QWidget):
         self.settings_link = SL.link(SL.tr("Cambiar en Ajustes ›"), "general", "welcome_style",
                                      SL.tr("Estilo de la bienvenida y pantalla al abrir, en Ajustes de PhootFlow"))
         h.addWidget(self.settings_link)
-        h.addWidget(_label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint"))
+        where = _label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint")
+        h.addWidget(where)
         self.modules_link = QPushButton(SL.tr("¿Qué hace cada módulo? ›"))   # la pantalla de ayuda (aprobada A)
         self.modules_link.setObjectName("wcModules")
         self.modules_link.setFlat(True)
@@ -332,6 +335,8 @@ class WelcomeScreen(QWidget):
         lock = _label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted")
         lock.setProperty("assistantAvoid", True)  # la mascota se pone encima, no lo tapa
         h.addWidget(lock)
+        for lb in (where, lock):                  # con la letra nueva y el dedo, el pie no cabía en 1366: en dos líneas
+            lb.retone = lambda tone, lb=lb: lb.setWordWrap(bool(tone))
         return w
 
     def _never(self, on: bool) -> None:
@@ -927,7 +932,7 @@ class WelcomeScreen(QWidget):
             r.clicked.disconnect()
             r.clicked.connect(self.order)
             r.setObjectName("wcRow")           # la primera propuesta: la de Intro
-            r.setStyleSheet(f"QFrame#wcRow {{ border-color: {T.ACCENT}; }}")
+            r.setStyleSheet(f"QFrame#wcRow {{ border-color: {OLD.tone(self)}; }}")
             self.hits_box.addWidget(r)
         elif text.strip() and d is not None and d.why:
             why = OU.lbl(d.why, "wcMuted")

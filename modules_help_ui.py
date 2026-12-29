@@ -20,6 +20,7 @@ import module_cards as MC
 import modules_art as ART
 import modules_help as H
 import settings_link as SL
+import shell_inside_old as OLD
 import theme as T
 
 tr = SL.tr
@@ -198,7 +199,10 @@ class ModuleCard(QFrame):
             lock.setToolTip(e.message)
             head.addWidget(lock)
         if e.like and not soon:
-            head.addWidget(_label(tr("Se parece a") + " " + e.like, "mhMuted"))
+            like = _label(tr("Se parece a") + " " + e.like, "mhMuted")
+            like.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            like.retone = lambda tone: like.setWordWrap(bool(tone))         # con la letra nueva, en dos líneas: ensanchaba la tarjeta
+            head.addWidget(like)
         v.addLayout(head)
         text = _label(e.tagline, "mhText", True)
         text.setMinimumHeight(54)
@@ -452,8 +456,14 @@ class ModulesScreen(QWidget):
         self._timer.setInterval(220)
         self._timer.timeout.connect(self._relight)
         self.show_page("all")
+        OLD.wear(self, "inicio")
 
     # ---------------------------------------------------------------- páginas
+    def _want_size(self, tone: str) -> None:
+        """Alto fijo con el marco nuevo: con el dedo, la lupa se quedaba abajo."""
+        self.want.setMinimumHeight(OLD.wide(self, 0, 44, 50))
+        self.want.setMaximumHeight(OLD.wide(self, 16777215, 44, 50))
+
     def _segments(self):
         return (("all", "Todos los módulos"), ("diff", "Diferencias"))
 
@@ -501,6 +511,7 @@ class ModulesScreen(QWidget):
         self.want.addAction(I.icon("search", 18), QLineEdit.LeadingPosition)
         self.want.setClearButtonEnabled(True)
         self.want.setMaximumWidth(620)
+        self.want.retone = self._want_size
         self.want.textChanged.connect(lambda _t: self._timer.start())
         row.addWidget(self.want, 1)
         q, opts = H.filters()

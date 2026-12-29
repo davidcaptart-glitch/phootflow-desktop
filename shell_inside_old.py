@@ -17,7 +17,7 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDateTimeEdit, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
                                QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QTableWidget, QWidget)
 
 import shell_buttons as B
@@ -181,13 +181,18 @@ def sheet(tone: str, mode: str) -> str:
     return modern(T.QSS, tone, mode).replace("QMainWindow, QDialog", "QDialog") + IN.css(tone, mode) + _names(tone, mode)
 
 
+def _own(w: QWidget, name: str):
+    """Lo que lleva apuntado el propio widget. Sin `getattr`: Ajustes rellena sus catorce secciones si se le pregunta por algo que no tiene."""
+    return getattr(w, "__dict__", {}).get(name)
+
+
 def frame_of(w: QWidget | None):
     """El marco nuevo encendido de la ventana de la que cuelga (un diálogo es su propia ventana: se sube por su padre)."""
     while w is not None:
-        fc = getattr(w, "frame_c", None)
+        fc = _own(w, "frame_c")
         if fc is not None:
             return fc if fc.on else None
-        w = w.parentWidget() or getattr(w, "dressed_by", None)           # una ventana suelta (Referencias flotante): por su panel
+        w = w.parentWidget() or _own(w, "dressed_by")           # una ventana suelta (Referencias flotante): por su panel
     return None
 
 
@@ -272,6 +277,7 @@ class _Keeper(QObject):
         super().__init__(w)
         self.w, self.key, self.now, self.was, self.words, self.icons, self.pads, self.cols, self.seen = w, key, None, {}, {}, {}, {}, {}, set()
         self.heads: list = []
+        self.tall, self.narrow = {}, {}
         self.soon = QTimer(self, singleShot=True, interval=0)            # lo que llega o cambia después se viste en el mismo respiro
         self.soon.timeout.connect(lambda: self.now is not None and self.fresh())
         w.installEventFilter(self)
@@ -311,7 +317,7 @@ class _Keeper(QObject):
     def _mine(self) -> list[QWidget]:
         """Lo de dentro, menos lo que ya va vestido por su cuenta (Referencias dentro de un módulo): dos a la vez no acababan nunca."""
         kids = self.w.findChildren(QWidget)
-        own = {c for c in kids if getattr(c, "_in_old", None) is not None}
+        own = {c for c in kids if _own(c, "_in_old") is not None}
         if not own:
             return kids
         out = []
@@ -329,10 +335,19 @@ class _Keeper(QObject):
         self._labels(IN.HIT.get(mode, 34))
         for c in [self.w, *self._mine()]:
             css = c.styleSheet() if c is not self.w else ""
-            if css and c.property("inTone") is None and (c not in self.was or css != modern(self.was[c], tone, mode)):
+            if isinstance(c, QPushButton) and c not in self.tall:             # una tarjeta que es un botón: su alto, no el de un botón
+                high = max(c.maximumHeight() if c.maximumHeight() < 1000 else 0, c.layout().minimumSize().height() if c.layout() is not None else 0)
+                if high > IN.HIT.get(mode, 34) + 8:
+                    self.tall[c] = f" QPushButton {{ min-height: {high - 2}px; padding-top: 0; padding-bottom: 0; }}" if "{" in css or not css else f"; min-height: {high - 2}px"
+                    self.was.setdefault(c, css)
+                    c.setStyleSheet(modern(css, tone, mode) + self.tall[c])
+                    css = ""
+            if css and c.property("inTone") is None and (c not in self.was or css != modern(self.was[c], tone, mode) + self.tall.get(c, "")):
                 self.was[c] = css
-                c.setStyleSheet(modern(css, tone, mode))
+                c.setStyleSheet(modern(css, tone, mode) + self.tall.get(c, ""))
                 self._watch(c)
+            if isinstance(c, QLineEdit) and not c.hasFocus() and c.cursorPosition() and c.fontMetrics().horizontalAdvance(c.text()) > c.width() - 20:
+                c.home(False)                                                # un nombre largo se lee por el principio, no por el final
             if isinstance(c, QScrollArea) and c.widget() is not None:
                 self._watch(c.widget())
             if isinstance(c, QListWidget) and c not in self.cols and c.count() and "\t" in c.item(0).text():
@@ -360,6 +375,12 @@ class _Keeper(QObject):
             elif isinstance(c, QAbstractSpinBox) and c not in self.pads:      # Qt no hace caso del relleno de su campo: el número quedaba en el borde
                 self.pads[c] = c.lineEdit().textMargins()
                 c.lineEdit().setTextMargins(7, 0, 0, 0)
+            if isinstance(c, (QAbstractSpinBox, QComboBox)) and c not in self.narrow and c.maximumWidth() < min(c.sizeHint().width(), 260):
+                self.narrow[c] = c.minimumWidth(), c.maximumWidth()          # «29/03/202»: la fecha no cabía en su ancho de antes
+                c.setFixedWidth(c.sizeHint().width())
+            if isinstance(c, QDateTimeEdit) and c not in self.narrow:         # el margen de su número (`pads`) no lo cuenta Qt al medirse
+                self.narrow[c] = c.minimumWidth(), c.maximumWidth()
+                c.setMinimumWidth(c.sizeHint().width() + 16)
             if isinstance(c, QTableWidget):
                 for i in range(c.columnCount()):
                     it = c.horizontalHeaderItem(i)
@@ -394,6 +415,11 @@ class _Keeper(QObject):
             if shiboken6.isValid(c) and c.horizontalHeaderItem(i) is not None and c.horizontalHeaderItem(i).text() == sentence(s):
                 c.horizontalHeaderItem(i).setText(s)
         self.heads = []
+        for c, (a, b) in self.narrow.items():
+            if shiboken6.isValid(c):
+                c.setMinimumWidth(a)
+                c.setMaximumWidth(b)
+        self.tall, self.narrow = {}, {}
         for c, m in self.pads.items():
             if shiboken6.isValid(c):
                 c.lineEdit().setTextMargins(m)
@@ -415,7 +441,7 @@ class _Keeper(QObject):
 
 def wear(w: QWidget, key: str = "") -> None:
     """Viste `w` si el marco nuevo está encendido (y cada vez que se enseñe). `key` = de qué módulo; vacío, el que se ve."""
-    old = getattr(w, "_in_old", None)
+    old = _own(w, "_in_old")
     if old is None:
         w._in_old = _Keeper(w, key)
         KEPT.add(w._in_old)
@@ -433,7 +459,7 @@ def again() -> None:
 
 def take_off(w: QWidget) -> None:
     """La deja como estaba ya, sin esperar a que se vuelva a enseñar: al apagarse el marco, lo que lleva dentro una vista."""
-    old = getattr(w, "_in_old", None)
+    old = _own(w, "_in_old")
     if old is not None and old.now is not None:
         old._off()
         old.now = None

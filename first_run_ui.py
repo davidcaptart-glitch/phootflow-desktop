@@ -20,6 +20,7 @@ import insights_consent as IC
 import mascots as MS
 import settings_link as SL
 import shell_welcome as W
+import shell_inside_old as OLD
 import theme as T
 
 QSS = f"""
@@ -149,6 +150,7 @@ class FirstRunScreen(QWidget):
         foot.addWidget(self.go)
         root.addLayout(foot)
         self._show(0)
+        OLD.wear(self, "inicio")
 
     # ------------------------------------------------------------------ cabecera
     def _progress(self) -> QHBoxLayout:
