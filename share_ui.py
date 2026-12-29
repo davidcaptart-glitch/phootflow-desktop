@@ -206,7 +206,7 @@ class ShareDialog(QDialog):
         lv.setContentsMargins(24, 22, 24, 20)
         lv.setSpacing(14)
         head = QHBoxLayout()
-        ic = QLabel()
+        ic = self.ic = QLabel()
         ic.setPixmap(ASU.svg_pixmap("share", 20, ASU.PINK_SOFT))
         head.addWidget(ic)
         head.addWidget(_lbl(title or {"gallery": tr("Compartir la galería"), "review": tr("Compartir para revisar"),
@@ -244,6 +244,13 @@ class ShareDialog(QDialog):
         root.addWidget(self._preview_side(), 1)
         self.go(1 if self.delivery else 0)
         self._refresh()
+        import shell_inside_old as OLD
+        OLD.wear(self)
+
+    def retone(self, tone: str) -> None:
+        self.ic.setPixmap(ASU.svg_pixmap("share", 20, tone or ASU.PINK_SOFT))
+        if hasattr(self, "expiry"):
+            self.expiry.setMinimumWidth(210 if tone else 170)
 
     # -------------------------------------------------------------- paso 1
     def _step1(self, name: str, count: int) -> QWidget:
@@ -519,6 +526,8 @@ class MarkOffDialog(QDialog):
         ok.clicked.connect(self.accept)
         h.addWidget(ok)
         v.addLayout(h)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     @property
     def scope(self) -> str:
@@ -553,6 +562,11 @@ class LinksScreen(QWidget):
         root.addWidget(self._center(), 1)
         root.addWidget(self._detail())
         self.refresh()
+        import shell_inside_old as OLD
+        OLD.wear(self)
+
+    def retone(self, tone: str) -> None:
+        self.ic.setPixmap(icon("link", 24, tone or ASU.PINK_SOFT))
 
     # -------------------------------------------------------------- columnas
     def _nav(self) -> QWidget:
@@ -593,6 +607,7 @@ class LinksScreen(QWidget):
         v.setSpacing(12)
         h = QHBoxLayout()
         ic = QLabel()
+        self.ic = ic
         ic.setPixmap(icon("link", 24, ASU.PINK_SOFT))
         h.addWidget(ic)
         col = QVBoxLayout()
