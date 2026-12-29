@@ -1,0 +1,399 @@
+"""Lo que se le hace al montaje, sin Qt. Cada función cambia `doc` y deja la línea de tiempo cuadrada; lo que no se
+puede hacer lanza `VideoError` con la frase para la persona, sin haber cambiado nada (`Editor.do` trabaja en una copia).
+
+Un título o una voz va **pegado al trozo que tiene debajo**: si ese trozo se mueve o se acorta por delante, lo sigue. La
+música no: se queda en su sitio."""
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from fractions import Fraction as F
+
+import flow_history as FH
+import video.model as M
+from video.model import T, VideoError
+
+
+# ------------------------------------------------------------------ lo que va pegado a la imagen
+def _under(track: dict, t: F) -> dict | None:
+    hit = None
+    for c in track["clips"]:
+        if c["start"] <= t < M.end(c):
+            hit = c                            # en un paso suave, el que entra
+    return hit
+
+
+@contextmanager
+def _stuck(doc: dict):
+    main, notes = M.main_track(doc), []
+    for t in doc["tracks"]:
+        if t["kind"] == "title" or t["kind"] == "audio":
+            for c in t["clips"]:
+                u = _under(main, c["start"]) if c.get("role") != "music" else None
+                if u is not None:
+                    notes.append((c, u, u.get("in", F(0)) + c["start"] - u["start"]))
+    yield
+    M.relayout(doc)
+    alive = {id(c) for c in main["clips"]}
+    for c, u, src in notes:
+        if id(u) in alive:
+            off = src - u.get("in", F(0))
+            c["start"] = u["start"] + min(max(off, F(0)), u["dur"] - M.frame_dur(doc))
+    M.relayout(doc)
+
+
+# ------------------------------------------------------------------ añadir
+def add_media(doc: dict, rec: dict) -> str:
+    """La ficha del archivo en el proyecto (una por archivo). Devuelve su id."""
+    key = os.path.normcase(os.path.abspath(rec["path"]))
+    for mid, m in doc["media"].items():
+        if os.path.normcase(os.path.abspath(m["path"])) == key:
+            m.update({k: v for k, v in rec.items() if k != "id"})
+            return mid
+    mid = M.new_id("m")
+    doc["media"][mid] = dict(rec, id=mid, duration=T(rec.get("duration") or 0))
+    return mid
+
+
+def _base(doc: dict, media: str, dur, start=F(0), pos=F(0)) -> dict:
+    return {"id": M.new_id(), "media": media, "in": T(pos), "dur": T(dur), "start": T(start), "volume": 1.0,
+            "fade_in": F(0), "fade_out": F(0)}
+
+
+def _whole(doc: dict, d: F) -> F:
+    """Lo que dura un archivo, en imágenes enteras del proyecto y sin pasarse de su final."""
+    r = M.fps_of(doc)
+    return max(F(1), F(d * r // 1)) / r
+
+
+def add_clip(doc: dict, media: str, index: int | None = None, dur=None, pos=F(0)) -> dict:
+    """Un vídeo o una foto en la pista principal, en el sitio `index` (al final si None)."""
+    m = doc["media"][media]
+    if m["kind"] == "audio":
+        raise VideoError("Es un sonido: va en la pista de música.")
+    main = M.main_track(doc)
+    if not main["clips"] and m["kind"] == "video" and not any(t["clips"] for t in doc["tracks"]):
+        doc["fps"] = M.fps_near(float(m.get("fps") or 0))        # el primer vídeo pone las imágenes por segundo
+    if m["kind"] == "photo":
+        d = M.snap(doc, dur or M.PHOTO_DUR)
+    else:
+        left = m["duration"] - T(pos)
+        if left <= 0:
+            raise VideoError("Ese vídeo no llega hasta ahí.")
+        d = min(M.snap(doc, dur), _whole(doc, left)) if dur else _whole(doc, left)
+    c = dict(_base(doc, media, max(d, M.frame_dur(doc)), pos=pos), color=M.clean_color({}), frame={})
+    with _stuck(doc):
+        main["clips"].insert(len(main["clips"]) if index is None else max(0, index), c)
+    return c
+
+
+def _place_free(doc: dict, kind: str, c: dict, prefer: dict | None = None) -> None:
+    """Pone el trozo en una pista de ese tipo donde no pise a otro; si no hay, en una nueva."""
+    opts = ([prefer] if prefer else []) + [t for t in M.tracks(doc, kind) if t is not prefer]
+    for t in opts:
+        if all(c is o or M.end(c) <= o["start"] or M.end(o) <= c["start"] for o in t["clips"]):
+            break
+    else:
+        t = M.new_track(kind)
+        last = max(i for i, x in enumerate(doc["tracks"]) if x["kind"] == kind)
+        doc["tracks"].insert(last + 1, t)
+    if not any(c is o for o in t["clips"]):
+        t["clips"].append(c)
+    M.relayout(doc)
+
+
+def add_title(doc: dict, text: str, start, dur=M.TITLE_DUR, style: dict | None = None) -> dict:
+    c = {"id": M.new_id(), "text": str(text), "start": M.snap(doc, start), "dur": max(M.snap(doc, dur), M.frame_dur(doc)),
+         "style": M.clean_style(style), "fade_in": M.snap(doc, F(1, 4)), "fade_out": M.snap(doc, F(1, 4))}
+    _place_free(doc, "title", c)
+    return c
+
+
+def add_sound(doc: dict, media: str, start=F(0), role: str = "music", dur=None) -> dict:
+    """Música, voz o ambiente. La música se corta donde acaba el vídeo, con una bajada suave."""
+    m = doc["media"][media]
+    if m["duration"] <= 0:
+        raise VideoError("Ese archivo no tiene sonido.")
+    start, d = M.snap(doc, start), _whole(doc, m["duration"])
+    if dur:
+        d = min(d, M.snap(doc, dur))
+    total = M.duration(doc)
+    if role == "music" and M.main_track(doc)["clips"] and start < total:
+        d = min(d, total - start)
+    c = dict(_base(doc, media, d, start), role=role)
+    if role == "music":
+        c["fade_out"] = min(M.snap(doc, F(2)), M.snap(doc, d / 2))
+    _place_free(doc, "audio", c)
+    return c
+
+
+# ------------------------------------------------------------------ cortar, partir, unir
+def _limits(doc: dict, c: dict) -> F | None:
+    """Hasta dónde llega el archivo del trozo; None si no tiene final (fotos y títulos)."""
+    m = doc["media"].get(c.get("media"))
+    return m["duration"] if m and m["kind"] != "photo" else None
+
+
+def trim(doc: dict, cid: str, edge: str, delta) -> F:
+    """Tira de un borde (`start` o `end`) lo que diga `delta` (positivo = hacia el final). Se para donde acaba el
+    archivo y en una imagen de largo. Devuelve lo que se ha movido de verdad."""
+    t, _i, c = M.find(doc, cid)
+    one, d, top = M.frame_dur(doc), M.snap(doc, T(delta)), _limits(doc, c)
+    if edge == "end":
+        if top is not None:
+            d = min(d, F((top - c["in"] - c["dur"]) * M.fps_of(doc) // 1) / M.fps_of(doc))
+        d = max(d, one - c["dur"])
+    else:
+        d = min(d, c["dur"] - one)
+        if top is not None:
+            d = max(d, -(F(c["in"] * M.fps_of(doc) // 1) / M.fps_of(doc)))
+        if not t.get("magnetic"):
+            d = max(d, -c["start"])
+    if not d:
+        return d
+    with _stuck(doc) if t["kind"] == "video" else _nothing():
+        if edge == "end":
+            c["dur"] += d
+        else:
+            c["dur"] -= d
+            if top is not None:
+                c["in"] += d
+            if not t.get("magnetic"):
+                c["start"] += d
+        for k in ("fade_in", "fade_out"):
+            c[k] = min(c[k], c["dur"])
+    if t["kind"] != "video":
+        _apart(doc, t, c)
+    return d
+
+
+@contextmanager
+def _nothing():
+    yield
+
+
+def _apart(doc: dict, t: dict, c: dict) -> None:
+    """Un título o un sonido que ha crecido o se ha movido y pisa a otro, a otra pista."""
+    if any(o is not c and c["start"] < M.end(o) and o["start"] < M.end(c) for o in t["clips"]):
+        t["clips"] = [o for o in t["clips"] if o is not c]
+        _place_free(doc, t["kind"], c)
+    M.relayout(doc)
+
+
+def set_duration(doc: dict, ids: list[str], dur) -> int:
+    """La misma duración para esas fotos, títulos o trozos (los vídeos, hasta donde lleguen). Cuántos cambian."""
+    n = 0
+    for cid in ids:
+        c = M.find(doc, cid)[2]
+        n += bool(trim(doc, cid, "end", M.snap(doc, dur) - c["dur"]))
+    return n
+
+
+def split(doc: dict, cid: str, t) -> tuple[dict, dict]:
+    """Parte el trozo en el instante `t` de la línea de tiempo. No se mueve nada: se ve y se oye igual."""
+    tr, i, c = M.find(doc, cid)
+    t = M.snap(doc, t)
+    at = t - c["start"]
+    if not 0 < at < c["dur"]:
+        raise VideoError("Pon el cursor dentro del trozo que quieres partir.")
+    if tr.get("magnetic"):
+        d = M.transitions(tr)
+        if at < d[i] or (i + 1 < len(d) and c["dur"] - at < d[i + 1]):
+            raise VideoError("Ahí hay un paso entre dos trozos: parte un poco antes o un poco después.")
+    b = M.clone(c)
+    b.update(id=M.new_id(), start=t, dur=c["dur"] - at, fade_in=F(0))
+    if _limits(doc, c) is not None:
+        b["in"] = c["in"] + at
+    b.pop("trans", None)
+    b["fade_out"] = min(b["fade_out"], b["dur"])
+    c.update(dur=at, fade_out=F(0))
+    c["fade_in"] = min(c["fade_in"], at)
+    tr["clips"].insert(i + 1, b)
+    M.relayout(doc)
+    return c, b
+
+
+_SAME = ("id", "start", "dur", "in", "fade_in", "fade_out", "trans")
+
+
+def can_join(doc: dict, a: str, b: str) -> bool:
+    ta, i, ca = M.find(doc, a)
+    tb, j, cb = M.find(doc, b)
+    if ta is not tb or j != i + 1 or cb.get("trans") or M.end(ca) != cb["start"]:
+        return False
+    if any(ca.get(k) != cb.get(k) for k in (ca.keys() | cb.keys()) - set(_SAME)):
+        return False                           # otro archivo, otro color, otro volumen: al unirlos se perdería
+    return _limits(doc, ca) is None or cb["in"] == ca["in"] + ca["dur"]
+
+
+def join(doc: dict, a: str, b: str) -> dict:
+    """Vuelve a unir dos trozos seguidos que salieron del mismo, si nada de uno se perdería en el otro."""
+    if not can_join(doc, a, b):
+        raise VideoError("Solo se pueden unir dos trozos seguidos del mismo archivo, sin nada quitado en medio y con los mismos ajustes.")
+    t, i, c = M.find(doc, a)
+    o = t["clips"].pop(i + 1)
+    c["dur"] += o["dur"]
+    c["fade_out"] = o["fade_out"]
+    M.relayout(doc)
+    return c
+
+
+def remove(doc: dict, ids: list[str]) -> None:
+    """Los quita del montaje (el archivo no se toca). En la principal, lo de detrás se junta."""
+    want = set(ids)
+    with _stuck(doc):
+        for t in doc["tracks"]:
+            t["clips"][:] = [c for c in t["clips"] if c["id"] not in want]
+    first = {k: M.tracks(doc, k)[0]["id"] for k in M.KINDS}
+    doc["tracks"][:] = [t for t in doc["tracks"] if t["clips"] or t["id"] in first.values()]
+
+
+# ------------------------------------------------------------------ mover y ordenar
+def move(doc: dict, cid: str, index: int) -> None:
+    """Un trozo de la principal, al sitio `index` (contado sin él)."""
+    t, i, c = M.find(doc, cid)
+    if not t.get("magnetic"):
+        raise VideoError("Este trozo se mueve por tiempo.")
+    with _stuck(doc):
+        t["clips"].pop(i)
+        t["clips"].insert(max(0, min(index, len(t["clips"]))), c)
+
+
+def move_to(doc: dict, cid: str, start) -> None:
+    """Un título o un sonido, a otro instante. Si ahí pisa a otro, pasa a otra pista."""
+    t, _i, c = M.find(doc, cid)
+    if t.get("magnetic"):
+        raise VideoError("Los trozos de la pista principal van seguidos: cámbialos de sitio entre ellos.")
+    c["start"] = max(F(0), M.snap(doc, start))
+    _apart(doc, t, c)
+
+
+def index_at(doc: dict, t, skip: str = "") -> int:
+    """El sitio de la principal donde caería un trozo soltado en `t`."""
+    clips = [c for c in M.main_track(doc)["clips"] if c["id"] != skip]
+    return sum(c["start"] + c["dur"] / 2 < T(t) for c in clips)
+
+
+def sort(doc: dict, by: str = "date") -> None:
+    """Ordena la principal por la fecha de la toma (`date`) o por el nombre del archivo (`name`). Lo que no tiene fecha
+    va al final, como estaba."""
+    main = M.main_track(doc)
+
+    def key(c):
+        m = doc["media"][c["media"]]
+        if by == "name":
+            import re
+            return [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.split(r"(\d+)", m["name"].lower()) if x], c["in"]
+        return (m.get("taken") is None, m.get("taken") or 0, m["path"] if m.get("taken") is not None else ""), \
+            c["in"] if m.get("taken") is not None else F(0)
+    with _stuck(doc):
+        main["clips"].sort(key=key)
+
+
+# ------------------------------------------------------------------ ajustes
+def set_transition(doc: dict, cid: str, kind: str = "dissolve", dur=M.TRANS_DUR) -> F:
+    """El paso desde el trozo anterior (`""` lo quita). Devuelve lo que dura de verdad."""
+    t, i, c = M.find(doc, cid)
+    if not t.get("magnetic") or i == 0:
+        raise VideoError("Un paso va entre dos trozos: elige el segundo.")
+    with _stuck(doc):
+        c.pop("trans", None)
+        if kind:
+            if kind not in M.TRANS:
+                raise VideoError("Ese paso no existe.")
+            c["trans"] = {"kind": kind, "dur": max(M.snap(doc, dur), M.frame_dur(doc))}
+    return M.transitions(t)[i]
+
+
+def set_volume(doc: dict, cid: str, v: float) -> None:
+    c = M.find(doc, cid)[2]
+    if "volume" not in c:
+        raise VideoError("Un título no suena.")
+    c["volume"] = min(M.MAX_VOLUME, max(0.0, float(v)))
+
+
+def set_fades(doc: dict, cid: str, fade_in=None, fade_out=None) -> None:
+    """Entrada y salida suaves. En un vídeo o una foto, de la imagen (desde negro) y del sonido a la vez."""
+    c = M.find(doc, cid)[2]
+    for k, v in (("fade_in", fade_in), ("fade_out", fade_out)):
+        if v is not None:
+            c[k] = min(max(F(0), M.snap(doc, v)), c["dur"])
+
+
+def set_color(doc: dict, ids: list[str], **values) -> None:
+    for cid in ids:
+        t, _i, c = M.find(doc, cid)
+        if t["kind"] != "video":
+            raise VideoError("El color es de los vídeos y las fotos.")
+        c["color"] = M.clean_color(dict(c.get("color") or {}, **values))
+
+
+def set_text(doc: dict, cid: str, text: str | None = None, **style) -> None:
+    c = M.find(doc, cid)[2]
+    if "text" not in c:
+        raise VideoError("Eso no es un título.")
+    if text is not None:
+        c["text"] = str(text)
+    c["style"] = M.clean_style(dict(c["style"], **style))
+
+
+def set_format(doc: dict, fmt: str) -> None:
+    if fmt not in M.FORMATS:
+        raise VideoError("Ese formato no existe.")
+    doc["format"] = fmt
+
+
+def set_frame(doc: dict, cid: str, **values) -> None:
+    """El encuadre del trozo en el formato que se ve; cada formato recuerda el suyo."""
+    t, _i, c = M.find(doc, cid)
+    if t["kind"] != "video":
+        raise VideoError("El encuadre es de los vídeos y las fotos.")
+    c["frame"][doc["format"]] = M.clean_frame(dict(c["frame"].get(doc["format"]) or {}, **values))
+
+
+def relink(doc: dict, mid: str, rec: dict) -> None:
+    """El mismo archivo, que ahora está en otro sitio. Tiene que ser del mismo tipo y llegar hasta donde se usa."""
+    m = doc["media"][mid]
+    if rec["kind"] != m["kind"]:
+        raise VideoError("No es el mismo tipo de archivo.")
+    if m["kind"] != "photo":
+        need = max((c["in"] + c["dur"] for t in doc["tracks"] for c in t["clips"] if c.get("media") == mid), default=F(0))
+        if T(rec["duration"]) < need - M.frame_dur(doc):
+            raise VideoError("Ese archivo es más corto que lo que usa el vídeo.")
+    m.update({k: v for k, v in rec.items() if k != "id"})
+
+
+# ------------------------------------------------------------------ con deshacer
+class Editor:
+    """El proyecto abierto y su historial (el común de Flow y Fashion). Todo cambio pasa por `do`."""
+
+    def __init__(self, doc: dict):
+        self.doc = M.normalize(M.to_json(doc))
+        self.history = FH.History(M.to_json(self.doc))
+        self.on_change = []
+
+    def do(self, label: str, fn, *args, key: str | None = None, **kw):
+        """`fn(doc, …)` sobre una copia: si falla, el proyecto queda como estaba. `key` funde los pasos de un arrastre."""
+        new = M.clone(self.doc)
+        out = fn(new, *args, **kw)
+        self.doc = new
+        if self.history.commit(M.to_json(new), label, key):
+            self._tell()
+        return out
+
+    def _back(self, d: dict | None) -> bool:
+        if d is None:
+            return False
+        self.doc = M.normalize(d)
+        self._tell()
+        return True
+
+    def undo(self) -> bool:
+        return self._back(self.history.undo())
+
+    def redo(self) -> bool:
+        return self._back(self.history.redo())
+
+    def _tell(self) -> None:
+        for fn in list(self.on_change):
+            fn()
