@@ -35,7 +35,7 @@ class Flow(RG.Graphics):
         import graphics_engine as G
         doc = FM.new_document("Verano en la sierra", FM.MULTIPAGE, "Álbum 30×30 cm", pages=4)
         recs = [FA.asset_record(p, "file") for p in self.phs[1:]]
-        ST.build(doc, recs, at=0, density="fit")
+        ST.build(doc, recs, at=0, density="fit", chapter_pages=False)
         W, H = doc["w"], doc["h"]
         cover = doc["pages"][0]
         ph = G.image_el({"w": W, "h": H}, self.phs[0], 1.5)

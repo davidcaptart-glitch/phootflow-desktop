@@ -115,8 +115,17 @@ def still_life(n: int, w: int = 1200, h: int = 1800) -> Image.Image:
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
-def scene(path: str, n: int) -> str:
-    (landscape(n) if n % 2 == 0 else still_life(n)).save(path, quality=90)
+def scene(path: str, n: int, when: str = "") -> str:
+    """La foto n (pares, paisaje; impares, bodegón). Con `when` («2026:07:18 11:05:00»), lleva esa hora de toma en el
+    EXIF, como una de cámara: STORY y la línea temporal la leen."""
+    img = landscape(n) if n % 2 == 0 else still_life(n)
+    if not when:
+        img.save(path, quality=90)
+        return path
+    exif = img.getexif()
+    exif[306] = when                                   # DateTime
+    exif.get_ifd(0x8769)[36867] = when                 # DateTimeOriginal
+    img.save(path, quality=90, exif=exif.tobytes())
     return path
 
 

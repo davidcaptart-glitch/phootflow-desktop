@@ -1,7 +1,6 @@
 """Ventanas de Flow para STORY (maquetar con fotos), plantillas de documento e informe de revisión en PDF."""
 from __future__ import annotations
 
-import copy
 import os
 
 from PySide6.QtCore import QSize, Qt
@@ -119,16 +118,13 @@ def story_summary(info: dict) -> str:
 
 # ------------------------------------------------------------------ plantillas
 def template_preview(doc: dict, cache, side: int = 220) -> QPixmap:
-    """Primera página (o la doble) con los marcos vacíos en gris, para la lista de plantillas."""
+    """La página que mejor la enseña (la portada, o la primera con fotos si la portada no lleva), con los marcos de foto
+    vacíos dibujados con la muestra de las plantillas, como en el inicio."""
+    import flow_home as FH
     import flow_render as FR
-    import graphics_engine as G
-    d = copy.deepcopy(doc)
-    for pg in d["pages"][:1]:
-        holes = [G.shape_el({"w": d["w"], "h": d["h"]}, "rect", x=e["x"], y=e["y"], w=e["w"], h=e["h"],
-                            fill=T.TEXT, stroke="#00000000")   # hueco: gris claro del tema
-                 for e in pg["elements"] if e.get("type") == "image" and not e.get("path")]
-        pg["elements"] = holes + pg["elements"]
-    img = FR.render_page(d, 0, cache, side / max(d["w"], d["h"]), opaque=True)
+    i = FH.sample_page(doc)
+    w, h = FM.page_size(doc, doc["pages"][i])
+    img = FR.render_page(doc, i, cache, side / max(w, h), opaque=True, sample=True)
     pm = QPixmap(side, side)
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)

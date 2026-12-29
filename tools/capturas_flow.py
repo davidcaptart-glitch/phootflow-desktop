@@ -63,7 +63,8 @@ class Shots(CG.Shots):
         A.Main.check_update = lambda s, manual: None
         d = tempfile.mkdtemp()
         import tools.fotos_inventadas as FI
-        self.phs = [FI.scene(os.path.join(d, f"sierra_{i}.jpg"), i) for i in range(9)]
+        horas = ["10:05", "10:12", "10:31", "13:40", "13:52", "14:10", "19:05", "19:22", "19:48"]   # tres momentos del día
+        self.phs = [FI.scene(os.path.join(d, f"sierra_{i}.jpg"), i, f"2026:07:18 {h}:00") for i, h in enumerate(horas)]
         A.make_app()
         graphics_fonts.load()
         self.install()
@@ -124,6 +125,7 @@ class Shots(CG.Shots):
         self.pick("")
         self.want = ("mas", "Lo que no está en la barra", False)
         mc.more_menu(mc.bt["more"])
+        self.prepare_extras()
         F = "flow.file."
         for name, what, aid, main, wait, sel in (
                 ("nuevo_album", "Elegir el laboratorio, la medida y las páginas del álbum", F + "new_album", True, 1, None),
@@ -140,16 +142,84 @@ class Shots(CG.Shots):
                 ("combinar_datos", "Una página por fila de un CSV o una hoja de cálculo", "flow.design.merge", False, .8, None),
                 ("tipografias", "Las letras que usa el documento y las que faltan", "flow.design.fonts", False, .8, None),
                 ("convertir_en_vector", "Pasar la foto elegida a trazados editables", "flow.add.vectorize", False, 4, "foto")):
+            photos = name in ("maquetar_con_fotos", "linea_temporal")
+            if photos:                                         # las dos parten de las fotos elegidas en la biblioteca
+                self.v.lib_list.selectAll()
             try:
                 self.dialog(name, what, aid, main, wait, sel=sel)
             except Exception:
                 traceback.print_exc()
+            if photos:
+                self.v.lib_list.clearSelection()
+        self.story_result()
         self.want, self.wait = ("taller", "Medidas, sangrado, papel y precios de quien lo imprime", True), 1
         mc.press("maker")
         if self.want is not None:
             print("  NO SE ABRIÓ taller")
             self.want = None
         self.index()
+
+
+LAB = {"id": "lab_sierra", "name": "Laboratorio Sierra Azul (inventado)", "bleed_mm": 5, "safe_mm": 10}
+
+
+def _lab() -> dict:
+    """Un laboratorio inventado con dos álbumes, extras y precios: para que el álbum nuevo y el presupuesto se vean."""
+    import flow_albums as FAL
+    import production as PR
+    p = PR.normalize_profile(dict(LAB))
+    FAL.set_album(p, {"id": "a30", "name": "30×30 tapa dura", "w_mm": 300, "h_mm": 300, "min_pages": 20,
+                      "max_pages": 100, "step": 2, "leaf_mm": 0.8, "price": {"base": 90, "base_pages": 20, "per_step": 4}})
+    FAL.set_album(p, {"id": "a25", "name": "25×25 tapa de lino", "w_mm": 250, "h_mm": 250, "min_pages": 20,
+                      "max_pages": 80, "step": 2, "leaf_mm": 0.7, "price": {"base": 70, "base_pages": 20, "per_step": 3}})
+    p["album_extras"] = [{"id": "caja", "name": "Caja de madera", "price": 25, "per": "album"},
+                         {"id": "env", "name": "Preparación del pedido", "price": 10, "per": "order"},
+                         {"id": "lam", "name": "Laminado mate", "price": 0.5, "per": "page"}]
+    p["quote"] = {"currency": "€", "tax_pct": 21, "tax_name": "IVA", "breaks": [[10, 5], [25, 10]], "shipping": 8}
+    return p
+
+
+def _prepare_extras(self) -> None:
+    """El laboratorio inventado y una letra que viaja con el documento (libre, de assets): así el álbum nuevo, el
+    presupuesto y las tipografías enseñan lo que hacen y no un aviso de que falta algo."""
+    import flow_media as FMD
+    v = self.v
+    try:
+        v.profiles.save(_lab())
+        font = os.path.join(RG.aislar.__file__.rsplit(os.sep, 1)[0], "assets", "graphics", "fuentes", "young-serif.ttf")
+        v.lib.import_files(list(self.phs))                    # las fotos del álbum, también en la biblioteca
+        recs = [r for r in v.lib.import_files([font]) if r.get("kind") == "font"]
+        if recs and FMD.attach_fonts(v.doc, recs):
+            for el in v.doc["pages"][0]["elements"]:
+                if el.get("type") == "text" and el.get("size", 0) >= 30:
+                    el["font"] = next(iter(v.doc["fonts"]))   # el título de la portada, con ella
+            v.commit("Letra del documento") if hasattr(v, "commit") else None
+        v.refresh_library() if hasattr(v, "refresh_library") else None
+    except Exception:
+        traceback.print_exc()
+
+
+def _story_result(self) -> None:
+    """Lo que hace «Maquetar con fotos»: las nueve fotos por la hora de toma, con una página de título por capítulo."""
+    import flow_story as ST
+    v, mc = self.v, self.v.mc
+    try:
+        recs = [r for r in v.lib.assets.values() if r.get("kind") in ("photo", "image")]
+        start = len(v.doc["pages"])
+        info = ST.build(v.doc, recs, at=start - 1, density="normal", chapter_pages=True)
+        v.commit("Maquetar con fotos")                     # como lo hace la ventana (FlowView.auto_layout)
+        v.refresh_pages()
+        v.set_page(info["pages"][0] if info.get("pages") else start)
+        mc.open("pages")
+        pump(1)
+        self.save("capitulos", "Las fotos repartidas por capítulos según la hora en que se hicieron", True)
+        mc.close()
+    except Exception:
+        traceback.print_exc()
+
+
+Shots.prepare_extras = _prepare_extras
+Shots.story_result = _story_result
 
 
 def main() -> None:
