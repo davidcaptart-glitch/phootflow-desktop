@@ -2836,7 +2836,21 @@ class FlowView(QWidget):
                 t = time.strftime("%d/%m %H:%M", time.localtime(v["time"]))
                 m.addAction(f"Volver a {t} · {v['pages']} pág." + (f" · {v['label']}" if v["label"] else ""),
                             lambda p=v["path"]: self._restore_version(p))
-        m.exec(self.cursor().pos())
+        m.exec(self._menu_pos(m))
+
+    def _menu_pos(self, m: QMenu):
+        """Junto a lo que se ha pulsado: el botón que lo abrió, «Más» del marco o, si no, donde está el ratón."""
+        from PySide6.QtGui import QCursor
+        mc = getattr(self, "mc", None)
+        w = self.sender() if isinstance(self.sender(), QWidget) else None
+        if w is None and mc is not None:
+            w = getattr(mc, "bt", {}).get("more")
+        if w is None or not w.isVisible():
+            return QCursor.pos()
+        top = w.mapToGlobal(w.rect().topLeft())
+        h = m.sizeHint().height()
+        y = top.y() - h - 4 if top.y() - h - 4 >= 0 else w.mapToGlobal(w.rect().bottomLeft()).y() + 4
+        return top.__class__(top.x(), y)
 
     def _named_version(self):
         t, ok = QInputDialog.getText(self, "Versión", "Nombre de la versión (p. ej. «Enviada al cliente»):")

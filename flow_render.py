@@ -122,8 +122,9 @@ def paint_element(p, doc: dict, el: dict, cache, img_px: float = 1.0, max_img: i
 
 
 def paint_page(p, doc: dict, i: int, cache, img_px: float = 1.0, bleed: float = 0.0, max_img: int = 8000,
-               wait: bool = True, elements: list | None = None, skip: set | None = None) -> None:
-    """Fondo (también en el sangrado), maestra y elementos de la página i en coordenadas de página."""
+               wait: bool = True, elements: list | None = None, skip: set | None = None, sample: bool = False) -> None:
+    """Fondo (también en el sangrado), maestra y elementos de la página i en coordenadas de página. Con `sample`, los
+    huecos de foto vacíos llevan el dibujo de muestra de las plantillas (miniaturas del inicio; nunca al exportar)."""
     from PySide6.QtCore import QRectF
     w, h = FM.page_size(doc, doc["pages"][i])
     p.fillRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed), G.qcolor(doc["pages"][i].get("bg", "#FFFFFF")))
@@ -132,11 +133,15 @@ def paint_page(p, doc: dict, i: int, cache, img_px: float = 1.0, bleed: float = 
             continue
         p.save()
         p.setTransform(G.element_transform(el), True)
-        paint_element(p, doc, el, cache, img_px=img_px, max_img=max_img, wait=wait)
+        if sample and el.get("type") == "image" and not el.get("asset") and not el.get("path"):
+            G.paint_placeholder(p, el, sum(map(ord, str(el.get("id", "")))))
+        else:
+            paint_element(p, doc, el, cache, img_px=img_px, max_img=max_img, wait=wait)
         p.restore()
 
 
-def render_page(doc: dict, i: int, cache, scale: float = 1.0, opaque: bool = False, max_img: int = 8000):
+def render_page(doc: dict, i: int, cache, scale: float = 1.0, opaque: bool = False, max_img: int = 8000,
+                sample: bool = False):
     """La página como QImage a `scale` veces su tamaño (transparente salvo `opaque`)."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage, QPainter
@@ -152,14 +157,14 @@ def render_page(doc: dict, i: int, cache, scale: float = 1.0, opaque: bool = Fal
     p = QPainter(img)
     p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
     p.scale(scale, scale)
-    paint_page(p, doc, i, cache, img_px=scale, max_img=max_img)
+    paint_page(p, doc, i, cache, img_px=scale, max_img=max_img, sample=sample)
     p.end()
     return img
 
 
-def thumbnail(doc: dict, i: int, cache, side: int = 200):
+def thumbnail(doc: dict, i: int, cache, side: int = 200, sample: bool = False):
     w, h = FM.page_size(doc, doc["pages"][i])
-    return render_page(doc, i, cache, side / max(w, h), opaque=True, max_img=512)
+    return render_page(doc, i, cache, side / max(w, h), opaque=True, max_img=512, sample=sample)
 
 
 def export_raster(doc: dict, i: int, path: str, cache, scale: float = 1.0, quality: int = 92,

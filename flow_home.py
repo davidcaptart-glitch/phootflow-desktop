@@ -43,6 +43,14 @@ def cover_page(doc: dict) -> int:
     return 0
 
 
+def sample_page(doc: dict) -> int:
+    """La página que mejor enseña una plantilla: la portada si lleva fotos; si no, la primera con huecos de foto."""
+    c = cover_page(doc)
+    pages = doc.get("pages") or []
+    has = [any(e.get("type") == "image" for e in pg.get("elements", [])) for pg in pages]
+    return c if not pages or has[c] else next((i for i, h in enumerate(has) if h), c)
+
+
 def fold(s: str) -> str:
     return GH.fold(s)
 
@@ -247,7 +255,7 @@ class FlowHome(QWidget):
                         d = TP.create(what)
                         FM.normalize(d)
                         icon = self._tpl_icons[what] = QIcon(QPixmap.fromImage(
-                            FR.thumbnail(d, cover_page(d), self.owner.cache, 180)))
+                            FR.thumbnail(d, sample_page(d), self.owner.cache, 180, sample=True)))
                 else:
                     icon = QIcon(QPixmap.fromImage(FR.thumbnail(what, cover_page(what), self.owner.cache, 180)))
                 it.setIcon(icon)
