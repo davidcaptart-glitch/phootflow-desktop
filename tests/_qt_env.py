@@ -22,6 +22,15 @@ import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Sin pantalla, Qt abre cada letra como un archivo, y un programa de Windows solo puede tener 512 así: al pasarse, las letras salían cambiadas
+# por otras a mitad de una prueba. En una ventana de verdad no pasa (las da Windows).
+if sys.platform == "win32":
+    try:
+        import ctypes
+        ctypes.CDLL("ucrtbase")._setmaxstdio(4096)
+    except (OSError, AttributeError):
+        pass
+
 # Una carpeta temporal por proceso para todo lo que las pruebas crean con `tempfile` (mkdtemp, TemporaryDirectory,
 # NamedTemporaryFile, el APPDATA de prueba…) y para los procesos que lancen (TEMP/TMP), borrada al salir. Antes
 # quedaba todo en %TEMP%: decenas de miles de carpetas `tmp*`. Solo se borra la que crea este mismo proceso (su ruta

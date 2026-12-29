@@ -7,11 +7,13 @@ Dónde vive: con el módulo solo en la ventana, encima de todo (`frame.root`), p
 en una ventana suelta, dentro de su propia vista. En la dividida solo enseña sus tareas el panel enfocado."""
 from __future__ import annotations
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QRegion
 from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 import settings_link as SL
+import shell_bars as SB
 import shell_buttons as B
 import theme as T
 from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
@@ -243,6 +245,7 @@ class Deck(QObject):
         self.hidden: list[str] = []
         self.panel = Panel(self, view)
         self.extra: list[Group] = []   # otros grupos del módulo (la tira, el navegador…)
+        self._tall: list = []          # los altos de lo prestado
         self._shut: list[Group] = []   # los que se veían al pasar a otro módulo
         self._aired: list = []
         self._undo.append(self._airless)
@@ -354,6 +357,7 @@ class Deck(QObject):
     def take(self, w: QWidget) -> QWidget:
         """Saca un widget de su sitio; al apagar vuelve al mismo, igual de visible."""
         import fold_panel as FP
+        self._note_heights(w)
         lay, par, shown = FP.find_layout(w), w.parentWidget(), not w.isHidden()
         i = lay.indexOf(w) if lay is not None else -1
         stretch = lay.stretch(i) if hasattr(lay, "stretch") and i >= 0 else 0
@@ -380,6 +384,27 @@ class Deck(QObject):
         self._undo.append(back)
         return w
 
+    def _note_heights(self, w: QWidget) -> None:
+        """Los altos de lo prestado: el `min-height` del panel los pisa y, al salir de él, Qt deja el mínimo en 0."""
+        big = SB.MIN_HIT.get(self.fc.mode, 0)
+        for x in (w, *w.findChildren(QWidget)):
+            own = x.property("ownHeight") if big else None              # en Lápiz o Táctil el alto de ahora es el del modo, no el suyo
+            self._tall.append((x, *(own or ((0 if big and isinstance(x, SB.HIT_KINDS) else x.minimumHeight()), x.maximumHeight()))))
+
+    def _own_heights(self) -> None:
+        big = SB.MIN_HIT.get(self.fc.mode, 0)
+        for x, low, high in reversed(self._tall):
+            if not shiboken6.isValid(x):
+                continue
+            if big and isinstance(x, SB.HIT_KINDS):                     # lo pondrá al volver a Ratón (`shell_bars._own_heights`)
+                x.setProperty("ownHeight", [low, high] if low else None)
+                low = max(low, x.minimumHeight())
+            if x.maximumHeight() != high and (high == SB.FREE or not x.objectName().startswith("qt_")):
+                x.setMaximumHeight(high)
+            if x.minimumHeight() != low:
+                x.setMinimumHeight(low)
+        self._tall = []
+
     def put(self, obj, name: str, value) -> None:
         """Cambia un atributo mientras dure el marco."""
         own, old = name in getattr(obj, "__dict__", {}), getattr(obj, name, None)
@@ -401,6 +426,7 @@ class Deck(QObject):
         # lo prestado ya ha vuelto, pero PySide apunta de quién es cada cosa al buscarla y sigue creyéndola del panel: al borrarlo, los botones
         # que la vista guarda dejarían de valer («already deleted»). Buscarla otra vez desde la vista lo pone bien
         self.view.findChildren(QWidget)
+        self._own_heights()
         for g in (self.bar, self.panel, *self.extra):
             g.hide()
             g.shade.deleteLater()
