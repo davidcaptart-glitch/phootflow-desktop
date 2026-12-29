@@ -52,6 +52,17 @@ def _tidy_exit() -> None:
 atexit.register(_tidy_exit)              # va al revés: antes que la salida de PySide6, ya importado, que destruye la aplicación
 
 
+def between(a, b) -> dict | None:
+    """Lo que hay entre dos caras planas: {"angle": los grados por donde se abren} o {"gap": lo que las separa, si son paralelas}."""
+    if a is None or b is None:
+        return None
+    (p, n), (q, m) = ([np.array(x, float) for x in f] for f in (a, b))
+    k = float(np.clip(n @ m / np.linalg.norm(n) / np.linalg.norm(m), -1, 1))
+    if abs(k) > 1 - 1e-9:
+        return {"gap": abs(float((q - p) @ n / np.linalg.norm(n)))}
+    return {"angle": 180 - float(np.degrees(np.arccos(k)))}
+
+
 class SceneViewer(QOpenGLWidget):
     selectionChanged = Signal(list, list)             # objetos, caras [(objeto, primitiva, nº de cara)]
     picked = Signal(object)                           # lo que devuelve `pick_scene`, o None
@@ -259,11 +270,17 @@ class SceneViewer(QOpenGLWidget):
         i = self.layout3d.at(x, y, self.width(), self.height())
         a, b, w, hh = self.layout3d.rects(self.width(), self.height())[i]
         v = GZ.nearest_vertex(self.sc, h, self.layout3d.cams[i], w, hh, x - a, y - b)
-        self.points = (self.points if len(self.points) == 1 else []) + [h["point"] if v is None else v]
-        if len(self.points) == 2:
+        go_on = len(self.points) == 1
+        self.points = (self.points if go_on else []) + [h["point"] if v is None else v]
+        self._flats = (self._flats if go_on else []) + [self.flat_of(h)]
+        if go_on:
             d = self.points[1] - self.points[0]
-            self.measured.emit({"a": self.points[0].tolist(), "b": self.points[1].tolist(), "d": d.tolist(), "mm": float(np.linalg.norm(d))})
+            self.measured.emit({"a": self.points[0].tolist(), "b": self.points[1].tolist(), "d": d.tolist(), "mm": float(np.linalg.norm(d)), "faces": between(*self._flats)})
         self.update()
+
+    def flat_of(self, hit: dict):
+        """(un punto, hacia dónde mira) de la cara plana tocada, si quien lleva el lienzo sabe que lo es."""
+        return None
 
     def bbox(self):
         return (SC.bbox(self.sc) if self.sc else None) or EMPTY

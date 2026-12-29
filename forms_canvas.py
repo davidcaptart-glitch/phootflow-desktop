@@ -438,6 +438,12 @@ class FormsViewer(SceneViewer):
             return None
         return hit["face"], TO @ hit["point"]
 
+    def flat_of(self, hit):
+        if not self.shown or hit.get("cap") or "face" not in hit or str(hit["node"]).startswith(("ref-", "ghost-", "gem-", "previa")):
+            return None
+        f = self.shown.faces[hit["face"]]
+        return (f["frame"]["o"], f["frame"]["n"]) if f["kind"] == "plane" else None
+
     def gem_at(self, x, y) -> dict | None:
         """La gema que se toca (`forms_gem_card.shown`)."""
         hit = self.pick(x, y) if self.shown else None

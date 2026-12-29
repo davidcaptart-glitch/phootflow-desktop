@@ -60,10 +60,9 @@ from render3d.views import VIEWS
 from trip_band import TripBand
 
 tr = SL.tr
-SOON = "Próximamente"
 EYE = 3                                       # en el árbol: la columna del ojo
 GROUP = Qt.UserRole + 3                       # en el árbol: el id del grupo de operaciones de la fila
-# (grupo, [(clave, nombre, ayuda, tecla, ¿ya se puede?)]); los que faltan se ven y no se pulsan
+# (grupo, [(clave, nombre, ayuda, tecla, ¿se pulsa?)])
 GROUPS = (
     ("Chapa", (("flange", "Pestaña", "Toca las aristas de una chapa y escribe el largo y el ángulo", "", 1),
                ("bend", "Doblar", "Dobla la chapa por una línea dibujada encima", "", 1),
@@ -73,7 +72,7 @@ GROUPS = (
                  ("helper", "Plano, eje o punto auxiliar", "Para apoyarte al diseñar. No es parte de la pieza: ni se fabrica ni pesa", "", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
-                 ("offset", "Equidistancia", "", "", 0), ("sweep", "Barrido", "Una forma que sigue un recorrido: un asa, un gancho, una moldura", "Shift+P", 1),
+                 ("sweep", "Barrido", "Una forma que sigue un recorrido: un asa, un gancho, una moldura", "Shift+P", 1),
                  ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Transición", "De una forma a otra, a distintas alturas: un jarrón, una tolva", "", 1),
                  ("gear", "Engranajes", "Una pareja que engrana, con la distancia entre sus ejes", "", 1))),
     ("Colocar", (("move", "Mover", "Lleva un cuerpo a otro sitio, con el ratón o con la medida", "M", 1),
@@ -92,11 +91,11 @@ GROUPS = (
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
     ("Gemas", (("gem_one", "Engastar una", "Una gema en la cara que toques, con su asiento", "", 1), ("gem_many", "Engastar varias", "Una hilera en la cara que toques, de un tamaño a otro", "", 1),
                ("gem_size", "Cambiar tamaño", "Toca una gema: su tarjeta sale a la derecha", "", 1), ("gem_off", "Quitar", "Toca una gema: se quita su hilera, con sus asientos", "", 1))),
-    ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
+    ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Entre dos caras planas dice también su ángulo, o lo que las separa. Las cotas se cambian en el árbol", "D", 1),
                ("section", "Sección", "Abre la pieza por un plano para verla por dentro. Solo cambia lo que ves", "", 1),
-               ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
+               ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
     ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color", "Pinta la pieza, una operación, un grupo o la cara que toques, para trabajar mejor", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
-                        ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "Una copia para esculpirla, con el color de su material. La pieza de aquí no cambia", "", 1), ("to_render", "Llevar a RENDER", "Para hacerle una foto. Llega con sus materiales puestos; allí puedes cambiarlos y la pieza de FORMS no cambia. Queda enlazada: si la cambias, avisa", "", 1))),
+                        ("to_sculpt", "Pasar a SCULPT", "Una copia para esculpirla, con el color de su material. La pieza de aquí no cambia", "", 1), ("to_render", "Llevar a RENDER", "Para hacerle una foto. Llega con sus materiales puestos; allí puedes cambiarlos y la pieza de FORMS no cambia. Queda enlazada: si la cambias, avisa", "", 1))),
     ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
                 ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
@@ -193,6 +192,13 @@ QPushButton#primary {{ min-height: 30px; padding: 0 14px; font-weight: 700; }}
 QProgressBar#fmProg {{ background: {T.SURFACE_3}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
 QProgressBar#fmProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}
 """
+
+
+def tape(m: dict) -> str:
+    """Lo medido: de punta a punta y, si se han tocado dos caras planas, su ángulo o lo que las separa."""
+    f = m.get("faces") or {}
+    more = f"{tr('caras a')} {round(f['angle'], 2):g}°".replace(".", ",") if "angle" in f else f"{tr('caras paralelas, a')} {show(f['gap'])}" if f.get("gap", 0) > 1e-6 else ""
+    return show(m["mm"]) + (f" · {more}" if more else "")
 
 
 def label(text: str, name: str = "fmHint", wrap: bool = True) -> QLabel:
@@ -412,7 +418,7 @@ class Ui(QObject):
         vw.cameraChanged.connect(lambda _i: self._camera())
         vw.measuring.connect(self._measure)
         vw.chosen.connect(self._chosen)
-        vw.measured.connect(lambda m: self._measure("Distancia" + (" · roscas simplificadas" if (self.v.s.shown or {}).get("simple") else ""), show(m["mm"])) if m else self._measure("", ""))
+        vw.measured.connect(lambda m: self._measure("Distancia" + (" · roscas simplificadas" if (self.v.s.shown or {}).get("simple") else ""), tape(m)) if m else self._measure("", ""))
         vw.installEventFilter(self)
         self._doc()
 
@@ -648,8 +654,8 @@ class Ui(QObject):
             b.setCursor(Qt.PointingHandCursor)
             aid = self.action_of(k)
             key = AB.display_keys(AB.keys_for("forms." + aid)[:1]) if aid else ""       # las teclas en uso, también las cambiadas
-            b.setToolTip(f"<b>{tr(name)}</b>{f' · {key}' if key and ok else ''}<br>{tr(tip if ok else SOON)}")
-            b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
+            b.setToolTip(f"<b>{tr(name)}</b>{f' · {key}' if key and ok else ''}<br>{tr(tip)}")
+            b.setAccessibleName(tr(name))
             b.setEnabled(bool(ok))
             b.clicked.connect(lambda _=0, k=k: self._press(k))
             g.addWidget(b, r, c)

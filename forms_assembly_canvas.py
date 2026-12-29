@@ -102,6 +102,13 @@ class AssemblyCanvas(FormsViewer):
         n = SC.node(self.sc, NODE + cid) if self.sc else None
         return range(len(self.sc["meshes"][n["mesh"]]["prims"]) if n else 1)
 
+    def flat_of(self, hit):
+        cid = str(hit["node"]).removeprefix(NODE)
+        if hit.get("cap") or "face" not in hit or cid not in self.items:
+            return None
+        f, m = self.items[cid]["shown"].faces[hit["face"]], self.items[cid]["m"]
+        return (m[:3, :3] @ np.array(f["frame"]["o"], float) + m[:3, 3], m[:3, :3] @ np.array(f["frame"]["n"], float)) if f["kind"] == "plane" else None
+
     def center_of(self, cid: str) -> np.ndarray:
         b = np.array(self.items[cid]["shown"].result["body"]["bbox"], float)
         m = self.items[cid]["m"]

@@ -122,6 +122,7 @@ ACTIONS = [
     _doc("file.import", "Importar STEP o IGES…", ("Ctrl+I",), keywords="cad solido archivo traer"),
     _doc("file.vector", "Traer un dibujo de VECTOR o un SVG…", keywords="croquis plano enlazar"),
     _a("file.to_render", "Llevar a RENDER, con sus materiales", effect="disk", keywords="imagen realista luz foto"),
+    _a("file.to_print", "Llevar a IMPRESIÓN 3D", effect="disk", keywords="imprimir impresora resina filamento laminar"),
     _a("file.to_sculpt", "Pasar una copia a SCULPT", effect="disk", keywords="esculpir figura organico"),
     _a("file.export", "Guardar para otros programas: STEP, IGES, STL, 3MF, OBJ o GLB…", ("Ctrl+E",), effect="disk", keywords="exportar imprimir 3d fabricar cad solidworks"),
     _a("sheet.to_vector", "Chapa: llevar el desplegado a VECTOR", effect="disk", keywords="plano corte laser pliegues"),

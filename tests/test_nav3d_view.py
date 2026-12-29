@@ -51,6 +51,23 @@ class Forms(V.Ventana):
         QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, QPoint(c[0] + 60, c[1] + 25))       # y el trazo sigue desde donde estaba
         self.assertEqual(len(self.v.draft.pts), 2)
 
+    def test_medir_dice_el_angulo_y_lo_que_separa_las_caras(self):
+        """Entre dos caras planas, «Medir» dice también a cuántos grados están o cuántos mm las separan."""
+        from render3d.viewer import between
+        self.assertEqual(between(((0, 0, 0), (0, 0, 1)), ((5, 5, -8), (0, 0, -1))), {"gap": 8})
+        self.assertAlmostEqual(between(((0, 0, 0), (0, 0, 1)), ((5, 0, 0), (3 ** .5 / 2, 0, .5)))["angle"], 120)
+        self.assertIsNone(between(None, ((0, 0, 0), (0, 0, 1))))
+        w, got = self.w, []
+        w.set_tool("dim")
+        self.v.measured.connect(got.append)
+        top, side = (next(f for f in self.v.shown.faces if round(f["frame"]["n"][k]) == s) for k, s in ((2, 1), (0, 1)))
+        self.click(top["center"])
+        if not self.v.face_at(*(lambda p: (p.x(), p.y()))(self.at(side["center"]))):
+            self.skipTest("esa cara no se ve")
+        self.click(side["center"])
+        self.assertAlmostEqual(got[-1]["faces"]["angle"], 90)
+        self.assertIn("caras a 90°", w.ui.m_much.text())
+
     def test_el_izquierdo_elige_y_no_gira(self):
         was = self.cam.state()
         self.pull(Qt.LeftButton)

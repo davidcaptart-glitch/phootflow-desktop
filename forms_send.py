@@ -114,7 +114,7 @@ def _stub(doc: dict, v, fid: str) -> dict:
     return d
 
 
-def to_print(v, path: str, fid: str, test: bool = False) -> bool:
+def to_print(v, path: str, fid: str = "", test: bool = False) -> bool:
     """A un trabajo nuevo de IMPRESIÓN 3D, cada cuerpo por su lado. Las piezas van enlazadas; el trozo de prueba es una copia."""
     if not _there(v, "IMPRESIÓN 3D"):
         return False

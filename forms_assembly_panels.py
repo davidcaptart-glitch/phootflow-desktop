@@ -370,6 +370,7 @@ class AssemblyUi(Ui):
         m.addAction(tr("Guardar para otros programas…") + "\tCtrl+E", v.export_dialog)
         m.addSeparator()
         m.addAction(tr("Llevar a RENDER"), v.to_render)
+        m.addAction(tr("Llevar a IMPRESIÓN 3D"), v.to_print)
         m.addAction(tr("Pasar a SCULPT"), v.to_sculpt)
         m.addSeparator()
         old = m.addMenu(tr("Volver a una versión"))

@@ -20,7 +20,7 @@ def handlers(v) -> dict:
     ui = v.ui
     h = {
         "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True), "file.save_as": v.save_as,
-        "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render, "file.to_sculpt": v.to_sculpt,
+        "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render, "file.to_sculpt": v.to_sculpt, "file.to_print": v.to_print,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel or v.chosen_ops()), "piece.color": lambda: v.set_tool("bucket"), "piece.group": lambda: CUI.make_group(v), "piece.material": v.pick_material, "view.materials": lambda: v.show_materials(not v.materials_on),
         "piece.sizes": v.sizes_dialog,
         "sheet.to_vector": ui.sheet.send_vector, "sheet.save_dxf": ui.sheet.save_dxf,
@@ -71,7 +71,7 @@ def handlers(v) -> dict:
     return h
 
 
-OUTSIDE = {"forms.file.rename", "forms.file.save_as", "forms.file.to_render", "forms.file.to_sculpt"}      # lo que no va mientras se edita dentro
+OUTSIDE = {"forms.file.rename", "forms.file.save_as", "forms.file.to_render", "forms.file.to_print", "forms.file.to_sculpt"}      # lo que no va mientras se edita dentro
 
 
 def assembly_handlers(a) -> dict:
@@ -81,7 +81,7 @@ def assembly_handlers(a) -> dict:
     ui = a.ui
     h = {k: f for k, f in nav_handlers("forms", a.v, a.set_tool, ui._views, ui.fit, ui.say).items() if k.removeprefix("forms.") in AF.COMMON}
     h.update({"forms." + k: f for k, f in {
-        "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.save_as": a.save_as, "file.export": a.export_dialog, "file.to_render": a.to_render, "file.to_sculpt": a.to_sculpt, "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
+        "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.save_as": a.save_as, "file.export": a.export_dialog, "file.to_render": a.to_render, "file.to_print": a.to_print, "file.to_sculpt": a.to_sculpt, "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
         "edit.delete": a.remove, "edit.move": lambda: ui._press("move"), "edit.rotate": lambda: ui._press("rotate"), "view.magnet": ui.flip_magnet}.items()})
     h["forms.asm.edit"] = a.edit_here
     for k, (aid, *_rest) in AF.ASSEMBLY.items():
@@ -109,7 +109,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.new_weld", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", "file.to_sculpt", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.new_weld", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", "file.to_print", "file.to_sculpt", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(v, menu, shell=None) -> list:

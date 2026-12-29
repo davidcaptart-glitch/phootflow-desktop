@@ -1671,9 +1671,13 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             return False
         return SEND.to_render(self, self.path())
 
-    def to_print(self, fid: str, test: bool = False) -> bool:
-        """Las dos piezas de un corte a IMPRESIÓN 3D; con `test`, solo lo de al lado del corte."""
+    def to_print(self, fid: str = "", test: bool = False) -> bool:
+        """La pieza a IMPRESIÓN 3D, cada cuerpo por su lado; con `test`, solo lo de al lado del corte `fid`."""
         if not self.save_now():
+            return False
+        why = "" if fid else self.file_ready(True)
+        if why:
+            self.ui.say(tr(why))
             return False
         return SEND.to_print(self, self.path(), fid, test)
 

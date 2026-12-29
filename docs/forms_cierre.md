@@ -125,8 +125,9 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 ## Lo que falta
 
 - **Necesitan lámina**: hélice, inclinar caras y escalar.
-- **De FORMS a IMPRESIÓN 3D, una pieza sin partir no tiene botón**: se trae desde allí («Añadir › De FORMS»). Uno al lado
-  de «Llevar a RENDER» y «Pasar a SCULPT» necesita sitio aprobado. Partida en dos, sí lo tiene (abajo).
+- «Equidistancia», «Transportador», «Restricción» y «Componente» estaban en la columna y no hacían nada: quitados (29/12). Las restricciones se ponen dentro del croquis,
+  el ángulo entre dos caras planas (o lo que las separa, si son paralelas) lo dice ahora «Medir», y los componentes son las piezas de un ensamblaje. La equidistancia de un croquis no existe: por decidir.
+- Una pieza o un ensamblaje enteros van a IMPRESIÓN 3D desde «Archivo» o con Ctrl+K («Llevar a IMPRESIÓN 3D»), enlazados y en un trabajo nuevo.
 - Los módulos que no pasan por `qt_gc` quedan protegidos en cuanto se abre FORMS, RENDER, SCULPT, JOYERÍA o IMPRESIÓN 3D.
   Para que lo estén desde el arranque falta una línea en `shell_wiring.install`: `qt_gc.install()`.
 

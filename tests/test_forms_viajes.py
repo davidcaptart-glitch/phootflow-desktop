@@ -115,6 +115,36 @@ class Viajes(unittest.TestCase):
         self.assertEqual(p.doc["name"], "Prueba del encaje")
         self.assertEqual(self.said, [])
 
+    def test_a_whole_piece_and_an_assembly_to_print3d(self):
+        """Sin partirla, desde «Archivo» o Ctrl+K: la pieza a un trabajo nuevo; y el ensamblaje, cada pieza por su lado."""
+        from actions import bind as AB
+        sh, v = self.sh, self.v
+        self.assertTrue(sh.switch("ws:print3d"))
+        p = sh.stack.currentWidget()
+        p.ask = False
+        p._warn = p._info = self.said.append
+        self.assertTrue(sh.switch("forms"))
+        self.block()
+        v.s.doc["name"] = "Bloque"
+        AB.run("forms.file.to_print", external=False)
+        self.assertEqual(sh.env, "ws:print3d")
+        self.pump(lambda: p.doc and len(p.doc["pieces"]) == 1 and not p.run.busy())
+        self.assertEqual((p.doc["name"], p.doc["pieces"][0]["from"]["item"]), ("Bloque", v.s.doc["id"]))
+        first = p.doc["id"]
+        SO.go_back(sh, False)
+        self.pump(lambda: sh.env == "forms")
+        v.new_assembly_with()
+        self.pump(lambda: v.asm and not v.asm.busy and v.asm.doc["copies"])
+        a = v.asm
+        a._warn = a._info = self.said.append
+        a.a.add_copy(a.doc["parts"][0]["id"], [1, 0, 0, 90, 0, 1, 0, 0, 0, 0, 1, 0])
+        a.reload()
+        self.pump(lambda: not a.busy)
+        AB.run("forms.file.to_print", external=False)
+        self.assertEqual(sh.env, "ws:print3d")
+        self.pump(lambda: p.doc["id"] != first and len(p.doc["pieces"]) >= 1 and not p.run.busy())
+        self.assertEqual((sum(x.get("qty", x.get("count", 1)) for x in p.doc["pieces"]), self.said), (2, []))
+
     def test_step_out_in_and_joined(self):
         """La pieza sale en STEP, entra en un conjunto con su receta y el conjunto sale en STEP."""
         v = self.v

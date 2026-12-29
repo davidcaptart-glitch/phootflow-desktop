@@ -808,6 +808,10 @@ class AssemblyView(SCU.LookMixin, STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF
     def to_sculpt(self) -> bool:
         return self._send(SEND.to_sculpt)
 
+    def to_print(self) -> bool:
+        """Cada pieza por su lado, a un trabajo nuevo de IMPRESIÓN 3D."""
+        return self._send(SEND.to_print, self.path())
+
     def _send(self, how, *a) -> bool:
         if not self.save_now():                              # se lleva lo guardado: sería lo de antes
             return False
