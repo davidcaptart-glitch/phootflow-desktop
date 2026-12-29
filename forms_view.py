@@ -26,6 +26,7 @@ import forms_files as FF
 import forms_mass_ui as MSU
 import forms_bend_card as BE
 import forms_thread_card as TD
+import forms_sizes_ui as SU
 import forms_fit_card as FI
 import forms_gear_card as GA
 import forms_gem_card as GC
@@ -173,7 +174,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN

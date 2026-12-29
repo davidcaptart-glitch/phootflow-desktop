@@ -19,6 +19,7 @@ import forms_inplace_view as FIV
 import forms_panels as FPN
 import forms_prefs as FPR
 import forms_sweep_card as SW
+from forms import sizes as SZ
 import forms_weld_view as FWV
 import icons
 import settings_link as SL
@@ -472,7 +473,7 @@ class FormsDeck(FT.Deck):
             out.append(("color", color, box.title, ws[color:stop], ""))
         if tr("PARÁMETROS") in head:
             i = head[tr("PARÁMETROS")]
-            out.append(("params", i, ws[i], ws[i + 1:], str(len(v.part["params"]) or "")))
+            out.append(("params", i, ws[i], ws[i + 1:], next((r["name"] for r in SZ.rows(v.part) if r["id"] == v.part["sizes"]["now"]), "") or str(len(v.part["params"]) or "")))
         for key, i, title, inside, note in reversed(out):
             on = str(self.fc.shell.s.value(self._key("sec_" + key), "0")) == "1" or key == "color" and v.tool == "bucket"      # con el bote en la mano, los colores a la vista
 

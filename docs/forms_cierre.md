@@ -166,6 +166,17 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - `forms/bolt.py` (cuentas), `forms/occt_thread.py` (operaciones `thread` y `cap`), `forms_thread_card.py`. Pruebas: `tests/test_forms_bolt.py` y
   `tests/test_forms_thread_view.py`.
 
+## Tamaños de una pieza (29/12/2026)
+
+- Una pieza y varias tallas en una tabla: una fila por tamaño y una columna por medida con nombre, con un número o una cuenta. Se abre en «Parámetros», con «Hacerla en
+  varios tamaños…» (hace falta haber puesto nombre a alguna medida), o con Ctrl+K «Tamaños de la pieza…».
+- «Qué lleva…»: las operaciones que un tamaño no lleva (un agujero, una pestaña). Las que nadie ha hecho variar son de todos.
+- «Comprobar todos» hace cada tamaño y dice cuánto mide o qué falla; «Guardar todos…», un archivo por tamaño en la carpeta que se elija, sin pisar ninguno.
+- La pieza sigue siendo una: sus medidas son las del tamaño que se está usando, y cambiar una fuera de la tabla también cambia ese tamaño. En el árbol, una lista
+  pasa de uno a otro; se deshace como todo. Una pieza sin tabla se guarda igual que antes.
+- No se puede aún: poner dos tamaños de la misma pieza en un ensamblaje, ni traer la tabla de una hoja de cálculo.
+- `forms/sizes.py` (`part["sizes"]`), `forms_sizes_ui.py`. Pruebas: `tests/test_forms_sizes.py` y `tests/test_forms_sizes_view.py`.
+
 ## Cómo repetirlo
 
 ```

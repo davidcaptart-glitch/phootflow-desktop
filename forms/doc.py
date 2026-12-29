@@ -323,6 +323,12 @@ def clean_part(data: dict) -> dict:
     if "paint" in p or "groups" in p:
         from . import colors
         colors.tidy(p)
+    if "sizes" in p:                                          # los tamaños de la pieza (`forms.sizes`)
+        from . import sizes
+        got = sizes.clean(p["sizes"])
+        p.pop("sizes")
+        if got:
+            p["sizes"] = got
     if "laser" in p:                                          # {cuerpo: lo elegido para cortarla} (`forms.laser`)
         from . import laser
         rows = p["laser"] if isinstance(p["laser"], dict) else {}

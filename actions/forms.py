@@ -122,6 +122,7 @@ ACTIONS = [
     _a("piece.color", "Color: pintar la pieza, un grupo, una operación o una cara", ("B",), kind="tool", keywords="pintar colores caras"),
     _doc("piece.group", "Agrupar las operaciones elegidas…", keywords="grupo carpeta juntar ordenar arbol"),
     _doc("piece.material", "Material…", kind="panel", keywords="acero aluminio madera plastico densidad peso de que esta hecha"),
+    _doc("piece.sizes", "Tamaños de la pieza…", kind="panel", keywords="tallas variantes tabla configuraciones medidas version grande pequeño"),
     _a("view.helpers", "Ver u ocultar los auxiliares", keywords="planos ejes puntos referencia construccion"),
     _a("view.materials", "Ver materiales", keywords="aspecto textura color madera metal"),
     _a("asm.edit", "Ensamblaje: editar aquí la pieza elegida", undo="none", keywords="dentro contexto sitio cambiar"),

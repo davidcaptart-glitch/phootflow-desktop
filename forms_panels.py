@@ -19,6 +19,7 @@ import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_bend_card as BE
 import forms_thread_card as TD
+import forms_sizes_ui as SU
 import forms_fit_card as FI
 import forms_gear_card as GA
 import forms_gem_card as GC
@@ -1614,6 +1615,7 @@ class Ui(QObject):
             h.addWidget(w)
         self.p_lay.addWidget(box)
         self.p_lay.addWidget(label("Un parámetro vale en cualquier medida: escribe su nombre o una cuenta, como «alto / 2»."))
+        SU.fill(self)
 
     def _material_box(self) -> None:
         """De qué está hecha, y a qué se le pone: a todo o a lo elegido."""
