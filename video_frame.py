@@ -248,13 +248,17 @@ class MotionDeck(VideoDeck):
 class CinemaDeck(VideoDeck):
     """CINEMATICS (3D Design), con la misma forma; su visor va por debajo de los grupos."""
     env, rest = "cinematics", "Lo demás de Cinematics"
-    icons = {"select": "elegir_2d", "move": "mover_3d", "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
+    icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
              "format": "formato", "video": "a_video", "more": "mas"}
     words = ()
     overflow = ("env", "lights", "format", "video", "preview", "move")
 
     def title(self, key: str) -> str:
         return self.view.page_title(key)
+
+    def has_sel(self) -> bool:
+        """Cinema y Mechanics, cuando hay un mecanismo que mover."""
+        return bool(self.view.doc["mechs"])
 
     def paint(self, tone: str) -> None:
         import shell_inside as IN

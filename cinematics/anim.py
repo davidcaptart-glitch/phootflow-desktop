@@ -1,9 +1,10 @@
 """Mover objetos y luces en el tiempo (sin Qt).
 
-    recorrido = {id, on, what: "object" | "light", move, keys: [punto]}          uno por objeto o luz, en `doc["tracks"]`
+    recorrido = {id, on, what: "object" | "light" | "motor", move, keys: [punto]}          uno por objeto o luz, en `doc["tracks"]`
       punto de un objeto   {id, t, at: [mm], turn: [grados], size: [veces], ease}     lo que se aparta de su sitio, en los ejes del mundo; gira y crece
                                                                                     desde el centro del objeto
       punto de una luz     {id, t, level, ease}                                     0 = apagada, 1 = como en Luces
+      punto de un motor    {id, t, amount, ease}                                    grados o mm desde como llegó de FORMS (`cinematics.mech`)
       ease                 la curva hasta el punto siguiente (`motion.moves`)
 
 `t` es la hora en el rodaje entero, no en un plano: un objeto se sigue moviendo aunque cambie el plano. Los giros son grados y no posturas, así que dos
@@ -24,13 +25,21 @@ from render3d import scene as SC
 
 MOVES = {"turn": "Girar", "slide": "Desplazar", "lift": "Subir", "show": "Aparecer", "hand": "A mano"}
 LIGHTS = {"on": "Encender", "off": "Apagar", "hand": "A mano"}
+MOTORS = {"motor": "Motor", "hand": "A mano"}
+NAMES = {"object": MOVES, "light": LIGHTS, "motor": MOTORS}
 FADE = F(2, 5)                                     # lo que tarda una luz
 TINY = .001                                        # el tamaño más pequeño: con cero, el objeto no se podría deshacer
 STILL = {"at": [0.0, 0.0, 0.0], "turn": [0.0, 0.0, 0.0], "size": [1.0, 1.0, 1.0]}
 
 
+VALUES = {"light": ("level",), "motor": ("amount",)}
+
+
 def clean_key(k: dict, what: str) -> dict:
     out = {**k, "id": str(k.get("id") or M.new_id()), "t": max(F(0), M._time(k.get("t"), 0)), "ease": MV.clean_ease(k.get("ease"))}
+    if what == "motor":
+        out["amount"] = M._num(k.get("amount"), 0.0)
+        return out
     if what == "light":
         out["level"] = min(8.0, max(0.0, M._num(k.get("level"), 1.0)))
         return out
@@ -47,7 +56,7 @@ def clean(tracks, nodes: set, lights: set) -> list[dict]:
     for tr in tracks if isinstance(tracks, list) else []:
         if not isinstance(tr, dict) or not isinstance(tr.get("keys"), list):
             continue
-        what = "light" if tr.get("what") == "light" else "object"
+        what = tr.get("what") if tr.get("what") in ("light", "motor") else "object"
         on = tr.get("on")
         if on in seen or on not in (lights if what == "light" else nodes):
             continue
@@ -59,7 +68,7 @@ def clean(tracks, nodes: set, lights: set) -> list[dict]:
         for k in keys.values():
             k["id"] = M.new_id() if k["id"] in ids else k["id"]
             ids.add(k["id"])
-        out.append({**tr, "id": str(tr.get("id") or M.new_id()), "on": on, "what": what, "move": tr.get("move") if tr.get("move") in (LIGHTS if what == "light" else MOVES) else "hand",
+        out.append({**tr, "id": str(tr.get("id") or M.new_id()), "on": on, "what": what, "move": tr.get("move") if tr.get("move") in NAMES[what] else "hand",
                     "keys": [keys[t] for t in sorted(keys)]})
     return out
 
@@ -75,7 +84,9 @@ def name(doc: dict, tr: dict) -> str:
 
 
 def words(doc: dict, tr: dict) -> str:
-    return (LIGHTS if tr["what"] == "light" else MOVES)[tr["move"]] if tr["move"] != "hand" else f"{len(tr['keys'])} punto{'s' * (len(tr['keys']) != 1)}"
+    if tr["what"] == "motor" and tr["move"] == "motor":
+        return f"Motor · {say_speed(doc, tr)}"
+    return NAMES[tr["what"]][tr["move"]] if tr["move"] != "hand" else f"{len(tr['keys'])} punto{'s' * (len(tr['keys']) != 1)}"
 
 
 def _mix(a, b, u: float):
@@ -86,7 +97,7 @@ def value(tr: dict, t) -> dict:
     """Cómo está a esa hora: antes del primer punto, como en él; después del último, igual."""
     ks, t = tr["keys"], M.T(t)
     i = next((i for i, k in enumerate(ks) if t < k["t"]), len(ks))
-    what = ("level",) if tr["what"] == "light" else tuple(STILL)
+    what = VALUES.get(tr["what"]) or tuple(STILL)
     if i in (0, len(ks)):
         return {n: ks[max(0, i - 1)][n] for n in what}
     a, b = ks[i - 1], ks[i]
@@ -94,7 +105,7 @@ def value(tr: dict, t) -> dict:
     out = {n: _mix(a[n], b[n], u) for n in what}
     if "level" in out:
         out["level"] = max(0.0, out["level"])
-    else:
+    elif "size" in out:
         out["size"] = [max(TINY, v) for v in out["size"]]
     return out
 
@@ -146,6 +157,15 @@ def _moved(w: np.ndarray, c: np.ndarray, v: dict) -> np.ndarray:
     return _shift(c + v["at"]) @ _wide(rotation(v["turn"])) @ _shift(-c) @ w @ grow
 
 
+def pushed(doc: dict, t) -> dict:
+    """{objeto: cuánto lo han movido los motores a esa hora}."""
+    run = {tr["on"]: value(tr, t)["amount"] for tr in doc["tracks"] if tr["what"] == "motor"}
+    if not any(run.values()):
+        return {}
+    import cinematics.mech as X
+    return X.matrices(doc, run)
+
+
 def pose(doc: dict, sc: dict, t) -> dict:
     """La escena a esa hora. `sc` = la de reposo (`scene_doc.resolve`); no se toca."""
     if not doc["tracks"]:
@@ -154,6 +174,10 @@ def pose(doc: dict, sc: dict, t) -> dict:
     obj = {tr["on"]: value(tr, t) for tr in doc["tracks"] if tr["what"] == "object"}
     lit = {tr["on"]: value(tr, t)["level"] for tr in doc["tracks"] if tr["what"] == "light"}
     nodes = sc["nodes"]
+    by = pushed(doc, t)
+    if by:                                                                     # primero el mecanismo, y encima lo que se mueva a mano
+        nodes = [{**n, "matrix": (by[n["id"]] @ np.asarray(n["matrix"], float)).tolist()} if n["id"] in by else dict(n) for n in nodes]
+        sc = {**sc, "nodes": nodes}
     if obj:
         wm = SC.world_matrices(sc)
         nodes = []
@@ -196,6 +220,8 @@ def _new(doc: dict, on: str, what: str, move: str) -> dict:
     if tr is None:
         tr = {"id": M.new_id(), "on": on, "what": what, "move": move, "keys": []}
         doc["tracks"].append(tr)
+    if tr["what"] != what:
+        raise M.CinemaError("Esa pieza la mueve un motor. Quítalo antes para moverla a mano.")
     tr["move"] = move
     return tr
 
@@ -247,7 +273,7 @@ def usual(sc: dict, on: str, move: str) -> float:
 
 def amount(tr: dict) -> tuple[int, float] | None:
     """(sentido, cuánto) de un movimiento ya hecho; None si se ha cambiado a mano."""
-    if tr["move"] == "hand" or len(tr["keys"]) < 2:
+    if tr["what"] != "object" or tr["move"] == "hand" or len(tr["keys"]) < 2:
         return None
     a, b = tr["keys"][0], tr["keys"][-1]
     v = {"turn": lambda: b["turn"][1] - a["turn"][1], "slide": lambda: b["at"][0] - a["at"][0], "lift": lambda: b["at"][1] - a["at"][1],
@@ -267,11 +293,17 @@ def set_amount(doc: dict, on: str, value_: float) -> None:
 
 def set_pose(doc: dict, sc: dict, nid: str, t, matrix) -> dict | None:
     """El objeto, colocado así a esa hora (`matrix` = la suya, dentro de donde esté). Sin recorrido se cambia su sitio y no hay punto."""
-    tr = track(doc, nid)
+    tr, by = track(doc, nid), pushed(doc, t)
+    if tr is not None and tr["what"] == "motor":
+        raise M.CinemaError("Esa pieza la mueve un motor. Quítalo antes para moverla a mano.")
+    if nid in by:                                                              # lo que ya la había movido el mecanismo no es cosa de la mano
+        matrix = np.linalg.inv(by[nid]) @ np.asarray(matrix, float) if tr is None else matrix
     if tr is None:
         import cinematics.bring as BR
         BR.place(doc, nid, matrix)
         return None
+    if by:
+        sc = pose({**doc, "tracks": [q for q in doc["tracks"] if q["what"] == "motor"]}, sc, t)
     rest = SC.node(sc, nid)
     wm, c = SC.world_matrices(sc), C.center(sc, nid)
     # dentro de algo que también se mueve, lo que cuenta es lo que se mueve él dentro
@@ -353,6 +385,80 @@ def switch(doc: dict, on: str, t, yes: bool) -> dict:
     if not alone:
         tr["move"] = "hand"
     return tr
+
+
+# ------------------------------------------------------------------ motores (`cinematics.mech`)
+def set_motor(doc: dict, on: str, t0, t1, speed: float | None = None, way: int = 1) -> dict:
+    """Un motor en esa pieza entre esas horas, a velocidad constante (vueltas por minuto, o mm por segundo). Sin velocidad, la de fábrica, o la que
+    llega justo a su tope."""
+    import cinematics.mech as X
+    got, d = X.find(doc, on), X.driver_of(doc, on)
+    if d is None:
+        raise M.CinemaError("Esa pieza no tiene por dónde moverse: sus uniones de Forms no la dejan, o está suelta del todo.")
+    mine = X.moved(got[2], d["id"])
+    for tr in doc["tracks"]:
+        two = X.find(doc, tr["on"]) if tr["what"] == "motor" and tr["on"] != on else None
+        if two and two[0] == got[0] and mine & X.moved(two[2], X.driver_of(doc, tr["on"])["id"]):
+            raise M.CinemaError(f"Ya la mueve el motor de «{name(doc, tr)}». Quita ese antes.")
+    if track(doc, on) is not None and track(doc, on)["what"] != "motor":
+        raise M.CinemaError("Ese objeto ya se mueve a mano. Quita ese movimiento antes de ponerle un motor.")
+    t0, t1 = M.snap(doc, t0), M.snap(doc, t1)
+    t1 = max(t1, t0 + M.frame_dur(doc))
+    ends = [v for v in (d["hi"], d["lo"]) if v]
+    if speed is None and ends:
+        total = max(ends, key=abs)
+    else:
+        total = way * per_second(d, X.SPEED[d["kind"]] if speed is None else abs(speed)) * float(t1 - t0)
+    tr = _new(doc, on, "motor", "motor")
+    tr["keys"] = []
+    _put(doc, tr, t0, amount=0.0, ease="linear")
+    _put(doc, tr, t1, amount=total, ease="linear")
+    return tr
+
+
+def per_second(d: dict, speed: float) -> float:
+    """Grados por segundo desde vueltas por minuto; los mm, tal cual."""
+    return speed * 6 if d["kind"] == "turn" else speed
+
+
+def motor(doc: dict, tr: dict) -> dict | None:
+    """{"way", "speed", "unit", "kind", "ends"} de un motor a velocidad constante; `speed` None si se ha hecho a mano."""
+    import cinematics.mech as X
+    d = X.driver_of(doc, tr["on"])
+    if d is None:
+        return None
+    a, b = tr["keys"][0], tr["keys"][-1]
+    dur, total = float(b["t"] - a["t"]), b["amount"] - a["amount"]
+    flat = tr["move"] == "motor" and dur > 0
+    return {"way": -1 if total < 0 else 1, "speed": abs(total) / dur / (6 if d["kind"] == "turn" else 1) if flat else None, "unit": "rpm" if d["kind"] == "turn" else "mm/s",
+            "kind": d["kind"], "ends": (d["lo"], d["hi"])}
+
+
+def say_speed(doc: dict, tr: dict) -> str:
+    m = motor(doc, tr)
+    return "parado" if m is None or not m["speed"] else f"{m['speed']:.3g} {m['unit']}".replace(".", ",")
+
+
+def set_speed(doc: dict, on: str, speed: float, way: int) -> None:
+    """Más deprisa o al otro lado, en las mismas horas."""
+    tr = track(doc, on)
+    set_motor(doc, on, tr["keys"][0]["t"], tr["keys"][-1]["t"], speed, way)
+
+
+def stops(doc: dict, tr: dict) -> tuple | None:
+    """(hora, cuánto) en que un motor llega a donde ya no puede más. None si no llega."""
+    import cinematics.mech as X
+    got, d = X.find(doc, tr["on"]), X.driver_of(doc, tr["on"])
+    if d is None:
+        return None
+    a, one = tr["keys"][0]["t"], M.frame_dur(doc)
+    asks = [value(tr, a + one * i)["amount"] for i in range(round((tr["keys"][-1]["t"] - a) / one) + 1)]
+    ends = [(want, got[2].at(d["id"], want)[1]) for want in (max(asks), min(asks)) if want]
+    for i, ask in enumerate(asks):
+        for want, end in ends:
+            if abs(end - want) > 1e-3 * max(1.0, abs(want)) and ask * want > 0 and abs(ask) > abs(end) + 1e-6:
+                return a + one * i, end
+    return None
 
 
 # ------------------------------------------------------------------ cuando cambian los planos

@@ -56,7 +56,16 @@ def _read_scene(cfg: str, src: dict) -> dict:
 
 def read(cfg: str, src: dict, progress=None) -> dict:
     """Lo enlazado, como está ahora. `LookupError` si ya no existe. Puede tardar: en un hilo."""
-    return _read_scene(cfg, src) if src["kind"] == "scene" else LNK.read(cfg, src, progress)
+    if src["kind"] == "scene":
+        return _read_scene(cfg, src)
+    got = LNK.read(cfg, src, progress)
+    if src["kind"] == "part" and str(src.get("path") or "").lower().endswith(".pfasm"):      # un ensamblaje llega con sus uniones
+        import cinematics.mech as X
+        try:
+            got["mech"] = X.card(cfg, src["project"], got)
+        except (ValueError, LookupError, OSError, RuntimeError):
+            got["notes"] = [*got["notes"], f"Las uniones de «{got['name']}» no se han podido leer: llega sin mecanismo."]
+    return got
 
 
 def source(doc: dict, mid: str) -> dict:
@@ -133,6 +142,8 @@ def add(doc: dict, blobs: SD.Blobs, got: dict) -> tuple[str, list[str]]:
         got = {**got, "scene": {**got["scene"], "nodes": [n for n in got["scene"]["nodes"] if n["id"] not in gone]}}
     mid = MI.add_scene_model(d, blobs, got["scene"], got["name"], dict(got["source"]), floor=not whole)
     notes = list(got["notes"])
+    if got.get("mech"):
+        doc["mechs"][mid] = got["mech"]
     if not first:
         _aside(d, blobs, mid)
         if whole and got["scene"]["lights"]:
@@ -171,7 +182,11 @@ def update(doc: dict, blobs: SD.Blobs, mid: str, got: dict | None = None) -> lis
     """Trae lo de ahora. Lo que aquí se ha movido, y los planos, se quedan como están."""
     d, s = doc["scene"], source(doc, mid)
     if s.get("kind") != "scene":
-        return _still_there(doc, LNK.update(d, blobs, mid, got))
+        notes = LNK.update(d, blobs, mid, got)
+        doc["mechs"].pop(mid, None)
+        if got and got.get("mech"):
+            doc["mechs"][mid] = got["mech"]
+        return _still_there(doc, notes)
     new = got["scene"]
     if not s.get("light"):
         new = {**new, "nodes": [n for n in new["nodes"] if n.get("role") != "backdrop"]}
@@ -197,6 +212,11 @@ def _still_there(doc: dict, notes: list[str]) -> list[str]:
             if s[k] and s[k] not in have:
                 s[k] = ""
                 notes.append(f"El plano «{M.label(doc, s)}» {what} algo que ya no está.")
+    import cinematics.mech as X
+    doc["mechs"] = {k: c for k, c in doc["mechs"].items() if k in doc["scene"]["models"]}
+    for tr in [tr for tr in doc["tracks"] if tr["what"] == "motor" and X.driver_of(doc, tr["on"]) is None]:
+        doc["tracks"].remove(tr)
+        notes.append("Un motor movía algo que ya no se puede mover así: se ha quitado.")
     kept = A.clean(doc["tracks"], have, {li["id"] for li in doc["scene"]["lights"]})
     if len(kept) < len(doc["tracks"]):
         notes.append("Algo que se movía ya no está: se ha quitado su movimiento.")

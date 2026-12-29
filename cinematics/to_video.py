@@ -28,7 +28,7 @@ def sig(doc: dict, sid: str) -> str:
         vs = [A.value(tr, t) for t in ts]
         if any(v != vs[0] for v in vs):
             moves[tr["on"]] = vs
-        elif vs[0] != ({"level": 1.0} if tr["what"] == "light" else A.STILL):      # quieto, y no en su sitio de partida
+        elif vs[0] != {"light": {"level": 1.0}, "motor": {"amount": 0.0}}.get(tr["what"], A.STILL):      # quieto, y no en su sitio de partida
             moves[tr["on"]] = vs[:1]
     j = M.to_json({"scene": doc["scene"], "shot": {k: v for k, v in s.items() if k not in ("id", "name")}, "size": [doc["w"], doc["h"]], "fps": doc["fps"]})
     for k in j["shot"]["keys"]:

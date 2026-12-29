@@ -20,7 +20,7 @@ MOVES = (("still", "quieta", "fija tripode"), ("in", "acercar", "travelling zoom
          ("follow", "seguir a lo elegido", "mirar objeto"), ("hand", "a mano, por puntos", "recorrido libre"))
 FORMATS = (("wide", "16:9", "Medida: horizontal 16:9", "youtube televisor"), ("tall", "9:16", "Medida: vertical 9:16", "reel story movil"), ("square", "1:1", "Medida: cuadrado 1:1", "instagram"))
 ANIMS = (("turn", "que gire", "rotar vueltas"), ("slide", "que se desplace", "mover lado"), ("lift", "que suba", "bajar elevar"), ("show", "que aparezca", "crecer escala"))
-PANELS = (("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
+PANELS = (("clash", "Choques: qué piezas se tocan al moverse", "colision interferencia mechanics mecanismo"), ("motor", "Motor: qué mueve, velocidad y sentido", "mechanics mecanismo engranajes rpm"), ("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
           ("lights", "Luces", "iluminar encender"), ("env", "Entorno", "fondo ambiente"), ("scene", "Lo que hay en la escena", "objetos traido enlazado"))
 
 ACTIONS = [
@@ -41,6 +41,8 @@ ACTIONS = [
     *[_doc("anim." + k, f"Lo elegido: {n}", keywords="animar movimiento objeto " + w) for k, n, w in ANIMS],
     _doc("anim.point", "Poner un punto a lo elegido", keywords="fotograma clave keyframe animar"),
     _doc("anim.none", "Quitar el movimiento de lo elegido", keywords="quieto parar"),
+    _doc("motor.add", "Poner un motor a lo elegido", keywords="girar mecanismo engranajes ensamblaje mechanics"),
+    _doc("motor.none", "Quitar el motor de lo elegido", keywords="parar mecanismo mechanics"),
     _doc("light.on", "Encender la luz a esta hora", keywords="animar lampara"),
     _doc("light.off", "Apagar la luz a esta hora", keywords="animar lampara"),
     *[_doc("format." + k, n, keywords="forma tamaño proporcion " + w) for k, _v, n, w in FORMATS],

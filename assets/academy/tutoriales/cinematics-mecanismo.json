@@ -1,0 +1,42 @@
+{
+ "id": "cinematics-mecanismo",
+ "schema": 1,
+ "title": "Pon en marcha un mecanismo",
+ "summary": "Tu ensamblaje de Forms, moviéndose de verdad: das vueltas a una pieza y las demás la siguen.",
+ "body_md": "## 1. Tráelo\nEn Forms, monta el ensamblaje con sus uniones y déjale libre lo que tenga que moverse. En Cinematics, usa **Traer** y elígelo. Al llegar, arriba\naparece **Mechanics**.\n\n## 2. Pon el motor\nEntra en **Mechanics** y pulsa **Motor**. Elige la pieza en la lista, o tócala en la escena, y pulsa **Poner el motor**. Funciona durante el plano\nen el que está el cursor.\n\n## 3. Ajústalo\nCambia la **Velocidad** y el **Sentido**. En **Lo que mueve** ves cada pieza que va con él y a qué velocidad: la reducción sale de los dientes. Si\nuna unión tiene tope, se para ahí y te dice a qué hora.\n\nEn la línea de tiempo, arrastra la barra del motor para que empiece antes o después, o sus extremos para que dure más.\n\n## 4. Mira si algo choca\nCon un motor puesto, los choques se buscan solos. **Choques** te dice qué piezas se tocan y a qué hora, y en la línea de tiempo sale en rojo.\n**Ver** te lleva a ese momento; **Parar ahí** detiene el motor justo antes. Si no lo paras, el movimiento sigue: tú decides.\n\nEs solo movimiento: no calcula fuerzas ni si la pieza aguanta.",
+ "level": "intermedio",
+ "minutes": 6,
+ "result": "Un plano en el que tus engranajes, bisagras o bielas se mueven como en la realidad.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "cinematics",
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "cinematics.bring.part",
+  "cinematics.panel.motor",
+  "cinematics.motor.add",
+  "cinematics.panel.clash"
+ ],
+ "techniques": [
+  "animación 3D",
+  "mecanismos"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -212,6 +212,34 @@ class Stage(SceneViewer):
         self._trail(p, cam, w, h)
         self._pyramid(p, cam, w, h, tone)
         self._cameras(p)
+        self._clashes(p, cam, w, h)
+
+    def _clashes(self, p, cam, w, h) -> None:
+        """Dónde se tocan dos piezas a esta hora."""
+        hits = self.view.clashes_now()
+        if not hits:
+            return
+        q, ok = GZ.project(cam, w, h, [x["at"] for x in hits])
+        p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
+        for x, at, o in zip(hits, q, ok):
+            if not o:
+                continue
+            c = QPointF(*map(float, at))
+            p.setBrush(Qt.NoBrush)
+            for wide, ink in ((5, QColor(0, 0, 0, 120)), (2.6, QColor(T.DANGER))):
+                p.setPen(QPen(ink, wide))
+                p.drawEllipse(c, 20, 20)
+            text = f"Choca: {x['names'][0]} con {x['names'][1]}"
+            tw = p.fontMetrics().horizontalAdvance(text) + 20
+            r = QRectF(max(4.0, min(c.x() + 30, w - tw - 4)), max(4.0, c.y() - 46), tw, 28)
+            small = self.inset()
+            if small is not None and small.intersects(r):          # sin meterse debajo de lo que ve la cámara
+                r.moveRight(max(tw + 4.0, min(c.x() - 30, small.left() - 6)))
+            p.setPen(QPen(QColor(T.DANGER), 1.4))
+            p.setBrush(QColor(T.SURFACE))
+            p.drawRoundedRect(r, 7, 7)
+            p.setPen(QColor(T.TEXT_STRONG))
+            p.drawText(r, Qt.AlignCenter, text)
 
     def _trail(self, p, cam, w, h) -> None:
         """Por dónde pasa el objeto elegido, con un rombo en cada punto."""

@@ -30,10 +30,30 @@ class CinemaLanes(Lanes):
         out = [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)]
         for tr in self.view.doc["tracks"]:
             out.append((tr["what"], tr["id"], 0, out[-1][3] + out[-1][4] + GAP, PATH))
+            if tr["what"] == "motor" and self.view.part == "mech":            # lo que va con él, debajo
+                for i, _n, _w in self.behind(tr):
+                    out.append(("behind", tr["id"] + "|" + i, 0, out[-1][3] + out[-1][4] + GAP, PATH))
         return out
 
     def track(self, tid: str) -> dict:
+        tid = tid.partition("|")[0]
         return next(tr for tr in self.view.doc["tracks"] if tr["id"] == tid)
+
+    def behind(self, tr: dict) -> list[tuple]:
+        """[(objeto, nombre, cómo lo sigue)] de las primeras piezas que lleva un motor; todas están en su panel."""
+        import cinematics.mech as X
+        mid, cid, m = X.find(self.view.doc, tr["on"])
+        did = X.driver_of(self.view.doc, tr["on"])["id"]
+        ratio, out = m.ratios(did), []
+        for k in sorted(X.moved(m, did) - {cid}, key=lambda k: (k not in ratio, k not in m.card["wheels"], m.names[k]))[:4]:
+            r = abs(ratio.get(k, 1.0))
+            more = "" if abs(r - 1) < 1e-6 else (f" · {1 / r:.3g} vueltas de motor por cada una" if r < 1 else f" · {r:.3g} vueltas por cada una del motor").replace(".", ",")
+            out.append((X.node_of(self.view.doc, mid, k), m.names[k], "Sigue al motor" + more))
+        return out
+
+    def _of(self, tr: dict, tid: str) -> tuple:
+        i = tid.partition("|")[2]
+        return next(b for b in self.behind(tr) if b[0] == i)
 
     # ------------------------------------------------------------- elegir (el punto de cámara; el plano es el del cursor)
     def choose(self, ids) -> None:
@@ -82,6 +102,8 @@ class CinemaLanes(Lanes):
                 continue
             if tid:
                 tr = self.track(tid)
+                if what == "behind":
+                    return "name", {"what": "behind", "on": self._of(tr, tid)[0]}, None, None
                 if p.x() < HEAD:
                     return "name", tr, None, None
                 got = min(((abs(self.x(k["t"]) - p.x()), i, k) for i, k in enumerate(tr["keys"])), key=lambda v: v[:2])
@@ -105,12 +127,14 @@ class CinemaLanes(Lanes):
     def _head(self, p, what, tid, _deep, y, h) -> None:
         r = QRectF(1, y, HEAD - 6, h)
         tr = self.track(tid) if tid else None
+        if what == "behind":
+            tr = {"what": "behind", "on": self._of(tr, tid)[0], "name": self._of(tr, tid)[1]}
         p.setPen(QPen(QColor(self.tone if tr and self.view.is_picked(tr) else T.EDGE), 1))
         p.setBrush(QColor(T.SURFACE_2))
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 8, 8)
         n = len(self.view.doc["shots"])
-        name, more = ("Planos", str(n)) if what == "shots" else (A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
-        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "light": "luces"}[what], 18, self.tone))
+        name, more = ("Planos", str(n)) if what == "shots" else (tr.get("name") or A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
+        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "motor": "motor", "behind": "engranajes", "light": "luces"}[what], 18, self.tone))
         p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
         p.setPen(QColor(T.TEXT_STRONG))
         p.drawText(QRectF(38, y, HEAD - 60, h), Qt.AlignVCenter, p.fontMetrics().elidedText(name, Qt.ElideRight, HEAD - 60))
@@ -179,13 +203,39 @@ class CinemaLanes(Lanes):
             p.drawPolygon(QPolygonF([QPointF(x, m - z), QPointF(x + z, m), QPointF(x, m + z), QPointF(x - z, m)]))
 
     def _keys(self, p, _what, tid, y, h) -> None:              # lo llama `motion.timeline` en las filas con segundo dato
-        self._track(p, self.track(tid), y, h)
+        tr = self.track(tid)
+        if _what != "behind":
+            self._track(p, tr, y, h)
+            self._hits(p, tr["on"], y, h)
+            return
+        a, b = self.x(tr["keys"][0]["t"]), self.x(tr["keys"][-1]["t"])
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(BLUE))
+        p.drawRoundedRect(QRectF(a, y, max(8.0, b - a), h).adjusted(1, 1, -1, -1), 7, 7)
+        p.setPen(QColor(T.WHITE))
+        p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+        p.drawText(QRectF(a + 14, y, max(0.0, b - a - 20), h), Qt.AlignVCenter, p.fontMetrics().elidedText(self._of(tr, tid)[2], Qt.ElideRight, int(max(0, b - a - 20))))
+        self._hits(p, self._of(tr, tid)[0], y, h)
+
+    def _hits(self, p, nid, y, h) -> None:
+        """En rojo, mientras esa pieza se mete en otra."""
+        for x in (self.view.clash or {"hits": []})["hits"] if self.view.part == "mech" else ():
+            if x["a"] != nid:
+                continue
+            r = QRectF(self.x(x["t0"]), y + 1, max(5.0, self.x(x["t1"]) - self.x(x["t0"])), h - 2)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.DANGER))
+            p.drawRoundedRect(r, 4, 4)
+            if r.width() > 56:
+                p.setPen(QColor(T.WHITE))
+                p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+                p.drawText(r, Qt.AlignCenter, "Choca")
 
     def _track(self, p, tr, y, h) -> None:
         """Lo que se mueve un objeto, o cambia una luz: de su primer punto al último, y qué hace."""
         xs = [self.x(k["t"]) for k in tr["keys"]]
         r = QRectF(xs[0], y, max(2 * KEY + 4.0, xs[-1] - xs[0]), h)
-        fill, on = QColor(VIOLET if tr["what"] == "light" else WINE), self.view.is_picked(tr)
+        fill, on = QColor({"light": VIOLET, "motor": GREEN}.get(tr["what"], WINE)), self.view.is_picked(tr)
         p.setPen(QPen(QColor(self.tone), 2) if on else Qt.NoPen)
         p.setBrush(fill)
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 7, 7)
@@ -316,6 +366,8 @@ class CinemaLanes(Lanes):
         what, s, k, _n = self.hit(e.pos())
         if s is None:
             return
+        if s.get("what") == "behind":
+            return
         if what in ("name", "move", "point"):
             self.view.pick_track(s)
             if what == "point":
@@ -334,6 +386,8 @@ class CinemaLanes(Lanes):
 
     def tip(self, p) -> str:
         what, s, _k, _n = self.hit(p)
+        if what == "name" and s["what"] == "behind":
+            return "Va con el motor, por las uniones de Forms"
         if what in ("name", "move"):
             return f"{A.name(self.view.doc, s)} · {A.words(self.view.doc, s)}"
         return {"point": "Un punto: arrastra para cambiar su hora, botón derecho para quitarlo", "key": "Un punto de la cámara: arrastra para cambiar su hora, botón derecho para quitarlo", "lane": "Doble clic: poner un punto de cámara aquí",

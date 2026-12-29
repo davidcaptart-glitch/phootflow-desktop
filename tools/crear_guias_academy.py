@@ -2027,6 +2027,32 @@ llevarlo, cambia en su sitio. Si no te convence, deshacer vuelve al anterior.
 
 Para ir al rodaje desde Video, elige el trozo y pulsa **Editar en Cinematics**.
 """),
+    dict(id="cinematics-mecanismo", title="Pon en marcha un mecanismo",
+         envs=["cinematics", "forms"], categories=["fotografia.producto"], level="intermedio", minutes=6,
+         techniques=["animación 3D", "mecanismos"], programs=["SolidWorks", "Fusion", "Blender"],
+         actions=["cinematics.bring.part", "cinematics.panel.motor", "cinematics.motor.add", "cinematics.panel.clash"],
+         summary="Tu ensamblaje de Forms, moviéndose de verdad: das vueltas a una pieza y las demás la siguen.",
+         result="Un plano en el que tus engranajes, bisagras o bielas se mueven como en la realidad.",
+         body_md="""## 1. Tráelo
+En Forms, monta el ensamblaje con sus uniones y déjale libre lo que tenga que moverse. En Cinematics, usa **Traer** y elígelo. Al llegar, arriba
+aparece **Mechanics**.
+
+## 2. Pon el motor
+Entra en **Mechanics** y pulsa **Motor**. Elige la pieza en la lista, o tócala en la escena, y pulsa **Poner el motor**. Funciona durante el plano
+en el que está el cursor.
+
+## 3. Ajústalo
+Cambia la **Velocidad** y el **Sentido**. En **Lo que mueve** ves cada pieza que va con él y a qué velocidad: la reducción sale de los dientes. Si
+una unión tiene tope, se para ahí y te dice a qué hora.
+
+En la línea de tiempo, arrastra la barra del motor para que empiece antes o después, o sus extremos para que dure más.
+
+## 4. Mira si algo choca
+Con un motor puesto, los choques se buscan solos. **Choques** te dice qué piezas se tocan y a qué hora, y en la línea de tiempo sale en rojo.
+**Ver** te lleva a ese momento; **Parar ahí** detiene el motor justo antes. Si no lo paras, el movimiento sigue: tú decides.
+
+Es solo movimiento: no calcula fuerzas ni si la pieza aguanta.
+"""),
     dict(id="video-primer-video", title="Tu primer vídeo",
          envs=["video"], categories=["fotografia"], level="inicial", minutes=10,
          techniques=["montaje de vídeo", "títulos", "color"], programs=["CapCut", "Premiere", "DaVinci Resolve"],

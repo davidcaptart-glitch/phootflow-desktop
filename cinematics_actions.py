@@ -8,6 +8,7 @@ from actions import registry as R
 import video_shell as VS
 from video_actions import RecipeHistory as _History
 
+NO_MECH = "Aquí no hay ningún mecanismo: trae un ensamblaje de Forms con sus uniones."
 EMPTY = "Aún no hay nada: trae algo que rodar."
 
 
@@ -26,8 +27,10 @@ def handlers(v) -> dict:
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.remove": v.remove, "shot.add": v.add_shot, "shot.duplicate": need(v.duplicate),
         **{"camera." + k: need(lambda k=k: v.set_move(k)) for k, _n, _w in AC.MOVES}, "camera.key": need(v.add_key),
         **{"anim." + k: need(lambda k=k: v.set_anim(k)) for k, _n, _w in AC.ANIMS}, "anim.point": need(v.add_point), "anim.none": need(v.remove_anim),
-        "light.on": need(lambda: v.light_at(True)), "light.off": need(lambda: v.light_at(False)),
-        **{"format." + k: size(x) for k, x, _n, _w in AC.FORMATS}, **{"panel." + k: need(lambda k=k: v.show_page(k)) for k, _n, _w in AC.PANELS},
+        "motor.add": need(v.add_motor), "motor.none": need(v.remove_motor), "light.on": need(lambda: v.light_at(True)), "light.off": need(lambda: v.light_at(False)),
+        **{"format." + k: size(x) for k, x, _n, _w in AC.FORMATS}, **{"panel." + k: need(lambda k=k: v.show_page(k)) for k, _n, _w in AC.PANELS if k not in ("motor", "clash")},
+        "panel.motor": need(lambda: v.show_page("motor") if v.doc["mechs"] else v.say(NO_MECH)),
+        "panel.clash": need(lambda: v.show_page("clash") if v.bt["clash"].isEnabled() else v.say(NO_MECH if not v.doc["mechs"] else "Pon antes un motor: los choques se buscan al moverse.")),
         "view.through": need(lambda: v.set_through(not v.stage.through)), "view.frame_all": v.see_all, "view.play": need(v.player.toggle),
         "view.previous": need(lambda: v.step(-1)), "view.next": need(lambda: v.step(1)), "view.start": lambda: v.player.seek(0),
         "view.end": lambda: v.player.seek(v.player.last()), "view.full": need(lambda: v.full_screen()),

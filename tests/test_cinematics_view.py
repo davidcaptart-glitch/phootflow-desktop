@@ -9,11 +9,13 @@ from unittest import mock
 import numpy as np
 from PySide6.QtCore import QSettings
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QLabel, QMenu
 
 import brand_icons as BI
+import cinematics.anim as A
 import cinematics.bring as BR
 import cinematics.film as X
+import cinematics.mech as ME
 import cinematics.model as M
 import cinematics.ops as O
 import cinematics_shell as CS
@@ -23,6 +25,7 @@ import shell_panes as SP
 import video_shell as VS
 from cinematics.store import STORE
 from render3d import scene_doc as SD
+from tests import forms_parts as P
 from tests.shell_frame_case import FrameCase, pump
 
 
@@ -413,6 +416,85 @@ class Cinema(FrameCase):
         pump(10)
         self.assertIsNone(v.mc)
         self.assertEqual((v.open_page, v.panel.isVisible()), ("camera", True))
+
+    @unittest.skipUnless(P.HAS, P.WHY)
+    def test_a_mechanism(self):
+        """Sin mecanismo no hay Mechanics; con él, su selector, un motor, lo que lo sigue, y nada se mueve a mano por error."""
+        from tools.captura_cinematics import gearbox
+        d, v = self.deck(), self.v
+        self.assertFalse(d.has_sel() or d.sel.isVisible() or d.bt["motor"].isVisible())
+        v.show_page("motor")                                             # sin mecanismo no lleva a ninguna parte rara
+        self.assertEqual(v.part, "cinema")
+        v.show_page("")
+        gearbox(v.cfg)
+        v.bring_row(next(r for r in BR.rows(v.cfg, "part") if r["name"] == "Reductor"))
+        self.work()
+        QTest.qWait(150)
+        self.assertTrue(d.has_sel() and d.sel.isVisible())
+        d.picks["mech"].click()
+        QTest.qWait(80)
+        self.assertEqual((v.part, d.bt["motor"].isVisible(), d.bt["camera"].isVisible()), ("mech", True, False))
+        d.press("motor")
+        able = ME.movable(v.doc)
+        self.assertEqual(v.motor_of.count(), len(able) + 1)
+        nid = next(n for n, x in able if "20" in x["name"])
+        v.motor_of.setCurrentIndex(v.motor_of.findData(nid))
+        v.pick_motor(nid)
+        v.b_motor.click()
+        tr = v.doc["tracks"][-1]
+        self.assertEqual((tr["what"], v.bt["motor"].value(), v.motor_box.isHidden()), ("motor", "30 rpm", False))
+        self.assertIn("Rueda de 48 dientes  —  12,5 rpm al revés", v.l_moves.text())
+        self.assertEqual([r[0] for r in v.tl.rows()][-3:], ["motor", "behind", "behind"])
+        v.tl.grab()                                                      # se pinta
+        steps = len(v.ed.history.undo) if hasattr(v.ed.history, "undo") and isinstance(v.ed.history.undo, list) else None
+        v.rows["speed"].changed.emit(60, True)
+        self.assertEqual(v.bt["motor"].value(), "60 rpm")
+        v.m_way.changed.emit("-1")
+        self.assertEqual(A.motor(v.doc, v.doc["tracks"][-1])["way"], -1)
+        if steps is not None:
+            self.assertEqual(len(v.ed.history.undo), steps + 2)
+        v.m_way.changed.emit("1")
+        for _ in range(900):                                             # los choques se buscan solos
+            if v.clash is not None:
+                break
+            QTest.qWait(20)
+        hits = v.clash["hits"]                                           # a 60 rpm la palanca pasa más de una vez
+        hit = hits[0]
+        self.assertEqual((hit["names"], v.bt["clash"].value()), (["Palanca", "Tope"], str(len(hits))))
+        v.see_clash(hit)
+        self.assertEqual([h["b"] for h in v.clashes_now()], [hit["b"]])
+        v.tl.grab()
+        d.press("clash")
+        self.assertIn("«Palanca» toca «Tope» a 0:00,", v.clash_box.itemAt(0).widget().findChildren(QLabel)[0].text())
+        v.stop_at_clash(hit)
+        self.assertIsNone(v.clash)                                       # lo de antes ya no vale
+        self.assertEqual(v.bt["motor"].value(), "60 rpm")
+        for _ in range(900):
+            if v.clash is not None:
+                break
+            QTest.qWait(20)
+        self.assertEqual((v.clash["hits"], v.l_clash.text()), ([], "Nada se toca en todo el rodaje."))
+        v.undo()
+        v.show_page("motor")
+        with mock.patch.object(A, "stops", return_value=(F(6, 5), 90.0)):
+            v._fill()
+        self.assertEqual(v.l_stop.text(), "Llega a su tope a 0:01,2 y ahí se queda.")
+        v.stage.select([nid])
+        was = M.clone(v.doc)
+        for bad in (lambda: v.set_anim("turn"), lambda: v._placed({"label": "Mover", "after": {nid: np.eye(4)}})):
+            bad()
+            self.assertEqual(v.doc, was)
+        v.player.seek(1)                                                 # lo que lleva el motor, colocado a mano a media vuelta, no salta
+        arm = next(n["id"] for n in v.sc["nodes"] if n["name"].startswith("Palanca"))
+        m = np.array(next(n for n in v.posed()["nodes"] if n["id"] == arm)["matrix"], float)
+        v._placed({"label": "Mover", "after": {arm: m}})
+        now = np.array(next(n for n in v.posed()["nodes"] if n["id"] == arm)["matrix"], float)
+        self.assertTrue(np.allclose(m, now, atol=1e-6))
+        v.stage.select([nid])
+        v.remove_motor()
+        self.assertFalse([t for t in v.doc["tracks"] if t["what"] == "motor"])
+        v.put_back(M.clone(self.start))                                  # al irse el mecanismo, se vuelve a Cinema
+        self.assertEqual((v.part, d.part), ("cinema", "cinema"))
 
 
 if __name__ == "__main__":

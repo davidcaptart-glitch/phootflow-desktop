@@ -117,6 +117,8 @@ def normalize(d: dict) -> dict:
     ids, targets = set(), {n["id"] for n in sc["nodes"]}
     out["shots"] = [s for x in (d.get("shots") if isinstance(d.get("shots"), list) else []) if (s := _shot(x, ids, targets))]
     import cinematics.anim as A
+    import cinematics.mech as X
+    out["mechs"] = X.clean(d.get("mechs"), sc["models"]) if d.get("mechs") else {}
     out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]})
     return out
 

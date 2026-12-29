@@ -8,8 +8,6 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
-os.environ["PHOOTFLOW_CINEMATICS"] = "1"
-os.environ.setdefault("QT_QPA_PLATFORM", "windows")
 
 
 def lathe(profile, n: int = 96):
@@ -72,7 +70,41 @@ def demo(cfg: str) -> dict:
     return doc
 
 
-def main(out: str, video: bool) -> None:
+def gearbox(cfg: str) -> dict:
+    """Un ensamblaje de FORMS de muestra: piñón de 20 dientes, rueda de 48 con una palanca fija a ella, y un tope en su camino."""
+    from forms import assembly as A
+    from forms import doc as D
+    from forms import engine as E
+    from forms import gear_asm as GA
+    from forms import gear_pair as GP
+    from forms import store as ST
+    from tests.test_forms_combine import box
+    eng = E.Engine(test=True)
+    try:
+        s = A.Assembly(eng, cfg)
+        s.doc["name"] = "Reductor"
+
+        def piece(name, color, *b, **k):
+            d = D.new_form(name)
+            box(D.first(d), *b, **k)
+            D.first(d)["color"] = color
+            ST.STORE.save(cfg, d)
+            return s.add_form(d["id"])
+        (small, big), _j = s.change("Engranajes", lambda d: GA.add_pair(cfg, d, s.folder, {**GP.fresh("spur"), "z2": 48}))
+        x = next(c for c in s.doc["copies"] if c["id"] == big)["m"][3]
+        names = {}
+        for name, color, b, z in (("Palanca", "#d8a13a", (x - 9, -9, 109, 18, 8), 26.0), ("Tope", "#6a7284", (x + 45, -88, 14, 14, 52), -12.0), ("Base", "#3f4656", (-40, -100, 250, 200, 8), -20.0)):
+            names[name] = piece(name, color, *b, z=z)
+        s.join("fixed", {"copy": big}, {"copy": names["Palanca"]})
+        s.join("fixed", {"copy": names["Base"]}, {"copy": names["Tope"]})
+        s.change("Quieta", lambda d: A.item(d, "copies", names["Base"]).update(fixed=True))
+        A.STORE.save(cfg, s.doc)
+        return s.doc
+    finally:
+        eng.close()
+
+
+def main(out: str, video: bool, mech: bool = False) -> None:
     import tests._qt_env  # noqa: F401
     from fractions import Fraction as F
 
@@ -166,6 +198,31 @@ def main(out: str, video: bool) -> None:
     v.player.seek(F(7, 2))
     v.stage.fit()
     shot("3_mover_objeto")
+    if mech:
+        gearbox(v.cfg)
+        v.new_doc()
+        v.bring_row(next(r for r in BR.rows(v.cfg, "part") if r["name"] == "Reductor"))
+        while v.work is not None or v.jobs:
+            wait(20)
+        import cinematics.mech as ME
+        shot("5_llega")
+        nid = next(n for n, d in ME.movable(v.doc) if "20" in d["name"])
+        v.stage.select([nid])
+        v.show_page("motor")
+        shot("5_poner_motor")
+        v.add_motor()
+        v.player.seek(F(3, 4))
+        shot("5_motor")
+        while v.clash is None:
+            wait(50)
+        v.see_clash(v.clash["hits"][0])
+        shot("6_choque")
+        v.show_page("clash")
+        shot("6_choques")
+        sh.resize(1366, 768)
+        shot("5_portatil")
+        sys.stdout.flush()
+        os._exit(0)
     v.show_page("export")
     shot("2_exportar")
     v.v_quality.set("draft")
@@ -205,4 +262,6 @@ def main(out: str, video: bool) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], "--video" in sys.argv)
+    os.environ["PHOOTFLOW_CINEMATICS"] = "1"            # aquí y no al importarla: las pruebas usan sus muestras
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+    main(sys.argv[1], "--video" in sys.argv, "--mecanismo" in sys.argv)
