@@ -26,7 +26,7 @@ class BackofficeFuncion(unittest.TestCase):
         self.assertIn("pass 4", r.stdout)
         r = run_node(archivo="backoffice_ayuda.test.mjs")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 4", r.stdout)
+        self.assertIn("pass 5", r.stdout)
         r = run_node(archivo="backoffice_pagos.test.mjs")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
         self.assertIn("pass 4", r.stdout)
@@ -66,7 +66,7 @@ class BackofficeFuncion(unittest.TestCase):
                 pg.apply(m)
             r = run_node({"PF_PG_CONTENEDOR": pg.name}, "backoffice_ayuda.test.mjs")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 5", r.stdout)
+            self.assertIn("pass 6", r.stdout)
             with self.assertRaises(Exception) as e:            # la 023 no se deshace con la 027 puesta
                 pg.apply("023_dos_pasos_down.sql")
             self.assertIn("antes_027_down", str(e.exception))

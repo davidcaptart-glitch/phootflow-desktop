@@ -138,6 +138,15 @@ function leerClaims(auth: string | null): Claims | null {
   }
 }
 
+// ¿Está la 027 (y con ella la 023)? Sin ella, la ficha no pide nada y dice que aún no está activado, en vez de un 500.
+const SIN_FUNCION = ["PGRST202", "42883", "PGRST205", "42P01"];
+async function hay027(deps: Deps): Promise<boolean> {
+  const { error } = await deps.rpc("licencia.admin_ayudas", {});
+  if (!error) return true;
+  if (SIN_FUNCION.includes(String(error.code))) return false;
+  throw new Fallo(500, "servidor");
+}
+
 async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await deps.rpc(fn, args);
   if (error) {
@@ -549,11 +558,13 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
       }
       case "dos_pasos": {
         const cuenta = uuid(cuerpo.cuenta);
+        if (!await hay027(deps)) return json(200, { disponible: false }, h);   // sin la 027: «todavía no está activado»
         const r = await llamar(deps, "licencia.admin_dos_pasos", { cuenta });
         if (!r) throw new Fallo(404, "no_existe");
         return json(200, r, h);
       }
       case "ayudas":
+        if (!await hay027(deps)) return json(200, { filas: [], disponible: false }, h);
         return json(200, { filas: await llamar(deps, "licencia.admin_ayudas", {}) }, h);
       case "ayuda_proponer": {
         const cuenta = uuid(cuerpo.cuenta);

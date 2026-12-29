@@ -97,6 +97,18 @@ test("ver los dos pasos de una cuenta y las que esperan: con clientes.ver", asyn
     .status, 200);
 });
 
+test("sin la 027: la ficha no da error, dice que aún no está activado", async () => {
+  const f = falsa("owner");
+  const rpc0 = f.deps.rpc;
+  f.deps.rpc = async (fn, a) => fn.startsWith("licencia.admin_ayuda") || fn === "licencia.admin_dos_pasos"
+    ? (f.llamadas.push([fn, a]), { data: null, error: { code: "PGRST202", message: "x" } }) : rpc0(fn, a);
+  const r = await f.pedir({ accion: "dos_pasos", cuenta: U(2) });
+  assert.deepEqual([r.status, r.body.disponible], [200, false]);
+  const a2 = await f.pedir({ accion: "ayudas" });
+  assert.deepEqual([a2.status, a2.body.disponible, a2.body.filas], [200, false, []]);
+  assert.ok(!f.llamadas.some(([fn]) => fn === "licencia.admin_dos_pasos"));
+});
+
 // ------------------------------------------------------------------------------- con la base
 class Conexion {
   constructor(c) {
