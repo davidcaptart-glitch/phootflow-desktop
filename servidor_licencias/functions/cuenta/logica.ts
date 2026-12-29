@@ -110,7 +110,8 @@ const EN_PASO: Record<string, string[]> = {
   retirada_pedir: ["codigo"],
   retirada_completar: ["codigo", "poner_movil"],
 };
-// La 023 aún no está aplicada: todo como antes (nadie tiene códigos ni retiradas).
+// Una función que la base aún no tiene (PostgREST: PGRST202; Postgres: 42883). Sin la 023, todo como antes (nadie
+// tiene códigos ni retiradas); sin la 020, «entrar» no se ofrece (ver `entrar`).
 const SIN_023 = ["PGRST202", "42883"];
 export const LIMITES_CODIGO = [[900, 5], [86400, 10]] as [number, number][];
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // sin 0/O, 1/I/L
@@ -202,7 +203,11 @@ async function entrar(req: Request, cuerpo: Record<string, unknown>, deps: Deps,
   if (!CORREO.test(correo) || !clave) throw new Fallo(400, "peticion");
   const [gseg, gmax] = LIMITES_ENTRAR.global;
   const kg = "ent-g:" + await deps.hmac("entrar|global") + ":" + gseg;
-  const fallos = Number(await llamar(deps, "limite_ver", { clave: kg, segundos: gseg }));
+  // Sin la 020 no hay tope global: no se prueba ninguna contraseña aquí (queda el navegador, con CAPTCHA).
+  const vista = await deps.rpc("limite_ver", { clave: kg, segundos: gseg });
+  if (vista.error && SIN_023.includes(String(vista.error.code))) throw new Fallo(503, "entrar_no_disponible");
+  if (vista.error) throw new Fallo(500, "servidor");
+  const fallos = Number(vista.data);
   if (!Number.isFinite(fallos)) throw new Fallo(503, "servidor");
   if (fallos >= gmax) {
     await igualar();

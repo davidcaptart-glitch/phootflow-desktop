@@ -39,6 +39,13 @@ class Code(unittest.TestCase):
             self.acc.sign_in_password(EMAIL, PASSWORD)
         return c.exception
 
+    def test_server_without_020_sends_to_the_browser(self):
+        self.fake.sin_020 = True
+        with self.assertRaises(CP.SecondFactor) as c:
+            self.acc.sign_in_password(EMAIL, PASSWORD)
+        self.assertIn("navegador", str(c.exception))
+        self.assertNotIsInstance(c.exception, CP.CodeNeeded)
+
     def test_password_gives_a_ticket_not_a_session(self):
         t = self.ticket()
         self.assertIsInstance(t, CP.SecondFactor)                       # lo de antes sigue sirviendo

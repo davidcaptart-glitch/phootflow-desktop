@@ -604,6 +604,8 @@ class Account:
             raise NotConfirmed("Confirma tu correo para entrar: te enviamos un enlace al crear la cuenta")
         if why == "segundo_factor":
             raise SecondFactor("Tu cuenta tiene un segundo paso de seguridad: entra con el navegador")
+        if why == "entrar_no_disponible":            # el servidor aún no tiene la 020: solo con el navegador
+            raise SecondFactor("Ahora mismo no se puede entrar con la contraseña desde aquí: entra con el navegador")
         if status == 429 or why == "demasiadas":
             raise TooMany("Demasiados intentos. Espera unos minutos y vuelve a probar")
         if status != 200:

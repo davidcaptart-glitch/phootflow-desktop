@@ -383,7 +383,8 @@ class Identidad004(unittest.TestCase):
             self.skipTest("sin Node con TypeScript")
         r = run_node({"PF_PG_CONTENEDOR": NAME, "PF_WSL": DISTRO})
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 18", r.stdout)
+        self.assertIn("fail 0", r.stdout)
+        self.assertIn("de verdad contra la 004 en Postgres", r.stdout)
 
 
 if __name__ == "__main__":

@@ -238,7 +238,7 @@ test("leerClaims no falla con basura", () => {
 const PG = process.env.PF_PG_CONTENEDOR;
 test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR" }, async () => {
   const psql = (sql) => execFileSync("wsl", ["-d", process.env.PF_WSL || "Ubuntu-24.04", "--", "docker", "exec", "-i",
-    PG, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-At", "-q"], { input: sql, encoding: "utf8",
+    PG, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-At", "-q"], { input: sql, encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"] }).trim();
   const lit = (v) => v === null || v === undefined ? "null" : typeof v === "object"
     ? `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb` : typeof v === "number" ? String(v)
@@ -250,8 +250,10 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
       const v = JSON.parse(out || "null");
       return { data: v, error: null };
     } catch (e) {
-      const m = /ERROR:\s+(.*)/.exec(String(e.stderr || ""));
-      return { data: null, error: { code: "P0001", message: m ? m[1].trim() : "error" } };
+      // Lo que devolvería PostgREST: la función que no existe = PGRST202; un raise = P0001 con su mensaje.
+      const m = /ERROR:\s+([0-9A-Z]{5}):\s+(.*)/.exec(String(e.stderr || ""));
+      if (m && m[1] === "42883") return { data: null, error: { code: "PGRST202", message: "función que no existe" } };
+      return { data: null, error: { code: m ? m[1] : "XX000", message: m ? m[2].trim() : "error" } };
     }
   };
   const uid = psql("insert into auth.users (email, email_confirmed_at) values ('fn-' || gen_random_uuid() || '@x.test', now()) returning id");
@@ -279,6 +281,19 @@ test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR
   assert.equal((await pedir(deps, { accion: "perfil_por_alias", alias: al }, { auth: null })).body.id, uid);
   assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: d1.body.dispositivo_id }, { auth })).status, 204);
   assert.equal((await pedir(deps, { accion: "perfil" }, { auth })).status, 401);   // su sesión ya no existe
+  // Lo que esta base tenga de la 020 y la 023: sin ellas, la función se aparta con un error claro, nunca un 500.
+  const tiene = (f) => psql(`select to_regprocedure('identidad.${f}') is not null`) === "t";
+  const ses2 = psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
+  const auth2 = jwt(claims({ sub: uid, session_id: ses2 }));
+  const e = await pedir(deps, { accion: "dos_pasos_estado" }, { auth: auth2 });
+  assert.equal(e.status, 200, e.txt);
+  if (!tiene("dos_pasos_estado(uuid,uuid)")) assert.deepEqual(e.body, { paso: "ok", disponible: false });
+  deps.entrar = async () => ({ status: 400, body: { error_code: "invalid_credentials" } });
+  deps.esperar = async () => {};
+  const mal = await pedir(deps, { accion: "entrar", correo: "x@y.test", contrasena: "no" },
+    { auth: null, cabeceras: { "cf-connecting-ip": "1.2.3.4" } });
+  if (tiene("limite_ver(text,integer)")) assert.equal(mal.status, 401, mal.txt);
+  else assert.deepEqual([mal.status, mal.body], [503, { error: "entrar_no_disponible" }]);
 });
 
 test("un token con la firma falsa no entra, aunque la plataforma lo haya dejado pasar", async () => {
