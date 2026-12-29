@@ -1551,8 +1551,9 @@ class SportsView(QWidget):
 
     def _cls_buttons(self) -> None:
         sel = self._cls_selected()
-        for k in ("confirm", "reject", "reopen"):
-            self.cls_btns[k].setEnabled(bool(sel))
+        for k, todo in (("confirm", lambda a: a["state"] != "confirmed"), ("reject", lambda a: a["state"] != "rejected"),
+                        ("reopen", lambda a: a["state"] != "suggested" or a["source"] == "manual")):
+            self.cls_btns[k].setEnabled(any(todo(a) for _, _, a in sel))      # solo si hay algo que hacer con lo elegido
         self.cls_btns["manual"].setEnabled(len({(s["id"], a["photo"]) for s, _, a in sel}) == 1)
         self.cls_btns["high"].setEnabled(any(a["state"] == "suggested" and a["score"] >= CONFIRM_FROM
                                              for _, _, a in self._cls_view))

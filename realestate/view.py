@@ -1277,6 +1277,8 @@ class RealEstateView(QWidget):
                 if not batch or self.doc is not doc:        # se ha abierto otra propiedad
                     return
                 it, x = batch.pop(0)
+                if x["asset"] not in self.doc["assets"]:        # se ha deshecho mientras se cargaban: hay otra lista
+                    return
                 try:
                     pm = self._thumb(x)
                     if not pm.isNull():

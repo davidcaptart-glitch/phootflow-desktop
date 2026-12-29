@@ -115,6 +115,71 @@ class Botones(unittest.TestCase):
         v.permits.t.cellWidget(0, 4).click()
         self.assertEqual(v.doc["privacy"]["no_faces"], [])
 
+    def test_retrato_subir_y_bajar(self):
+        import portrait.model as RM
+        import portrait.view as V
+        v = V.PortraitView(self.cfg, None, self.qs)
+        self.addCleanup(v.close)
+        d = RM.new_project("Sesión de prueba")
+        d["shots"] = []
+        for n in ("Uno", "Dos"):
+            RM.add(d, "shots", title=n)
+        v._set_doc(d)
+        v.show()
+        v.show_section("plan")
+        t = v.tables["shots"]
+        names = lambda: [x["title"] for x in v.doc["shots"]]             # noqa: E731
+        up, down = button(v, "Subir"), button(v, "Bajar")
+        t.setCurrentCell(0, 0)
+        self.assertEqual((up.isEnabled(), down.isEnabled()), (False, True))
+        down.click()
+        self.assertEqual(names(), ["Dos", "Uno"])
+        self.assertEqual((up.isEnabled(), down.isEnabled()), (True, False), "ya es la última")
+        up.click()
+        self.assertEqual(names(), ["Uno", "Dos"])
+
+    def test_deporte_doble_clic_abre_la_foto(self):
+        from types import SimpleNamespace
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        import sports.finder as F
+        import sports.finder_ui as FU
+        path = os.path.join(self.dir, "DSC1.jpg")
+        open(path, "wb").close()
+        opened, said = [], []
+        host = SimpleNamespace(open_from_flow=lambda env, p: opened.append((env, p)))
+        me = SimpleNamespace(view=SimpleNamespace(host=host, _info=said.append))
+        hit = F.Hit({"id": "e", "teams": []}, {"id": "s", "folder": self.dir, "out": "", "label": "S"}, "DSC1.jpg", [{"state": "confirmed", "score": 1.0, "source": "manual"}])
+        t = FU.Tile(hit, False, "DSC1")
+        t.opened.connect(lambda h: FU.FinderPage.open_photo(me, h))
+        QTest.mouseDClick(t, Qt.LeftButton)
+        self.assertEqual(opened, [("studio", path)])
+        os.remove(path)
+        QTest.mouseDClick(t, Qt.LeftButton)
+        self.assertEqual((len(opened), len(said)), (1, 1))
+
+    def test_inmobiliaria_deshacer_mientras_cargan_las_miniaturas(self):
+        import realestate.model as RM
+        import realestate.store as RS
+        from realestate.view import RealEstateView
+        v = RealEstateView(self.cfg, None)
+        self.addCleanup(v.close)
+        v.qs = self.qs
+        d = RM.new_property("Piso de prueba")
+        RS.STORE.save(self.cfg, d)
+        v._set_doc(d)
+        photo = os.path.join(self.dir, "DSC1.jpg")
+        open(photo, "wb").close()
+        x = RM.add_file(v.doc, photo)
+        from PySide6.QtWidgets import QListWidgetItem
+        old = [(QListWidgetItem("x"), dict(x))]
+        v.doc["assets"].pop(x["asset"])
+        v._lazy_icons(old)                                      # antes: KeyError
+        for _ in range(20):
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

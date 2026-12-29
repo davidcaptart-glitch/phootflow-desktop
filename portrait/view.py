@@ -705,7 +705,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         b.clicked.connect(lambda: self._toggle_item(key))
         row.addWidget(b)
         v.addLayout(row)
-        VK.needs(t, *[row.itemAt(i).widget() for i in range(1, 6)])
+        VK.needs(t, *[row.itemAt(i).widget() for i in (1, 4, 5)])
+        VK.needs(t, row.itemAt(2).widget(), when=lambda: t.currentRow() > 0, tip="Elige antes una que no sea la primera")
+        VK.needs(t, row.itemAt(3).widget(), when=lambda: 0 <= t.currentRow() < t.rowCount() - 1,
+                 tip="Elige antes una que no sea la última")
         self.tables[key] = t
         return w
 
@@ -2385,13 +2388,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                          self._light_preview_done, wait, "Calculando el antes y el después…")
 
     def _light_preview_done(self, th) -> None:
+        import numpy as np
         if th.error or th.result is None:
             self.l_note.setText(f"No se pudo calcular: {th.error}")
             return
         before, after = th.result
         self.l_before.setPixmap(_array_pixmap(before, 300))
         self.l_after.setPixmap(_array_pixmap(after, 300))
-        self.l_note.setText("Vista previa: no se ha guardado nada.")
+        self.l_note.setText("En esta foto no se nota: prueba con más cantidad u otra foto." if np.array_equal(before, after)
+                            else "Vista previa: no se ha guardado nada.")
 
     def apply_light(self, mark: str, wait: bool = False) -> int:
         rows = self._light_targets()

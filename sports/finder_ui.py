@@ -646,6 +646,8 @@ class FinderPage(QWidget):
                          if len(stems[h.event["id"], stem.casefold()]) > 1 else "")
                 t.decided.connect(self.decide)
                 t.menu.connect(self.photo_menu)
+                t.opened.connect(self.open_photo)
+                t.setToolTip("Doble clic: abrirla en STUDIO. Clic derecho: de quién es")
                 g.addWidget(t, i // cols, i % cols)
             g.setColumnStretch(cols, 1)
             self.grid.addLayout(g)
@@ -690,6 +692,18 @@ class FinderPage(QWidget):
         m.addSeparator()
         m.addAction("Otra persona del club…").triggered.connect(lambda: self.assign_other(hit))
         m.exec(pos)
+
+    def open_photo(self, hit: F.Hit) -> bool:
+        """Doble clic en una foto: se abre en STUDIO, donde esté su original."""
+        path = os.path.join(hit.session["folder"], hit.photo)
+        host = self.view.host
+        if not os.path.isfile(path):
+            self.view._info("Esa foto ya no está en su carpeta. Si la has movido, dilo en «Eventos».")
+            return False
+        if host is None or not hasattr(host, "open_from_flow"):
+            return False
+        host.open_from_flow("studio", path)
+        return True
 
     def assign(self, hit: F.Hit, aid: str) -> None:
         d, _a = self._doc_of(self.athlete)

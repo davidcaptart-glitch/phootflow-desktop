@@ -87,7 +87,7 @@ class CullSection(QObject):
             self.nums.append((c, n, t))
         NH.frame(self.nums[2][0], theme.WARN)
         self.t_why = page.add(self._over("Se quedan porque es de noche"))
-        self.whys = {}
+        self.whys, self.b_why = {}, {}
         for c, (k, t) in zip(page.row("", "", ""), NC.WHY.items()):
             sw = NH.Switch(f"Conservar: {t.lower()}", True)
             sw.toggled.connect(lambda on, k=k: self.set(k, on, "Conservar " + NC.WHY[k].lower()))
@@ -101,6 +101,7 @@ class CullSection(QObject):
             c.add(g)
             lab = c.add(VK.note(""))
             self.whys[k] = (c, sw, g, lab)
+            self.b_why[k] = b
         self.t_out = page.add(self._over("Lo que propone descartar"))
         self.outs = NH.Strip(self.h.thumbs, theme.WARN, len(NC.OUT), 22)
         self.outs.opened.connect(self._open_out)
@@ -231,6 +232,8 @@ class CullSection(QObject):
             sw.blockSignals(False)
             sw.setEnabled(not (press and k == "motion"))
             ks = self.of_why(k)
+            self.b_why[k].setEnabled(bool(ks))
+            self.b_why[k].setToolTip("Verlas una a una" if ks else "No hay ninguna foto así")
             g.set_tiles([CT.Tile(x, self.h.by[x]["thumb"], "chosen", actions=False) for x in ks[:3]])
             lab.setText(f"{len(ks)} se quedan. En EVENTS: «{NC.EVENTS_SAYS[k]}»." if ks else
                         "En prensa solo valen las nítidas." if press and k == "motion" else "Ninguna.")
