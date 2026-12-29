@@ -171,10 +171,9 @@ class EventsDeck(FT.Deck):
         self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
 
     def drop_steps(self) -> None:
-        pp = getattr(self.view, "presets_page", None)
         for b, x in self.step_of:
             if shiboken6.isValid(b):
-                b.setVisible(pp is None or b not in (pp.b_undo, pp.b_undo2) or pp.last is not None)
+                b.show()
             x.hide()
             x.deleteLater()
         self.step_of = []
@@ -184,11 +183,6 @@ class EventsDeck(FT.Deck):
         page = getattr(self.view, "pick_view", None)
         on = page is not None and page.isVisible() and self.host is not self.view and not self.tucked
         now = [page.foot.itemAt(i).widget() for i in range(page.foot.count())] if on else []
-        pp = getattr(self.view, "presets_page", None)
-        if not on and pp is not None and pp.isVisible() and self.host is not self.view and not self.tucked:
-            now = [b for b in (pp.b_undo, pp.b_undo2, pp.b_big, pp.b_some, pp.b_some2, pp.b_all, pp.b_all2, pp.p_go)
-                   if b.parentWidget().isVisible() and (b not in (pp.b_undo, pp.b_undo2) or pp.last is not None)]
-            page, on = pp, True
         now = [b for b in now if isinstance(b, QPushButton) and b.text()]
         if on and not page.property("mcSteps"):
             page.setProperty("mcSteps", True)
@@ -791,7 +785,7 @@ class EventsDeck(FT.Deck):
 
     def eventFilter(self, obj, e):
         t = e.type()
-        if obj in (getattr(self.view, "pick_view", None), getattr(self.view, "presets_page", None)):
+        if obj is getattr(self.view, "pick_view", None):
             if t in (QEvent.ChildAdded, QEvent.LayoutRequest, QEvent.Hide, QEvent.Show):
                 self.soon.start()
         elif obj is self.view.people_bar:
