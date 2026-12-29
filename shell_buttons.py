@@ -12,6 +12,7 @@ El color es el del módulo o espacio al que pertenece el botón (D-496), nunca f
 from __future__ import annotations
 
 import os
+import re
 from typing import Callable
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSize, Qt
@@ -32,6 +33,12 @@ SIZES = {                         # tarea: palabra, valor, alto y margen, según
     "pick_pen": {"word": 19, "value": 14, "h": 36, "pad": 22},
     "pick_touch": {"word": 21, "value": 16, "h": 52, "pad": 26},
     "small": {"word": 16, "value": 13, "h": 54, "pad": 8},      # portátil o panel estrecho
+}
+ICONS = {                         # tarea con icono y nombre (D-512): dibujo, nombre, valor, margen y ancho mínimo; el alto, el de SIZES
+    "mouse": {"icon": 26, "word": 14, "value": 13, "pad": 11, "min": 80},
+    "pen": {"icon": 26, "word": 14, "value": 13, "pad": 11, "min": 80},
+    "touch": {"icon": 34, "word": 17, "value": 15, "pad": 13, "min": 92},
+    "small": {"icon": 24, "word": 13, "value": 12, "pad": 7, "min": 60},
 }
 FRAME = {                         # marco: letra, alto, margen (el de Exportar aparte) y dibujo
     "mouse": {"font": 15, "h": 34, "pad": 10, "main": 14, "icon": 19},
@@ -130,6 +137,39 @@ def sign(name: str, size: int = 19, color: str = "") -> QPixmap:
             svg = f.read()
         for old, new in (("#EEF0F6", color or T.TEXT_STRONG), ("#8F9ABA", color or T.MUTED), ("#C0C7D8", color or T.TEXT_SOFT)):
             svg = svg.replace(old, new)
+        pm = QPixmap(size * 2, size * 2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        QSvgRenderer(QByteArray(svg.encode())).render(p)
+        p.end()
+        pm.setDevicePixelRatio(2)
+        _SIGN[k] = pm
+    return _SIGN[k]
+
+
+TASKS = os.path.join(os.path.dirname(SIGNS), "barra")
+
+
+def _mix(a: str, b: str, t: float) -> str:
+    x, y = QColor(a), QColor(b)
+    return QColor(*(round(u + (v - u) * t) for u, v in zip(x.getRgb()[:3], y.getRgb()[:3]))).name()
+
+
+def task_icon(name: str, size: int, color: str, state: str = "") -> QPixmap:
+    """El dibujo de una tarea (`assets/interfaz/barra`) con el color del módulo; `state` = "" normal, "on" elegida (sobre el color) u "off" apagada."""
+    k = ("barra", name, size, color, state)
+    if k not in _SIGN:
+        with open(os.path.join(TASKS, name + ".svg"), encoding="utf-8") as f:
+            svg = f.read()
+        faces = ("#EEF0F6", "#A9B0C2", "#6B738A", "#0B0E17", "#FF883C", "#3ED598", "#FF6B6B")
+        if state == "on":
+            now = (INK, _mix(INK, color, .34), _mix(INK, color, .55), color, "#FFFFFF", "#FFFFFF", "#FFFFFF")
+        elif state == "off":
+            now = tuple(_mix(T.SURFACE, T.MUTED, q) for q in (.8, .55, .38)) + (T.SURFACE,) + (_mix(T.SURFACE, T.MUTED, .95),) * 3
+        else:
+            now = (T.TEXT_STRONG, faces[1], faces[2], T.SURFACE, color, T.OK, T.DANGER_TEXT)
+        svg = re.sub("|".join(faces), lambda m: QColor(now[faces.index(m[0])]).name(), svg)
         pm = QPixmap(size * 2, size * 2)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -360,6 +400,7 @@ class WordButton(QAbstractButton):
         self._color, self._ink, self.decision = "", "", decision
         self._mode, self._on, self.max_word = "mouse", False, 0
         self.here = False                                 # el paso en el que estás, sin ser lo elegido: la palabra en su color y una raya debajo
+        self.icon_name, self._short, self._tip = "", None, tip      # con dibujo: su nombre debajo y el valor, corto, al lado
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover)
@@ -382,6 +423,19 @@ class WordButton(QAbstractButton):
             self.updateGeometry()
             self.update()
 
+    def set_task_icon(self, name: str, short: Callable[[str], str] | None = None) -> None:
+        """Dibujo con su nombre (D-512). `short` = el valor que cabe junto al dibujo; el entero lo dicen la ayuda y el lector de pantalla."""
+        self.icon_name, self._short = name, short
+        self._shown = ""
+        self.sync()
+        self.updateGeometry()
+        self.update()
+
+    def _small(self, value: str) -> str:
+        if value in ("", "–"):
+            return ""
+        return self._short(value) if self._short else value
+
     def set_value(self, value) -> None:
         self._value = value
         self.sync()
@@ -395,6 +449,8 @@ class WordButton(QAbstractButton):
             self.setAccessibleName(name)
         if v != self._shown:
             self._shown = v
+            if self.icon_name:                            # lo que junto al dibujo va resumido, entero al pasar por encima
+                self.setToolTip("\n".join(x for x in (v if self._small(v) != v and self._small(v) else "", self._tip) if x))
             if not self.samples:
                 self.updateGeometry()
             self.update()
@@ -430,6 +486,9 @@ class WordButton(QAbstractButton):
 
     # --- medidas
     def _fonts(self):
+        if self.icon_name:
+            s = ICONS[self._mode]
+            return T.ui_font(T.UI_TEXT, s["word"], 500), T.ui_font(T.UI_TEXT, s["value"], 600)
         s = SIZES[self._mode]
         return T.ui_font(T.UI_TITLE, s["word"], 600), T.ui_font(T.UI_TEXT, s["value"], 600)
 
@@ -439,6 +498,10 @@ class WordButton(QAbstractButton):
     def sizeHint(self) -> QSize:
         s = SIZES[self._mode]
         a, b = (QFontMetricsF(f) for f in self._fonts())
+        if self.icon_name:
+            i = ICONS[self._mode]
+            v = max(b.horizontalAdvance(self._small(y)) for _x, y in [("", self._shown), *self.samples])
+            return QSize(max(i["min"], int(max(a.horizontalAdvance(self._word), i["icon"] + (v + 6 if v else 0)) + 2 * i["pad"] + 2)), s["h"])
         w = max(max(a.horizontalAdvance(x) if not self.max_word else min(self.max_word, a.horizontalAdvance(x)), b.horizontalAdvance(y))
                 for x, y in [(self._word, self._shown), *self.samples])
         pm = self.pm.deviceIndependentSize().width() + 9 if self.pm is not None else 21 if self.decision else 0
@@ -480,6 +543,10 @@ class WordButton(QAbstractButton):
                 p.drawPath(cut_path(r.adjusted(2.5, 2.5, -2.5, -2.5), CUT - 1))
             p.setPen(QPen(QColor(T.TEXT_STRONG), 2))
             p.drawPath(path)
+        if self.icon_name:
+            self._paint_icon(p, r, on, ok)
+            p.end()
+            return
         x = r.left() + s["pad"]
         if self.here and not on:
             p.fillRect(QRectF(x, self.height() - 4, 26, 3), QColor(self._color))
@@ -509,3 +576,24 @@ class WordButton(QAbstractButton):
                 x = r.left() + max(s["pad"], (r.width() - mw.horizontalAdvance(word)) / 2)
             p.drawText(QPointF(x, (self.height() + mw.capHeight()) / 2), word)
         p.end()
+
+    def _paint_icon(self, p: QPainter, r: QRectF, on: bool, ok: bool) -> None:
+        i = ICONS[self._mode]
+        fw, fv = self._fonts()
+        mw, mv = QFontMetricsF(fw), QFontMetricsF(fv)
+        size, value = i["icon"], self._small(self._shown)
+        room = r.width() - 8
+        value = mv.elidedText(value, Qt.ElideRight, room - size - 6) if value else ""
+        wide = size + (6 + mv.horizontalAdvance(value) if value else 0)
+        gap = 5 if self._mode != "touch" else 9
+        top = (self.height() - size - gap - mw.capHeight()) / 2
+        x = r.center().x() - wide / 2
+        p.drawPixmap(QPointF(x, top), task_icon(self.icon_name, size, self._color, "on" if on else "" if ok else "off"))
+        p.setFont(fv)
+        if value:
+            p.setPen(QColor(INK if on else self._ink if ok else T.MUTED))
+            p.drawText(QPointF(x + size + 6, top + (size + mv.capHeight()) / 2), value)
+        p.setFont(fw)
+        p.setPen(QColor(INK if on else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
+        word = mw.elidedText(self._word, Qt.ElideRight, room)
+        p.drawText(QPointF(r.center().x() - mw.horizontalAdvance(word) / 2, top + size + gap + mw.capHeight()), word)

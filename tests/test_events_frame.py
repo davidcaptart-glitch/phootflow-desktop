@@ -33,6 +33,15 @@ def tree(m) -> dict:
     return out
 
 
+def settle(m) -> None:
+    """Termina de colocar lo que está escondido y nunca se ha visto: Qt lo mide la primera vez que hace falta, con marco o sin él."""
+    for w in m.findChildren(QWidget):
+        w.ensurePolished()
+        if w.layout() is not None:
+            w.layout().activate()
+    pump()
+
+
 def wait_page(v, page: str) -> bool:
     for _ in range(200):
         if v.page == page:
@@ -73,6 +82,32 @@ class Events(FrameCase):
     def shown(self, d) -> set:
         return {k for k, b in d.bt.items() if b.isVisible()}
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea lleva su dibujo y su nombre; lo que se resume junto al dibujo se dice entero en la ayuda y al lector de pantalla."""
+        import shell_buttons as B
+        d = self.deck()
+        self.assertEqual(set(d.icons), set(d.bt))
+        for k, b in d.bt.items():
+            shots = [B.task_icon(b.icon_name, 26, b.color(), st).toImage() for st in ("", "on", "off")]
+            self.assertFalse(any(shots[i] == shots[j] for i, j in ((0, 1), (0, 2), (1, 2))), k)
+        b = d.bt["review"]
+        self.assertRegex(b.value(), r"^faltan \d+$")
+        self.assertEqual(b._small(b.value()), b.value().split()[1])
+        self.assertIn(b.value(), b.accessibleName())
+        self.assertTrue(b.toolTip().startswith(b.value() + "\n"))
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump()
+            for part, _w, _t in d.parts:
+                d.choose(part)
+                pump()
+                for k, b in d.bt.items():
+                    if b.isVisible():
+                        i, room = B.ICONS[b._mode], b.width()
+                        self.assertGreaterEqual(room, B.QFontMetricsF(b._fonts()[0]).horizontalAdvance(b.word()) + 8, (mode, k))      # el nombre, entero
+                        self.assertGreaterEqual(b.height(), {"touch": 44, "pen": 36}.get(mode, 34))
+                        self.assertGreater(room, i["icon"])
+
     # ------------------------------------------------------------ mando a mando
     def test_every_control_is_still_there(self):
         m = self.m
@@ -100,6 +135,7 @@ class Events(FrameCase):
 
     def test_off_leaves_everything_in_its_place(self):
         m = self.m
+        settle(m)
         before, area, uses = tree(m), m.preview._area(), m.ev_uses
         d = self.deck()
         for k in ("photo", "crop", "level", "bw", "ai", "refs", "grid", "compare", "loupe"):

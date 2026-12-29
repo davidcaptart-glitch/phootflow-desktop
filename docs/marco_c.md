@@ -302,3 +302,9 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Con la regla de un solo entorno gratuito, aún apagada, dice «Gratis eliges uno» y el cambio lo pregunta y lo pide `entorno_gratuito_ui`.
   Si no hay conexión, la pantalla sigue ahí.
 - **Falta «Ver precios» y «Añadir»** de la lámina: el programa no tiene aún a dónde llevar. Se ponen al abrir la venta.
+
+## Iconos con su nombre en la barra de abajo (D-512)
+
+- Pieza común: `shell_buttons.task_icon` + `WordButton.set_task_icon`; los dibujos, en `assets/interfaz/barra` (su `LEEME.md` dice cómo son).
+- Un módulo los enciende con `icons = {tarea: dibujo}` en su `Deck`; sin eso, su barra sigue con palabras. `short(tarea, valor)` resume lo que va junto al dibujo: el valor entero queda en la ayuda y en el nombre accesible.
+- El nombre se ve siempre, con ratón, lápiz y dedo. Hechos: Events. Cada módulo, cuando David elige en su lámina.

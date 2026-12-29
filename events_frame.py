@@ -50,6 +50,10 @@ STRIP = 104
 class EventsDeck(FT.Deck):
     env = "events"
     specs = TASKS
+    icons = {"folder": "carpeta", "analyze": "analizar", "auto": "todo", "progress": "progreso", "cancel": "cancelar", "loupe": "lupa", "grid": "rejilla",
+             "compare": "comparar", "review": "revisar", "approve": "aprobar", "discard": "descartar", "photo": "esta_foto", "crop": "recorte",
+             "level": "enderezar", "bw": "bn", "ai": "mejorar", "presets": "presets", "pick": "entregame", "adelanto": "adelanto", "export": "exportar",
+             "drive": "nube", "out": "salida", "more": "mas"}
     parts = (("review", "Revisar", ("loupe", "grid", "compare", "review", "approve", "discard")),
              ("adjust", "Ajustar", ("photo", "crop", "level", "bw", "ai", "presets")),
              ("deliver", "Entregar", ("pick", "adelanto", "export", "drive", "out")))
@@ -501,6 +505,11 @@ class EventsDeck(FT.Deck):
         return self.wide and super().showing()
 
     # ------------------------------------------------------------ valores
+    def short(self, key: str, value: str) -> str:
+        if key == "bw":
+            return tr("sí")                               # cuál es, en la ayuda: junto al dibujo dejaría un hueco en todas las demás
+        return "".join(c for c in value if c.isdigit()) or value if key in ("review", "export", "analyze") else value
+
     def value(self, key: str) -> str:
         m = self.view
         ph = m.cur

@@ -414,6 +414,12 @@ class Deck(QObject):
     def build(self) -> None:
         raise NotImplementedError
 
+    icons: dict = {}                  # tarea → su dibujo (`assets/interfaz/barra`), en los módulos con iconos y nombre (D-512)
+
+    def short(self, key: str, value: str) -> str:
+        """El valor que va junto al dibujo; entero, en la ayuda y para el lector de pantalla."""
+        return value
+
     def add_tasks(self, specs) -> None:
         for s in specs:
             self.order.append(s and s[0])
@@ -422,6 +428,8 @@ class Deck(QObject):
             key, word, tip, samples, menu = s
             b = Task(word, lambda k=key: self.value(k), self.env, tip, samples=samples and [(word, x) for x in samples], menu=menu)
             b.clicked.connect(lambda _=False, k=key: self.press(k))
+            if key in self.icons:
+                b.set_task_icon(self.icons[key], lambda v, k=key: self.short(k, v))
             self.bt[key] = b
             b.setParent(self.bar)
 
@@ -437,6 +445,7 @@ class Deck(QObject):
                 self.lay.takeAt(0)
             QWidget().setLayout(self.lay)
         for x in self.lines:
+            x.hide()
             x.deleteLater()
         self.lines = []
         self.lay = (QVBoxLayout if vertical else QHBoxLayout)(self.bar)
