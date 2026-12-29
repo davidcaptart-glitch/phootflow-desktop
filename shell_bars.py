@@ -561,7 +561,8 @@ def _own_heights(unit: QWidget, mode: str) -> None:
 def _units(top: QWidget) -> list:
     """Las zonas que llevan la hoja del modo: una ventana entera o, en la que tiene los módulos, cada módulo y cada trozo de alrededor.
     Rehacer el estilo de toda la aplicación la paraba 20 segundos con ocho módulos abiertos."""
-    kids = [w for w in top.children() if isinstance(w, QWidget) and not w.isWindow()]
+    # con `children()`, PySide ata lo de dentro a un envoltorio de paso y, al soltarse este, los objetos que otros guardan dejan de valer
+    kids = [w for w in top.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if not w.isWindow()]
     if top.property(STACK):
         return kids
     if not any(w.property(STACK) for w in top.findChildren(QWidget)):
