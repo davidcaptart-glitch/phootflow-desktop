@@ -32,7 +32,7 @@ class CuentaFuncion(unittest.TestCase):
     def test_logica(self):
         r = run_node()
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
-        self.assertIn("pass 27", r.stdout)
+        self.assertIn("pass 28", r.stdout)
 
 
 # La base real de hoy (29-12-2026): 001-005, 008, 010-015, 017-019 y 021; sin 016, 020 ni 022-026. La función
@@ -59,7 +59,7 @@ class CuentaContraLaBaseReal(unittest.TestCase):
                 pg.apply(m)
             r = run_node({"PF_PG_CONTENEDOR": pg.name})
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-2000:])
-            self.assertIn("pass 28", r.stdout)
+            self.assertIn("pass 29", r.stdout)
         finally:
             pg.stop()
 

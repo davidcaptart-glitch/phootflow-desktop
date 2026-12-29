@@ -430,6 +430,20 @@ test("entrar_codigo: bien da la sesión con el código; mal, ni sesión ni pista
   for (const c of ["12345", "abcdef", "", null]) assert.equal((await codigoCon(m.deps, vale, c)).status, 400);
 });
 
+test("G7: un vale da una sola sesión: el mismo vale y el mismo código no dan otra", async () => {
+  const m = conCodigo();
+  const { createHash } = await import("node:crypto");
+  m.deps.hmac = async (t) => createHash("sha256").update(t).digest("hex");
+  const vale = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;
+  assert.equal((await codigoCon(m.deps, vale, "123456")).status, 200);
+  const otra = await codigoCon(m.deps, vale, "123456");
+  assert.deepEqual([otra.status, otra.body.error], [401, "vale_caducado"]);
+  assert.equal(m.intentos.length, 1);                              // ni se pregunta a Auth
+  // un vale nuevo (con la contraseña otra vez) sí
+  const v2 = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;
+  assert.equal((await codigoCon(m.deps, v2, "123456")).status, 200);
+});
+
 test("entrar_codigo: un vale tocado, de otro secreto o caducado no vale", async () => {
   const m = conCodigo();
   const vale = (await entrarCon(m.deps, "ana@ejemplo.test", CLAVE)).body.vale;

@@ -342,6 +342,12 @@ async function entrarCodigo(cuerpo: Record<string, unknown>, deps: Deps, h: Reco
     try { await deps.cerrar?.(v.a); } catch { /* caduca sola */ }
     throw new Fallo(401, "vale_caducado");
   }
+  // Un vale vale para una sola sesión (G7): el mismo vale y el mismo código (Auth acepta el de antes y el de después)
+  // no dan una segunda.
+  const kv = "vale-usado:" + await deps.hmac("vale|" + vale);
+  if (Number(await llamar(deps, "limite_ver", { clave: kv, segundos: VALE_SEG * 2 })) >= 1) {
+    throw new Fallo(401, "vale_caducado");
+  }
   const [seg, max] = LIMITE_CODIGO;
   if (await llamar(deps, "limite", { clave: "ent-cod:" + await deps.hmac("u|" + v.u) + ":" + seg, segundos: seg,
     maximo: max }) !== true) throw new Fallo(429, "demasiadas");
@@ -352,6 +358,10 @@ async function entrarCodigo(cuerpo: Record<string, unknown>, deps: Deps, h: Reco
     throw new Fallo(503, "servidor");
   }
   if (r.status === 200 && typeof r.body?.access_token === "string" && typeof r.body?.refresh_token === "string") {
+    if (await llamar(deps, "limite", { clave: kv, segundos: VALE_SEG * 2, maximo: 1 }) !== true) {
+      try { await deps.cerrar?.(r.body.access_token as string); } catch { /* caduca sola */ }
+      throw new Fallo(401, "vale_caducado");                  // otra petición con el mismo vale llegó antes
+    }
     return sesionDe(r.body, h);
   }
   if (r.status === 400 || r.status === 422) throw new Fallo(401, "codigo_mal");
