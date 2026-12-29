@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QMenu, QWidget  # noqa: E402
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QWidget  # noqa: E402
 
 import shell_frame_tasks as FT  # noqa: E402
 from tests import test_render_view as TR  # noqa: E402
@@ -126,6 +126,25 @@ class RenderFrameTest(FrameCase):
         for k, was in self.before["w"].items():
             self.assertEqual(now["w"][k][:4], was[:4])
         self.assertFalse(self.v.findChildren(QWidget, "mcPanel"))
+
+    def test_la_tarjeta_de_empezar_va_vestida_y_vuelve(self):
+        """Sin magenta con el marco encendido, con todo su texto a la vista; apagado, la de siempre."""
+        import theme as T
+        f = self.v.ui.empty
+        css = f.styleSheet()
+        self.assertIn(T.UI_TEXT, css)
+        for pink in (T.ACCENT, T.VIOLET):
+            self.assertNotIn(pink.lower(), css.lower())
+        f.show()
+        self.v.ui.place()
+        pump()
+        for b in f.findChildren(QPushButton):
+            self.assertGreaterEqual(b.width(), b.fontMetrics().horizontalAdvance(b.text()) + 8, b.text())
+        self.assertIn("Escena con la que empezar", [w.text() for w in f.findChildren(QLabel)])
+        self.f.set_on(False)
+        self.assertEqual((f.styleSheet(), f.width()), ("", 470))
+        self.assertIn("ESCENA CON LA QUE EMPEZAR", [w.text() for w in f.findChildren(QLabel)])
+        f.hide()
 
 
 class RegisteredTest(unittest.TestCase):

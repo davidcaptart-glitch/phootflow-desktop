@@ -804,6 +804,7 @@ class Ui(QObject):
         lay.setContentsMargins(26, 22, 26, 22)
         lay.setSpacing(10)
         ic = QLabel()
+        ic.setObjectName("rdLogo")
         ic.setPixmap(BI.pixmap("render", 44))
         lay.addWidget(ic, 0, Qt.AlignHCenter)
         lay.addWidget(label("Aún no hay nada que renderizar", "rdTitle", False), 0, Qt.AlignHCenter)

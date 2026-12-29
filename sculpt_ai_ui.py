@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabe
 
 import brand_icons as BI
 import settings_link as SL
+import shell_inside_old as OLD
 import theme as T
 from forms_panels import button, label
 from forms_view import _Bg
@@ -50,6 +51,12 @@ QToolButton#scClose:hover {{ color: {T.WHITE}; }}
 QWidget#scLook {{ background: {T.BG}; }}
 QFrame#scCol {{ background: {T.SURFACE_2}; border-right: 1px solid {T.EDGE}; }}
 QFrame#scRows {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 10px; }}
+"""
+
+
+EXTRA = f"""
+QLabel#fmTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
 """
 
 
@@ -107,6 +114,8 @@ class _Cover(QWidget):
         self.setObjectName(name)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setStyleSheet(QSS + EXTRA)
+        OLD.wear(self, "sculpt")                        # con el marco nuevo, su letra, sus medidas y el color de SCULPT
         self.hide()
         view.installEventFilter(self)
 
@@ -223,7 +232,7 @@ class Dot(QWidget):
             p.setPen(QPen(QColor(T.OK), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.drawPolyline([QPointF(3, 9.5), QPointF(7, 13.5), QPointF(15, 4.5)])
         else:
-            c = QColor(ACCENT if self.state else T.FAINT)
+            c = QColor(OLD.tone(self, ACCENT) if self.state else T.FAINT)
             p.setPen(QPen(c, 1.6))
             p.drawEllipse(r)
             if self.state:
@@ -247,7 +256,7 @@ class Switch(QCheckBox):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(QColor(T.WHITE), 1) if self.hasFocus() else Qt.NoPen)
-        p.setBrush(QColor(ACCENT if self.isChecked() else T.EDGE))
+        p.setBrush(QColor(OLD.tone(self, ACCENT) if self.isChecked() else T.EDGE))
         p.drawRoundedRect(QRectF(1, 1, 34, 20), 10, 10)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T.WHITE))

@@ -7,10 +7,13 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
+import brand_icons as BI
 import forms_frame as OF
 import render_panels as RP
 import shell_buttons as B
 import shell_frame_tasks as FT
+import shell_inside as IN
+import shell_inside_old as IN_OLD
 import theme as T
 from edits_frame import Tool
 from render3d import glsl
@@ -31,6 +34,27 @@ QUALITY = (("draft", "Borrador"), ("normal", "Normal"))
 def _go(aid: str) -> None:
     from actions import bind as AB
     AB.run("render." + aid, external=False)
+
+
+def dress_start(f: QFrame, pre: str, key: str, env: str = "", mode: str = "", tone: str = "") -> None:
+    """Viste la tarjeta de «aún no hay nada» con `shell_inside`; sin `tone`, como estaba. `pre`: los nombres de siempre, «rd» en RENDER y «fm» en SCULPT."""
+    IN.dress(f, "")
+    logo = f.findChild(QLabel, pre + "Logo")
+    logo.setPixmap(BI.pixmap(key, 44))
+    for lb in f.findChildren(QLabel, pre + "Lbl"):
+        lb.setText(IN_OLD.sentence(lb.text()) if tone else lb.text().upper())
+    if not tone:
+        return
+    IN.dress(f, key, env, mode)
+    f.setStyleSheet(f.styleSheet() + f"""
+QFrame#{pre}Empty {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QLabel#{pre}Title {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
+QLabel#{pre}Hint, QLabel#{pre}Body {{ font-size: 14px; color: {T.TEXT_SOFT}; }}
+QLabel#{pre}Lbl {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; font-weight: 600; letter-spacing: 0px; color: {T.TEXT_SOFT}; }}
+QPushButton#primary, QPushButton#primary:hover, QPushButton#chip:checked {{ background: {tone}; border-color: {tone}; color: {T.CHROME}; font-weight: 700; }}
+QPushButton#primary:focus {{ border-color: {T.TEXT_STRONG}; }}
+QPushButton#chip {{ min-height: {IN.HIT[mode] - 2}px; max-height: {IN.HIT[mode] - 2}px; padding: 0 8px; }}
+""")
 
 
 class Stage(FT.Deck):
@@ -756,9 +780,15 @@ class RenderDeck(Stage):
 {name}QTreeWidget#rdTree {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; }}
 {name}QTreeWidget#rdTree::item:selected {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; }}
 """)
+        dress_start(self.ui.empty, "rd", "render", self.env, self.fc.mode or "mouse", tone)
+        self.ui.empty.setFixedWidth(680 if self.fc.mode == "touch" else 570)
+        self.ui.place()
 
     def drop(self) -> None:
         self.ready = False
+        dress_start(self.ui.empty, "rd", "render")
+        self.ui.empty.setFixedWidth(470)
+        self.ui.place()
         self.ui.l_list.tone, self.ui.l_list.ink = RP.ACCENT, T.BG
         super().drop()
         self.view.ui.sync()

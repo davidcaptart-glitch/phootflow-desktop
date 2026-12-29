@@ -189,5 +189,22 @@ class Sculpt(FrameCase):
         self.assertFalse(v.ui.tree.isHidden())
 
 
+    def test_crear_con_ia_y_los_dialogos_van_vestidos(self):
+        import sculpt_ai_ui as AU
+        import theme as T
+        shade = next(c for c in self.v.children() if isinstance(c, AU.Create)).shade
+        self.on()
+        self.sh.switch("sculpt")
+        shade.card("Prueba", 400)
+        shade.open()
+        pump()
+        self.assertNotIn(T.ACCENT.lower(), shade.styleSheet().lower().split("exports")[0])
+        shade.hide()
+        self.f.set_on(False)
+        shade.open()
+        pump()
+        self.assertEqual(shade.styleSheet(), AU.QSS + AU.EXTRA)
+        shade.hide()
+
 if __name__ == "__main__":
     unittest.main()

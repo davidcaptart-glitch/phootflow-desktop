@@ -20,6 +20,7 @@ import forms_panels as FPN
 import icons as IC
 import render_icons as RI
 import settings_link as SL
+import shell_inside_old as OLD
 import theme as T
 from forms_canvas import ACCENT as _FORMS
 from forms_panels import SOON, button, label, put
@@ -479,6 +480,8 @@ class Ui(QObject):
     def ask_model(self, info: dict) -> tuple[str, str] | None:
         """El archivo no dice sus unidades: se elige viendo lo que mediría."""
         d = QDialog(self.v)
+        d.setStyleSheet(QSS)
+        OLD.wear(d, "sculpt")
         d.setWindowTitle("SCULPT")
         lay = QVBoxLayout(d)
         lay.setContentsMargins(20, 18, 20, 16)
@@ -511,6 +514,8 @@ class Ui(QObject):
             return f"{n:,}".replace(",", ".")
         had = sum(opened)
         d = QDialog(self.v)
+        d.setStyleSheet(QSS)
+        OLD.wear(d, "sculpt")
         d.setWindowTitle("SCULPT")
         d.setMinimumWidth(440)
         lay = QVBoxLayout(d)
@@ -721,6 +726,7 @@ class Ui(QObject):
         lay.setContentsMargins(26, 22, 26, 22)
         lay.setSpacing(10)
         ic = QLabel()
+        ic.setObjectName("fmLogo")
         ic.setPixmap(BI.pixmap("sculpt", 44))
         lay.addWidget(ic, 0, Qt.AlignHCenter)
         lay.addWidget(label("De tu dibujo a una figura", "fmTitle", False), 0, Qt.AlignHCenter)

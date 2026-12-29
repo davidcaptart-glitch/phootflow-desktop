@@ -12,7 +12,7 @@ import sculpt_panels as PN
 import shell_buttons as B
 import shell_frame_tasks as FT
 import theme as T
-from render_frame import Stage
+from render_frame import Stage, dress_start
 from shell_frame import Group
 from sculpt import doc as D
 from sculpt.shapes import SHAPES
@@ -493,19 +493,12 @@ class SculptDeck(Stage):
 {name}QFrame#scStep {{ border-color: {tone}; }}
 """)
 
-        self.ui.empty.setStyleSheet(f"""
-QFrame#fmEmpty {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
-QLabel {{ {T.ui_css(T.UI_TEXT)} font-size: 14px; color: {T.TEXT_SOFT}; }}
-QLabel#fmTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}
-QPushButton {{ {T.ui_css(T.UI_TEXT)} min-height: {hit}px; padding: 0 9px; font-size: 14px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
-QPushButton:hover, QPushButton:focus {{ border-color: {T.EDGE_HOVER}; }}
-QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
-""")
+        dress_start(self.ui.empty, "fm", "sculpt", self.env, self.fc.mode or "mouse", tone)
         self.ui.place()
 
     def drop(self) -> None:
         self.ready = False
-        self.ui.empty.setStyleSheet("")
+        dress_start(self.ui.empty, "fm", "sculpt")
         super().drop()
 
     # ------------------------------------------------------------ Más
