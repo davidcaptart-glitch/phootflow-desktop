@@ -18,6 +18,11 @@ TINT = {"warn": T.WARN, "bad": T.DANGER, "ok": T.OK, "info": T.ICON, "missing": 
 ICON = {"warn": "warn", "bad": "x", "ok": "check", "info": "info", "missing": "info"}
 
 
+def ink_on(color: str) -> str:
+    """La tinta que mejor se lee sobre ese color, de noche y de día."""
+    return T.INK if VK.contrast(T.INK, color) >= VK.contrast(T.WHITE, color) else T.WHITE
+
+
 def num(v: float, n: int = 2) -> str:
     return f"{v:,.{n}f}".replace(",", " ").replace(".", ",")
 
@@ -284,7 +289,7 @@ class Segments(QFrame):
     def __init__(self, color: str, items: list):
         super().__init__()
         self.setObjectName("jwSeg")
-        ink = T.CHROME if VK.contrast(T.CHROME, color) >= VK.contrast(T.WHITE, color) else T.WHITE
+        ink = ink_on(color)
         self.setStyleSheet(
             f"QFrame#jwSeg {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 9px; }}"
             f"QPushButton#jwSegB {{ background: transparent; border: none; border-radius: 7px; padding: 5px 13px; color: {T.TEXT_SOFT}; font-weight: 600; }}"
@@ -365,7 +370,7 @@ class Notice(QFrame):
         if number:
             ic.setFixedSize(22, 22)
             ic.setAlignment(Qt.AlignCenter)
-            ic.setStyleSheet(f"background: rgb({rgb}); color: {T.CHROME}; border-radius: 11px; font-weight: 700;")
+            ic.setStyleSheet(f"background: rgb({rgb}); color: {ink_on(TINT[kind])}; border-radius: 11px; font-weight: 700;")
         else:
             ic.setPixmap(I.icon(ICON[kind], 18, TINT[kind]).pixmap(18, 18))
         h.addWidget(ic, 0, Qt.AlignTop)

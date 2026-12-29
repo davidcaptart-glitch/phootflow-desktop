@@ -18,6 +18,7 @@ from render3d.viewer import SceneViewer
 from render3d.views import ViewCamera
 
 from . import look as L
+from . import ui_kit as U
 
 YAW, PITCH = 28.0, 22.0
 MARK = 13
@@ -154,7 +155,7 @@ class Stage(SceneViewer):
             p.setPen(QPen(QColor(T.WHITE), 2) if len(text) < 3 else Qt.NoPen)
             p.setBrush(QColor(color))
             p.drawEllipse(QPointF(*q), MARK, MARK) if len(text) < 3 else p.drawRoundedRect(r, 6, 6)
-            p.setPen(QColor(T.CHROME))
+            p.setPen(QColor(U.ink_on(color)))
             p.drawText(r, Qt.AlignCenter, text)
         if self.caption:
             f.setBold(False)

@@ -67,7 +67,7 @@ class Shot(QAbstractButton):
         text = p.fontMetrics().elidedText(text, Qt.ElideRight, int(r.width() - 26))
         q = QRectF(r.x() + 6, r.bottom() - 25, p.fontMetrics().horizontalAdvance(text) + 14, 19)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.CHROME))
+        p.setBrush(QColor(T.INK))
         p.setOpacity(0.86)
         p.drawRoundedRect(q, 6, 6)
         p.setOpacity(1)

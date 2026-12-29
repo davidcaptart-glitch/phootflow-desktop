@@ -37,7 +37,7 @@ class Tag(QLabel):
 
     def __init__(self, parent, words: str = S3.STAMP):
         super().__init__(words, parent)
-        self.setStyleSheet(f"background: rgba(14, 18, 28, 0.82); color: {T.TEXT_STRONG}; border-radius: 6px; padding: 4px 9px; font-size: 12px;")
+        self.setStyleSheet(f"background: rgba(14, 18, 28, 0.82); color: {T.WHITE}; border-radius: 6px; padding: 4px 9px; font-size: 12px;")
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.adjustSize()
         self.move(10, 10)
