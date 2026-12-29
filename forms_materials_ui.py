@@ -74,7 +74,7 @@ class Card(QPushButton):
         self.setObjectName("mtCard")
         self.setCheckable(True)
         self.setAutoDefault(False)
-        self.setFixedSize(136, 146)
+        self.setFixedSize(136, 158)
         d = density_of(m)
         self.setAccessibleName(f"{m['name']}, {amount(d)}")
         lay = QVBoxLayout(self)

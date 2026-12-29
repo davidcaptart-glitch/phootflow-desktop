@@ -1715,6 +1715,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             version = False                                  # la versión es de lo que se ve
         self._save.stop()
         if self.fresh:
+            if version:
+                self.ui.say("Todavía no hay nada que guardar")
             return True
         doc = self.s.doc
         if doc is self._last and not version:
@@ -1734,6 +1736,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
 
     def _set_doc(self, doc: dict, fresh: bool) -> None:
         self.v.cancel()
+        if self.skt:                                          # un croquis abierto es de la pieza de antes: se cierra con ella todavía puesta
+            self._shut_sketch()
         self.s = SS.Session(self.engine, doc, MESH, ST.STORE.project_dir(self.cfg, doc["id"]))
         self.s.simple = FPR.threads() == "simple"
         self.fresh, self._last, self.sel = fresh, None if fresh else doc, ""

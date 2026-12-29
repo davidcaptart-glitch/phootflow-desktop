@@ -21,7 +21,7 @@ from textos import claro
 
 tr = SL.tr
 TOOL = "loft"
-TITLE = "Transición entre formas"
+TITLE = "Transición"
 TWIST = 10.0                                                   # grados entre dos puntos seguidos desde los que se dice (como `occt_loft`)
 
 

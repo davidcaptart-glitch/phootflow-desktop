@@ -55,6 +55,15 @@ class Croquis(Base):
         self.assertFalse(self.v.dimmed)
         self.assertEqual(len(self.w.s._undo), n)                # abrir y cerrar no es un cambio
 
+    def test_another_piece_closes_the_open_sketch(self):
+        self.open()
+        self.w.new_doc()                                        # «Nueva» o «Abrir» con el croquis a medias: antes quedaba abierto el de la otra pieza
+        self.idle()
+        self.assertIsNone(self.w.skt)
+        self.assertIsNone(self.v.open)
+        self.assertFalse(self.w.ui.sk_head.isVisible())
+        self.assertFalse(self.w.part["features"])
+
     def test_a_measure_is_one_step_and_the_piece_follows(self):
         self.open()
         n = len(self.w.s._undo)

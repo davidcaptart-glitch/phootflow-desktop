@@ -462,7 +462,7 @@ class FormsDeck(FT.Deck):
         if ui.weld:                                                       # soldada: el árbol se ve siempre, y debajo lo de cada tarea
             box, i = r.layout(), r.layout().indexOf(ui.std)
             box.takeAt(i)
-            box.insertWidget(1, ui.std, 1)
+            box.insertWidget(1, ui.std)                                   # el árbol mide lo que se le da en `_heights`: el resto, para la tarea
             self._undo.append(lambda: (box.removeWidget(ui.std), box.addWidget(ui.std, 1), ui.area.show()))
             show = ui.weld.show
 
@@ -1127,9 +1127,10 @@ class FormsDeck(FT.Deck):
             low = min(ui.props.sizeHint().height(), max(120, room // 3))
             t.setFixedHeight(max(80, min(high, room - low)))
             return
-        t.setMinimumHeight(0)
-        part = 3 if ui.weld.on and ui.weld.panel.isVisible() else 2       # con lo de la tarea debajo, un tercio
-        t.setMaximumHeight(max(80, min(high, self.panel.height() // part if self.panel.height() > 200 else high)))
+        room, part = self.panel.height(), 3
+        if room < 640 and v_tool(ui) != "select":                         # en una pantalla baja, con una herramienta en la mano, manda lo suyo
+            part = 5
+        t.setFixedHeight(max(80, min(high, room // part if room > 200 else high)))
 
     def _css(self) -> str:
         tone, front = self.fc.color(self.env), self.front
@@ -1147,6 +1148,7 @@ QWidget#mcPanel QPushButton#mcSection QLabel#fmLbl {{ padding: 4px 0; }}
 QWidget#mcPanel QLabel#fmHint {{ font-size: 13px; color: {T.TEXT_SOFT}; }}
 QWidget#mcPanel QPushButton {{ min-height: {hit}px; padding: 0 8px; font-size: 13px; }}
 QWidget#mcPanel QPushButton:checked {{ color: {T.TEXT_STRONG}; }}
+QWidget#mcPanel QFrame#fwNine QPushButton {{ min-width: 12px; max-width: 12px; min-height: 12px; max-height: 12px; padding: 0; }}
 QWidget#mcPanel QFrame#fmSeg QPushButton:checked, QWidget#mcPanel QFrame#fmStyle QPushButton:checked {{ background: {tone}; border-color: {tone}; color: {B.INK}; }}
 QWidget#mcPanel QPushButton#fmPrimary, QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
 QWidget#mcPanel QPushButton#fmLink, QWidget#mcPanel QPushButton#faLink {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 4px; }}

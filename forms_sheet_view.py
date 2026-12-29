@@ -738,6 +738,7 @@ class SheetDesk(QObject):
         h.setContentsMargins(0, 0, 0, 0)
         lb = label(name, "fmHint", False)
         lb.setFixedWidth(98)
+        lb.setWordWrap(True)
         e = QLineEdit(value)
         e.setPlaceholderText(tr(empty))
         e.setAccessibleName(tr(name))

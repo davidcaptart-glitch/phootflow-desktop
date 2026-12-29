@@ -56,7 +56,7 @@ class Transicion(V.Ventana):
         w.set_tool("loft")
         self.ready()
         self.assertEqual(self.said_rows(), [("Cuadrado 66", "abajo"), ("Círculo Ø 34", "a 48 mm"), ("Círculo Ø 58", "a 92 mm")])
-        self.assertEqual((w.ui.r_title.text(), w.lft["op"], len(w.lft_scene.dots)), ("Transición entre formas", "new", 3))
+        self.assertEqual((w.ui.r_title.text(), w.lft["op"], len(w.lft_scene.dots)), ("Transición", "new", 3))
         self.assertNotIn("Enderezar solo", w.ui.card)
         # un punto blanco, girado: el motor lo pone donde se ha soltado
         lay = w.v.stamp

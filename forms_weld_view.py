@@ -14,7 +14,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QRect, QTimer, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import forms_prefs as FPR
 import forms_weld_art as WA
@@ -100,6 +100,22 @@ def size_of(p: dict) -> str:
     d = p["dims"]
     n = WP.num
     return f"Ø {n(d['d'], 1)}" if p["kind"] == "pipe" else n(d["b"], 1) if p["kind"] == "flat" else f"{n(d['h'], 1)} × {n(d['b'], 1)}"
+
+
+class Card(QPushButton):
+    """Un botón con dibujo, nombre y una frase: mide lo que ocupan, sea cual sea la letra (la hoja de estilo manda sobre `setMinimumHeight`)."""
+
+    def __init__(self):
+        super().__init__()
+        p = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)        # con «Fixed» no pasaría de lo que pide un botón sin texto
+        p.setHeightForWidth(True)
+        self.setSizePolicy(p)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, w: int) -> int:
+        return max(62, self.layout().heightForWidth(w)) if self.layout() else 62
 
 
 class WeldDesk(QObject):
@@ -1354,6 +1370,7 @@ class WeldDesk(QObject):
         h.setSpacing(6)
         lb = _w().label(text, "fmHint", False)
         lb.setFixedWidth(92)
+        lb.setWordWrap(True)
         h.addWidget(lb)
         for w in ws:
             h.addWidget(w, 1 if isinstance(w, (QLineEdit, QComboBox)) else 0)
@@ -1400,7 +1417,7 @@ class WeldDesk(QObject):
 
     def card(self, art: str, title: str, text: str, on: bool, fn, able: bool = True) -> QPushButton:
         F = _w()
-        b = QPushButton()
+        b = Card()
         b.setObjectName("fwCard")
         b.setCheckable(True)
         b.setChecked(on)
@@ -1424,7 +1441,6 @@ class WeldDesk(QObject):
         h.addLayout(v, 1)
         for w in b.findChildren(QLabel):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
-        b.setMinimumHeight(62)
         return self._add(b)
 
     def two_way(self, a: str, b: str, right: bool, fn) -> None:

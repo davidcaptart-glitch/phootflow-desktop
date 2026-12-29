@@ -1489,6 +1489,7 @@ class Ui(QObject):
         h.setContentsMargins(0, 0, 0, 0)
         lb = label(text, "fmHint", False)
         lb.setFixedWidth(98)
+        lb.setWordWrap(True)                                  # un nombre largo baja a otra línea, no se corta
         h.addWidget(lb)
         h.addWidget(w, 1)
         w.setAccessibleName(tr(text))
