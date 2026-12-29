@@ -84,7 +84,7 @@ class PhotoView(QWidget):
             fm = QFontMetrics(f)
             text = fm.elidedText(text, Qt.ElideRight, int(shown.width()) - 44)
             box = QRectF(shown.x() + 12, shown.y() + 12 if top else shown.bottom() - 40, fm.horizontalAdvance(text) + 20, 28)
-            bg = QColor(T.CHROME)
+            bg = QColor(T.CHROME if top else T.INK)             # bajo la letra blanca, siempre oscuro; bajo la ámbar, el del tema
             bg.setAlphaF(0.78)
             p.setPen(Qt.NoPen)
             p.setBrush(bg)
@@ -99,7 +99,7 @@ class PhotoView(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(self.hint[1]))
             p.drawRoundedRect(box, 12, 12)
-            p.setPen(QColor(T.INK))
+            p.setPen(QColor(T.CHROME))
             p.setFont(f)
             p.drawText(box, Qt.AlignCenter, self.hint[0])
         p.end()
@@ -183,7 +183,7 @@ class ArrivalDelegate(QStyledItemDelegate):
         if r["state"] in (L.QUEUED, L.WORKING) and r["version"]:
             busy = ""                                           # ya se ve; solo se está rehaciendo
         if busy or out:
-            c = QColor(T.CHROME)
+            c = QColor(T.INK)
             c.setAlphaF(0.6)
             p.fillRect(box, c)
         if busy:
@@ -335,6 +335,7 @@ class NowPage(QWidget):
             g.addWidget(val, i, 1)
             self.state[k] = val
         c.addWidget(box)
+        c.addStretch(1)                                         # abajo queda sitio para la mascota: no tapa el estado
         self.tall = [(b, b.height()) for b in side.findChildren(BigButton)]
         area = QScrollArea()                                    # en un portátil el estado se ve bajando; los botones, siempre
         area.setWidget(side)
@@ -421,8 +422,8 @@ class NowPage(QWidget):
             return
         st = self.s.status()
         idle = st["paused"] or bool(st["hold"])
-        self.f_live.value.setText("● " + (tr("EN PAUSA") if st["paused"] else tr("PARADO") if st["hold"] or st["folder_lost"]
-                                          else tr("CERRADO") if st["closed"] else tr("EN DIRECTO")))
+        self.f_live.value.setText("● " + (tr("En pausa") if st["paused"] else tr("Parado") if st["hold"] or st["folder_lost"]
+                                          else tr("Cerrado") if st["closed"] else tr("En directo")))
         self.f_live.tint(T.MUTED if idle or st["closed"] else LIVE, 15)
         self.f_live.label.setText(tr("última foto {t}").format(t=ago(st["last_age"])) if st["last_age"] is not None
                                   else tr("esperando la primera foto"))

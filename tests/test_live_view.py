@@ -323,7 +323,7 @@ class Now(Base):
             spin(1200)
             self.assertTrue(now.band.isVisible())
             self.assertEqual((now.band.now[0], now.state["folder"].text()), (A.RED, "no responde"))
-            self.assertEqual((now.f_live.value.text(), now.b_pause.text()), ("● PARADO", "Reintentar"))
+            self.assertEqual((now.f_live.value.text(), now.b_pause.text()), ("● Parado", "Reintentar"))
             now.toggle_pause()                                              # Espacio: vuelve a mirar, no pausa
             self.assertFalse(self.v.s.paused)
         self.until(lambda: not now.band.isVisible(), 10)

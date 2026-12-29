@@ -556,6 +556,7 @@ class ClosePage(QWidget):
             f=count(sum(r["fav"] for r in rows), "favorita", "favoritas"), r=count(c["locked"], "ajustada", "ajustadas")))
         for b in (self.b_accept, self.b_each, self.b_apply):
             b.setEnabled(bool(c["total"]))
+            b.setToolTip("" if c["total"] else tr("Aún no ha llegado ninguna foto"))
         if not c["total"]:
             VK.clear_layout(self.lines)
             line("image", T.MUTED, tr("Todavía no hay fotos que entregar"), tr("Cuando lleguen, vuelve aquí para cerrar el evento."))
@@ -613,6 +614,7 @@ class ClosePage(QWidget):
         for k, name in ((EVERY, tr("Todas")), (CHANGE, tr("Cambian")), (PROPOSE, tr("Propuestas"))):
             self.chips[k].setText(f"{name} {len(sets[k])}")
             self.chips[k].setEnabled(bool(sets[k]))
+            self.chips[k].setToolTip("" if sets[k] else tr("Al cerrar no cambia ninguna foto") if k == CHANGE else tr("No se propone descartar ninguna"))
             self.chips[k].setChecked(k == self.filter)
         at = max(0, self._row())
         self.model.set_rows(sets[self.filter])

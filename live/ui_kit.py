@@ -172,7 +172,7 @@ class BigButton(QPushButton):
         p.setPen(QPen(edge, 1))
         p.setBrush(bg)
         p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 12, 12)
-        ink = T.CHROME if on else c.name()
+        ink = T.CHROME if on else c.name()                    # verde, rojo y ámbar se oscurecen de día: la letra, al revés
         f, fk = font(self, 14, True), font(self, 11)
         tw = QFontMetrics(f).horizontalAdvance(self.text())
         kw = QFontMetrics(fk).horizontalAdvance(tr(self.key)) + 8 if self.key else 0
@@ -185,7 +185,7 @@ class BigButton(QPushButton):
         p.drawText(QRectF(x + 29, 0, tw + 2, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if kw:
             p.setFont(fk)
-            p.setPen(QColor(T.INK if on else T.MUTED))
+            p.setPen(QColor(T.CHROME if on else T.MUTED))
             p.drawText(QRectF(x + 29 + tw + 8, 0, kw, self.height()), Qt.AlignVCenter | Qt.AlignLeft, tr(self.key))
         p.end()
 
@@ -354,10 +354,11 @@ class AlertBand(QWidget):
         self.now = now
         # sobre rojo, blanco; sobre ámbar, oscuro: con blanco no llega al contraste mínimo
         bg, ink = {"red": (T.DANGER, T.WHITE), "amber": (T.CROSS_WARN, T.CHROME), "grey": (T.SURFACE_4, T.TEXT_STRONG)}[level]
+        veil = T.INK if level != "grey" else T.CHROME        # sobre un color, siempre oscuro; sobre el gris, el del tema
         self.setStyleSheet(f"QWidget#liveAlert {{ background: {bg}; }} QLabel {{ color: {ink}; font-size: 11pt; }}"
-                           f"QPushButton {{ background: {rgba(T.CHROME, .30 if level != 'amber' else .16)}; border: none;"
+                           f"QPushButton {{ background: {rgba(veil, .30 if level != 'amber' else .16)}; border: none;"
                            f"color: {ink}; border-radius: 9px; padding: 0 14px; font-weight: 600; }}"
-                           f"QPushButton:hover {{ background: {rgba(T.CHROME, .45 if level != 'amber' else .28)}; }}")
+                           f"QPushButton:hover {{ background: {rgba(veil, .45 if level != 'amber' else .28)}; }}")
         self.icon.setPixmap(I.pixmap("warn" if level != "grey" else "clock", 22, ink))
         while self.buttons.count():
             w = self.buttons.takeAt(0).widget()

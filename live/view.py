@@ -19,7 +19,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QProgressBar, QProgressDialog, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -28,6 +28,7 @@ import icons as I
 import session_presets as SP
 import theme as T
 from settings_link import tr
+from workspaces import photo_sessions as PSS
 from workspaces import view_kit as VK
 
 from . import deliver as DL
@@ -279,6 +280,22 @@ class LiveView(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         self.c_out.add(row)
+        self.c_how = page.card()
+        row = QHBoxLayout()
+        row.setSpacing(28)
+        for n, title, text in ((1, tr("Elige dónde llegan"), tr("La carpeta donde la cámara o su programa deja las fotos. También una tarjeta, la wifi o el móvil.")),
+                               (2, tr("Dispara y decide"), tr("Cada foto se revela sola con tu estilo. Conservas, descartas o marcas, y las enseñas en la sala.")),
+                               (3, tr("Cierra y entrega"), tr("Todo se revela a tamaño completo en su carpeta. Tus originales no se tocan."))):
+            col = QVBoxLayout()
+            col.setSpacing(8)
+            t = QLabel(title)
+            t.setObjectName("h1")
+            col.addWidget(Step(n))
+            col.addWidget(t)
+            col.addWidget(VK.note(text, "muted"))
+            col.addStretch(1)
+            row.addLayout(col, 1)
+        self.c_how.add(row)
         self.c_last = page.card(tr("Últimos eventos"))
         self.last_box = QVBoxLayout()
         self.last_box.setSpacing(6)
@@ -322,8 +339,8 @@ class LiveView(QWidget):
             self.gone_box.addLayout(h)
         VK.clear_layout(self.last_box)
         rows = [e for e in EV.recent(self.cfg) if not on or not EV._same(e["folder"], self.s.folder)][:8]
-        if not rows:
-            self.last_box.addWidget(VK.note(tr("Aquí saldrán tus eventos.") if not on else tr("No hay más eventos."), "empty"))
+        self.c_how.setVisible(not on and not rows)              # la primera vez, qué va a pasar; después, tus eventos
+        self.c_last.setVisible(bool(rows))
         for e in rows:
             self.last_box.addLayout(self._recent_row(e))
 
@@ -348,24 +365,32 @@ class LiveView(QWidget):
             return
         self.out_name.setText(tr("Entrega lista") if state == DL.DONE else
                               tr("Falta 1 foto por revelar a tamaño completo") if left == 1 else
+                              tr("Falta terminar la entrega") if not left else
                               tr("Faltan {n} fotos por revelar a tamaño completo").format(n=left))
-        text = self._said or (tr("Está en «{d}».").format(d=os.path.join(self.s.out, "Entrega")) if state == DL.DONE else
+        text = self._said or (tr("Está en {d}").format(d=PSS.short(os.path.join(self.s.out, "Entrega"), 3)) if state == DL.DONE else
                               tr("Lo ya hecho no se repite."))
         if changed:
             text += " " + (tr("Has cambiado o añadido 1 foto después de cerrar") if changed == 1 else
                            tr("Has cambiado o añadido {n} fotos después de cerrar").format(n=changed)) + ": " + tr(
                 "no cuenta hasta volver a cerrar.")
         self.out_text.setText(text)
+        self.out_text.setToolTip(os.path.join(self.s.out, "Entrega"))
 
     def _recent_row(self, e: dict) -> QHBoxLayout:
         h = QHBoxLayout()
         here = os.path.isdir(e["folder"])
         name = QLabel(e.get("name") or EV.default_name(e["folder"]))
-        where = QLabel((ago(time.time() - e["at"]) if e.get("at") else "") + " · " + e["folder"] +
+        where = QLabel((ago(time.time() - e["at"]) if e.get("at") else "") + " · " + PSS.short(e["folder"]) +
                        ("" if here else " · " + tr("la carpeta no está. Si la has movido, elígela en «Evento»: sigue donde estaba")))
         where.setWordWrap(True)
+        where.setToolTip(e["folder"])
         where.setObjectName("meta")
         where.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        pic = QLabel()
+        pic.setFixedSize(84, 56)
+        pic.setPixmap(self._cover(e["folder"] if here else ""))
+        h.setSpacing(12)
+        h.addWidget(pic)
         col = QVBoxLayout()
         col.setSpacing(1)
         col.addWidget(name)
@@ -382,6 +407,36 @@ class LiveView(QWidget):
         h.addWidget(b)
         h.addWidget(x)
         return h
+
+    @staticmethod
+    def _cover(folder: str, w: int = 84, h: int = 56) -> QPixmap:
+        """Una foto del evento, de las que ya se revelaron en directo; sin ninguna, su dibujo."""
+        pm = QPixmap(w, h)
+        pm.fill(Qt.transparent)
+        im = QImage()
+        try:
+            with os.scandir(os.path.join(folder, "Editadas", L.DIR)) as d:
+                path = next((x.path for x in d if x.name.lower().endswith(".jpg")), "") if folder else ""
+            if path:
+                rd = QImageReader(path)
+                rd.setAutoTransform(True)
+                s = rd.size().scaled(w, h, Qt.KeepAspectRatioByExpanding)
+                rd.setScaledSize(s)
+                im = rd.read()
+        except OSError:
+            pass
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        shape = QPainterPath()
+        shape.addRoundedRect(0, 0, w, h, 7, 7)
+        p.setClipPath(shape)
+        p.fillRect(0, 0, w, h, QColor(T.SURFACE_3))
+        if im.isNull():
+            p.drawPixmap((w - 22) // 2, (h - 22) // 2, I.pixmap("image", 22, T.MUTED))
+        else:
+            p.drawImage((w - im.width()) // 2, -round((im.height() - h) * .2), im)      # de una vertical, la parte de las caras
+        p.end()
+        return pm
 
     # ------------------------------------------------------------------ Evento
     def _card(self, row: QHBoxLayout, n: int, title: str) -> VK.Card:
@@ -511,6 +566,9 @@ class LiveView(QWidget):
                                else tr("Tres cosas y a trabajar. Todo se puede cambiar durante el evento."))
         self.b_start.setText(tr("Volver al directo") if on else tr("Empezar a recibir fotos"))
         self.b_start.setEnabled(on or bool(self.folder))
+        self.b_start.setToolTip("" if on or self.folder else tr("Elige antes la carpeta donde llegan las fotos"))
+        for b in (self.b_wall, self.b_guests):
+            b.setToolTip("" if on else tr("Se abre en cuanto empieces a recibir fotos"))
         self.b_card.setVisible(on and not self.s.closed())
         self.b_wall.setEnabled(on)
         self.b_guests.setEnabled(on)
@@ -518,7 +576,7 @@ class LiveView(QWidget):
         self.published.setText(tr("La galería está abierta: sale lo que has elegido en «Invitados», en copias reducidas.") if on and
                                (self.guests and self.guests.is_open() or self.cloud and self.cloud.is_open()) else tr(
                                    "Los invitados las ven por la wifi del local, en copias reducidas. Nada sale a internet.") if on and self.wifi and self.wifi.link() else tr("Ahora mismo no se publica nada: todo se queda en este equipo."))
-        self.path.setText(self.folder)
+        self.path.setText(PSS.short(self.folder))
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
         chk = EV.check_folder(self.folder) if self.folder else None
@@ -845,6 +903,16 @@ class LiveView(QWidget):
             return self._warn(tr("Se está revelando la entrega. Espera a que acabe o párala, y vuelve a cerrar."))
         self.frame.go("close")
         self.close_page.enter()
+
+    def export_current(self) -> None:
+        """«Exportar» de arriba: aquí se entrega al cerrar el evento; ya cerrado, su entrega está en el Panel."""
+        if self.s is None:
+            self.frame.go("panel")
+            return self._warn(tr("No hay ningún evento abierto. Empieza uno o sigue con uno de los últimos."))
+        if self.s.closed() and not DL.changed_since(self.s) or self._delivering():
+            self.frame.go("panel")
+            return self._refresh_panel()
+        self.open_close()
 
     def stay_live(self) -> None:
         """«Seguir en directo»: si ya se había cerrado, lo que llegue vuelve a entrar como siempre."""

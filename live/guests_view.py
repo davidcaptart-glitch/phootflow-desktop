@@ -200,7 +200,7 @@ class PhotoDelegate(QStyledItemDelegate):
             p.drawPixmap(at, pm)
         text = STATES.get(r["state"], "")
         if text:
-            c = QColor(T.CHROME)
+            c = QColor(T.INK)
             c.setAlphaF(.62)
             p.setBrush(c)
             p.drawRoundedRect(box, 8, 8)
@@ -368,6 +368,9 @@ class Bits:
         d.setWindowTitle(tr("¿Hasta qué día?"))
         v = QVBoxLayout(d)
         cal = QCalendarWidget()
+        cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+        cal.setMinimumSize(400, 310)
+        cal.setStyleSheet("QAbstractItemView, QAbstractItemView::item { padding: 0; }")     # el relleno de las tablas no dejaba sitio a los días
         cal.setMinimumDate(QDate.currentDate().addDays(1))
         cal.setMaximumDate(QDate.currentDate().addDays(365))
         cal.setSelectedDate(dt.date.fromtimestamp(at))

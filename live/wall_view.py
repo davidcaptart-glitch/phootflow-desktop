@@ -323,7 +323,7 @@ class Stage(QObject):
         s = QSizeF(self.logo.size()).scaled(QSizeF(360 * k, 72 * k), Qt.KeepAspectRatio)
         pad = 14 * k
         box = QRectF(r.x() + 48 * k, r.bottom() - 40 * k - s.height() - 2 * pad, s.width() + 2 * pad, s.height() + 2 * pad)
-        bg = QColor(T.WHITE if self.logo_light else T.CHROME)
+        bg = QColor(T.WHITE if self.logo_light else T.INK)
         bg.setAlphaF(.92 if self.logo_light else .45)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)

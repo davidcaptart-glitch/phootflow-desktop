@@ -148,6 +148,13 @@ def print_poster(printer, net: str, link: str, st: dict) -> None:
     p.end()
 
 
+def _top(pm: QPixmap | None) -> QPixmap | None:
+    """Para una muestra apaisada: de una foto vertical, la parte de arriba. Centrada cortaba las caras."""
+    if pm is None or pm.isNull() or pm.height() <= pm.width():
+        return pm
+    return pm.copy(0, round(pm.height() * .04), pm.width(), round(pm.width() * .62))
+
+
 class _Session:
     """El primer «preset»: el que ya llevan las fotos de la sesión."""
     id, missing, mono = "", (), False
@@ -205,7 +212,7 @@ class PresetsDialog(QDialog):
         g.setSpacing(10)
         self.cards = []
         for i, p in enumerate(p for p in rows if p.spec and p.id != "look:Natural"):
-            c = PU.Card(p, self.picture, small=True)
+            c = PU.Card(p, lambda q, i: _top(self.picture(q, i)), small=True)
             c.setFixedHeight(130)
             c.mark(p.id == self.chosen)
             c.chosen.connect(self._pick)
@@ -476,7 +483,7 @@ class SharePage(Bits, VK.Page):
         c.add(self.b_see)
         self._head(c, tr("Quién las ve"))
         c.add(VK.note(tr("Cualquiera que tenga el enlace."), "muted"))
-        self.b_slow = self._button(tr("¿Te dicen que no se descargan?"), "flat", fn=self._slow)
+        self.b_slow = self._button(tr("¿No se descargan?"), "flat", fn=self._slow)
         c.add(self.b_slow)
         c = col
         c.lay.addStretch(1)
@@ -764,7 +771,7 @@ class SharePage(Bits, VK.Page):
         VK.clear_layout(self.looks)
         self.cards = []
         for p in [_Session(self.s.st.look), *rows]:
-            c = PU.Card(p, self.picture, small=True)
+            c = PU.Card(p, lambda q, i: _top(self.picture(q, i)), small=True)
             c.setMinimumWidth(84)
             c.mark(p.id == self.pid)
             c.chosen.connect(self.choose_look)
@@ -1017,6 +1024,7 @@ class SharePage(Bits, VK.Page):
     def _picked(self) -> None:
         rows = self.picked()
         self.b_off.setEnabled(bool(rows))
+        self.b_off.setToolTip("" if rows else tr("Elige antes una o varias fotos de la lista"))
         self._back = bool(rows) and all(r["state"] == "off" for r in rows)
         self.b_off.setText(tr("Volver a ponerlas") if self._back else tr("Quitarlas…") if len(rows) > 1 else tr("Quitarla…"))
         self.sel.setText(tr("elige una o varias fotos") if not rows else tr("1 elegida") if len(rows) == 1 else tr("{n} elegidas").format(n=len(rows)))
