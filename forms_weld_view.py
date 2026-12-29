@@ -344,6 +344,7 @@ class WeldDesk(QObject):
             self.look_touch()
         self.fill()
         self.marks()
+        self.v.show_grips()                                    # la línea elegida enseña su asa
 
     def sync(self) -> None:
         """La pieza ha cambiado, o lo que se enseña de ella."""

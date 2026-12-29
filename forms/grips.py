@@ -40,6 +40,7 @@ class Grip:
     sketch: str = ""
     drag: SE.Drag | None = None
     frame: dict | None = None
+    write: object = None                                       # cómo se guarda, si no es una clave de su operación: (pieza, valor o lo escrito)
 
     # --- el ratón
     def _where(self, ray):
@@ -295,8 +296,40 @@ def _flange(part, f, shown, frames, vals, common):
 KINDS = {"extrude": _extrude, "hole": _hole, "fillet": _edge, "chamfer": _edge, "revolve": _revolve, "linear": _linear, "circular": _circular, "flange": _flange}
 
 
+def of_line(part: dict, line: str, member: str, common: dict | None = None) -> list[Grip]:
+    """El largo de una línea de una pieza soldada, tirando de la punta que se movería. `member` = el trozo que la lleva, para decir si cabe."""
+    from . import weld_sketch as WS
+    w, vals = part["weld"], D.values(part, common)
+    pts = WS.solved(w, vals)[0]
+    ln = next((x for x in w["lines"] if x["id"] == line), None)
+    if ln is None:
+        return []
+    long = math.dist(pts[ln["a"]], pts[ln["b"]])
+    if long < 1e-6:
+        return []
+    more = WS.stretch(w, line, long + 1, vals)
+    end = max((ln["a"], ln["b"]), key=lambda k: math.dist(more[k], pts[k]))
+    rule = next((r["id"] for r in w.get("rules") or () if r["type"] == "length" and r["of"] == [line]), "")
+
+    def write(p, value):
+        x, now = p["weld"], D.values(p, common)
+        start = WS.stretch(x, line, PA.number(value, now), now)
+        if rule:
+            WS.set_value(x, rule, value, now, start=start)
+        else:                                                  # sin cota, solo se mueve; escribirla no la deja puesta
+            WS.settle(x, now, start)
+        got = WS.solved(x, now)[0]
+        if abs(math.dist(got[ln["a"]], got[ln["b"]]) - PA.number(value, now)) > 1e-3:
+            raise ValueError("Ese largo choca con otra medida: quita antes una")
+    return [Grip(member or line, "length", "line", np.array(pts[end], float), long, "Cambiar el largo", dir=np.array(more[end], float) - np.array(pts[end], float), least=1.0,
+                 write=write)]
+
+
 def put(part: dict, g: Grip, v, raw=None) -> str:
     """La medida nueva, en la receta. `raw` = lo escrito, si era una cuenta. Devuelve la operación."""
+    if g.write:
+        g.write(part, v if raw is None else raw)
+        return g.fid
     if g.kind == "spot":
         SE.put(part, g.sketch, v.sk, v.params)
         return g.fid

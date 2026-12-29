@@ -65,6 +65,8 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   enseña su asa. Extrusión = altura; agujero = diámetro y sitio; redondeo y chaflán; revolución = giro; copias en línea y en círculo = cuántas; pestaña = largo
   y ángulo. Cambia la operación que hay, nunca añade otra. Mientras se tira se prueba en el motor con lo último pedido; si no cabe, busca el límite, se queda
   ahí y dice por qué. Cuentas en `forms/grips.py`; ventana y lienzo en `forms_grip_card.py`.
+- En una pieza soldada, la línea elegida enseña el asa de su largo en la punta que se movería (`grips.of_line`): va con lo mismo que al escribir su cota. Si esa
+  línea no tiene cota, tirar no se la pone.
 - Sin asa: lo pasante (no tiene altura), el diámetro de un agujero con rosca (lo dice la rosca), girar alrededor de un auxiliar y las copias en círculo de la
   pieza entera.
 

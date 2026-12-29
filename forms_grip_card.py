@@ -13,7 +13,9 @@ from PySide6.QtCore import QTimer, Qt
 import forms_grip as GP
 import settings_link as SL
 import theme as T
+from forms import doc as D
 from forms import grips as GR
+from forms import weld as WE
 from forms import params as PA
 from textos import claro
 
@@ -242,6 +244,15 @@ class GripMixin:
         if old and old.held and not old.held["done"] and self.tool == "select":
             return
         fid = self.grip_op()
+        w = self.ui.weld
+        if w and w.on and self.tool == "select" and not self.asm and not self.s.stale and len(w.sel) == 1:
+            try:
+                items = GR.of_line(self.part, line := next(iter(w.sel)), next((m["id"] for m in self.part["weld"]["members"] if m["line"] == line), ""), self.s.doc["params"])
+            except (ValueError, KeyError, StopIteration):
+                items = []
+            self.v.grips = Grips(self.v, self, "", items) if items else None
+            self.v.update()
+            return
         items = GR.of(self.part, fid, self.v.shown, (self.s.result or {}).get("frames"), self.s.doc["params"]) if fid and not self.s.stale else []
         self.v.grips = Grips(self.v, self, fid, items) if items else None
         self.v.update()
@@ -272,10 +283,16 @@ class GripMixin:
         elif GR.same(v, H["good"]):
             return self._grip_end(L) if H["done"] else None
         self._grip_busy = True
-        raw = H["raw"]
+        raw, seen, had = H["raw"], {}, {f["feature"] for f in self.s.failed}
 
         def go():
-            return self.s.trial(lambda p: GR.put(p, g, v, raw), H["stop"])
+            def fn(p):
+                out = GR.put(p, g, v, raw)
+                if g.write:                                    # una pieza soldada: sus líneas van con la prueba
+                    pts = WE.xyz(p["weld"], D.values(p, self.s.doc["params"]))
+                    seen.update({x["id"]: (pts[x["a"]], pts[x["b"]]) for x in p["weld"]["lines"]})
+                return out
+            return self.s.trial(fn, H["stop"])
 
         def end(r, err):
             self._grip_busy = False
@@ -283,14 +300,14 @@ class GripMixin:
                 if self.v.grips and self.v.grips.held:
                     self.grip_try()
                 return
-            bad = str(err) if err is not None else next((f["message"] for f in r["failed"] if f["feature"] == g.fid), "")
+            bad = str(err) if err is not None else next((f["message"] for f in r["failed"] if f["feature"] == g.fid or g.write and f["feature"] not in had), "")
             if bad:
                 H["bad"], H["why"] = v, claro(bad)
             else:
                 H["good"] = v
                 if H["bad"] is not None and g.kind != "spot" and not min(H["bad"], v) < max(H["bad"], v):
                     H["bad"] = None
-                self.v.trial_body(r)
+                self.v.trial_body(r, seen)
             self.v._tell()
             self.v.update()
             self.grip_try()

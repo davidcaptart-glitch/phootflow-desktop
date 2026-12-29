@@ -103,6 +103,7 @@ class FormsViewer(SceneViewer):
         self.blank = None                    # el bruto del láser alrededor de la pieza (`forms_laser_view`)
         self.balance = None                   # el centro de gravedad: {at, text, soft} (`forms_mass_ui`)
         self.skins: dict = {}                 # «Ver materiales»: {cuerpo: (material, texturas)}
+        self._lines0 = None                   # sus líneas de verdad, mientras se prueba otro largo
         self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
@@ -573,8 +574,12 @@ class FormsViewer(SceneViewer):
         self._dirty = True
         self.update()
 
-    def trial_body(self, r: dict | None) -> None:
-        """La pieza como quedaría, en el sitio de la de ahora, mientras se tira de un asa. None = otra vez la de ahora."""
+    def trial_body(self, r: dict | None, lines: dict | None = None) -> None:
+        """La pieza como quedaría, en el sitio de la de ahora, mientras se tira de un asa (y sus líneas, en una soldada). None = otra vez la de ahora."""
+        if self.skel and (lines or self._lines0 is not None):
+            now = self._lines0 = self._lines0 if self._lines0 is not None else self.skel.lines
+            self.skel.lines = {k: (*lines[k], has) if k in lines else (a, b, has) for k, (a, b, has) in now.items()} if lines else now
+            self._lines0 = now if lines else None
         if not self.sc:
             return
         new = G.Shown(r) if r and r.get("mesh") else None
@@ -796,9 +801,9 @@ class FormsViewer(SceneViewer):
 
     def _look(self, x, y, mods) -> None:
         """Lo que se marcaría al pulsar ahora."""
-        if self.skel and self.skel.look(x, y):
-            return
         if self.grips and self.grips.look(x, y):
+            return
+        if self.skel and self.skel.look(x, y):
             return
         if self.open and self.work not in DRAW:
             return self.open.look(x, y)
