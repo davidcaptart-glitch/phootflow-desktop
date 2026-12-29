@@ -226,6 +226,26 @@ def notice(provider_name: str, errand: ER.Errand, limits: dict) -> dict:
             "text": f"Para hacerlo, esto sale de tu equipo hacia {provider_name}."}
 
 
+def closed_refusal(module: str, ent) -> str:
+    """Por qué la IA no puede trabajar en `module` con esta licencia ('' si puede). La IA no sirve para entrar en un
+    módulo o espacio cerrado (D-484): la misma puerta que el Shell (`workspaces.gate`). Sin derechos que mirar
+    (`ent` None: pruebas, selftest), no se frena aquí."""
+    if ent is None or not module:
+        return ""
+    try:
+        from workspaces import gate as WG
+        from workspaces import registry as WR
+        WR.load_builtin()
+        acc = WG.target_access(module, ent)
+    except Exception:  # noqa: BLE001 — ante la duda, cerrado: nunca abre por un fallo
+        return "Ahora no se puede comprobar tu licencia, así que la IA no empieza este encargo."
+    if acc.ok:
+        return ""
+    name = ER.words(module)["name"] or module.capitalize()
+    return f"{name} no está en lo que tienes abierto, así que la IA tampoco trabaja en él. " + \
+        (acc.message or WG.short_offer(acc))
+
+
 @dataclass
 class Start:
     ok: bool                                   # True = hay encargo esperando el sí de la persona
@@ -246,6 +266,9 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
         return Start(False, "", getattr(r, "module", "") or "", r)   # lo de siempre: el enrutado de hoy, sin IA
     if not trial_on(settings):
         return Start(False, "La IA aún no está disponible para encargos.", module, r)
+    why = closed_refusal(module, ent)
+    if why:
+        return Start(False, why, module, r)
     if mode == "manual":
         return Start(False, "Estás en el modo Manual: la IA solo explica. Cambia a Híbrido para encargarle algo.",
                      module, r)
@@ -296,6 +319,9 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     from ai_system import tools as TL
     from ai_system import store as ST
     restricted = getattr(provider, "restricted", False)
+    why = closed_refusal(errand.module, ent)           # también al seguir un encargo de antes con otra licencia
+    if why:
+        raise PermissionError(why)
     if errand.module == "flow":
         from ai_system import flow_host as FH
         cls = FH.Host
