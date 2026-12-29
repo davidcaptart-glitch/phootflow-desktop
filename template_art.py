@@ -1793,5 +1793,201 @@ def foodtruck(body, band, glass, awn1, awn2, wheel, hub, dark, light, w=1080, h=
     return _vec(w, h, out + [fill(_rr(1006, 430, 40, 50, 12), light), fill(_rr(300, 30, 200, 44, 10), band)])
 
 
+def bubble(color, w=900, h=600, tail=.22, r=70) -> dict:
+    """Un bocadillo; `tail` = dónde sale el pico."""
+    b, x = h - 90, w * tail
+    return _vec(w, h, [fill(_rr(0, 0, w, b, r), color), fill(poly([(x, b - 6), (x + 120, b - 6), (x + 6, h)]), color)])
+
+
+def care(kind, color, sw=11, w=160) -> dict:
+    """Símbolos de cuidado: 0 agua, 1 lejía, 2 plancha, 3 secado, 4 en seco."""
+    q = lambda d: line(d, color, sw)  # noqa: E731
+    if kind == 0:
+        out = [q(poly([(14, 40), (34, 136), (126, 136), (146, 40)], False)), q(smooth([(22, 62), (46, 50), (72, 64), (98, 50), (138, 62)], False))]
+    elif kind == 2:
+        out = [q(poly([(16, 124), (146, 124), (128, 52), (62, 52)], False)), q(smooth([(16, 124), (34, 92), (76, 84), (136, 84)], False)), fill(circle(88, 104, 8), color)]
+    elif kind == 1:
+        out = [q(poly([(80, 22), (146, 134), (14, 134)])), q(poly([(26, 26), (134, 140)], False)), q(poly([(134, 26), (26, 140)], False))]
+    elif kind == 3:
+        out = [q(poly([(18, 18), (142, 18), (142, 142), (18, 142)])), q(circle(80, 80, 44)), fill(circle(80, 80, 8), color)]
+    else:
+        out = [q(circle(80, 80, 62)), q(poly([(56, 112), (56, 52), (90, 52), (102, 66), (90, 82), (56, 82)], False))]
+    return _vec(w, w, out)
+
+
+def receipt(paper, shade, w=800, h=1200, n=20) -> dict:
+    """Un tique largo, cortado en dientes."""
+    s = w / n
+    pts = [(0, 16)] + [(i * s + s / 2 * q, 0 if q else 16) for i in range(n) for q in (0, 1)] + [(w, 16), (w, h - 16)] + [(w - i * s - s / 2 * q, h if q else h - 16) for i in range(n) for q in (0, 1)] + [(0, h - 16)]
+    return _vec(w + 24, h + 24, [fill(poly([(x + 24, y + 24) for x, y in pts]), shade), fill(poly(pts), paper)])
+
+
+def guilloche(c1, c2, w=1000, n=12, k=7) -> dict:
+    """La roseta de seguridad de los diplomas: ondas que se cruzan."""
+    c, out = w / 2, []
+    for j in range(k):
+        for s, col in ((1, c1), (-1, c2)):
+            t = np.linspace(0, 2 * math.pi, 181)[:-1]
+            r = w * (.34 + .13 * np.sin(n * t * s + j * 2 * math.pi / k))
+            out.append(line(smooth(list(zip(c + r * np.cos(t), c + r * np.sin(t)))), col, 2.6))
+    return _vec(w, w, out)
+
+
+def drop(color, shine, w=300, h=400) -> dict:
+    """Una gota."""
+    return _vec(w, h, [fill(smooth([(150, 6), (196, 96), (262, 190), (284, 262), (246, 352), (150, 392), (54, 352), (16, 262), (38, 190), (104, 96)]), color), line(smooth([(66, 262), (78, 312), (118, 344)], False), shine, 15)])
+
+
+def strata(colors, parts, glass, cap, w=440, h=1000) -> dict:
+    """Un frasco con su contenido por capas, en proporción."""
+    out, y, t = [fill(_rr(140, 0, 160, 130, 18), cap), fill(_rr(170, 120, 100, 60, 4), glass), fill(_rr(10, 170, w - 20, h - 180, 60), glass)], h - 34, sum(parts)
+    H = h - 250
+    for c, p in zip(colors, parts):
+        q = H * p / t
+        out.append(fill(_rr(34, y - q, w - 68, q - 8, min(34, q * .3)), c))
+        y -= q
+    return _vec(w, h, out)
+
+
+def parcel(box, side, inside, tape, colors, w=1000, h=900) -> dict:
+    """Una caja que se abre y suelta papelillos."""
+    out, r = [], np.random.default_rng(8)
+    for i in range(34):
+        a, d = r.uniform(-2.7, -.44), r.uniform(190, 560)
+        x, y, t, q = 500 + d * math.cos(a) * .86, 500 + d * math.sin(a) * .86, r.uniform(0, 3), r.uniform(12, 25)
+        k = colors[i % len(colors)]
+        out.append(fill(circle(x, y, q * .7), k) if i % 3 == 0 else fill(poly([(x + q * (u * math.cos(t) - v * .45 * math.sin(t)), y + q * (u * math.sin(t) + v * .45 * math.cos(t))) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]), k))
+    return _vec(w, h, out + [fill(poly([(180, 520), (820, 520), (760, 600), (240, 600)]), inside), fill(poly([(180, 520), (240, 600), (90, 670), (20, 570)]), side), fill(poly([(820, 520), (760, 600), (910, 670), (980, 570)]), side),
+                             fill(poly([(180, 560), (820, 560), (800, 886), (200, 886)]), box), fill(poly([(450, 560), (550, 560), (546, 700), (454, 700)]), tape), line(poly([(250, 830), (370, 830)], False), side, 12), line(poly([(250, 800), (330, 800)], False), side, 12)])
+
+
+def tape(color, w=240, h=74) -> dict:
+    """Un trozo de cinta adhesiva."""
+    n = 6
+    a = [(8 if i % 2 else 0, h * i / n) for i in range(n + 1)]
+    return _vec(w, h, [fill(poly(a + [(w - x, y) for x, y in a[::-1]]), color)])
+
+
+def scissors(blade, grip, pin, w=300, h=200) -> dict:
+    """Unas tijeras abiertas, mirando a la derecha."""
+    out = [line(circle(56, y, 38, 30), grip, 16) for y in (46, 154)]
+    return _vec(w, h, out + [fill(poly([(84, 60), (296, 122), (270, 138), (92, 84)]), blade), fill(poly([(84, 140), (296, 78), (270, 62), (92, 116)]), blade), fill(circle(158, 100, 9), pin)])
+
+
+def cartons(box, side, tape_, n=1, w=300, h=300) -> dict:
+    """Cajas apiladas: una, tres o seis."""
+    rows = {1: (1,), 3: (2, 1), 6: (3, 2, 1)}[n]
+    s = min(w / rows[0], h / len(rows))
+    out = []
+    for j, k in enumerate(rows):
+        for i in range(k):
+            x, y = w / 2 + (i - k / 2) * s + 3, h - (j + 1) * s + 3
+            q = s - 6
+            out += [fill(_rr(x, y, q, q, s * .05), box), fill(_rr(x, y, q, q * .16, s * .04), side), fill(_rr(x + q * .40, y, q * .20, q * .42, 2), tape_), line(poly([(x + q * .62, y + q * .82), (x + q * .86, y + q * .82)], False), side, s * .04)]
+    return _vec(w, h, out)
+
+
+def halfplate(plate, rim, dirt, dirt2, shine, seam, w=900) -> dict:
+    """Un plato: media cara sucia y media reluciente."""
+    c, r = w / 2, np.random.default_rng(12)
+    out = [fill(circle(c, c, 440), rim), fill(circle(c, c, 424), plate), line(circle(c, c, 300), rim, 8)]
+    a = np.linspace(math.pi / 2, 3 * math.pi / 2, 13)
+    out.append(fill(smooth([(c - 6 + min(0, (250 + r.uniform(-56, 90)) * math.cos(t)), c + (250 + r.uniform(-30, 90)) * math.sin(t)) for t in a]), dirt))
+    out += [fill(circle(c - x, c + y, q), dirt2) for x, y, q in ((90, -160, 42), (200, -40, 56), (110, 90, 34), (220, 130, 26), (60, 210, 40), (310, 40, 20), (280, -190, 16), (350, 150, 13))]
+    for x, y, q in ((170, -190, 90), (270, 30, 56), (120, 170, 66)):
+        out.append(fill(poly([(c + x + q * (1 if i % 2 == 0 else .15) * math.cos(i * math.pi / 4), c + y + q * (1 if i % 2 == 0 else .15) * math.sin(i * math.pi / 4)) for i in range(8)]), shine))
+    return _vec(w, w, out + [line(poly([(c, 0), (c, w)], False), seam, 10)])
+
+
+def candles(waxes, wick, flame, glow, holder, w=1000, h=900) -> dict:
+    """Tres velas de distinta altura, encendidas."""
+    out = []
+    for (x, y, q), c in zip(((210, 400, 150), (500, 220, 170), (790, 480, 150)), waxes):
+        out += [fill(circle(x, y - 90, 130), glow), fill(_rr(x - q / 2, y, q, 860 - y, 16), c), line(poly([(x, y + 4), (x, y - 34)], False), wick, 9),
+                fill(smooth([(x, y - 170), (x + 26, y - 104), (x + 34, y - 58), (x, y - 24), (x - 34, y - 58), (x - 20, y - 104)]), flame),
+                fill(smooth([(x - q / 2, y + 2), (x - q / 2 + 20, y + 90), (x - q / 2 + 40, y + 10), (x + 4, y + 50), (x + q / 2 - 36, y + 8), (x + q / 2 - 16, y + 130), (x + q / 2, y + 2), (x, y - 8)]), "#FFFFFF38")]
+    return _vec(w, h, out + [fill(_rr(40, 846, 920, 44, 22), holder)])
+
+
+def folder(back, front, paper, edge, w=900, h=700) -> dict:
+    """Una carpeta con papeles que asoman."""
+    return _vec(w, h, [fill(poly([(20, 90), (50, 50), (320, 50), (366, 110), (870, 110), (870, 640), (20, 640)]), back), fill(poly([(90, 20), (800, 44), (790, 500), (80, 480)]), edge), fill(poly([(110, 60), (830, 72), (820, 500), (100, 500)]), paper),
+                       fill(poly([(0, 220), (900, 220), (862, 690), (38, 690)]), front)])
+
+
+def sofa(body, dark, leg, cushion, w=1000, h=420) -> dict:
+    """Un sofá de frente."""
+    out = [fill(_rr(x, 350, 24, 66, 6), leg) for x in (120, 856)] + [fill(_rr(90, 20, 820, 260, 60), dark), fill(_rr(120, 190, 376, 120, 28), body), fill(_rr(504, 190, 376, 120, 28), body), fill(_rr(100, 292, 800, 74, 22), body)]
+    out += [fill(_rr(10, 120, 130, 246, 54), body), fill(_rr(860, 120, 130, 246, 54), body)]
+    return _vec(w, h, out + [fill(poly([(700, 80), (838, 62), (852, 200), (716, 214)]), cushion)])
+
+
+def clipboard(board, paper, clip, shade, w=940, h=1240) -> dict:
+    """Un portapapeles; la hoja queda libre."""
+    return _vec(w, h, [fill(_rr(0, 40, w, h - 40, 44), board), fill(_rr(44, 104, w - 88, h - 150, 10), paper), fill(_rr(w / 2 - 170, 26, 340, 104, 20), clip), fill(_rr(w / 2 - 70, 0, 140, 66, 30), clip), fill(circle(w / 2, 34, 15), board), fill(_rr(w / 2 - 170, 100, 340, 14, 6), shade)])
+
+
+def slate(board, white, hinge, w=1000, h=300) -> dict:
+    """La claqueta, abierta."""
+    def bar(p, q, h_):
+        (x0, y0), (x1, y1) = p, q
+        L = math.hypot(x1 - x0, y1 - y0)
+        ux, uy = (x1 - x0) / L, (y1 - y0) / L
+        at = lambda a, b: (x0 + ux * a - uy * b, y0 + uy * a + ux * b)  # noqa: E731
+        o, s = [fill(poly([at(0, 0), at(L, 0), at(L, h_), at(0, h_)]), board)], L / 8
+        return o + [fill(poly([at(i * s + 34, 0), at(i * s + 34 + s / 2, 0), at(i * s + s / 2, h_), at(max(0, i * s), h_)]), white) for i in range(8) if i * s + 34 + s / 2 <= L]
+    return _vec(w, h, bar((24, 130), (980, 6), 72) + bar((0, 216), (w, 216), 84) + [fill(circle(46, 206, 26), hinge)])
+
+
+def dirchair(cloth, wood, dark, w=800, h=900) -> dict:
+    """Una silla de tijera, de las de rodaje; la espalda queda libre."""
+    out = [line(poly([(150, 860), (650, 520)], False), wood, 34), line(poly([(650, 860), (150, 520)], False), wood, 34), line(poly([(110, 866), (690, 866)], False), wood, 30)]
+    out += [fill(_rr(x, 40, 34, 490, 8), wood) for x in (112, 654)] + [fill(_rr(80, 330, 98, 34, 12), dark), fill(_rr(622, 330, 98, 34, 12), dark), fill(_rr(100, 480, 600, 60, 14), cloth)]
+    return _vec(w, h, out + [fill(_rr(90, 70, 620, 190, 10), cloth)])
+
+
+def dog(fur, ear, muzzle, nose, tongue, collar, tag, w=900, h=1000) -> dict:
+    """Un perro que posa de frente."""
+    out = [fill(smooth([(450, 560), (640, 640), (760, 820), (790, 1040), (110, 1040), (140, 820), (260, 640)]), fur), fill(smooth([(450, 700), (560, 780), (580, 1040), (320, 1040), (340, 780)]), muzzle),
+           fill(smooth([(450, 70), (620, 100), (716, 230), (720, 400), (640, 560), (450, 640), (260, 560), (180, 400), (184, 230), (280, 100)]), fur)]
+    for s in (1, -1):
+        out += [fill(smooth([(450 + s * 200, 110), (450 + s * 330, 150), (450 + s * 392, 330), (450 + s * 350, 500), (450 + s * 270, 440), (450 + s * 220, 280)]), ear), fill(circle(450 + s * 118, 306, 38), nose), fill(circle(450 + s * 118 + 12, 292, 12), "#FFFFFF")]
+    out += [fill(smooth([(450, 350), (560, 410), (590, 510), (520, 590), (450, 600), (380, 590), (310, 510), (340, 410)]), muzzle), fill(smooth([(410, 540), (490, 540), (500, 630), (450, 676), (400, 630)]), tongue),
+            fill(smooth([(376, 396), (450, 376), (524, 396), (490, 452), (450, 470), (410, 452)]), nose), line(smooth([(350, 520), (400, 550), (450, 520), (500, 550), (550, 520)], False), nose, 12), line(poly([(450, 466), (450, 522)], False), nose, 11)]
+    return _vec(w, h, out + [line(smooth([(262, 636), (350, 700), (450, 722), (550, 700), (638, 636)], False), collar, 46), fill(circle(450, 772, 38), tag)])
+
+
+def leaves(colors, w=1080, h=1350, n=34, seed=2, keep=.36) -> dict:
+    """Hojas de otoño por los bordes, con el centro libre."""
+    r, out, i = np.random.default_rng(seed), [], 0
+    while i < n:
+        x, y = r.uniform(0, w), r.uniform(0, h)
+        if max(abs(x / w - .5), abs(y / h - .5)) < keep:
+            continue
+        a, q = r.uniform(0, 6.28), r.uniform(48, 104)
+        c, s, k = math.cos(a), math.sin(a), colors[i % len(colors)]
+        m = lambda pts: [(x + (u * c - v * s) * q, y + (u * s + v * c) * q) for u, v in pts]  # noqa: E731, B023
+        out += [fill(smooth(m([(-1, 0), (-.45, -.44), (.25, -.46), (1, 0), (.25, .46), (-.45, .44)])), k), line(poly(m([(-1.35, 0), (.75, 0)]), False), "#00000030", 5)]
+        i += 1
+    return _vec(w, h, out)
+
+
+def dashbox(color, w=960, h=830, n=26, sw=9) -> dict:
+    """El recuadro de rayas por donde se recorta."""
+    s, d = 2 * (w + h - 4 * sw) / (n * 2), []
+    def at(t):
+        for a, b, u, v in ((sw, sw, 1, 0), (w - sw, sw, 0, 1), (w - sw, h - sw, -1, 0), (sw, h - sw, 0, -1)):
+            q = (w if u else h) - 2 * sw
+            if t <= q:
+                return a + u * t, b + v * t
+            t -= q
+        return sw, sw
+    for i in range(n):
+        p, m, e = at(i * 2 * s), at((i * 2 + .58) * s), at((i * 2 + 1.16) * s)
+        c = [(x, y) for x, y in ((sw, sw), (w - sw, sw), (w - sw, h - sw), (sw, h - sw)) if (p[0] - x) * (e[0] - x) == 0 and (p[1] - y) * (e[1] - y) == 0 and p != (x, y) != e and p[0] != e[0] and p[1] != e[1]]
+        d.append(poly([p] + (c or [m]) + [e], False))
+    return _vec(w, h, [line("".join(d), color, sw)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

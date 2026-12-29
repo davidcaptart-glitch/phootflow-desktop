@@ -1,8 +1,8 @@
 # Plantillas de GRAPHICS: la biblioteca que las hace (D-434, D-435)
 
 Estado: estilo de la muestra **aprobado** (D-446). Hechas la **tanda 1** (deporte y celebraciones: 78 plantillas para 53
-usos distintos, 78 composiciones, 78 estilos) y la **primera de Canvix** (D-444: 20 plantillas para 9 usos, 7 de ellos
-nuevos). Juntas, 98 plantillas y 60 usos. El formato del archivo es el de
+usos distintos, 78 composiciones, 78 estilos), la **primera de Canvix** (D-444: 20 plantillas para 9 usos) y la **tanda 2**
+(retrato, noche, comida y producto: 18 de cada, 72 composiciones y 72 estilos). Juntas, 170 plantillas y 92 usos. El formato del archivo es el de
 `docs/graphics_plantillas_formato.md`; los usos, en `docs/graphics_plantillas_usos.md`.
 
 ## Cómo se hace una plantilla
@@ -26,13 +26,16 @@ con papel `free` es adorno y no pasa la prueba de contraste. Una pieza `qr` se e
 - El A3 sale del post con `pin` (`top`, `mid`, `bottom`, `stretch`) salvo que la pieza diga su sitio.
 - Letras: `assets/graphics/fuentes` (28, OFL o Apache, con sus licencias). Un solo grueso cada una: **nunca negrita
   fingida**, que además sale distinta en cada tamaño. Sin «Reserved Font Name», para poder repartir el recorte latino.
-- Fotos de ejemplo: sintéticas (`python tools/plantillas_figuras.py`). En la plantilla el hueco va vacío.
+- Fotos de ejemplo: sintéticas. `tools/plantillas_figuras.py` = deportistas; `tools/plantillas_fotos.py` = retratos de «barro»,
+  platos vistos desde arriba y botes en plató, hechos con números. En la plantilla el hueco va vacío.
+- **Escribir un lote**: `tools/plantillas_lote.py`. Se dice el post de 4:5 y las demás medidas salen con reglas, retocables una a
+  una (`sq`, `st`, `a3`). Escribe los tres JSON, que son los que mandan.
 
 ```
 python tools/plantillas.py revisar [lote]     # la revisión, medida por medida
 python tools/plantillas.py hoja <lote> <png>  # la hoja de un lote
 python tools/plantillas.py cuenta             # usos y plantillas, por separado
-python tools/plantillas.py crear              # el catálogo y sus miniaturas
+python tools/plantillas.py crear [lote]       # el catálogo (un archivo por tanda, `FILES`) y sus miniaturas
 python tools/captura_plantillas.py <carpeta>  # la hoja, con el GRAPHICS de verdad
 ```
 
@@ -45,7 +48,7 @@ composición y misma letra = es la misma. **No dice si es bonita**: eso se mira 
 
 ## Lo que hay y lo que falta, sin adornos
 
-- En la tanda 1 cada plantilla tiene su composición y su estilo: ninguna es otra con los colores cambiados.
+- En las tandas 1 y 2 cada plantilla tiene su composición y su estilo: ninguna es otra con los colores cambiados.
 - Nada impreso todavía.
 
 ## Las que parten de Canvix (`template_canvix.py`, `tools/canvix.py`)
@@ -76,9 +79,10 @@ Canvix es MIT (© 2026 Ashiq Hussain Mir). De 110 plantillas leídas se han eleg
   con los suyos; se cambian en el lienzo.
 
 ```
-python tools/probar_plantillas.py [texto del id]   # las recorre con la ventana de verdad (unos 7 minutos todas)
+python tools/probar_plantillas.py [ids con comas]  # las recorre con la ventana de verdad (≈2,5 s cada una; repártelas en varios procesos)
 python tools/captura_catalogo.py <png>             # cómo se ven dentro de GRAPHICS
 ```
 
 `probar_plantillas.py`, con cada una: ficha con otro título, otro texto y otra foto, crear, cada medida en el lienzo, cambiar un
-texto, PNG y PDF de cada medida (y que se parezcan), guardar, reabrir y que esté igual. El 26-12-2026: 98 de 98 sin avisos.
+texto, PNG y PDF de cada medida (y que se parezcan), guardar, reabrir y que esté igual. El 26-12-2026: 98 de 98 sin avisos; el
+29-12-2026, las 72 de la tanda 2, también.

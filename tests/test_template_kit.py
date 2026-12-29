@@ -38,7 +38,7 @@ def _made() -> dict:
     return _MADE
 
 
-WORKERS = 3
+WORKERS = 4
 
 
 def _errors(ids: list) -> list:
