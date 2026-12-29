@@ -7,5 +7,8 @@ if __name__ == "__main__":
     if VISOR & set(sys.argv[1:]):
         from phootflow_visor import main
         sys.exit(main())
+    if "--video-sacar" in sys.argv:        # el proceso que saca un vídeo (video/export.py): sin ventana
+        from video.export_child import main
+        sys.exit(main(sys.argv[sys.argv.index("--video-sacar") + 1]))
     import app
     app.main()
