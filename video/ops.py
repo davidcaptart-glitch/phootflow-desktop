@@ -576,25 +576,27 @@ def relink(doc: dict, mid: str, rec: dict) -> None:
 class Editor:
     """El proyecto abierto y su historial (el común de Flow y Fashion). Todo cambio pasa por `do`."""
 
+    model = M          # Motion pone el suyo
+
     def __init__(self, doc: dict):
-        self.doc = M.normalize(M.to_json(doc))
-        self.history = FH.History(M.to_json(self.doc))
+        self.doc = self.model.normalize(self.model.to_json(doc))
+        self.history = FH.History(self.model.to_json(self.doc))
         self.on_change = []
         self._base = None
 
     def do(self, label: str, fn, *args, key: str | None = None, **kw):
         """`fn(doc, …)` sobre una copia: si falla, el proyecto queda como estaba. `key` funde los pasos de un arrastre."""
-        new = M.clone(self.doc)
+        new = self.model.clone(self.doc)
         out = fn(new, *args, **kw)
         self.doc = new
-        if self.history.commit(M.to_json(new), label, key):
+        if self.history.commit(self.model.to_json(new), label, key):
             self._tell()
         return out
 
     def _back(self, d: dict | None) -> bool:
         if d is None:
             return False
-        self.doc = M.normalize(d)
+        self.doc = self.model.normalize(d)
         self._tell()
         return True
 
@@ -613,7 +615,7 @@ class Editor:
         """`fn` sobre lo que había al empezar a arrastrar: se ve al momento y aún no es un paso. Luego `settle` o `drop`."""
         if self._base is None:
             self._base = self.doc
-        new = M.clone(self._base)
+        new = self.model.clone(self._base)
         out = fn(new, *args, **kw)
         self.doc = new
         self._tell()
@@ -624,7 +626,7 @@ class Editor:
         if self._base is None:
             return False
         self._base = None
-        ok = self.history.commit(M.to_json(self.doc), label)
+        ok = self.history.commit(self.model.to_json(self.doc), label)
         self._tell()
         return ok
 
