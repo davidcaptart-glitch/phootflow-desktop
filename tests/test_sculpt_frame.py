@@ -82,6 +82,32 @@ class Sculpt(FrameCase):
         self.d.open("parts")
         self.idle(20)
 
+    def test_icons_with_their_name(self):
+        """D-512: cada tarea y cada herramienta de las filas, con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
+        import shell_buttons as B
+        d = self.d
+        self.assertEqual(set(d.icons), set(d.bt))
+        rows = {k: b for _g, bs in d.rows.values() for k, b in bs.items()}
+        self.assertEqual(set(d.row_icons), set(rows))
+        self.assertFalse([n for n in {*d.icons.values(), *d.row_icons.values()} if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+        self.v.set_brush("flatten")
+        self.idle(20)
+        b = d.bt["brushes"]
+        self.assertEqual((b.icon_name, b._small(b.value()), b.accessibleName()), ("aplanar", "", "Pinceles, Aplanar"))
+        for mode in ("mouse", "pen", "touch"):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            pump(5)
+            for part, tasks in (("sculpt", ("brushes", "mask")), ("build", ("create", "shapes", "line", "place")), ("paint", ("color",))):
+                d.choose(part)
+                for task in tasks:
+                    if d.task != task:
+                        d.press(task)
+                    self.idle(10)
+                    self.assertFalse([k for k, x in (*d.bt.items(), *rows.items()) if x.isVisible() and x.width() < x.sizeHint().width()], (mode, task))
+        self.sh.menus.input.set_mode("auto", emit=True)
+        d.choose("sculpt")
+        self.v.set_brush("inflate")
+
     def test_the_selector_follows_the_brush(self):
         v, d = self.v, self.d
         v.set_brush("paint")

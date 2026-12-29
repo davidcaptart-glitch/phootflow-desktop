@@ -46,6 +46,16 @@ def _n(n: int) -> str:
 class SculptDeck(Stage):
     env, names = "sculpt", PAGES
     parts = (("sculpt", "Esculpir", ("brushes", "fall")), ("build", "Construir", ("create", "shapes", "line", "place", "depth", "mesh")), ("paint", "Pintar", ("color", "edge")))
+    icons = {"brushes": "arcilla", "color": "color", "create": "crear", "shapes": "solidos", "line": "tubo", "place": "mover_3d", "depth": "profundidad",
+             "mesh": "malla", "mask": "mascara_3d", "size": "tamano_pincel", "force": "fuerza", "fall": "caida_pincel", "edge": "borde_pincel",
+             "sym": "simetria", "parts": "partes", "more": "mas"}
+    row_icons = {"clay": "arcilla", "draw": "dibujar_relieve", "smooth": "suavizar", "grab": "estirar", "inflate": "inflar", "flatten": "aplanar",
+                 "pinch": "pellizcar", "plane_cut": "recortar_plano", "texture": "textura", "paint": "pincel", "fill": "bote", "erase": "borrador",
+                 "pick": "cuentagotas", "puff": "traer_dibujo", "ai": "crear_ia", "lathe": "revolucion", "ribbon": "empujar", "model": "modelo_3d",
+                 "scan": "escanear", "sphere": "esfera", "cube": "cubo", "cylinder": "cilindro", "capsule": "capsula", "cone": "cono", "ring": "aro",
+                 "slab": "losa", "tube": "tubo", "lock": "mechon", "rope": "cuerda", "braid": "trenza", "beads": "cuentas", "move": "mover_3d",
+                 "rotate": "girar", "scale": "escalar", "bend": "doblar_3d", "twist": "retorcer", "copy": "duplicar", "flip": "al_otro_lado",
+                 "mask": "mascara_3d", "invert": "invertir", "clear": "quitar_mascara", "split": "partir", "peel": "sacar_grosor"}
     overflow = ("fall", "edge", "sym", "force", "mask", "mesh", "line")
     whole = tr("Toda la figura")
     specs = (("brushes", "Pinceles", "Con qué se da forma", ("Recortar plano",), None), ("color", "Color", "Pintar sobre la figura", ("Cuentagotas",), None),
@@ -355,6 +365,10 @@ class SculptDeck(Stage):
             return f"{v.model.thickness(p['id']):.1f} mm".replace(".", ",") if p is not None and not p["own"] else ""
         return ""
 
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, las cifras y si hay simetría o máscara; la herramienta, en su fila y en la ayuda."""
+        return "" if key in ("brushes", "color", "line", "place", "fall") or value == tr("Pintar") else value
+
     def masked(self) -> bool:
         m = self.view.model._mesh.get(self.view.sel)
         return m is not None and bool(m["mask"].any())
@@ -454,6 +468,10 @@ class SculptDeck(Stage):
             self.task = "line"
         elif self.task == "place" and v.viewer.tool == "select":
             self.task = "create"
+        for key, ks in (("brushes", ROWS["brushes"]), ("line", PN.LINES)):                          # el dibujo de lo último que has usado; el nombre no cambia
+            if v.kind in ks and self.bt[key].icon_name != self.row_icons[v.kind]:
+                self.bt[key].icon_name = self.row_icons[v.kind]
+                self.bt[key].update()
         have = bool(ps)
         ui.tree.setVisible(have)
         ui.none.setVisible(not have)
