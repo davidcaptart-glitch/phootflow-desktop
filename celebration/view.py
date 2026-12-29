@@ -184,7 +184,8 @@ class RecordDialog(QDialog):
                     w.setMaximumWidth(90)
                 elif kind == "date":
                     w.setPlaceholderText("AAAA-MM-DD")
-                    w.setMaximumWidth(120)
+                    w.setMaximumWidth(150)
+            w.setAccessibleName(label)
             self.w[key] = (kind, w)
             f.addRow(label, w)
         if note:
@@ -753,7 +754,7 @@ class CelebrationView(QWidget):
         self.pv_faces.clicked.connect(self._toggle_faces)
         self.pv_retention = QLineEdit()
         self.pv_retention.setPlaceholderText("AAAA-MM-DD")
-        self.pv_retention.setMaximumWidth(120)
+        self.pv_retention.setMaximumWidth(150)
         self.pv_retention.setToolTip("Hasta cuándo se conservan los datos de las personas de esta celebración")
         self.pv_retention.editingFinished.connect(self._set_retention)
         self.pv_notes = QPlainTextEdit()
