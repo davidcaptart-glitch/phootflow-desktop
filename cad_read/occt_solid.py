@@ -11,6 +11,7 @@ import sys
 import time
 
 
+MAX_TOL = 0.01                          # mm: con más holgura que esto, una pieza no se da por buena
 SURE = 1e-5                             # mm: la precisión con que el archivo guarda sus puntos
 
 
@@ -212,7 +213,7 @@ class Build:
         info["faces_file"] = len(self.s["faces"])
         info["changed"] = self.changed[:20]
         info["vertex_off"] = self.worst
-        info["ok"] = info["valid"] and info["open"] == 0 and info["volume"] > 0 and info["faces"] == info["faces_file"]
+        info["ok"] = info["valid"] and info["tol"] <= MAX_TOL and info["open"] == 0 and info["volume"] > 0 and info["faces"] == info["faces_file"]
         return s, info
 
 

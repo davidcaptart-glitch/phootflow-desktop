@@ -102,7 +102,7 @@ class Reader:
         kind = "p" if cls else self._text(self._take(">B"))
         sent = self._take(">B") if n == 1 else 1
         if kind != "p" and kind not in _WIDTH or not 0 <= n <= 4096:
-            raise CadError("damaged", f"campo {name!r} ilegible")
+            raise CadError("damaged", "un campo del esquema")
         return name, kind, (-1 if n == 1 else n), bool(sent)
 
     def _kind(self, t: int) -> tuple:

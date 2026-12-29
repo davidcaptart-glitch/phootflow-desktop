@@ -1,0 +1,164 @@
+"""El lector CAD propio (D-517) con archivos inventados en `xt_maker`."""
+import math
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from cad_read import brep, geom, seam, sldprt, solid, xt
+from cad_read.errors import CadError
+from forms import engine as FE
+from tests import xt_maker as M
+
+
+class Base(unittest.TestCase):
+    def fails(self, code, fn, *a):
+        with self.assertRaises(CadError) as e:
+            fn(*a)
+        self.assertEqual(e.exception.code, code)
+
+
+class TestContainer(Base):
+    def test_finds_each_shape_once(self):
+        a, b = M.box().data(), M.cylinder().data()
+        self.assertEqual(sldprt.xt_streams(M.sldprt(a, b, a)), [a, b])
+
+    def test_a_bad_checksum_is_skipped_and_other_files_are_refused(self):
+        self.fails("not_sldprt", sldprt.xt_streams, b"hola" + M.record(b"x" * 100, crc=5))
+        self.fails("not_sldprt", sldprt.xt_streams, b"")
+        self.fails("old_file", sldprt.xt_streams, sldprt.OLE + b"\0" * 600)
+
+    def test_a_bomb_stops_at_the_limit(self):
+        bomb = M.record(b"\0" * 3_000_000)
+        with mock.patch.object(sldprt, "MAX_STREAM", 1_000_000):
+            self.fails("too_big", sldprt.xt_streams, bomb)
+        with mock.patch.object(sldprt.Budget.__init__, "__defaults__", (1_000_000,)):
+            self.fails("too_big", sldprt.xt_streams, bomb)
+        self.fails("too_big", sldprt.xt_streams, M.record(b"\0" * 3_000_000, size=10))      # miente en el tamaño
+
+    def test_a_cut_shape_says_so(self):
+        import zlib
+        self.fails("damaged", sldprt.xt_streams, M.record(zlib.compress(M.box().data())[:-40]))
+
+
+class TestXt(Base):
+    def test_reads_every_node(self):
+        x = xt.read(M.box().data())
+        self.assertEqual((x.version, x.what), ("2800209", "partition"))
+        kinds = [n.kind for n in x.nodes.values()]
+        self.assertEqual([kinds.count(k) for k in ("FACE", "EDGE", "FIN", "VERTEX", "PLANE")], [6, 12, 24, 8, 6])
+
+    def test_big_indices(self):
+        for i in (0, 1, 32766, 32767, 100_000, 5_000_000):
+            self.assertEqual(xt.Reader(M.index(i))._index(), i)
+
+    def test_a_newer_schema_is_read_with_what_the_file_says(self):
+        """POINT con un campo quitado y otro puesto en medio, y un tipo de nodo que la referencia no tiene."""
+        d = M.Xt().data()[:-4]
+        point = (b"\x00\x1d\x06" + b"CC" + b"D" + b"I\x03new" + b"\x00\x00" + M.index(0) + b"\x01d" + b"CCC" + b"Z")
+        node = M.index(7) + M.value("d", 9) + M.index(0) + M.value("d", 42) + M.index(0) * 2 + M.value("v", (1, 2, 3))
+        other = b"\x03\xe7\x01\x05extra\x04cosa" + b"\x01v\x00\x00" + M.index(1) + b"\x01n\x01" + M.value("d", 2) + M.index(8) + M.value("n", 5) * 2
+        x = xt.read(d + point + node + other + b"\0\1\0\1")
+        self.assertEqual((x.nodes[7]["new"], x.nodes[7]["pvec"], "owner" in x.nodes[7]), (42, (1, 2, 3), False))
+        self.assertEqual((x.nodes[8].kind, x.nodes[8]["v"]), ("EXTRA", [5, 5]))
+
+    def test_damage_is_always_a_clear_error(self):
+        good = M.cylinder().data()
+        for n in range(0, len(good) - 4, 7):
+            with self.assertRaises(CadError):
+                xt.read(good[:n])
+        rng = np.random.default_rng(3)
+        for _ in range(400):
+            b = bytearray(good)
+            for k in rng.integers(100, len(b), 3):
+                b[k] = int(rng.integers(256))
+            try:
+                for s in brep.solids(xt.read(bytes(b))):
+                    seam.sew(s)
+            except CadError:
+                pass
+
+    def test_deltas_are_not_a_shape(self):
+        self.fails("unknown", xt.read, M.box().data("(deltas) "))
+        self.assertEqual(xt.what(M.box().data("(deltas) ")), "deltas")
+
+
+class TestGeometry(Base):
+    def test_a_spline_goes_through_its_points(self):
+        t = np.linspace(0, 3, 40)
+        p = np.column_stack([np.cos(t), np.sin(t), t / 5])
+        c = {"type": "bspline", **geom.interpolate(p, t)}
+        self.assertLess(np.abs(geom.curve_points(c, t) - p).max(), 1e-12)
+        m = (t[1:] + t[:-1]) / 2
+        self.assertLess(np.abs(geom.curve_points(c, m) - np.column_stack([np.cos(m), np.sin(m), m / 5])).max(), 1e-5)
+        self.assertLess(np.abs(geom.nearest(c, geom.curve_points(c, m)) - m).max(), 1e-6)
+
+    def test_crossing_two_cylinders(self):
+        a = {"type": "cylinder", "p": (0, 0, 0), "axis": (0, 0, 1), "x": (1, 0, 0), "r": 5.0}
+        b = {"type": "cylinder", "p": (0, 0, 0), "axis": (1, 0, 0), "x": (0, 1, 0), "r": 3.0}
+        p = geom.onto_both(a, b, [(4.2, 2.0, 2.2), (4.9, 0.1, 3.1)])
+        self.assertLess(max(np.abs(geom.signed(s, p)[0]).max() for s in (a, b)), 1e-9)
+
+    def test_distance_to_a_turned_profile(self):
+        s = {"type": "revolution", "p": (0, 0, 0), "axis": (0, 0, 1), "curve": {"type": "circle", "p": (10, 0, 0), "axis": (0, 1, 0), "x": (1, 0, 0), "r": 2.0}}
+        d, _ = geom.signed(s, [(13, 0, 0), (0, 10, 2.5)])
+        np.testing.assert_allclose(np.abs(d), (1, 0.5), atol=1e-8)
+
+
+class TestPart(Base):
+    def test_the_seam_joins_both_rings_and_shares_its_vertices(self):
+        s = seam.sew(brep.solids(xt.read(M.cylinder().data()))[0])
+        side = next(f for f in s["faces"] if f["surface"]["type"] == "cylinder")
+        self.assertEqual([len(q) for q in side["loops"]], [4])
+        self.assertEqual(len(s["edges"]), 3)
+        self.assertTrue(all(e["a"] is not None for e in s["edges"]))
+
+    def test_an_edge_with_one_face_is_refused(self):
+        x = M.box()
+        i = next(i for i, (k, f) in enumerate(x.nodes, 1) if k == "FIN" and f.get("loop"))
+        x.set(i, loop=0)
+        self.fails("mismatch", brep.solids, xt.read(x.data()))
+
+    def test_an_unknown_surface_is_refused(self):
+        x = M.box()
+        i = next(i for i, (k, _) in enumerate(x.nodes, 1) if k == "FACE")
+        x.set(i, surface=x.add("PE_SURF", type="E", internal_geom=[]))
+        self.fails("unknown", brep.solids, xt.read(x.data()))
+
+
+@unittest.skipUnless(FE.find(), "sin motor de sólidos")
+class TestSolid(Base):
+    def open(self, *streams):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "pieza.sldprt")
+            with open(p, "wb") as f:
+                f.write(M.sldprt(*streams))
+            out = solid.open_part(p, d)
+            self.assertEqual([os.path.isfile(s.get("path", "")) for s in out["solids"]], [s["ok"] for s in out["solids"]])
+            return out["solids"]
+
+    def test_box_cylinder_and_half_ball(self):
+        a, b, c = self.open(M.box().data(), M.cylinder().data(), M.half_ball().data())
+        for s, vol, area, faces in ((a, 6000, 2200, 6), (b, 500 * math.pi, 250 * math.pi, 3), (c, 2000 / 3 * math.pi, 300 * math.pi, 2)):
+            self.assertTrue(s["ok"], s)
+            self.assertAlmostEqual(s["volume"], vol, delta=1e-4)
+            self.assertAlmostEqual(s["area"], area, delta=1e-4)
+            self.assertEqual((s["faces"], s["open"]), (faces, 0))
+
+    def test_the_same_shape_twice_is_one_part(self):
+        self.assertEqual(len(self.open(M.box().data(), M.box().data().replace(b"2800209 ", b"2800208 ").replace(b"version 2800209", b"version 2800208"))), 1)
+
+    def test_a_part_that_does_not_fit_is_never_given(self):
+        x = M.box()
+        i = next(i for i, (k, _) in enumerate(x.nodes, 1) if k == "PLANE")
+        x.set(i, pvec=(0.005, 0, 0))                   # una cara en otro sitio
+        self.assertFalse(self.open(x.data())[0]["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

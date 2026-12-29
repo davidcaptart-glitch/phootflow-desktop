@@ -10,13 +10,14 @@ import copy
 import numpy as np
 
 from . import geom as G
-from .errors import CadError
+from .errors import CadError, untrusted
 
 N = 33                                  # muestras por arista para contar vueltas
 TAU = 2 * np.pi
 ROUND = ("cylinder", "cone", "sphere", "torus", "revolution")
 
 
+@untrusted
 def sew(part: dict) -> dict:
     for f in part["faces"]:
         # la punta suelta de un cono la pone la costura; una línea que va y vuelve dentro de la cara no separa nada

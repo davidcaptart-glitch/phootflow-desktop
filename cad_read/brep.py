@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import geom as G
-from .errors import CadError
+from .errors import CadError, untrusted
 from .xt import NULL
 
 MM = 1000.0                             # XT va en metros
@@ -108,9 +108,9 @@ class _Geo:
             raise CadError("damaged", "pesos de una B-spline")
         return v[:, :-1] / v[:, -1:] * scale, v[:, -1]
 
-    def _knots(self, k: int, m: int, count: int, degree: int):
-        knots, mults = self._list(k, "knots"), self._list(m, "mult")
-        if (len(knots) != len(mults) or not 1 <= degree <= 25 or sum(mults) != count + degree + 1 or min(mults) < 1
+    def _knots(self, k: int, m: int, n: int, count: int, degree: int):
+        knots, mults = self._list(k, "knots")[:max(n, 0)], self._list(m, "mult")[:max(n, 0)]     # detrás puede venir relleno
+        if (len(knots) != n or len(mults) != n or n < 2 or not 1 <= degree <= 25 or sum(mults) != count + degree + 1 or min(mults) < 1
                 or any(b <= a for a, b in zip(knots, knots[1:]))):
             raise CadError("damaged", "los nudos de una B-spline no cuadran")
         return list(knots), list(mults)
@@ -121,8 +121,8 @@ class _Geo:
             raise CadError("damaged", "B-spline sin datos")
         nu, nv, dim = s["n_u_vertices"], s["n_v_vertices"], s["vertex_dim"]
         p, w = self._poles(s["bspline_vertices"], nu * nv, dim, bool(s["rational"]))
-        uk, um = self._knots(s["u_knots"], s["u_knot_mult"], nu, s["u_degree"])
-        vk, vm = self._knots(s["v_knots"], s["v_knot_mult"], nv, s["v_degree"])
+        uk, um = self._knots(s["u_knots"], s["u_knot_mult"], s["n_u_knots"], nu, s["u_degree"])
+        vk, vm = self._knots(s["v_knots"], s["v_knot_mult"], s["n_v_knots"], nv, s["v_degree"])
         return {"type": "bspline", "udegree": s["u_degree"], "vdegree": s["v_degree"], "poles": p.reshape(nu, nv, 3).tolist(),
                 "weights": None if w is None else w.reshape(nu, nv).tolist(), "uknots": uk, "umults": um, "vknots": vk, "vmults": vm}
 
@@ -211,7 +211,7 @@ class _Geo:
         if s is None or s.kind != "NURBS_CURVE":
             raise CadError("damaged", "B-spline sin datos")
         p, w = self._poles(s["bspline_vertices"], s["n_vertices"], s["vertex_dim"], bool(s["rational"]), scale)
-        k, m = self._knots(s["knots"], s["knot_mult"], s["n_vertices"], s["degree"])
+        k, m = self._knots(s["knots"], s["knot_mult"], s["n_knots"], s["n_vertices"], s["degree"])
         return {"type": "bspline", "degree": s["degree"], "poles": p.tolist(), "weights": None if w is None else w.tolist(),
                 "knots": k, "mults": m}
 
@@ -340,6 +340,7 @@ def _no(k):
 
 
 # ------------------------------------------------------------------------------------------------------------ pieza
+@untrusted
 def solids(x) -> list[dict]:
     """Los sólidos del archivo. Las láminas y los alambres de trabajo no cuentan."""
     return [_solid(x, n) for n in x.nodes.values() if n.kind == "BODY" and n["body_type"] == 1]

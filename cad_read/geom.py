@@ -185,6 +185,48 @@ def nearest(c, pts):
     return t
 
 
+FREE = ("bspline", "revolution")
+
+
+def _domain(s):
+    if s["type"] == "bspline":
+        return (s["uknots"][0], s["uknots"][-1]), (s["vknots"][0], s["vknots"][-1]), len(s["poles"]), len(s["poles"][0]), False
+    c = s["curve"]
+    if c["type"] == "bspline":
+        return (c["knots"][0], c["knots"][-1]), (0.0, 2 * np.pi), len(c["poles"]), 12, True
+    return ((0.0, 2 * np.pi), (0.0, 2 * np.pi), 12, 12, True) if c["type"] in ("circle", "ellipse") else None
+
+
+def _free(s, pts):
+    """`signed` de una superficie curva libre: el punto más cercano, por una rejilla y Gauss–Newton. None si no acaba de encontrarlo."""
+    dom = _domain(s)
+    if dom is None:
+        return None
+    (u0, u1), (v0, v1), nu, nv, turn = dom
+    gu, gv = np.linspace(u0, u1, min(4 * nu, 120)), np.linspace(v0, v1, min(4 * nv, 120))
+    grid = np.stack(np.meshgrid(gu, gv, indexing="ij"), -1).reshape(-1, 2)
+    q = surface_points(s, grid)
+    uv = grid[[int(np.argmin(np.sum((q - p) ** 2, 1))) for p in pts]]
+    lo, hi = np.array([u0, -np.inf if turn else v0]), np.array([u1, np.inf if turn else v1])
+    h = np.array([u1 - u0, v1 - v0]) * 1e-6
+    for _ in range(40):
+        m = np.clip(uv, lo + h, hi - h)
+        du = (surface_points(s, m + [h[0], 0]) - surface_points(s, m - [h[0], 0])) / (2 * h[0])
+        dv = (surface_points(s, m + [0, h[1]]) - surface_points(s, m - [0, h[1]])) / (2 * h[1])
+        d = pts - surface_points(s, uv)
+        a, b, c = np.sum(du * du, 1), np.sum(du * dv, 1), np.sum(dv * dv, 1)
+        e, f = np.sum(d * du, 1), np.sum(d * dv, 1)
+        det = np.maximum(a * c - b * b, EPS * (a * c + EPS))
+        step = np.stack([(c * e - b * f) / det, (a * f - b * e) / det], 1)
+        new = np.clip(uv + step, lo, hi)
+        done = np.abs(new - uv).max() < 1e-12 * max(u1 - u0, v1 - v0)
+        uv = new
+        if done:
+            break
+    n = unit(np.cross(du, dv))
+    return np.sum((pts - surface_points(s, uv)) * n, 1), n
+
+
 def signed(s, pts):
     """(distancia con signo, normal hacia fuera) de unos puntos a una superficie de las sencillas; None si no lo es."""
     if s["type"] == "offset":
@@ -194,6 +236,8 @@ def signed(s, pts):
         pts = np.atleast_2d(np.asarray(pts, float))
         d = pts - spline_points(s["spine"], nearest(s["spine"], pts))
         return np.linalg.norm(d, axis=1) - s["ball"], unit(d)
+    if s["type"] in FREE:
+        return _free(s, np.atleast_2d(np.asarray(pts, float)))
     if s["type"] not in ANALYTIC:
         return None
     pts = np.atleast_2d(np.asarray(pts, float))

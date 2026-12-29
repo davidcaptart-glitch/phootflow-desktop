@@ -33,7 +33,8 @@ def read_part(path: str) -> list[dict]:
     got = [s for f in files if f.what == "partition" for s in brep.solids(f)] or [s for f in files for s in brep.solids(f)]
     if not got:
         raise CadError("no_solid")
-    return [seam.sew(s) for s in got]
+    once = {json.dumps(s, sort_keys=True): s for s in got}
+    return [seam.sew(s) for s in once.values()]
 
 
 def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict:
