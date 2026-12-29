@@ -275,6 +275,47 @@ class TaskBar(QFrame):
             more.addAction(t2).triggered.connect(f2)
 
 
+class SayLabel(QLabel):
+    """El texto de estado de Graphics. «Guardado» y «Sin guardar…» van solo en su sitio; lo que hay que leer (por qué no se puede, qué ha
+    pasado, qué falta) sale además unos segundos sobre el lienzo: con la barra de arriba escondida no lo veía nadie."""
+    ROUTINE = ("Guardado", "Sin guardar…")
+
+    def __init__(self, view: QWidget):
+        super().__init__("")
+        self.view, self.pill = view, None
+        self.timer = QTimer(self, singleShot=True)
+        self.timer.timeout.connect(lambda: self.pill.hide())
+        self.soon = QTimer(self, singleShot=True, interval=150)     # al abrir un diseño, el lienzo aún se está colocando
+        self.soon.timeout.connect(self._show)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        if text and text not in self.ROUTINE:
+            self.words = text
+            self.soon.start()
+
+    def _show(self) -> None:
+        text = self.words
+        if not self.view.canvas.isVisible():
+            return
+        if self.pill is None:
+            import theme as T
+            self.pill = QLabel(self.view, objectName="gSay", alignment=Qt.AlignCenter, wordWrap=True)
+            self.pill.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.pill.setStyleSheet(f"QLabel#gSay {{ color: {T.TEXT_STRONG}; background: {T.CHROME}; border: 1px solid {T.EDGE_HOVER}; "
+                                    f"border-radius: 10px; padding: 9px 16px; font-size: 13px; }}")
+        p, c = self.pill, self.view.canvas
+        p.setText(text)
+        p.ensurePolished()
+        w = min(max(200, c.width() - 40), 620, p.fontMetrics().horizontalAdvance(text) + 40)
+        p.resize(w, p.heightForWidth(w))
+        at = c.mapTo(self.view, c.rect().bottomLeft())
+        p.move(at.x() + (c.width() - w) // 2, at.y() - p.height() - (104 if getattr(self.view, "marco_flota", False) else 24))
+        p.raise_()
+        p.show()
+        self.timer.start(3000 + 60 * len(text))                    # lo que se tarda en leerlo
+
+
 class HintList(QListWidget):
     """Lista que, vacía, dice qué falta o cómo llenarla (`set_hint`), en vez de un hueco en blanco."""
     hint = ""

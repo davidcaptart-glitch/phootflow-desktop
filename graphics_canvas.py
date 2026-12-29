@@ -900,8 +900,13 @@ class Canvas(QGraphicsView):
 
     def contextMenuEvent(self, e):
         sp = self.mapToScene(e.pos())
-        if any(isinstance(it, ElementItem) for it in self.sc.items(sp)):
+        if self.editing is not None or self.cropping is not None:
             return super().contextMenuEvent(e)
+        hit = [it for it in self.sc.items(sp) if isinstance(it, ElementItem) and not it.el.get("guide")]
+        if hit:
+            hit = [it for it in hit if it.isSelected()] or hit          # lo ya elegido manda, aunque haya otro encima
+            self.owner.element_menu(hit[0].el).exec(e.globalPos())
+            return
         j = self.page_at(sp)
         if j is None:
             return

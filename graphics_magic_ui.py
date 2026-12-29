@@ -148,8 +148,8 @@ class SessionDialog(QDialog):
         left.addWidget(lt)
         self.grid = QListWidget()
         self.grid.setViewMode(QListWidget.IconMode)
-        self.grid.setIconSize(QSize(96, 96))
-        self.grid.setGridSize(QSize(108, 112))
+        self.grid.setIconSize(QSize(88, 88))
+        self.grid.setGridSize(QSize(118, 104))
         self.grid.setResizeMode(QListWidget.Adjust)
         self.grid.setMovement(QListWidget.Static)
         self.grid.setFixedWidth(370)
@@ -220,11 +220,11 @@ class SessionDialog(QDialog):
         else:
             ed = sum(1 for p in self.photos if p.get("edited"))
             self.info.setText(f"{len(self.photos)} fotos de «{os.path.basename(folder)}»"
-                              + (f" · ordenadas por el análisis de Events · {ed} ya editadas (se usan esas)"
+                              + (" · ordenadas por el análisis de Events" + (f" · {ed} ya editada{'s' * (ed != 1)}: se usa la edición" if ed else "")
                                  if analysed else " · sin analizar en Events: en el orden de la carpeta"))
         self.grid.blockSignals(True)
         self.grid.clear()
-        ph = QPixmap(96, 96)
+        ph = QPixmap(88, 88)
         ph.fill(QColor(T.SURFACE_3))
         for i, p in enumerate(self.photos):
             it = QListWidgetItem(QIcon(ph), "")

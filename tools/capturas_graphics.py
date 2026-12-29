@@ -164,6 +164,7 @@ class Shots:
             d["id"], d["name"] = G.new_id(), name
             G.save(d, ddir)
             made.append(d)
+        self.made = made
         v.load_design(made[1])
         v.save_now()
         pump(.8)
@@ -235,6 +236,11 @@ class Shots:
         bad = os.path.join(tempfile.mkdtemp(), "cartel roto.jpg")
         with open(bad, "wb") as f:
             f.write(b"no es una imagen")
+        for part in (self.menus, self.session, self.changed, self.lost_font):
+            try:
+                part(cfg)
+            except Exception:
+                traceback.print_exc()
         self.want, self.wait = ("error_imagen_danada", "Una imagen que no se puede abrir", False), .3
         self.error(bad)
         self.index()
@@ -249,6 +255,85 @@ class Shots:
         self.save(name, what, main)
         self.over = []
         w.hide()
+
+    def menus(self, cfg: str) -> None:
+        v = self.v
+        v.load_design(self.made[0])
+        v.open_editor()
+        v.mc.close()
+        pump(.6)
+        self.pick("texto")
+        self.want = ("menu_de_un_elemento", "El botón derecho sobre un texto, una foto o una forma", False)
+        v.element_menu(v.selected()[0]).exec(self.sh.mapToGlobal(QPoint(W // 2, H // 2 - 100)))
+        self.pick("")
+        self.want = ("menu_de_la_pagina", "El botón derecho sobre la página vacía", False)
+        v._page_menu().exec(self.sh.mapToGlobal(QPoint(W // 2, H // 2 - 100)))
+        self.pick("texto")
+        self.want, self.wait = ("vista_previa_de_la_animacion", "Ver cómo se mueve antes de exportar el vídeo", False), 2
+        v.preview_animation()
+
+    def session(self, cfg: str) -> None:
+        """Una sesión de juguete: las figuras de ejemplo del catálogo, con el análisis que habría dejado EVENTS."""
+        import json
+        import shutil
+        import graphics_magic_ui as GMU
+        src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "graphics", "plantillas", "ejemplos")
+        root = os.path.join(cfg, "Retratos de otoño")
+        os.makedirs(os.path.join(root, "Editadas", ".phootflow"))
+        rows = {}
+        for i, n in enumerate(sorted(x for x in os.listdir(src) if x.startswith(("retrato", "fotomaton")) and x.endswith(".jpg"))):
+            f = f"Retrato {i + 1:02d}.jpg"
+            shutil.copyfile(os.path.join(src, n), os.path.join(root, f))
+            rows[f] = {"sig": "x", "data": {"keep": True, "sharp": 100. - i, "faces": 1, "eyes_open": 1.0, "dhash": (i + 1) * 0x0F0F0F0F1357, "crops": {}, "best": "Original"}}
+        with open(os.path.join(root, "Editadas", ".phootflow", "analisis.json"), "w", encoding="utf-8") as fh:
+            json.dump(rows, fh)
+        self.want, self.wait = ("disenar_con_las_fotos_de_la_sesion", "Un carrusel, un álbum o plantillas ya rellenas con tus mejores fotos", True), 6
+        GMU.SessionDialog(self.v, root).exec()
+
+    def changed(self, cfg: str) -> None:
+        """Lo que se pregunta al cambiar el diseño que tiene versiones, y al volver a guardar una plantilla."""
+        import graphics_engine as G
+        import graphics_mytemplates as GT
+        import graphics_mytemplates_ui as GTU
+        import graphics_versions as GV
+        import graphics_versions_ui as GVU
+        v = self.v
+        v.load_design(self.made[0])
+        v.open_editor()
+        v.add_text("body")
+        v.commit()
+        late = GV.behind(v.d)
+        if late:
+            self.want, self.wait = ("version_atrasada", "Una versión se ha quedado atrás: qué falta y cómo ponerla al día", False), 2
+            GVU.BehindDialog(v, late[0]["id"]).exec()
+        v.undo()
+        t = GT.to_mine(cfg, TEMPLATE)
+        ex = t.get("examples") or {}
+        for name in ("Sesión de invierno", "Sesión de primavera", "Bono regalo"):
+            d = GT.fill(t, {"photo": ex.get("photo")})
+            GT.own_examples(d, v.ddir)
+            d["id"], d["name"] = G.new_id(), name
+            GT.note_made(t, d, G.save(d, v.ddir))
+        GT.save(cfg, t)
+        big = max((e for e in v.d["elements"] if e["type"] == "text"), key=lambda e: e.get("size", 0))
+        big["color"] = "#A63C2C"
+        v.d["editing_template"] = t["id"]
+        self.want, self.wait = ("has_cambiado_la_plantilla", "Qué hacer con los diseños hechos con la plantilla anterior", False), 1.5
+        GTU.ReviseDialog(v, t).exec()
+        v.d.pop("editing_template", None)
+
+    def lost_font(self, cfg: str) -> None:
+        import copy
+        d = copy.deepcopy(self.made[1])
+        for pg in d.get("pages") or [d]:
+            for e in pg["elements"]:
+                if e["type"] == "text":
+                    e["font"] = "Letra Lejana Serif"
+        self.v.load_design(d)
+        self.v.open_editor()
+        self.v.mc.close()
+        pump(1)
+        self.save("falta_una_letra", "El diseño pide una letra que no está: se usa una parecida y se dice")
 
     def packs(self, cfg: str) -> None:
         from packs import view as PV
@@ -335,7 +420,7 @@ class Shots:
 def main() -> None:
     dest = os.path.abspath(os.path.join(RG.aislar.__file__.rsplit(os.sep, 1)[0], sys.argv[1]))
     os.makedirs(dest, exist_ok=True)
-    faulthandler.dump_traceback_later(420, exit=True)
+    faulthandler.dump_traceback_later(580, exit=True)
     s, t = Shots(dest), time.time()
     try:
         s.run()

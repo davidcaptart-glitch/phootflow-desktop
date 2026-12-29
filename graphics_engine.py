@@ -1794,8 +1794,7 @@ def qcolor(s: str):
 def text_font(el: dict, scale: float = 1.0):
     from PySide6.QtGui import QFont
     import graphics_fonts as GF
-    GF.need(el.get("font"))                         # las letras de las plantillas se cargan a la primera que hace falta
-    f = QFont(el.get("font", "Segoe UI"))
+    f = QFont(GF.usable(el.get("font")))             # carga las de las plantillas a la primera; si falta, una parecida
     f.setPixelSize(max(1, int(round(el.get("size", 24) * scale))))
     f.setBold(bool(el.get("bold")))
     f.setItalic(bool(el.get("italic")))

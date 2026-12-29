@@ -79,6 +79,7 @@ from graphics_canvas import (  # noqa: F401
 from graphics_widgets import (  # noqa: F401
     TaskBar,
     PhotoList,
+    SayLabel,
 )
 from graphics_view_props import PropsMixin
 from graphics_view_tools import ToolsMixin
@@ -562,7 +563,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         for b_ in (self.top_undo, self.top_redo):
             b_.setIconSize(QSize(18, 18))
             h.addWidget(b_)
-        self.saved_lbl = QLabel("")
+        self.saved_lbl = SayLabel(self)
         h.addSpacing(6)
         h.addWidget(self.saved_lbl)
         h.addStretch(1)
@@ -872,6 +873,33 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.load_design(G.design_from_preset("Instagram cuadrado"))
         self.refresh_mine()
         return True
+
+    ELEMENT_MENU = (("Copiar", "edit.copy"), ("Cortar", "edit.cut"), ("Pegar", "edit.paste"), ("Duplicar", "edit.duplicate"), None,
+                    ("Copiar estilo", "edit.copy_style"), ("Pegar estilo", "edit.paste_style"), None,
+                    ("Traer al frente", "arrange.front"), ("Traer adelante", "arrange.forward"), ("Enviar atrás", "arrange.backward"),
+                    ("Enviar al fondo", "arrange.back"), None, ("Agrupar", "object.group"), ("Desagrupar", "object.ungroup"),
+                    ("Bloquear o desbloquear", "object.lock"), None, ("Eliminar", "edit.delete"))
+
+    def element_menu(self, el: dict) -> QMenu:
+        """El botón derecho sobre un elemento: lo elige, si no lo estaba, y da lo de cada día (acciones del registro, con sus teclas)."""
+        if el["id"] not in [e["id"] for e in self.selected()]:
+            self.rebuild(select=[el["id"]])
+        sel, handlers, m = self.selected(), self.action_handlers(), QMenu(self)
+        off = {"arrange.forward": len(self.d["elements"]) < 2, "object.group": len(sel) < 2, "object.ungroup": not any(e.get("group") for e in sel),
+               "edit.paste_style": not getattr(self, "_style_clip", None)}
+        for k in ("front", "backward", "back"):
+            off["arrange." + k] = off["arrange.forward"]
+        for e_ in self.ELEMENT_MENU:
+            if e_ is None:
+                m.addSeparator()
+                continue
+            aid = "graphics." + e_[1]
+            keys = AB.keys_for(aid)
+            a = m.addAction(e_[0] + (f"\t{AB.display_keys(keys[:1])}" if keys else ""))
+            a.setData(aid)
+            a.setEnabled(not off.get(e_[1]))
+            a.triggered.connect(lambda _=False, aid=aid: handlers[aid]())
+        return m
 
     def _build_menubar(self):
         mb = QMenuBar()
@@ -1529,6 +1557,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             note = GVL.summary(self.d)
             if note:
                 self.saved_lbl.setText(SL.tr(note))
+        import graphics_fonts as GF
+        lost = GF.summary(GF.missing(self.d))    # con letras que no están: se pinta con una parecida, y se dice
+        if lost:
+            self.saved_lbl.setText(lost)
 
     # ---------------------------------------------------------- calco (referencias de apoyo)
     def _load_calco(self):

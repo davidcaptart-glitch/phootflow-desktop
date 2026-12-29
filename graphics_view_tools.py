@@ -630,6 +630,11 @@ class ToolsMixin:
                 "fuente.\n\n¿Exportar igualmente?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) \
                 != QMessageBox.Yes:
             return
+        import graphics_fonts as GF
+        lost = GF.summary(GF.missing(self.d))
+        if lost and QMessageBox.question(
+                self, "Falta una letra", lost + ".\n\n¿Exportar así?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         if self.d.get("signage") and QMessageBox.question(
                 self, "Es la lámina de un vehículo",
                 "Lo que se exporta desde aquí es solo para enseñar: NO APTO PARA PRODUCCIÓN. No lleva los paños ni comprueba "

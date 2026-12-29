@@ -309,7 +309,7 @@ def _build_left(v) -> None:
     tpl = v.templates
     tpl.parentWidget().layout().removeWidget(tpl)
     tpl.setIconSize(QSize(108, 108))
-    tpl.setGridSize(QSize(124, 142))
+    tpl.setGridSize(QSize(118, 142))
     tpl.setFrameShape(QFrame.NoFrame)
     tpl.setStyleSheet("QListWidget { background: transparent; }")
     tv.addWidget(tpl, 1)

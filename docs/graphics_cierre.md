@@ -56,3 +56,9 @@ unas 1.900 pulsaciones por medida, con su deshacer. Arreglado: varios elegidos s
 puede; las ventanas caben a 1366 × 768; las filas de «Un cartel por equipo» ya no se pisan; los diseños sin miniatura la dibujan solos; colores de
 interfaz por su nombre (aspecto diurno). Capturas de todo, de noche y de día: `python tools/capturas_graphics.py <carpeta> graphics 1920x1080 noche`.
 Fuera a propósito: onda y curva a la vez, y subrayado o tachado siguiendo la onda.
+
+- **Una letra que no está en el equipo**: antes la ponía el sistema, cualquiera. Ahora se pinta con una de las nuestras del mismo tipo
+  (`graphics_fonts.usable`: con remates, sin remates, manuscrita, estrecha, de cartel o de máquina), el diseño sigue pidiendo la suya, y se dice al
+  abrirlo y al exportar. Vale para FLOW, que usa el mismo pintor. VECTOR tiene el suyo (`vector_render.text_font`) y no lo lleva.
+- **Los avisos cortos se leen**: «Elige una foto…», «No se pudo guardar…» iban a una etiqueta escondida; salen unos segundos sobre el lienzo.
+- **Botón derecho sobre un elemento**: lo elige y da copiar, estilo, orden, agrupar, bloquear y eliminar.
