@@ -1,0 +1,37 @@
+{
+ "id": "graphics-cartel-plano",
+ "schema": 1,
+ "title": "Convertir un cartel en JPG en un diseño que puedes cambiar",
+ "summary": "Tienes el cartel del año pasado en una imagen y solo quieres cambiar la fecha: PhootFlow lee los textos, los repasas y salen editables sobre el fondo limpio.",
+ "body_md": "## 1. Abrir el cartel\nEn GRAPHICS, Archivo › **Convertir un cartel en diseño…** y elige el JPG o el PNG. También puedes soltarlo en un diseño:\nse pone como una imagen, igual que siempre, y si parece un cartel sale abajo **Convertir en diseño**.\n\nLa imagen no sale de tu equipo y el archivo original no cambia.\n\n## 2. Si es una foto del cartel\nVerás cuatro puntos. Pon cada uno en una esquina del cartel y pulsa **Enderezar y leer**. Si ya está recto, **Leer tal cual**.\n\n## 3. Repasar\nA la derecha está cada texto con su color y su letra. PhootFlow lo lee dos veces: lo que no sale igual, o huele a mal\nleído, va en ámbar. Pulsa **Siguiente** para ir de uno a otro.\n- Mira el recorte y corrige lo que pone. Si te pregunta «¿Es 8,50 €?», un botón lo cambia por ti.\n- Elige una de las tres letras más parecidas. En el diseño podrás poner cualquier otra.\n- **Está bien** lo da por bueno. **Dejar en la imagen** lo deja pintado en el fondo, como un logotipo: no se podrá cambiar.\n\n**Puede haber fallos sin marcar.** Repasa siempre fechas, horas y precios antes de imprimir nada.\n\n## 4. Si falta un texto\nPulsa **Marcar un texto**, dibuja un recuadro encima y escribe lo que pone. Pasa sobre todo con letras de rótulo muy adornadas.\n\n## 5. Ver cómo queda\nArriba, **Cómo quedará** enseña el resultado y **Cartel original**, el de partida. Sobre un color liso o un degradado el fondo\nqueda limpio. Encima de una foto puede notarse: con el relleno bueno, que se baja una vez, queda mejor.\n\n## 6. Crear el diseño\n**Crear el diseño** abre un diseño nuevo: el fondo, bloqueado, y encima los textos. Cambia la fecha y expórtalo.\n\n## En Mac\nTodavía no lee los textos solo. Los marcas a mano, los escribes, y lo demás es igual.\n\n## Consejo\nUsa carteles tuyos o de quien te haya dado permiso: que se pueda cambiar no quiere decir que sea tuyo.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Un diseño nuevo con los textos que puedes cambiar. La imagen original no se toca.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [
+  "graphics.file.open_flat"
+ ],
+ "techniques": [
+  "leer textos",
+  "rehacer el fondo"
+ ],
+ "programs": [
+  "Canva",
+  "Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
