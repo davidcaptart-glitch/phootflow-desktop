@@ -184,3 +184,42 @@ def record(data, crc=None, size=None):
 
 def sldprt(*streams):
     return b"\x01\x02\x03\x04\x00\x00\x00\x04" + b"".join(record(b"\0" * 24 + zlib.compress(s) + b"fin") for s in streams)
+
+
+def old_sldprt(items):
+    """Un archivo compuesto de Microsoft con esos flujos: lo de menos de 4096 bytes, en sectores pequeños."""
+    fat, body, mini, links = [], [], b"", []
+
+    def put(data):
+        n = (len(data) + 511) // 512
+        if not n:
+            return 0xFFFFFFFE
+        at = len(fat)
+        fat.extend([*range(at + 1, at + n), 0xFFFFFFFE])
+        body.append(data.ljust(n * 512, b"\0"))
+        return at
+    rows = []
+    for name, data in items.items():
+        if len(data) >= 4096:
+            first = put(data)
+        else:
+            n = (len(data) + 63) // 64
+            first = len(links) if n else 0xFFFFFFFE
+            links.extend([*range(first + 1, first + n), 0xFFFFFFFE] if n else [])
+            mini += data.ljust(n * 64, b"\0")
+        rows.append((name, 2, first, len(data)))
+    rows.insert(0, ("Root Entry", 5, put(mini), len(mini)))
+    folder = b""
+    for name, kind, first, size in rows:
+        w = name.encode("utf-16-le")
+        folder += w.ljust(64, b"\0") + struct.pack("<HBB", len(w) + 2, kind, 1) + b"\xff" * 12 + b"\0" * 36 + struct.pack("<IQ", first, size)
+    at = put(folder)
+    small = put(b"".join(struct.pack("<I", x) for x in links))
+    n = 1
+    while (len(fat) + n + 127) // 128 > n:
+        n += 1
+    where = list(range(len(fat), len(fat) + n))
+    table = b"".join(struct.pack("<I", x) for x in [*fat, *[0xFFFFFFFD] * n])
+    head = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 16 + struct.pack("<5H", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 10
+    head += struct.pack("<8I", n, at, 0, 4096, small, 1, 0xFFFFFFFE, 0) + b"".join(struct.pack("<I", x) for x in where)
+    return head.ljust(512, b"\xff") + b"".join(body) + table.ljust(n * 512, b"\xff")

@@ -8,7 +8,6 @@ import threading
 WORDS = {
     "too_big": "El archivo es demasiado grande para abrirlo.",
     "not_sldprt": "Esto no es una pieza de SolidWorks que sepamos leer.",
-    "old_file": "Esta pieza está guardada con una versión antigua de SolidWorks, que PhootFlow no puede abrir. En SolidWorks, guárdala con una versión más reciente o expórtala a STEP.",
     "no_shape": "El archivo no trae la forma de la pieza.",
     "damaged": "El archivo está dañado o incompleto.",
     "unknown": "La pieza usa algo que todavía no sabemos leer.",

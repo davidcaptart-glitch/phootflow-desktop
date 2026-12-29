@@ -1,6 +1,7 @@
 """El lector CAD propio (D-517) con archivos inventados en `xt_maker`."""
 import math
 import os
+import random
 import sys
 import tempfile
 import struct
@@ -12,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cad_read import brep, geom, seam, sldprt, solid, xt
+from cad_read import brep, cfb, geom, seam, sldprt, solid, xt
 from cad_read.errors import CadError
 from forms import engine as FE
 from tests import xt_maker as M
@@ -42,12 +43,31 @@ class TestContainer(Base):
     def test_a_bad_checksum_is_skipped_and_other_files_are_refused(self):
         self.fails("not_sldprt", sldprt.xt_streams, b"hola" + M.record(b"x" * 100, crc=5))
         self.fails("not_sldprt", sldprt.xt_streams, b"")
-        self.fails("old_file", sldprt.xt_streams, sldprt.OLE + b"\0" * 600)
 
-    def test_an_old_file_says_what_to_do(self):
-        text = str(CadError("old_file"))
-        self.assertIn("versión más reciente", text)
-        self.assertIn("STEP", text)
+    def test_an_old_file_opens_too(self):
+        a, b = M.box().data(), M.cylinder().data()
+        big = b"\0" * 40 + zlib.compress(a) + os.urandom(6000)          # en sectores
+        small = b"\0" * 40 + zlib.compress(b)                           # en los pequeños
+        file = M.old_sldprt({"Config-0-Partition": big, "Config-0-GhostPartition": small, "Header2": b"x"})
+        self.assertEqual(sldprt.xt_streams(file), [a])
+        file = M.old_sldprt({"Config-0-Partition": big, "Config-1-Partition": small, "Contents": b""})
+        self.assertEqual(sldprt.xt_streams(file), [a, b])
+        self.assertEqual([n for n, _ in cfb.streams(file)], ["Config-0-Partition", "Config-1-Partition", "Contents"])
+        self.fails("not_sldprt", sldprt.xt_streams, M.old_sldprt({"WordDocument": b"hola" * 20}))
+
+    def test_a_broken_old_file_never_hangs(self):
+        file = M.old_sldprt({"Config-0-Partition": b"\0" * 9000, "Config-1-Partition": b"\0" * 500})
+        r = random.Random(4)
+        for _ in range(400):
+            q = bytearray(file)
+            for _ in range(r.randint(1, 6)):
+                k = r.randrange(512) if r.random() < .3 else r.randrange(len(q))
+                q[k] = r.choice((0, 1, 2, 255, r.randrange(256)))
+            q = bytes(q[:r.randrange(len(q))] if r.random() < .3 else q)
+            try:
+                sldprt.xt_streams(q)
+            except CadError:
+                pass
 
     def test_a_bomb_stops_at_the_limit(self):
         bomb = M.record(b"\0" * 3_000_000)

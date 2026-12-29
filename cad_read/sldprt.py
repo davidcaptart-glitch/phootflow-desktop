@@ -3,17 +3,20 @@
 El archivo es una fila de fichas al estilo ZIP: firma, CRC-32, tamaño comprimido y sin comprimir, largo del nombre, nombre y
 los datos en deflate. Dentro de las que llevan la forma hay una cabecera corta y otro bloque zlib, que es el flujo XT.
 Se reconocen por su contenido; los nombres de las fichas no se miran.
+
+Los antiguos (antes de 2015, más o menos) guardan los mismos flujos en un archivo compuesto de Microsoft (`cfb`). Aprendido de
+`physcomp-solidworks` (BSD de 3 cláusulas) y de la especificación pública del contenedor.
 """
 from __future__ import annotations
 
 import struct
 import zlib
 
+from . import cfb
 from .errors import CadError
 
 MARK = b"\x14\x00\x06\x00\x08\x00"      # versión, banderas y método, como en un ZIP
 HEAD = struct.Struct("<4xIIII")         # hora; CRC-32, comprimido, sin comprimir, largo del nombre
-OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 XT = b"PS\x00\x00"
 MAX_FILE = 400_000_000
 MAX_STREAM = 300_000_000                # cada flujo, ya descomprimido
@@ -75,11 +78,12 @@ def xt_streams(b: bytes) -> list[bytes]:
     """Los flujos XT del archivo, sin repetidos y en su orden."""
     if len(b) > MAX_FILE:
         raise CadError("too_big")
-    if b.startswith(OLE):
-        raise CadError("old_file")
     budget, out, seen, some = Budget(), [], set(), False
-    for _, data in records(b, budget):
-        some = True
+    old = b.startswith(cfb.MAGIC)
+    for name, data in cfb.streams(b) if old else records(b, budget):
+        if old and "Ghost" in name:         # copia auxiliar, no la pieza
+            continue
+        some = some or not old or name.startswith("Config-")
         for z in _inner(data, budget):
             if z not in seen:
                 seen.add(z)

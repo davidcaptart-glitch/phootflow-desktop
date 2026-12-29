@@ -29,4 +29,4 @@ También se usan los modelos de ensayo del NIST (National Institute of Standards
 
 ## Lo que no abre
 
-Ensamblajes, archivos con el contenedor antiguo de SolidWorks, redondeos de radio variable y algún cruce de superficies. Se dice por qué.
+Ensamblajes, redondeos de radio variable y algún cruce de superficies. Se dice por qué.
