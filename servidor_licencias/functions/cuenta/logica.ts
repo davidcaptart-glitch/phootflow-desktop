@@ -55,6 +55,9 @@ export type Deps = {
   // Dos pasos: «Permitir» en Auth con el token de la persona (POST /oauth/authorizations/<id>/consent), quitar sus
   // factores con la API de administración (al usar una recuperación) y correo (Brevo; sin él no hay retirada).
   consentir?: (token: string, id: string, aprobar: boolean) => Promise<{ status: number; body: Record<string, unknown> }>;
+  // GET /oauth/authorizations/{id} de Auth: los datos de la petición o, si ya se permitió antes, la vuelta al programa
+  // (Auth la aprueba sola en ese GET).
+  autorizacion?: (token: string, id: string) => Promise<{ status: number; body: Record<string, unknown> }>;
   quitarFactores?: (uid: string) => Promise<void>;
   correo?: Correo | null;
   env: {
@@ -585,6 +588,28 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const url = r.body?.redirect_url ?? r.body?.redirect_to;
         if (r.status !== 200 || typeof url !== "string") throw new Fallo(r.status === 404 ? 404 : 400, "consentimiento");
         return json(200, { redirect_url: url }, h);
+      }
+      case "autorizacion": {                    // la página «Permitir» pide aquí los datos de la petición del programa
+        // Si ya lo permitió otra vez, Auth aprueba en este mismo GET y devuelve la vuelta al programa sin preguntar: el
+        // «Permitir» tiene que quedar apuntado (con el código, si lo tiene) antes de enseñar esa vuelta (G1).
+        const id = texto(cuerpo.authorization_id, 128);
+        if (!id || !/^[A-Za-z0-9._~-]+$/.test(id)) throw new Fallo(400, "peticion");
+        if (!deps.autorizacion) throw new Fallo(503, "servidor");
+        const { data, error } = await deps.rpc("consentir", { uid, sesion });
+        if (error && !SIN_023.includes(String(error.code))) throw new Fallo(500, "servidor");
+        if (!error && data !== "ok") throw new Fallo(403, "segundo_factor", { paso: String(data) });
+        let r: { status: number; body: Record<string, unknown> };
+        try {
+          r = await deps.autorizacion(req.headers.get("Authorization")!.slice(7), id);
+        } catch {
+          throw new Fallo(503, "servidor");
+        }
+        if (r.status !== 200) throw new Fallo(r.status === 404 ? 404 : 400, "consentimiento");
+        const url = r.body?.redirect_url ?? r.body?.redirect_to;
+        if (typeof url === "string") return json(200, { redirect_url: url }, h);
+        const cli = r.body?.client as Record<string, unknown> | undefined, us = r.body?.user as Record<string, unknown> | undefined;
+        return json(200, { client: { name: typeof cli?.name === "string" ? cli.name : "" },
+                           user: { email: typeof us?.email === "string" ? us.email : "" } }, h);
       }
       case "codigos_nuevos": {                  // con el código recién puesto: se enseñan una vez
         if (c.aal !== "aal2") throw new Fallo(403, "reautenticar");

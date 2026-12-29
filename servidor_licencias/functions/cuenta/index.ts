@@ -114,6 +114,15 @@ const deps: Deps = {
     try { body = await r.json(); } catch { /* sin cuerpo */ }
     return { status: r.status, body };
   },
+  autorizacion: async (token, id) => {
+    const r = await fetch(AUTH + "/oauth/authorizations/" + encodeURIComponent(id), {
+      method: "GET", redirect: "error",
+      headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? SERVICIO, Authorization: "Bearer " + token },
+    });
+    let body: Record<string, unknown> = {};
+    try { body = await r.json(); } catch { /* sin cuerpo */ }
+    return { status: r.status, body };
+  },
   quitarFactores: async (uid) => {
     const { data, error } = await db.auth.admin.mfa.listFactors({ userId: uid });
     if (error) throw new Error("factores");

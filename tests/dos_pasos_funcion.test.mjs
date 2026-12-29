@@ -50,12 +50,17 @@ function base(st) {
 
 function mundo(extra = {}) {
   const st = { paso: "ok", llamadas: [], lim: {}, huellas: [], usadas: new Set(), correos: [], quitados: 0,
-    consentidos: [], aal2: false, ...extra };
+    consentidos: [], vistas: [], auto: false, aal2: false, ...extra };
   const deps = {
     rpc: base(st), verificar: async (t) => t.endsWith(".firma"),
     hmac: async (t) => createHmac("sha256", "secreto-de-prueba").update(t).digest("hex"),
     borrarUsuario: async () => {}, borrarArchivos: async () => [],
     consentir: async (_t, id, si) => { st.consentidos.push([id, si]); return { status: 200, body: { redirect_url: "http://127.0.0.1:5000/callback?code=x" } }; },
+    autorizacion: async (_t, id) => {          // como Auth: si ya se permitió, aprueba sola en el GET
+      st.vistas.push(id);
+      return { status: 200, body: st.auto ? { redirect_url: "http://127.0.0.1:5000/callback?code=y&state=s" }
+        : { authorization_id: id, client: { name: "PhootFlow para Windows", id: "c" }, user: { email: "ana@x.test" }, scope: "openid" } };
+    },
     quitarFactores: async () => { st.quitados++; },
     correo: { enviar: async (m) => { st.correos.push(m); } },
     env: { origenes: [ORIGEN], bajaDias: null, cronSecreto: "cron", sinConfirmarDias: 7, web: "https://cuenta.phootflow.com" },
@@ -110,6 +115,28 @@ test("A: «Permitir» al programa pide el código y lo apunta antes de llamar a 
   st.aal2 = false;
   assert.equal((await pedir(cuenta, deps, { accion: "consentir", authorization_id: "abc", aprobar: false })).status, 200);
   assert.equal((await pedir(cuenta, deps, { accion: "consentir", authorization_id: "a b", aprobar: true })).status, 400);
+});
+
+test("G1: la segunda vez Auth aprueba sola en el GET: el «Permitir» se apunta antes, y sin código no hay vuelta", async () => {
+  const { st, deps } = mundo({ paso: "ok", aal2: false, auto: true });
+  let r = await pedir(cuenta, deps, { accion: "autorizacion", authorization_id: "abc" });
+  assert.deepEqual(r.body, { error: "segundo_factor", paso: "codigo" });
+  assert.deepEqual(st.vistas, []);                             // ni se llegó a preguntar a Auth
+  st.aal2 = true;
+  const antes = st.llamadas.length;
+  r = await pedir(cuenta, deps, { accion: "autorizacion", authorization_id: "abc" }, tok({ aal: "aal2" }));
+  assert.equal(r.status, 200);
+  assert.match(r.body.redirect_url, /code=y/);
+  const orden = st.llamadas.slice(antes);
+  assert.ok(orden.includes("consentir"), orden.join());       // apuntado
+  // la primera vez: los datos para enseñar, solo nombre y correo
+  st.auto = false;
+  r = await pedir(cuenta, deps, { accion: "autorizacion", authorization_id: "abc" }, tok({ aal: "aal2" }));
+  assert.deepEqual(r.body, { client: { name: "PhootFlow para Windows" }, user: { email: "ana@x.test" } });
+  assert.equal((await pedir(cuenta, deps, { accion: "autorizacion", authorization_id: "a b" })).status, 400);
+  // sin la 023, como antes: sin pedir nada
+  const sin = mundo({ sin023: true, auto: true });
+  assert.equal((await pedir(cuenta, sin.deps, { accion: "autorizacion", authorization_id: "abc" })).status, 200);
 });
 
 test("A: tienda y licencias también lo exigen", async () => {

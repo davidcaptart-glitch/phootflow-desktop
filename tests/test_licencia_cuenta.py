@@ -57,6 +57,8 @@ class Servidor(http.server.BaseHTTPRequestHandler):
         if body.get("accion") not in ("cuenta", "entorno"):
             datos.update(derechos=TODO, productos={"PF-ALL": None}, uso=D.uso({"derechos": TODO}))
             return self._json(200, {"token": LIC.make_token(SEED, datos), "estado": "activa"})
+        if getattr(Servidor, "segundo", False):
+            return self._json(403, {"error": "segundo_factor", "paso": "codigo"})
         if Servidor.rechazar:
             Servidor.rechazar -= 1
             return self._json(401, {"error": "sin_sesion"})
@@ -128,6 +130,7 @@ class Base(unittest.TestCase):
         self.cuenta = Cuenta("http://127.0.0.1:1")
         Servidor.pedidos, Servidor.pruebas, Servidor.pagado = [], set(), False
         Servidor.gratuito, Servidor.regla, Servidor.pronto, Servidor.caido = None, False, None, False
+        Servidor.segundo = False
         Servidor.caido, Servidor.rechazar = False, 0
 
     def con_cuenta(self):
@@ -163,6 +166,16 @@ class LicenciaCuenta(Base):
         self.assertNotIn("prueba_pedida", leer())
         LIC.refresh()
         self.assertNotIn("prueba", Servidor.pedidos[-1])
+
+    def test_segundo_paso_se_explica(self):
+        """Un 403 por la verificación en dos pasos no dice que la cuenta no está activa."""
+        self.con_cuenta()
+        LIC.activate_account()
+        Servidor.segundo = True
+        with self.assertRaises(LIC.ErrorLicencia) as c:
+            LIC._online_account()
+        self.assertIn("dos pasos", str(c.exception))
+        self.assertNotIn("no está activa", str(c.exception))
 
     def test_elegir_el_entorno_gratuito(self):
         """D-484/D-485: se elige en el servidor y el token nuevo lo trae; el «no» se dice con su fecha."""

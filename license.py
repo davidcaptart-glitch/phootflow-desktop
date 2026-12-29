@@ -545,6 +545,9 @@ def _online_account(timeout: float = TIMEOUT, account=None, extra: dict | None =
         return st
     if code == 401:
         raise ErrorLicencia("Tu sesión de la cuenta PhootFlow ha caducado. Entra otra vez.")
+    if code == 403 and body.get("error") == "segundo_factor":      # la verificación en dos pasos (D-491)
+        raise ErrorLicencia("Tu cuenta tiene la verificación en dos pasos: vuelve a entrar con tu cuenta y pon el "
+                            "código de tu app.")
     if code == 403:
         raise ErrorLicencia("Tu cuenta PhootFlow no está activa. Mira tu correo o entra en Mi cuenta.")
     if code == 426 and body.get("error") == "actualizar":

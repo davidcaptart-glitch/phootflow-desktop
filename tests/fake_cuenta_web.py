@@ -81,6 +81,7 @@ class FakeCuenta(FakeAuth):
         self.fam_born: dict = {}         # familia -> cuándo se abrió
         self.fam_ok: set = set()         # sesiones del programa que heredan un «Permitir» con código
         self.consent_at: dict = {}       # uid -> cuándo dio «Permitir» con el código
+        self.granted: set = set()        # (uid, client_id) que ya dieron «Permitir»: Auth no vuelve a preguntar
         self.primer: dict = {}           # uid -> su primer factor
         self.rec: dict = {}              # uid -> {fam, desde}: recuperación, solo esa sesión pone móvil
         self.codigos: dict = {}          # uid -> {huella: usado}
@@ -145,6 +146,13 @@ class FakeCuenta(FakeAuth):
         self.access[nuevo] = self.access.pop(viejo)
         out["access_token"] = nuevo
         return out
+
+    def _approve(self, aid: str, req: dict, uid: str) -> str:
+        self.authz.pop(aid, None)
+        code = secrets.token_urlsafe(24)
+        self.codes[code] = {"challenge": req["code_challenge"], "redirect": req["redirect_uri"], "client": req["client_id"],
+                            "user": uid}
+        return req["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": req["state"]})
 
     # ---- dos pasos (D-491)
     def _verificados(self, uid: str) -> list:
@@ -220,6 +228,18 @@ class FakeCuenta(FakeAuth):
                          "codigos": sum(1 for v in self.codigos.get(uid, {}).values() if not v), "modo": "con_factor",
                          "obligatorio_desde": None,
                          "retirada": r and {"efectiva": r["efectiva"], "esta_sesion": r["fam"] == fam}}
+        if a == "autorizacion":                  # el GET de Auth por la función: si aprueba solo, se apunta antes (G1)
+            if self._verificados(uid):
+                if self.fam_aal.get(fam) != "aal2":
+                    return 403, {"error": "segundo_factor", "paso": "codigo"}
+                self.consent_at[uid] = time.time()
+            aid = str(form.get("authorization_id", ""))
+            st, b = self.handle("GET", f"/auth/v1/oauth/authorizations/{aid}", {}, {}, bearer)
+            if st != 200:
+                return (404 if st == 404 else 400), {"error": "consentimiento"}
+            if "redirect_url" in b:
+                return 200, {"redirect_url": b["redirect_url"]}
+            return 200, {"client": {"name": b["client"]["name"]}, "user": {"email": b["user"]["email"]}}
         if a == "consentir":
             if form.get("aprobar") is True and self._verificados(uid):
                 if self.fam_aal.get(fam) != "aal2":
@@ -413,6 +433,8 @@ class FakeCuenta(FakeAuth):
             req = self.authz.get(aid)
             if not req:
                 return 404, {"error_code": "not_found"}
+            if method == "GET" and (uid, req["client_id"]) in self.granted:   # como Auth: ya lo permitió, aprueba sola
+                return 200, {"redirect_url": self._approve(aid, req, uid)}
             if method == "GET":
                 return 200, {"authorization_id": aid, "redirect_uri": req["redirect_uri"], "scope": req.get("scope"),
                              "client": {"id": req["client_id"], "name": APPS.get(req["client_id"], req["client_id"])},
@@ -423,10 +445,8 @@ class FakeCuenta(FakeAuth):
                 if form.get("action") != "approve":
                     return 200, {"redirect_url": ru + "?" + urllib.parse.urlencode(
                         {"error": "access_denied", "state": req["state"]})}
-                code = secrets.token_urlsafe(24)
-                self.codes[code] = {"challenge": req["code_challenge"], "redirect": ru, "client": req["client_id"],
-                                    "user": uid}
-                return 200, {"redirect_url": ru + "?" + urllib.parse.urlencode({"code": code, "state": req["state"]})}
+                self.granted.add((uid, req["client_id"]))
+                return 200, {"redirect_url": self._approve(aid, req, uid)}
         fam = self.access.get(bearer)
         if path.startswith("/auth/v1/factors") and fam and self.families.get(fam) and fam in self.fam_user:
             return self._factores(method, path, form, self.fam_user[fam], fam)

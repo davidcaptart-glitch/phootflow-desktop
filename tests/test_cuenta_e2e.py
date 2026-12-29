@@ -262,6 +262,25 @@ class Recorrido(unittest.TestCase):
                            "redirect_uri": ru, "client_id": "phootflow-desktop", "code_verifier": v}, "")
         self.assertEqual(st, 200)
         self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 200)
+        # 4b. Entrar otra vez desde el programa: Auth recuerda el «Permitir» y aprueba sola; la sesión nueva vale (G1)
+        recibido.clear()
+        vuelta = _Quiet(("127.0.0.1", 0), _Vuelta)
+        threading.Thread(target=vuelta.serve_forever, daemon=True).start()
+        try:
+            ru = f"http://127.0.0.1:{vuelta.server_address[1]}/callback"
+            st, loc = f.handle("GET", "/auth/v1/oauth/authorize", {"client_id": "phootflow-desktop", "redirect_uri": ru,
+                               "state": "s2", "code_challenge": ch, "code_challenge_method": "s256",
+                               "response_type": "code"}, {}, "")
+            self.guion(("ir", loc["__location__"]), ("ver", "Ya puedes volver a PhootFlow"))
+        finally:
+            vuelta.shutdown()
+            vuelta.server_close()
+        code = next((urllib.parse.parse_qs(urllib.parse.urlparse(x).query).get("code", [None])[0] for x in recibido), None)
+        self.assertTrue(code, recibido)
+        st, tok = f.handle("POST", "/auth/v1/oauth/token", {}, {"grant_type": "authorization_code", "code": code,
+                           "redirect_uri": ru, "client_id": "phootflow-desktop", "code_verifier": v}, "")
+        self.assertEqual(st, 200)
+        self.assertEqual(f.handle("POST", "/functions/v1/cuenta", {}, {"accion": "perfil"}, tok["access_token"])[0], 200)
         # 5. Sin el móvil: un código guardado (en minúsculas vale), y luego hay que poner móvil nuevo
         self.guion(*entrar, ("ver", "Pon el código"), ("pulsar", "Usar un código de recuperación"),
                    ("rellenar", "Código", "NOVALE-0000"), ("pulsar", "Usar el código"), ("ver", "no vale o ya se usó"),
