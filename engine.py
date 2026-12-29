@@ -2236,7 +2236,7 @@ def _rat(v):
         if hasattr(v, "num"):
             return TiffImagePlugin.IFDRational(int(v.num), int(v.den) or 1)
         if isinstance(v, str):
-            v = v.strip("[] ").split(",")[0].strip()
+            v = v.strip("[]() ").split(",")[0].strip()
             if "/" in v:
                 a, b = v.split("/", 1)
                 return TiffImagePlugin.IFDRational(int(a), int(b) or 1)

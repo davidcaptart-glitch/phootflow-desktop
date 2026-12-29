@@ -230,7 +230,7 @@ class StudioDeck(FT.Deck):
             h.addWidget(w)
             w.show()
         v.film.horizontalScrollBar().valueChanged.connect(self._marks)
-        self._undo.append(lambda: v.film.setProperty("mcTone", None))
+        self._undo.append(lambda: [w.setProperty("mcTone", None) for w in (v.film, v.survey)])
         self._undo.append(lambda: v.film.horizontalScrollBar().valueChanged.disconnect(self._marks))
         self.extra.append(g)
         self.film_on = self.fc.shell.s.value(self._key("film"), "0") == "1"
@@ -349,8 +349,9 @@ class StudioDeck(FT.Deck):
 
     def paint(self, tone: str) -> None:
         self._sliders(tone)
-        self.view.film.setProperty("mcTone", tone)
-        self.view.film.viewport().update()
+        for w, shown in ((self.view.film, self.view.film.viewport()), (self.view.survey, self.view.survey)):
+            w.setProperty("mcTone", tone)
+            shown.update()
 
     # ------------------------------------------------------------ valores
     def value(self, key: str) -> str:
@@ -440,6 +441,8 @@ class StudioDeck(FT.Deck):
         elif self.at == key:
             self.close()
         elif key in ("presets", "refs"):
+            if v.crop_mode:                                # como al pasar a los demás: el marco se guarda al salir
+                v.b_crop.setChecked(False)
             self.open(key)
         else:
             SL.select_group(v, key)

@@ -14,6 +14,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+import theme as T
+
 GAP = 8
 HEAD = 22                # franja de abajo con el nombre y las estrellas
 CLOSE = 18
@@ -120,7 +122,7 @@ class SurveyGrid(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.fillRect(self.rect(), QColor("#0B0E16"))
+        p.fillRect(self.rect(), QColor(T.BG))
         f = QFont(p.font())
         f.setPointSizeF(9)
         p.setFont(f)
@@ -133,19 +135,19 @@ class SurveyGrid(QWidget):
                 tr = QRectF(img_r.center().x() - tw / 2, img_r.center().y() - th / 2, tw, th)
                 p.drawPixmap(tr, pm, QRectF(pm.rect()))
             else:
-                p.setPen(QColor("#6B7390"))
+                p.setPen(QColor(T.MUTED))
                 p.drawText(img_r, Qt.AlignCenter, "Revelando…")
             if k == self.active:
-                p.setPen(QPen(QColor("#D946EF"), 2))
+                p.setPen(QPen(QColor(self.property("mcTone") or T.ACCENT), 2))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 6, 6)
             stars, flag = self.meta.get(k, (0, 0))
-            p.setPen(QColor("#C9CEDD") if k == self.active else QColor("#8A91A8"))
+            p.setPen(QColor(T.TEXT if k == self.active else T.MUTED))
             label = self.names.get(k, "")
             mark = {1: "  ⚑", -1: "  ✕"}.get(flag, "")
             p.drawText(QRectF(r.left() + 6, r.bottom() - HEAD, r.width() - 12, HEAD), Qt.AlignVCenter | Qt.AlignLeft,
                        label + mark)
-            p.setPen(QColor("#F5C04A"))
+            p.setPen(QColor(T.WARN))
             p.drawText(QRectF(r.left() + 6, r.bottom() - HEAD, r.width() - 12, HEAD), Qt.AlignVCenter | Qt.AlignRight,
                        "★" * stars + "☆" * (5 - stars) if stars else "")
             if k == self._hover:
@@ -153,12 +155,12 @@ class SurveyGrid(QWidget):
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(0, 0, 0, 170))
                 p.drawEllipse(cr)
-                p.setPen(QPen(QColor("#FFFFFF"), 1.6))
+                p.setPen(QPen(QColor(T.WHITE), 1.6))
                 c, d = cr.center(), CLOSE * 0.22
                 p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d))
                 p.drawLine(QPointF(c.x() - d, c.y() + d), QPointF(c.x() + d, c.y() - d))
         if not self.keys:
-            p.setPen(QColor("#6B7390"))
+            p.setPen(QColor(T.MUTED))
             p.drawText(self.rect(), Qt.AlignCenter, "No queda ninguna foto en la encuesta")
         p.end()
 

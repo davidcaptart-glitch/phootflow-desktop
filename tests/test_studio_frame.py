@@ -298,6 +298,32 @@ class Studio(FrameCase):
         pump()
         self.assertTrue(d.bar.isVisible() and d.panel.isVisible())
 
+    def test_leaving_the_crop_for_the_presets(self):
+        """De Recortar a Presets o a Referencias, el marco se cierra como al pasar a cualquier otro panel."""
+        d, v = self.deck(), self.v
+        for key in ("presets", "refs"):
+            v.b_crop.setChecked(True)
+            pump()
+            self.assertTrue(v.crop_mode)
+            d.press(key)
+            pump()
+            self.assertEqual((v.crop_mode, d.at), (False, key))
+
+    def test_the_survey_wears_the_colour_of_studio(self):
+        d, v = self.deck(), self.v
+        self.assertEqual(v.survey.property("mcTone"), v.film.property("mcTone"))
+        self.assertTrue(v.survey.property("mcTone"))
+
+    def test_the_shot_is_said_in_plain_words(self):
+        from unittest import mock
+        import engine as E
+
+        def meta(ph):
+            ph.iso, ph.meta = 400, {"exposure": "(0.005,)", "fnumber": "[14/5]", "focal": "[35]"}
+        with mock.patch.object(E, "read_meta", meta):
+            self.v._show_exif(self.v.cur)
+        self.assertEqual(self.v.exif.text().split("   "), ["ISO 400", "1/200 s", "f/2.8", "35 mm"])
+
     def test_pen_puts_them_on_the_other_side(self):
         d = self.deck()
         self.sh.menus.input.set_mode("pen", emit=True)

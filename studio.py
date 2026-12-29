@@ -1307,7 +1307,8 @@ class StudioView(QWidget):
             tb.addTab(pg, nm)
         hsl.lay.addWidget(tb)
         mb.addWidget(hsl)
-        grade = Section("Color por tonos (sombras, medios, luces)", open_=False)
+        grade = Section("Color por tonos", open_=False)
+        grade.head.setToolTip("Sombras, medios y luces, cada uno con su color")
         for key, label, lo, hi, st, neu in M.GRADE:
             r = SliderRow("m_" + key, label, lo, hi, st, neu)
             r.changed.connect(self._mask_value)
@@ -2422,28 +2423,8 @@ class StudioView(QWidget):
             E.read_meta(ph)
         except Exception:
             pass
-        m = ph.meta
-        bits = []
-        if ph.iso:
-            bits.append(f"ISO {ph.iso}")
-        if m.get("exposure"):
-            bits.append(f"{str(m['exposure']).strip('[]')} s")
-        if m.get("fnumber"):
-            fn = str(m["fnumber"]).strip("[]")
-            try:
-                a, b = (fn.split("/") + ["1"])[:2]
-                fn = f"{float(a) / float(b):.1f}"
-            except ValueError:
-                pass
-            bits.append(f"f/{fn}")
-        if m.get("focal"):
-            fo = str(m["focal"]).strip("[]")
-            try:
-                a, b = (fo.split("/") + ["1"])[:2]
-                fo = f"{float(a) / float(b):.0f}"
-            except ValueError:
-                pass
-            bits.append(f"{fo} mm")
+        m, said = ph.meta, E.shot_info(ph)
+        bits = [said[k] for k in ("iso", "velocidad", "apertura", "focal") if k in said]
         self.exif.setText("   ".join(bits))
         cam = " ".join(str(m.get(k, "")).strip() for k in ("model",) if m.get(k))
         self.nav_info.setText(f"{it.name}  {('· ' + cam) if cam else ''}")
