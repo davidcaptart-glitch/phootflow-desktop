@@ -79,6 +79,35 @@ def held(sk: dict) -> set[str]:
     return {p for c in sk["constraints"] if c["type"] == "fixed" for i in c["of"] for p in points_of(M.get(sk, i))}
 
 
+def near(sk: dict, eid: str) -> dict:
+    """El trozo del croquis que tiene que ver con `eid`: lo unido por un punto, una restricción, una cota o por tocarse. Lo demás no se mueve con él."""
+    sets = [{e["id"], *points_of(e)} for e in sk["entities"] if e["type"] != "point"]
+    sets += [set(c["of"]) for c in sk["constraints"]] + [set(d["of"]) for d in sk["dims"] if d.get("driving")]
+    sets += [{a, b} for a, _j, b, _k, _s in SC.links(sk)]
+    tips = [(e["id"], t[0]) for e in sk["entities"] if e["type"] in SC.WHOLE for t in SC.ends(sk, e)]
+    sets += [{i, e["id"]} for i, p in tips for e in sk["entities"] if e["type"] == "point" and SC._near(p, e["p"])]
+    of: dict[str, list] = {}
+    for s in sets:
+        for i in s:
+            of.setdefault(i, []).append(s)
+    have, edge = {eid}, [eid]
+    while edge:
+        for s in of.pop(edge.pop(), ()):
+            new = s - have
+            have |= new
+            edge += new
+    return {**sk, "entities": [e for e in sk["entities"] if e["id"] in have], "constraints": [c for c in sk["constraints"] if have & set(c["of"])],
+            "dims": [d for d in sk["dims"] if have.issuperset(d["of"])]}
+
+
+def touched(was: dict, now: dict) -> set[str]:
+    """Lo que ha cambiado de sitio o de forma de `was` a lo que ha dado `Drag`: puntos, curvas y cotas."""
+    out = {b["id"] for a, b in zip(was["entities"], now["entities"]) if a is not b}
+    out |= {e["id"] for e in now["entities"] if e["type"] != "point" and not out.isdisjoint(points_of(e))}
+    curves = {e["id"]: e for e in now["entities"]}
+    return out | {d["id"] for d in now["dims"] if any(i in out or not out.isdisjoint(points_of(curves[i])) for i in d["of"])}
+
+
 # ---------------------------------------------------------------------------------------------- tirar
 @dataclass
 class Got:
@@ -105,9 +134,10 @@ class Drag:
         f = D.get(part, fid)
         self.params, self.common = part["params"], common or {}
         self.values = D.values(part, common)
-        self.sk, rep = look(f["sketch"], self.values)
+        self.full, rep = look(f["sketch"], self.values)
         if not rep.ok:
             raise SketchError(rep.message)
+        self.sk = near(self.full, eid)                         # la cuenta, solo con lo que tiene que ver con ello
         self.e = e = M.get(self.sk, eid)
         self.eid, self.kind = eid, e["type"]
         if self.kind not in ("line", "point") and any(c["type"] == "fixed" and eid in c["of"] for c in self.sk["constraints"]):
@@ -145,7 +175,7 @@ class Drag:
                 k = math.copysign(math.hypot(*v), v[0] * self.n[0] + v[1] * self.n[1])
                 self.mode, self.n = "slide", (v[0] / k, v[1] / k)
                 self.rate = {i: self._rates(i, h) for i in self.release}
-        self.last = Got(self.sk, self.params)
+        self.last = Got(self.full, self.params)
         self.lead = self._lead()
         self.last = self._done(self.sk, self.params)
 
@@ -432,11 +462,28 @@ class Drag:
                             d["value"] = now
                         else:
                             G._add_to(box, d, "value", round(now - was, 6))
-        values = PA.resolve({**self.common, **box["params"]})
+        values = self.values if box["params"] == self.params else PA.resolve({**self.common, **box["params"]})
+        if values is not self.values and any(not isinstance(d["value"], (int, float)) for d in self.full["dims"] if d.get("driving")):
+            out = self._whole(out)                             # el parámetro puede mover también otras cosas del croquis
         out, rep = look(out, values)
         if not rep.ok:
             raise SketchError(rep.message)
+        out = self._whole(out)
         return Got(out, box["params"], G._tidy(round(measure(out, self.lead), 6)) if self.lead else None, self.pre, list(self.release))
+
+    def _whole(self, sub: dict) -> dict:
+        """El croquis entero con ese trozo cambiado. Lo que no se ha movido es lo mismo de antes, no una copia (`touched`)."""
+        new = {q["id"]: q for k in ("entities", "dims") for q in sub[k]}
+
+        def same(a, b):
+            if a["type"] == b["type"] == "point":
+                return abs(a["p"][0] - b["p"][0]) < 1e-9 > abs(a["p"][1] - b["p"][1])
+            return a == b
+        out = {**self.full, "next": max(sub["next"], self.full["next"])} if "next" in self.full else dict(self.full)
+        out["entities"] = [new[q["id"]] if q["id"] in new and not same(new[q["id"]], q) else q for q in self.full["entities"]]
+        out["dims"] = [new.get(q["id"], q) for q in self.full["dims"]] + [q for q in sub["dims"] if not any(q["id"] == d["id"] for d in self.full["dims"])]
+        out["dims"] = [q if q.get("driving") or q["id"] in new else {**q, "value": M.measure(out, q)} for q in out["dims"]]
+        return out
 
     def typed(self, value, number: float) -> Got:
         """La medida escrita, exacta: cambia la cota que cede o, si no había ninguna, la pone. `value` = lo que se guarda (un número o una cuenta)."""
@@ -477,7 +524,7 @@ class Drag:
         why = self._broken(out)
         if why:
             raise SketchError(why)
-        return Got(out, copy.deepcopy(self.params), number, self.pre, [d.get("id") or new["dims"][-1]["id"]])
+        return Got(self._whole(out), copy.deepcopy(self.params), number, self.pre, [d.get("id") or new["dims"][-1]["id"]])
 
 
 def put(part: dict, fid: str, sk: dict, params: dict | None = None) -> None:

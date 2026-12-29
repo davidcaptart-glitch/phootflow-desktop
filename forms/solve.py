@@ -356,15 +356,51 @@ def run(s, rep: Report):
     return x, done, J, r
 
 
+class _Part:
+    """Un trozo del croquis que no tiene nada que ver con lo demás: sus variables y sus ecuaciones. Lo que está suelto entre sí se resuelve por separado."""
+    evaluate, newton = _System.evaluate, _System.newton
+
+    def __init__(self, x, eqs, where: dict):
+        self.x = x
+        self.eqs = [_Eq(q.id, [where[i] for i in q.vars], q.fn, q.target, q.start) for q in eqs]
+
+
+def _parts(s: _System) -> list[tuple[np.ndarray, list[int]]]:
+    """[(variables, ecuaciones)] de cada trozo con ecuaciones. Las de un punto, una línea o un círculo van siempre juntas."""
+    up = list(range(len(s.x)))
+
+    def top(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    def tie(q):
+        a = top(q[0])
+        for i in q[1:]:
+            up[top(i)] = a
+    for e in s.sk["entities"]:
+        tie([i for p in ([e["id"]] if e["type"] == "point" else [e[k] for k in M.POINT_REFS.get(e["type"], ()) if e.get(k)]) for i in s.p(p)]
+            + ([s.idx[(e["id"], "r")]] if e["type"] == "circle" else []) or [0])
+    for q in s.eqs:
+        tie(q.vars)
+    eqs, many = {}, {}
+    for k, q in enumerate(s.eqs):
+        eqs.setdefault(top(q.vars[0]), []).append(k)
+    for i in range(len(up)):
+        many.setdefault(top(i), []).append(i)
+    return [(np.array(many[t]), ks) for t, ks in eqs.items()]
+
+
 def _loose(s: _System, x, Q, left) -> list[str]:
-    """Las curvas que todavía se mueven: una línea, si alguno de sus extremos puede salirse de ella."""
+    """Las curvas que todavía se mueven: una línea, si alguno de sus extremos puede salirse de ella. `Q(i, j)` = la base en esas dos variables."""
     out = []
     for e in s.sk["entities"]:
         if e["type"] == "line":
             (i, j), (k, m) = s.p(e["a"]), s.p(e["b"])
             n = np.array([-(x[m] - x[j]), x[k] - x[i]])
             n /= max(float(np.hypot(*n)), 1e-12)
-            if any(float(n @ n) - float(((Q[:, [a, b]] @ n) ** 2).sum()) > 1e-9 for a, b in ((i, j), (k, m))):
+            if any(float(n @ n) - float(((Q(a, b) @ n) ** 2).sum()) > 1e-9 for a, b in ((i, j), (k, m))):
                 out.append(e["id"])
         elif e["type"] != "point":
             of = [q for r in M.POINT_REFS.get(e["type"], ()) if e.get(r) for q in s.p(e[r])] + ([s.idx[(e["id"], "r")]] if e["type"] == "circle" else [])
@@ -382,20 +418,29 @@ def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Repor
         return sk, rep
     x = s.x
     if s.eqs:
-        x, done, J, r = run(s, rep)
-        Q, extra, _ = _rank(J)
         arcs = {e["id"] for e in sk["entities"] if e["type"] == "arc"}
-        if done:
-            rep.redundant = [i for i in _uniq(s.eqs[k].id for k in extra) if i not in arcs]
+        x, left, base, spare, bad, rank = s.x.copy(), np.ones(len(s.x)), {}, [], [], 0
+        for vs, ks in _parts(s):
+            part = _Part(s.x[vs], [s.eqs[k] for k in ks], {int(i): n for n, i in enumerate(vs)})
+            y, done, J, r = run(part, rep)
+            Q, extra, _ = _rank(J)
+            spare += [ks[k] for k in extra]
+            if not done:
+                bad += [ks[k] for k in extra] + [ks[int(k)] for k in np.nonzero(np.abs(r) > TOL)[0]]
+            x[vs], left[vs] = y, 1.0 - (Q * Q).sum(axis=0)
+            rank += len(Q)
+            base.update({int(i): (Q, n) for n, i in enumerate(vs)})
+        if not bad:
+            rep.redundant = [i for i in _uniq(s.eqs[k].id for k in sorted(spare)) if i not in arcs]
         else:
-            bad = [s.eqs[k].id for k in extra] + [s.eqs[int(k)].id for k in np.nonzero(np.abs(r) > TOL)[0]]
+            bad = [s.eqs[k].id for k in bad]
             rep.conflict = [i for i in _uniq(bad) if i not in arcs]
             rep.ok = False
             rep.message = "Estas medidas no se pueden cumplir a la vez: " + ", ".join(rep.conflict[:6])
             return sk, rep
-        left = 1.0 - (Q * Q).sum(axis=0)
-        rep.loose = _loose(s, x, Q, left)
-        rep.dof = len(x) - len(Q)
+        none = (np.zeros((1, 1)), 0)
+        rep.loose = _loose(s, x, lambda i, j: (lambda a, b: a[0][:, [a[1], b[1]]])(base.get(i, none), base.get(j, none)), left)
+        rep.dof = len(x) - rank
     else:
         left, rep.dof = np.ones(len(x)), len(x)
         rep.loose = [e["id"] for e in sk["entities"] if e["type"] != "point"]

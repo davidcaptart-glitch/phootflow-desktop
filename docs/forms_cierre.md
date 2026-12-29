@@ -69,6 +69,12 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   - El final de una ranura conserva su radio y la alarga: cede el largo.
   - Una curva libre sigue al punto en el que acaba, también al cambiar una medida (`sketch_curves.follow`, desde `solve`). Un arco de elipse no: si el contorno se
     fuera a abrir, se para y lo dice. Lo que lleva «Fija» no se tira.
+- **Tirar con piezas grandes** (`python tools/medir_arrastres.py [pocos cien muchos contorno treinta]`; mediana por imagen, antes → después, en el PC de David
+  con otras sesiones trabajando, así que valen como orden de magnitud): 20 agujeros en un croquis 104–148 → 11–18 ms; 100 agujeros 394–723 → 13–23 ms; 300 agujeros
+  1 470 → 30–40 ms; contorno de 200 líneas 480–498 → 22–57 ms; pieza de 30 operaciones 40–53 → 4–16 ms. Al coger y cuando entra la pieza nueva hay una imagen más
+  larga (100–300 ms con 100 agujeros o más). La pieza entera se rehace aparte, y ahí no se ha ganado nada: 0,8–1,2 s con 100 agujeros y 3–4 s con 300.
+  Cómo: la cuenta solo con el trozo del croquis que tiene que ver con lo que se tira (`sketch_edit.near`; `solve` resuelve cada trozo suelto por separado); lo que no
+  se mueve se pinta una vez y se guarda (`FormsViewer.still`); la matriz de la cámara se calcula una vez por postura (`gizmo.whole`). Una marca elegida se pinta encima.
 - El asa común es `forms_grip.py` (cómo se pinta). **Tirar de una operación ya hecha**: con «Elegir», la operación elegida en el árbol o la de la cara tocada
   enseña su asa. Extrusión = altura; agujero = diámetro y sitio; redondeo y chaflán; revolución = giro; copias en línea y en círculo = cuántas; pestaña = largo
   y ángulo. Cambia la operación que hay, nunca añade otra. Mientras se tira se prueba en el motor con lo último pedido; si no cabe, busca el límite, se queda

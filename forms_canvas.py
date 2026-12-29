@@ -10,7 +10,8 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from shiboken6 import VoidPtr
 
 import brand_icons as BI
 import forms_gem_card as GC
@@ -69,6 +70,15 @@ def wear(sc: dict, skins: dict) -> None:
             pr["mat"] = made[id(got)]
 
 
+def polygon(q: np.ndarray) -> QPolygonF:
+    """Los puntos (n, 2) como polígono de Qt, sin pasarlos uno a uno."""
+    out = QPolygonF()
+    out.resize(len(q))
+    if len(q):
+        np.frombuffer(VoidPtr(out.data(), 16 * len(q), True), float)[:] = np.ascontiguousarray(q, float).reshape(-1)
+    return out
+
+
 class FormsViewer(SceneViewer):
     cad = True
     did = Signal(str, object)                 # gesto y datos
@@ -117,6 +127,7 @@ class FormsViewer(SceneViewer):
         self.dimmed = ""                     # el color de la pieza mientras tanto
         self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
         self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
+        self._stills: dict = {}               # por vista, lo que no cambia mientras se arrastra (`still`)
         self.typed_lines: list = []           # el contorno de la herramienta mientras se escribe su medida: va dentro de la pieza y no se vería
         self.marked: set[str] = set()         # croquis elegidos en el árbol
         self.where_bad: list = []             # puntos de los fallos
@@ -585,7 +596,7 @@ class FormsViewer(SceneViewer):
             return
         new = G.Shown(r) if r and r.get("mesh") else None
         self.typed_lines = new.lines if new else []
-        self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
+        self._no_ghost()
         if new is None:
             self.sc["nodes"] += self._aside
             self._aside = []
@@ -595,9 +606,20 @@ class FormsViewer(SceneViewer):
             self.sc["nodes"] = [n for n in self.sc["nodes"] if n not in mine]
             mat = SC.add_material(self.sc, SC.material(color=self.color))
             self.typed_own = True
-            SC.add_object(self.sc, SC.prim(new.pos, new.tri, new.nrm, mat=mat), "Prueba", G.ZUP, oid="ghost-typed")
+            q = SC.prim(new.pos, new.tri, new.nrm, mat=mat)
+            q["drawn"] = np.array([s for ln in new.lines for s in zip(ln, ln[1:])], float).reshape(-1, 2, 3)      # sus aristas ya vienen: no hay que buscarlas en la malla
+            SC.add_object(self.sc, q, "Prueba", G.ZUP, oid="ghost-typed")
         self._dirty = True
         self.update()
+
+
+
+    def _no_ghost(self) -> None:
+        """Quita la prueba de antes, con su malla y su material: al tirar llega una nueva varias veces por segundo."""
+        for n in [n for n in self.sc["nodes"] if n["id"] == "ghost-typed"]:
+            self.sc["nodes"].remove(n)
+            for q in (self.sc["meshes"].pop(n["mesh"], None) or {}).get("prims", ()):
+                self.sc["materials"].pop(q.get("mat"), None)
 
     def tool_ghost(self, m, own: bool = False) -> None:
         """La herramienta de lo que se está escribiendo, encima de la pieza: (puntos, normales, triángulos, aristas) o None. `own` = en el
@@ -606,13 +628,15 @@ class FormsViewer(SceneViewer):
         if not self.sc:
             return
         had = len(self.sc["nodes"])
-        self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
+        self._no_ghost()
         if m is not None:
             mat = SC.add_material(self.sc, SC.material(color=self.color if own else T.WARN, opacity=0.7 if own else 0.45, alpha="blend"))
             self.typed_own = own
             pos, nrm = np.asarray(m[0], float), np.asarray(m[1], float)      # un pelo por fuera: encima justo de la pieza saldría a rayas
             pos = pos + nrm * 8e-4 * float(np.linalg.norm(np.ptp(pos, axis=0)))
-            SC.add_object(self.sc, SC.prim(pos, m[2], nrm, mat=mat), "Herramienta", G.ZUP, oid="ghost-typed")
+            q = SC.prim(pos, m[2], nrm, mat=mat)
+            q["drawn"] = np.array([s for ln in m[3] for s in zip(ln, ln[1:])], float).reshape(-1, 2, 3)
+            SC.add_object(self.sc, q, "Herramienta", G.ZUP, oid="ghost-typed")
         elif len(self.sc["nodes"]) == had:
             return
         self._dirty = True
@@ -1113,12 +1137,48 @@ class FormsViewer(SceneViewer):
                 p.setBrush(Qt.NoBrush)
                 p.drawRect(QRectF(x + 1, y + 1, w - 2, h - 2))
 
+    def still(self, p, cam, w, h, key, draw) -> None:
+        """Lo que no cambia mientras se arrastra, pintado una sola vez: `draw(pintor)`. Se repite si cambia `key`, la cámara o el tamaño."""
+        k = self.devicePixelRatioF()
+        i = next((i for i, c in enumerate(self.layout3d.cams) if c is cam), 0)
+        key = (key, GZ.state(cam), w, h, k)
+        old = self._stills.get(i, (None, None))
+        if old[0] != key:                                      # la primera vez, tal cual: al girar la vista cambia en cada imagen y guardarla no serviría
+            self._stills[i] = (key, None)
+            draw(p)
+            return
+        if old[1] is None:
+            pm = QPixmap(max(1, math.ceil(w * k)), max(1, math.ceil(h * k)))
+            pm.setDevicePixelRatio(k)
+            pm.fill(Qt.transparent)
+            q = QPainter(pm)
+            q.setRenderHints(p.renderHints())
+            q.setFont(p.font())
+            draw(q)
+            q.end()
+            self._stills[i] = (key, pm)
+        p.drawPixmap(QPointF(0, 0), self._stills[i][1])
+
+    def many(self, p, cam, w, h, lines, color, width=1.6, style=Qt.SolidLine) -> None:
+        """Muchas líneas del mismo color: se proyectan de una vez y se pintan una a una (en un solo trazado, Qt tarda seis veces más)."""
+        if not lines:
+            return
+        n = [len(ln) for ln in lines]
+        q, ok = GZ.project(cam, w, h, np.concatenate([np.asarray(ln, float).reshape(-1, 3) for ln in lines]) @ UP.T)
+        a = 0
+        p.setPen(QPen(QColor(color), width, style, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        for k in n:
+            if ok[a:a + k].all():
+                p.drawPolyline(polygon(q[a:a + k]))
+            a += k
+
     def _path(self, cam, w, h, pts, close=False) -> QPainterPath | None:
         q, ok = GZ.project(cam, w, h, np.array(pts, float).reshape(-1, 3) @ UP.T)
         if not ok.all():
             return None
         out = QPainterPath()
-        out.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in q]))
+        out.addPolygon(polygon(q))
         if close:
             out.closeSubpath()
         return out
@@ -1199,8 +1259,8 @@ class FormsViewer(SceneViewer):
         if self._push:
             self._over_push(p, cam, w, h, line, fill)
         own = self.typed_own or bool(self._aside)
-        for ln in self.typed_lines if own else ():             # las aristas de la pieza nueva, por debajo de las rayas de la de antes
-            line(ln, T.CHROME, 1.2)
+        if own:                                                # las aristas de la pieza nueva, por debajo de las rayas de la de antes
+            self.many(p, cam, w, h, self.typed_lines, T.CHROME, 1.2)
         if self.open:
             self.open.over(p, cam, w, h, line, dot)
         self._over_draft(p, cam, w, h, line, dot)
@@ -1218,7 +1278,7 @@ class FormsViewer(SceneViewer):
         if self.open:
             self.open.top(p, cam, w, h)
         if self.grips and self.shown:
-            self.grips.before(line)
+            self.grips.before(p, cam, w, h)
             self.grips.top(p, cam, w, h)
         for ln in self.promised:
             line(ln, ACCENT, 1.4, Qt.DashLine)

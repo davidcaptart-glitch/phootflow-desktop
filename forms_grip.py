@@ -91,9 +91,8 @@ def label(p, w: float, h: float, at, text: str, color, sub: str = "", why: str =
     p.setBrush(Qt.NoBrush)
 
 
-def before(canvas, line) -> None:
+def before(canvas, p, cam, w, h) -> None:
     """La pieza de antes, a rayas blancas, mientras se tira."""
     if canvas.shown and len(canvas.shown.lines) <= 400:
-        for ln in canvas.shown.lines:
-            line(ln, T.CHROME, 3.4)
-            line(ln, T.WHITE, 1.2, Qt.DashLine)
+        canvas.many(p, cam, w, h, canvas.shown.lines, T.CHROME, 3.4)
+        canvas.many(p, cam, w, h, canvas.shown.lines, T.WHITE, 1.2, Qt.DashLine)

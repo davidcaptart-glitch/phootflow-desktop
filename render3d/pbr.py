@@ -1149,7 +1149,7 @@ class SceneRenderer:
         for nid, m, it, _mat in todo:
             if it[key] is None:
                 own = it["prim"].get("lines")                  # un sólido de FORMS trae sus aristas: su alambre no es la malla
-                it[key] = self._lines(ED.feature_edges(it["prim"]) if key == "edge" else ED.all_edges(it["prim"]) if own is None else own)
+                it[key] = self._lines((it["prim"]["drawn"] if "drawn" in it["prim"] else ED.feature_edges(it["prim"])) if key == "edge" else ED.all_edges(it["prim"]) if own is None else own)
             if not it[key]["n"]:
                 continue
             p.setUniformValue("uMVP", RG.qmat(vp @ m))

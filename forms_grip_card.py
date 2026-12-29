@@ -215,16 +215,16 @@ class Grips:
                 step = "" if H["free"] or g.unit == "copias" else tr("Imán:") + " " + (g.text(g.step).replace(g.pre, "") if g.kind != "spot" else "1 mm")
                 GP.label(p, w, h, q, self.typed + "▏" if self.typed else self._now(), ACCENT, step, H["why"] if stuck else "")
 
-    def before(self, line) -> None:
+    def before(self, p, cam, w, h) -> None:
         """La forma de antes, a trazos, mientras se tira."""
         if self.held and self.held["moved"]:
-            GP.before(self.c, line)
+            self.c.still(p, cam, w, h, ("asa", self.c.shown), lambda q: GP.before(self.c, q, cam, w, h))
 
 
 class JoinGrips(Grips):
     """La misma asa en un ensamblaje: la forma de después la enseña el propio lienzo, a trazos."""
 
-    def before(self, line) -> None:
+    def before(self, p, cam, w, h) -> None:
         pass
 
 
@@ -413,7 +413,7 @@ class GripMixin:
         g, v = H["g"], H["good"]
         if stuck:
             self.ui.say(stuck)
-        first = g.drag.sk if g.kind == "spot" else g.value
+        first = g.drag.full if g.kind == "spot" else g.value
         if v.sk == first if g.kind == "spot" else abs(v - first) < 1e-9:
             self.v.trial_body(None)
             self.show_grips()

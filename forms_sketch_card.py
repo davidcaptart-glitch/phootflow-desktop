@@ -7,6 +7,7 @@ recupera). Todo lo que hace falta desde fuera está en `SketchMixin`: `open_sket
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 
 import numpy as np
@@ -55,6 +56,9 @@ def polyline(sk: dict, e: dict) -> list:
     return [tuple(map(float, c.point(c.t0 + (c.t1 - c.t0) * k / n))) for k in range(n + 1)]
 
 
+TURNS = itertools.count(1)       # cada croquis que se enseña, con su número: no se repite de una capa a otra
+
+
 class Layer:
     """Lo del croquis abierto encima del lienzo."""
 
@@ -65,12 +69,19 @@ class Layer:
         self.hov, self.typed, self.tags = "", "", {}
         self.spot: dict = {}                                   # {elipse o curva libre: por dónde se ha tocado}: ahí va su asa
         self.held: dict | None = None                          # lo que se está arrastrando
+        self.turn = 0                                          # cuántas veces ha cambiado lo que se ve
+        self.moved: set | None = None                          # al arrastrar, lo único que cambia: lo demás no se vuelve a calcular ni a pintar
+        self.shown_dims: set = set()
         self.set({**M.new_sketch()}, None)
 
-    def set(self, sk: dict, rep) -> None:
-        self.sk, self.rep = sk, rep
+    def set(self, sk: dict, rep, moved: set | None = None) -> None:
+        """El croquis que se ve. `moved` = lo que ha cambiado respecto a lo de antes de tirar (`still`)."""
+        self.sk, self.rep, self.moved = sk, rep, moved
+        self.turn = next(TURNS)
         self.ents = {e["id"]: e for e in sk["entities"]}
-        self.lines = {e["id"]: polyline(sk, e) for e in sk["entities"] if e["type"] != "point"}
+        old = self.base if moved is not None else {}
+        self.lines = {e["id"]: polyline(sk, e) if e["id"] not in old or e["id"] in moved else old[e["id"]] for e in sk["entities"] if e["type"] != "point"}
+        self._flat = None
         self.free = set(rep.free) | set(rep.loose) if rep else set()
         ids = {*self.ents, *(c["id"] for k in ("dims", "constraints") for c in sk[k])}
         self.on = [k for k in self.on if k in ids]
@@ -121,21 +132,25 @@ class Layer:
         for box, k in reversed(self.tags.get(i, ())):
             if box.contains(QPointF(*map(float, at))):
                 return k
-        best, most = "", NEAR
-        for e in self.sk["entities"]:
-            if e["type"] == "point":
-                q = self.px(cam, w, h, [e["p"]])
-                d = float(np.linalg.norm(q[0] - at)) - 4 if q is not None else math.inf      # un punto gana a la línea que acaba en él
-            else:
-                q = self.px(cam, w, h, self.lines[e["id"]])
-                if q is None:
-                    continue
-                p, u = q[:-1], np.diff(q, axis=0)
-                t = np.clip(((at - p) * u).sum(1) / np.maximum((u * u).sum(1), 1e-12), 0, 1)
-                d = float(np.min(np.linalg.norm(p + u * t[:, None] - at, axis=1)))
-            if d < most:
-                best, most = e["id"], d
-        return best
+        if self._flat is None:                                 # todo de una vez: (tramos, de quién es cada uno)
+            a, b, who = [], [], []
+            for k, e in enumerate(self.sk["entities"]):
+                ln = [e["p"], e["p"]] if e["type"] == "point" else self.lines[e["id"]]
+                a += ln[:-1]
+                b += ln[1:]
+                who += [k] * (len(ln) - 1)
+            self._flat = self.up(a), self.up(b), np.array(who, int), np.array([4.0 * (e["type"] == "point") for e in self.sk["entities"]])
+        from forms_canvas import GZ, UP
+        a, b, who, less = self._flat
+        if not len(who):
+            return ""
+        (p, ok), (q, on) = (GZ.project(cam, w, h, x @ UP.T) for x in (a, b))
+        u = q - p
+        t = np.clip(((at - p) * u).sum(1) / np.maximum((u * u).sum(1), 1e-12), 0, 1)
+        d = np.linalg.norm(p + u * t[:, None] - at, axis=1) - less[who]      # un punto gana a la línea que acaba en él
+        d[~(ok & on)] = math.inf
+        k = int(np.argmin(d))
+        return self.sk["entities"][who[k]]["id"] if d[k] < NEAR else ""
 
     def marks(self) -> list:
         """Puntos a los que se pega lo que se dibuja, además de los de siempre."""
@@ -177,11 +192,12 @@ class Layer:
                 self.c.said.emit(claro(e))
                 return
             self.on = [H["id"]]
+            self.base, self.shown_dims, H["turn"] = self.lines, set(), self.turn
         D_, a = H["drag"], H["at"]
         t = D_.pulled(a, p)
         H["free"] = free or not self.c.magnet
         got = H["got"] = D_.to(t, 0.0 if H["free"] else STEP)
-        self.set(got.sk, self.rep)
+        self.set(got.sk, self.rep, SE.touched(H["drag"].full, got.sk))
         self.v.sketch_pulling(got)
         self.c._tell()
         self.c.update()
@@ -201,7 +217,7 @@ class Layer:
         """Lo arrastrado, a la receta: un solo paso."""
         name = {"point": "Mover un punto", "line": "Mover una línea", "ellipse": "Cambiar una elipse", "bspline": "Cambiar una curva"}.get(H["drag"].kind, "Cambiar un radio")
         self.sk, self.rep = H["was"]
-        self.v.sketch_pulled(name, got, H["drag"].sk)
+        self.v.sketch_pulled(name, got, H["drag"].full)
 
     def drop(self) -> bool:
         """Suelta sin cambiar nada: queda como antes de tirar."""
@@ -330,37 +346,78 @@ class Layer:
     def over(self, p, cam, w, h, line, dot) -> None:
         from forms_canvas import ACCENT
         i = next((k for k, c in enumerate(self.c.layout3d.cams) if c is cam), 0)
-        tags = self.tags[i] = []
         self._plane(p, cam, w, h)
+        H = self.held if self.held and self.held["drag"] else None
+        if H:
+            m = self.moved or set()
+            was = H["drag"].full
+            self.c.still(p, cam, w, h, ("croquis", H["turn"], frozenset(m), self.c.shown), lambda q: self._still(q, cam, w, h, m, was))
+        else:
+            m = {self.hov, *self.on}                           # lo tocado y lo elegido, encima de lo demás
+            self.c.still(p, cam, w, h, ("reposo", self.turn), lambda q: self._rest(q, cam, w, h, i))
         for eid, ln in self.lines.items():
-            e, on = self.ents[eid], eid in self.on
-            col = ACCENT if on else T.WHITE if eid == self.hov else self.color(eid)
-            style = Qt.DotLine if e.get("construction") else Qt.DashLine if eid in self.free else Qt.SolidLine
-            line(self.up(ln), T.CHROME, 5.0 if on else 4.2)
-            line(self.up(ln), col, 3.2 if on or eid == self.hov else 2.4, style)
-        for e in self.sk["entities"] if len(self.ents) < 600 else ():
-            if e["type"] == "point":
+            if eid in m:
+                self._curve(line, eid, ln, eid in self.on, eid == self.hov)
+        for e in self.sk["entities"]:
+            if e["type"] == "point" and e["id"] in m:
                 on = e["id"] in self.on or e["id"] == self.hov
                 self._ring(p, cam, w, h, e["p"], ACCENT if e["id"] in self.on else T.WHITE if on else self.color(e["id"]), 5.5 if on else 4.5)
-        q = self.px(cam, w, h, [ln[len(ln) // 2] for ln in self.lines.values()]) if self.lines else None
-        mid = q.mean(axis=0) if q is not None else np.array([w / 2, h / 2])
-        for d in self.sk["dims"]:
-            if d.get("driving"):
-                self._dim(p, cam, w, h, d, mid, tags)
-        if len(self.sk["constraints"]) <= 80 and not (self.held and self.held["drag"]):
-            self._badges(p, cam, w, h, mid, tags)
-        if self.held and self.held["drag"]:
-            GP.before(self.c, line)                            # la pieza y la forma de antes
-            for e in self.held["drag"].sk["entities"]:
-                if e["type"] != "point":
-                    ln = self.up(polyline(self.held["drag"].sk, e))
-                    line(ln, T.CHROME, 4.0)
-                    line(ln, T.WHITE, 1.6, Qt.DashLine)
+        dims = [d for d in self.sk["dims"] if d["id"] in m and d.get("driving")]
+        marks = not H and any(c["id"] in m for c in self.sk["constraints"])
+        if dims or marks:
+            mid = self._mid(cam, w, h, self.base if H else self.lines)
+            for d in dims:
+                self._dim(p, cam, w, h, d, mid, [], d["id"] in self.on, d["id"] == self.hov)
+            if marks:
+                self._badges(p, cam, w, h, mid, [], m)
+        if H:
             return
         self._grip(p, cam, w, h)
         hint = self.hint()
         if hint:
             self._label(p, w, h, self.px(cam, w, h, [self._middle(hint[0])]), hint[1], T.SNAP, up=26)
+
+    def _curve(self, line, eid: str, ln, on: bool = False, hov: bool = False) -> None:
+        from forms_canvas import ACCENT
+        style = Qt.DotLine if self.ents[eid].get("construction") else Qt.DashLine if eid in self.free else Qt.SolidLine
+        q = self.up(ln)
+        line(q, T.CHROME, 5.0 if on else 4.2)
+        line(q, ACCENT if on else T.WHITE if hov else self.color(eid), 3.2 if on or hov else 2.4, style)
+
+    def _rest(self, p, cam, w, h, i: int) -> None:
+        """El croquis sin nada tocado ni elegido, y dónde queda cada rótulo."""
+        tags = self.tags[i] = []
+        for eid, ln in self.lines.items():
+            self._curve(lambda pts, *a: self.c.many(p, cam, w, h, [pts], *a), eid, ln)
+        for e in self.sk["entities"] if len(self.ents) < 600 else ():
+            if e["type"] == "point":
+                self._ring(p, cam, w, h, e["p"], self.color(e["id"]), 4.5)
+        mid = self._mid(cam, w, h, self.lines)
+        for d in self.sk["dims"]:
+            if d.get("driving"):
+                self._dim(p, cam, w, h, d, mid, tags)
+        if len(self.sk["constraints"]) <= 80:
+            self._badges(p, cam, w, h, mid, tags)
+
+    def _mid(self, cam, w, h, lines: dict) -> np.ndarray:
+        """El centro de la forma en la pantalla: las cotas van hacia fuera de él."""
+        q = self.px(cam, w, h, [ln[len(ln) // 2] for ln in lines.values()]) if lines else None
+        return q.mean(axis=0) if q is not None else np.array([w / 2, h / 2])
+
+    def _still(self, p, cam, w, h, moved: set, was: dict) -> None:
+        """Lo que no se mueve al arrastrar: la pieza y la forma de antes, y los puntos y las cotas de lo demás."""
+        GP.before(self.c, p, cam, w, h)
+        lines = [self.up(ln) for ln in self.base.values()]
+        self.c.many(p, cam, w, h, lines, T.CHROME, 4.0)
+        self.c.many(p, cam, w, h, lines, T.WHITE, 1.6, Qt.DashLine)
+        if len(self.ents) < 600:
+            for e in was["entities"]:
+                if e["type"] == "point" and e["id"] not in moved:
+                    self._ring(p, cam, w, h, e["p"], self.color(e["id"]), 4.5)
+        mid = self._mid(cam, w, h, self.base)
+        for d in was["dims"]:
+            if d.get("driving") and d["id"] not in moved:
+                self._dim(p, cam, w, h, d, mid, [])
 
     def dirs(self, cam, w, h, eid: str, at) -> list:
         """Hacia dónde tira en la pantalla, desde el punto `at` del croquis."""
@@ -495,13 +552,12 @@ class Layer:
 
     def _moving(self, d: dict) -> bool:
         """¿Es una de las cotas que cambian con lo que se está tirando?"""
-        was = self.held["drag"].sk if self.held and self.held["drag"] else None
+        was = self.held["drag"].full if self.held and self.held["drag"] else None
         return was is not None and abs((SE.measure(self.sk, d) or 0.0) - (SE.measure(was, d) or 0.0)) > 1e-6
 
-    def _dim(self, p, cam, w, h, d: dict, mid, tags) -> None:
+    def _dim(self, p, cam, w, h, d: dict, mid, tags, on: bool = False, hov: bool = False) -> None:
         """Una cota, con sus líneas de referencia fuera de la forma."""
         from forms_canvas import ACCENT
-        on, hov = d["id"] in self.on, d["id"] == self.hov
         col = ACCENT if on or self._moving(d) else T.WHITE if hov else T.TECH
         text = self.typed + "▏" if on and self.typed else self.dim_text(d)
         E = [self.ents[i] for i in d["of"]]
@@ -543,8 +599,8 @@ class Layer:
         if box:
             tags.append((box, d["id"]))
 
-    def _badges(self, p, cam, w, h, mid, tags) -> None:
-        """Una marca por restricción, junto a lo que sujeta y por dentro de la forma."""
+    def _badges(self, p, cam, w, h, mid, tags, only: set | None = None) -> None:
+        """Una marca por restricción, junto a lo que sujeta y por dentro de la forma. `only` = esas, tocadas o elegidas."""
         many: dict[str, int] = {}
         for c in self.sk["constraints"]:
             at = c["of"][0]
@@ -554,12 +610,14 @@ class Layer:
             if q is None:
                 continue
             k = many[at] = many.get(at, 0) + 1
+            if only is not None and c["id"] not in only:
+                continue
             v = mid - q[0]
             v = v / max(float(np.linalg.norm(v)), 1e-9)
             if self.ents[at]["type"] == "point":
                 v = -v
             at2 = q[0] + v * 18 + np.array([20.0 * (k - 1), 0.0])
-            on = c["id"] in self.on or c["id"] == self.hov
+            on = only is not None
             box = QRectF(float(at2[0]) - 9, float(at2[1]) - 9, 18, 18)
             p.setPen(QPen(QColor(T.WHITE if on else T.EDGE), 1.4))
             p.setBrush(QColor(T.CHROME))
@@ -820,10 +878,14 @@ class SketchMixin:
         self.pull(fid, None if got is None else lambda p: SE.put(p, fid, got.sk, got.params))
         L = self.v.open
         self.ui.tree_live(fid, None if got is None else got.sk)
+        now = {d["id"] for d in L.sk["dims"] if got is not None and d["id"] in (L.moved or ())}
         for d in L.sk["dims"]:
+            if got is not None and d["id"] not in now | L.shown_dims:
+                continue
             w = self.ui.fields.get(f"dim:{d['id']}")
             if w is not None and not w.hasFocus():
-                w.now("" if got is None else L.dim_much(d))
+                w.now(L.dim_much(d) if d["id"] in now else "")
+        L.shown_dims = now
 
     def sketch_pulled(self, name: str, got, was: dict) -> None:
         """Se ha soltado: un paso de deshacer y la pieza se rehace."""

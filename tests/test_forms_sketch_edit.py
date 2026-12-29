@@ -134,6 +134,35 @@ def closed(sk):
     return len(r.regions), len(r.issues)
 
 
+class Trozos(unittest.TestCase):
+    """Con un croquis grande, la cuenta se hace solo con lo que se mueve, y el resultado es el mismo."""
+
+    def test_only_what_hangs_together(self):
+        p, f = rect()
+        sk = D.get(p, f)["sketch"]
+        far = []
+        for k in range(12):
+            c = M.add_point(sk, 8 + 4 * k, 20)
+            e = M.add_circle(sk, c, 1.0)
+            M.add_dim(sk, "diameter", [e], value=2.0, driving=True)
+            far += [c, e]
+        side = lines(p, f)[1]
+        d = SE.Drag(p, f, side)
+        self.assertFalse(set(far) & {e["id"] for e in d.sk["entities"]})
+        got = d.to(-15.2, 1)                                                 # + es hacia dentro
+        self.assertEqual((got.why, got.value, box(got.sk)), ("", 75, [0, 0, 75, 40]))
+        self.assertEqual([e["id"] for e in got.sk["entities"]], [e["id"] for e in d.full["entities"]])
+        whole = SE.look(got.sk, {})                                          # resuelto entero, no se mueve nada
+        self.assertTrue(whole[1].ok)
+        for a, b in zip(got.sk["entities"], whole[0]["entities"]):
+            if a["type"] == "point":
+                self.assertLess(math.dist(a["p"], b["p"]), 1e-6)
+        moved = SE.touched(d.full, got.sk)
+        self.assertIn(side, moved)
+        self.assertFalse(moved & set(far))
+        self.assertTrue(all(a is b for a, b in zip(d.full["entities"], got.sk["entities"]) if a["id"] in far))      # ni se copia
+
+
 class Curvas(unittest.TestCase):
     """Arco, elipse y curva libre: van con el ratón, no abren el contorno y conservan lo tangente."""
 

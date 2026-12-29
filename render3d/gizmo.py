@@ -29,10 +29,24 @@ TOOLS = {"move": "Mover", "rotate": "Girar", "scale": "Escalar"}
 
 
 # ------------------------------------------------------------------ de la vista a la escena
+def state(cam) -> tuple:
+    """Dónde está la cámara, para saber si ha cambiado algo."""
+    return tuple(v.tobytes() if isinstance(v, np.ndarray) else v for k, v in vars(cam).items() if k != "_whole")
+
+
+def whole(cam, aspect: float) -> np.ndarray:
+    """Proyección y vista en una matriz. Se guarda mientras la cámara no se mueva: lo que se pinta encima la pide una vez por línea."""
+    key = (aspect, state(cam))
+    if getattr(cam, "_whole", (None,))[0] != key:
+        proj, view = cam.matrices(aspect)
+        cam._whole = (key, proj @ view)
+    return cam._whole[1]
+
+
 def project(cam, w: int, h: int, pts) -> tuple[np.ndarray, np.ndarray]:
     """(px de cada punto, ¿está delante?)."""
-    proj, view = cam.matrices(w / max(h, 1))
-    c = np.c_[np.atleast_2d(np.asarray(pts, float)), np.ones(len(np.atleast_2d(pts)))] @ (proj @ view).T
+    m = whole(cam, w / max(h, 1))
+    c = np.atleast_2d(np.asarray(pts, float)) @ m[:, :3].T + m[:, 3]
     ok = c[:, 3] > 1e-9
     q = c[:, :2] / np.where(ok, c[:, 3], 1.0)[:, None]
     return np.column_stack([(q[:, 0] + 1) / 2 * w, (1 - q[:, 1]) / 2 * h]), ok

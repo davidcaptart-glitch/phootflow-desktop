@@ -1,5 +1,6 @@
 """El croquis abierto en su sitio, con la ventana real: abrir, elegir, acotar, dibujar dentro, terminar y cancelar (`forms_sketch_card`)."""
 import unittest
+from unittest import mock
 
 import tests._qt_env  # noqa: F401
 from PySide6.QtCore import QEvent, QPointF, Qt
@@ -177,6 +178,7 @@ class Croquis(Base):
         before = ids()
         self.drag((60, 20, 0), (75.2, 20, 0), drop=False)
         self.assertTrue(wait(until=lambda: "ghost-typed" in ids()))
+        self.move(self.at((75.2, 20, 0)))                       # el ratón de verdad también mueve lo que se está tirando
         self.assertTrue(self.v._aside and not {n["id"] for n in self.v._aside} & set(ids()))      # la nueva, en el sitio de la de antes
         node = next(q for q in self.v.sc["nodes"] if q["id"] == "ghost-typed")
         mat = self.v.sc["materials"][self.v.sc["meshes"][node["mesh"]]["prims"][0]["mat"]]
@@ -193,6 +195,21 @@ class Croquis(Base):
         QTest.keyClick(self.v, Qt.Key_Escape)
         self.idle()
         self.assertEqual((sorted(ids()), self.v._aside, e.said()[0]), (sorted(before), [], "60 mm"))
+
+    def test_pulling_only_redraws_what_moves(self):
+        self.open()
+        self.drag((60, 20, 0), (75.2, 20, 0), drop=False)
+        for k in (76.2, 77.2):                                  # la primera vez se pinta tal cual y la segunda se guarda
+            self.move(self.at((k, 20, 0)))
+            self.v.grab()
+        L = self.v.open
+        with mock.patch.object(L, "_still") as still, mock.patch.object(self.v.r, "draw"):
+            for k in (78.2, 79.2):
+                self.move(self.at((k, 20, 0)))
+                self.v.grab()
+        self.assertFalse(still.called)
+        self.assertTrue(L.moved and len(L.moved) < len(L.sk["entities"] + L.sk["dims"]))
+        QTest.keyClick(self.v, Qt.Key_Escape)
 
     def test_the_panel_says_how_much_and_where_from(self):
         self.w.select("f1")
