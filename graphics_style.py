@@ -78,9 +78,9 @@ QPushButton {{ background: {VC['panel2']}; border: 1px solid {VC['border']}; bor
 QPushButton:hover {{ background: #343945; }}
 QPushButton:checked {{ background: {VC['tool']}; border-color: {VC['tool_line']}; color: white; }}
 QPushButton:disabled {{ color: {VC['faint']}; }}
-QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #F50D8A, stop:1 #7B2FF7);
+QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET});
                        border: none; color: white; font-weight: 600; }}
-QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FF3DA3, stop:1 #9150ff); }}
+QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_HOVER}, stop:1 #9150ff); }}
 QPushButton#ghost, QPushButton#flat {{ background: transparent; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {VC['panel2']}; }}
 QPushButton#vcTool {{ background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 0; }}

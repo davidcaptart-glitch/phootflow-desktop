@@ -126,7 +126,7 @@ def _label(text, name="glLbl") -> QLabel:
     return lb
 
 
-def _svg_icon(body: str, size: int = 20, color: str = "#D9DCE6"):
+def _svg_icon(body: str, size: int = 20, color: str = T.TEXT):
     from PySide6.QtCore import QByteArray
     from PySide6.QtGui import QIcon, QPainter, QPixmap
     from PySide6.QtSvg import QSvgRenderer
@@ -144,7 +144,7 @@ def _svg_icon(body: str, size: int = 20, color: str = "#D9DCE6"):
 def _sep() -> QFrame:
     f = QFrame()
     f.setFixedSize(1, 22)
-    f.setStyleSheet("background: #1F2534;")
+    f.setStyleSheet(f"background: {T.LINE};")
     return f
 
 
