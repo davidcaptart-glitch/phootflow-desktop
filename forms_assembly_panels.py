@@ -19,6 +19,7 @@ import theme as T
 import forms_gear_asm as GQ
 import forms_gear_card as GA
 import forms_mass_ui as MSU
+import forms_stops_ui as STP
 from forms import assembly as A
 from forms import mass as MA
 from forms import importer as IM
@@ -66,7 +67,7 @@ QFrame#faAdd {{ background: rgba(13,16,24,250); border: 1px solid {T.EDGE}; bord
 QFrame#faFirst {{ background: rgba(13,16,24,240); border: 1.5px dashed {T.EDGE_HOVER}; border-radius: 14px; }}
 QPushButton#faTab {{ border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: {T.MUTED}; padding: 4px 2px; }}
 QPushButton#faTab:checked {{ color: {T.WHITE}; border-bottom-color: {ACCENT}; font-weight: 700; }}
-QPushButton#faLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 20px; font-weight: 600; }}
+QPushButton#faLink, QToolButton#faLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 20px; font-weight: 600; }}
 QPushButton#faX {{ border: 0; background: transparent; color: {T.MUTED}; padding: 0; min-width: 20px; max-width: 20px; min-height: 22px; }}
 QPushButton#faX:hover {{ color: {T.WHITE}; }}
 QListWidget#faList {{ background: transparent; border: 0; outline: 0; }}
@@ -718,8 +719,9 @@ class AssemblyUi(Ui):
             self._piece()
             self._warnings()
             self._joints()
+            STP.poses(self)
         for w in qt_gc.widgets(self.p_lay):                   # ya, y no en la vuelta siguiente: se puede seguir escribiendo
-            w.setVisible(not w.property("mass_hidden"))
+            w.setVisible(not (w.property("mass_hidden") or w.property("shut")))
         self.p_lay.addStretch(1)
         self._type_on(keep)
         self._magnet()
@@ -918,6 +920,7 @@ class AssemblyUi(Ui):
         v, r = self.v, self.v.got["report"]
         js = sorted(v.doc["joints"], key=lambda j: j["id"] not in r.failed)
         bad = len(r.failed)
+        self.stops = {}
         self._head("UNIONES", " · ".join([str(len(js))] * bool(js) + ([tr("una no se cumple") if bad == 1 else f"{bad} {tr('no se cumplen')}"] if bad else [])))
         if not js:
             self.p_lay.addWidget(label("Aún no hay ninguna. Añade otra pieza y elige cómo se unen." if len(v.doc["copies"]) < 2
@@ -966,6 +969,8 @@ class AssemblyUi(Ui):
         h.addWidget(button("×", lambda: v.remove_joint(jid), "Quitar esta unión", name="faX"))
         f.setLayout(h)
         self.p_lay.addWidget(f)
+        if key and (on or not v.joint):
+            STP.joint_row(self, j, names[jid], e)
         if bad:
             other = next(iter(r.clash.get(jid) or []), "")
             bs = [button("Quitar esta", lambda: v.remove_joint(jid))] + ([button("Ver la otra", lambda: v.select([], other))] if other else [])

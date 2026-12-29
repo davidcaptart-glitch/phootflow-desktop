@@ -212,6 +212,17 @@ y al soltar queda un solo paso para deshacer. Una medida fuera de sus límites n
 calcula solo hasta dónde aguanta la pieza. Una medida que sale de una cuenta tiene límites, pero no deslizador.
 Código: `forms/doc.py` (`set_limits`), `forms_limits_ui.py`. Pruebas: `tests/test_forms_limits.py`.
 
+## Uniones con topes y posiciones (29/12/2026, tanda 3)
+
+En un ensamblaje, las uniones con medida («Ángulo» y «Cara con cara») pueden llevar topes: una tapa que se abre hasta 110°, un cajón que no se sale. Se ponen
+con **Topes**, debajo de la unión. Con los dos puestos sale un deslizador, y al mover la pieza a mano la medida la sigue y se para en el tope. Sin topes, todo
+va como antes: manda la medida. En **POSICIONES** se guarda con nombre cómo está todo («Cerrado», «Abierto») y se vuelve con un clic; cada vuelta se deshace.
+
+Lo que no hace: no frena por choque (eso lo dice «Choques»), «Eje con eje» no tiene topes por sí sola (hace falta un «Ángulo» entre las dos piezas), y una
+posición no guarda las piezas que se añadan después: se quedan donde estén.
+Código: `forms/assembly.py` (`set_limits`, `_follow`, `save_pose`, `use_pose`; `min`/`max` en la unión y `poses` en el documento), `forms_stops_ui.py`.
+Pruebas: `tests/test_forms_stops.py` y `tests/test_forms_stops_view.py`.
+
 ## Cómo repetirlo
 
 ```

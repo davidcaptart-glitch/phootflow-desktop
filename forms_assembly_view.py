@@ -19,6 +19,7 @@ import forms_grip_card as GK
 import forms_mass_ui as MSU
 import forms_pictures as FP3
 import forms_send as SEND
+import forms_stops_ui as STP
 import history.live as HL
 from render3d import nav as NV
 from forms import assembly as A
@@ -42,7 +43,7 @@ def size_text(size) -> str:
     return " × ".join(num(v, 1) for v in size) + " mm"
 
 
-class AssemblyView(GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
+class AssemblyView(STP.StopsMixin, GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
     def __init__(self, host, doc: dict, fresh: bool):
         super().__init__(host)
         import threading

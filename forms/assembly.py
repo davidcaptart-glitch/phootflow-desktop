@@ -43,6 +43,7 @@ MAX_COPIES = 2000
 TOUCH = 0.01                                                    # mm³: con menos que esto en común, se tocan, no chocan
 JOINTS = {"fixed": "Fija", "faces": "Cara con cara", "axes": "Eje con eje", "angle": "Ángulo", "gear": "Engrane"}
 VALUE = {"faces": "distance", "angle": "angle"}                # dónde va la medida de cada una
+KEEP = {**VALUE, "gear": "side"}                               # lo que una posición con nombre recuerda de cada unión
 STATES = {"ok": "", "changed": "ha cambiado desde que la pusiste", "missing": "no está donde estaba", "damaged": "no se puede leer"}
 
 
@@ -61,6 +62,9 @@ def clean(data) -> dict:
         if not all(isinstance(j.get(k), dict) and j[k].get("copy") in here for k in "ab"):
             raise ValueError(f"El archivo está dañado: la unión {j['id']} es de una copia que no está.")
     d.setdefault("accepted", [])
+    if "poses" in d:                                           # las posiciones con nombre; una dañada se quita, no impide abrir
+        d["poses"] = [q for q in d["poses"] if isinstance(q, dict) and isinstance(q.get("id"), str) and isinstance(q.get("name"), str) and isinstance(q.get("values"), dict)
+                      and isinstance(q.get("at"), dict) and all(D.rigid(m) for m in q["at"].values())] if isinstance(d["poses"], list) else []
     return d
 
 
@@ -300,6 +304,69 @@ def add_joint(doc: dict, kind: str, a: dict, b: dict, value=None, **more) -> str
     return j["id"]
 
 
+def _inside(j: dict, v: float) -> float:
+    """La medida, sin pasarse de los topes de la unión."""
+    return min(max(v, j.get("min", -math.inf)), j.get("max", math.inf))
+
+
+def say_limits(j: dict) -> str:
+    unit = " mm" if j["type"] == "faces" else "°"
+    lo, hi = (D._num(j[k]) if k in j else "" for k in ("min", "max"))
+    return f"va de {lo} a {hi}{unit}" if lo and hi else f"no baja de {lo}{unit}" if lo else f"no pasa de {hi}{unit}"
+
+
+def set_limits(doc: dict, jid: str, lo: float | None, hi: float | None) -> None:
+    """Hasta dónde llega una unión con medida (una bisagra, un cajón); None = sin ese tope. Si ahora está fuera, se queda en el tope."""
+    j = item(doc, "joints", jid)
+    if j["type"] not in VALUE:
+        raise ValueError("Solo tienen topes las uniones con medida: «Cara con cara» y «Ángulo»")
+    if None not in (lo, hi) and not lo < hi:
+        raise ValueError("El tope de abajo tiene que ser menor que el de arriba")
+    if j["type"] == "angle" and any(v is not None and not (-360 <= v <= 360 if j.get("turn") else 0 <= v <= 180) for v in (lo, hi)):
+        raise ValueError("Los topes van de −360 a 360 grados" if j.get("turn") else "Los topes van de 0 a 180 grados")
+    for k, v in (("min", lo), ("max", hi)):
+        j.pop(k, None)
+        if v is not None:
+            j[k] = float(v)
+    v = VALUE[j["type"]]
+    if isinstance(j[v], (int, float)):
+        j[v] = _inside(j, j[v])
+
+
+# --- posiciones con nombre: «Abierto», «Cerrado»
+def save_pose(doc: dict, name: str, pid: str = "") -> str:
+    """Guarda cómo está todo ahora; con `pid`, en lugar de la que ya había."""
+    name = name.strip()
+    if not name:
+        raise ValueError("Ponle un nombre")
+    all_ = doc.setdefault("poses", [])
+    if any(q["name"].casefold() == name.casefold() and q["id"] != pid for q in all_):
+        raise ValueError(f"Ya hay una posición que se llama «{name}»")
+    new = {"name": name, "at": {c["id"]: list(c["m"]) for c in doc["copies"]}, "values": {j["id"]: j[KEEP[j["type"]]] for j in doc["joints"] if j.get(KEEP.get(j["type"])) is not None}}
+    if pid:
+        item(doc, "poses", pid).update(new)
+        return pid
+    all_.append({"id": _id(doc, "v"), **new})
+    return all_[-1]["id"]
+
+
+def use_pose(doc: dict, pid: str) -> None:
+    """Lo lleva todo a esa posición. Lo que se ha añadido después se queda donde está."""
+    q = item(doc, "poses", pid)
+    for c in doc["copies"]:
+        c["m"] = list(q["at"].get(c["id"], c["m"]))
+    for j in doc["joints"]:
+        v = q["values"].get(j["id"])
+        if v is not None and j["type"] in KEEP:
+            j[KEEP[j["type"]]] = _inside(j, v) if isinstance(v, (int, float)) else copy.copy(v)
+
+
+def remove_pose(doc: dict, pid: str) -> None:
+    doc["poses"].remove(item(doc, "poses", pid))
+    if not doc["poses"]:
+        doc.pop("poses")
+
+
 def refresh(engine, cfg: str, doc: dict, folder: str, pid: str, path: str = "", body: int | None = None, look: dict | None = None) -> None:
     """Trae la pieza como está ahora: cambian todas sus copias. `path` = dónde está ahora el archivo, si se ha movido. Si no se puede,
     `ValueError` y no cambia nada."""
@@ -383,6 +450,8 @@ def _joint(j: dict, ends: list[dict], vals: dict) -> J.Joint:
     v = PA.number(j[VALUE[kind]], vals) if kind in VALUE else 0.0
     if not math.isfinite(v):
         raise ValueError("La medida no es un número")
+    if _inside(j, v) != v:
+        raise ValueError(f"Está en {D._num(v)} y {say_limits(j)}")
     if kind == "faces" and abs(v) > PL.FAR:
         raise ValueError("Demasiado lejos: como mucho 100 metros")
     if kind == "angle" and not (-360 <= v <= 360 if j.get("turn") else 0 <= v <= 180):
@@ -585,6 +654,10 @@ class Assembly:
         return None
 
     def set_joint(self, jid: str, **values) -> None:
+        j = item(self.doc, "joints", jid)
+        v = values.get(VALUE.get(j["type"]))
+        if isinstance(v, (int, float)) and _inside(j, v) != v:
+            raise ValueError(f"Esa unión {say_limits(j)}")
         self.change("Cambiar la unión", lambda d: item(d, "joints", jid).update(values))
 
     def remove_joint(self, jid: str) -> None:
@@ -632,6 +705,7 @@ class Assembly:
         def go(d):
             from . import gear_asm
             item(d, "copies", cid)["m"] = [float(v) for v in m]
+            self._follow(d, cid)
             for j in d["joints"]:                              # una rueda se lleva alrededor de la otra
                 if j["type"] == "gear" and j.get("side") and cid in (j["a"]["copy"], j["b"]["copy"]) and not item(d, "copies", j["b"]["copy"]).get("fixed"):
                     try:
@@ -639,6 +713,25 @@ class Assembly:
                     except ValueError:
                         continue
         self.change("Mover", go)
+
+    def _follow(self, d: dict, cid: str) -> None:
+        """Las uniones con topes de una pieza que se mueve a mano toman la medida del sitio al que se lleva, sin pasarse."""
+        js = [j for j in d["joints"] if ("min" in j or "max" in j) and j["type"] in VALUE and cid in (j["a"]["copy"], j["b"]["copy"]) and not j.get("off")
+              and isinstance(j[VALUE[j["type"]]], (int, float))]
+        ends = iter(self.ends(d, [(item(d, "copies", j[k]["copy"])["part"], j[k]) for j in js for k in "ab"]) if js else ())
+        for j in js:
+            a, b = next(ends), next(ends)
+            if "error" in a or "error" in b:
+                continue
+            A, B = (_rows(item(d, "copies", j[k]["copy"])["m"]) for k in "ab")
+            na, was = J._turn(A, a["n"]), float(j[VALUE[j["type"]]])
+            if j["type"] == "faces":
+                v = J._dot(J._side(J._put(B, b["p"]), J._put(A, a["p"]), -1.0), na)
+            else:
+                v = J.between(na, J._turn(B, b["n"]), J._turn(A, j["turn"]) if j.get("turn") else None)
+                if j.get("turn"):                              # la vuelta más cercana a donde estaba
+                    v += 360.0 * round((was - v) / 360.0)
+            j[VALUE[j["type"]]] = round(_inside(j, float(v)), 6)
 
     def trial(self) -> "Assembly":
         """Otro igual para probar: lo que se le haga no toca este documento, ni su deshacer, ni el disco. Comparte lo ya medido."""
