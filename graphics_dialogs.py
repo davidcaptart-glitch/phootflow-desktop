@@ -418,6 +418,7 @@ class ExportDialog(QDialog):
         self.save_as = False
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Descargar")
+        bb.button(QDialogButtonBox.Ok).setProperty("exports", True)
         bb.button(QDialogButtonBox.Ok).setObjectName("primary")
         bb.button(QDialogButtonBox.Ok).setToolTip("A la carpeta «Diseños» de la sesión (o Documentos), sin preguntar")
         sa = bb.addButton("Guardar como…", QDialogButtonBox.ActionRole)
