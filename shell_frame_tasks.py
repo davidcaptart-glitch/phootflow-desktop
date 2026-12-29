@@ -120,6 +120,8 @@ QWidget#mcPanel QPushButton#mcSmall {{ min-height: {min(hit, 28) if hit < 34 els
 QWidget#mcPanel QPushButton#mcSmall:hover, QWidget#mcPanel QPushButton#mcSmall:checked {{ color: {T.TEXT_STRONG}; background: {T.SURFACE_3}; }}
 QWidget#mcPanel QPushButton#mcSmall:focus {{ border-color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QPushButton#stAdd {{ min-height: {max(hit, 34)}px; padding: 0 2px; font-size: 13px; }}
+QWidget#mcPanel QWidget#mcRefs QPushButton {{ font-size: 12px; }}
+QWidget#mcPanel QFrame#stHisto {{ background: transparent; border: 0; }}
 QWidget#mcPanel QCheckBox {{ spacing: 5px; font-size: 13px; }}
 QWidget#mcPanel QCheckBox::indicator {{ width: 15px; height: 15px; border-radius: 4px; border: 1px solid {T.MUTED}; background: {T.SURFACE_2}; }}
 QWidget#mcPanel QCheckBox::indicator:checked {{ background: {tone}; border-color: {tone}; }}

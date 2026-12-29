@@ -254,7 +254,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   toda la ventana; las demás dejan una franja arriba y abajo. El primero de la barra
   es el entorno (`EnvButton`, D-501: solo qué módulos se ven, nunca la licencia) y con un espacio elegido salen los de su ficha (`modules_of`).
   Siempre hay uno (D-504); abrir algo de otro cambia al suyo (`work_env`, `home_of`). 
-  `shell_frame_views` viste los paneles y las ventanas sueltas; fuera del marco, los logos preguntan su entorno a `brand_icons.SCHEME`. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
+  `shell_frame_tasks.Deck` = tareas y panel de cada módulo: **presta** sus widgets (`take`/`put`) y al apagar los devuelve; `studio_frame` = Studio (`v.mc`; pruebas en `tests/test_studio_frame.py`). `shell_frame_views` viste los paneles y las ventanas sueltas; fuera del marco, los logos preguntan su entorno a `brand_icons.SCHEME`. Tab esconde los mandos en los módulos (nunca al escribir), F6 cambia de grupo. Nada de
   `QGraphicsDropShadowEffect` sobre los lienzos: `Shade`. Los botones, de `shell_buttons` con dos estilos (D-497):
   `FrameButton` = marco, pequeño, una línea y con dibujo propio (`sign`: `assets/interfaz/signos`); `WordButton` = tareas de los módulos, «la palabra y su valor» (dato real o nada,
   `samples` = ancho fijo; `decision` yes/no = verde/rojo con su signo). `skin` = la forma del marco en los paneles de siempre. El nombre abre

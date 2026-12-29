@@ -110,6 +110,7 @@ class StudioDeck(FT.Deck):
             left[name].show()
         v.st_stack.addWidget(self.page)
         self.take(v.refs)
+        self.refs_page.setObjectName("mcRefs")
         rv = QVBoxLayout(self.refs_page)
         rv.setContentsMargins(0, 0, 0, 0)
         rv.addWidget(v.refs)
