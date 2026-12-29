@@ -9,8 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QLabel, QPushButton, QScrollArea,  # noqa: E402
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QMenu, QMessageBox,  # noqa: E402
+                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 APP = QApplication.instance() or QApplication([])
 import shell_inside_old as OLD  # noqa: E402
@@ -161,6 +161,73 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(self.d.property("inTone"), "#5FB4FF")
         self.assertIn("#5FB4FF", self.own.styleSheet())
 
+    def test_a_message_and_a_question_are_dressed_and_go_back(self):
+        box = QMessageBox(QMessageBox.Question, "Borrar", "¿Borrar el preset?", QMessageBox.Yes | QMessageBox.No, self.win)
+        OLD.ask(box)
+        self.assertFalse(box.property("inTone"))                     # apagado: como siempre
+        self.fc.on = True
+        OLD.ask(box)
+        self.assertEqual(box.property("inTone"), TONE)
+        box.show()
+        pump()
+        for b in box.buttons():                                      # el elegido va en negrita: su palabra cabe entera
+            self.assertGreaterEqual(b.width() - 34, b.fontMetrics().horizontalAdvance(b.text().replace("&", "")))
+        box.close()
+        name = QInputDialog(self.win)
+        OLD.ask(name)
+        name.show()
+        pump()
+        self.assertGreaterEqual(name.width(), 360)
+        name.close()
+        own = QDialog(self.win)
+        OLD.ask(own)                                                 # una ventana propia la viste quien la hace
+        self.assertFalse(own.property("inTone"))
+
+    def test_a_menu_goes_and_comes_back(self):
+        m = QMenu(self.win)
+        m.addAction("Renombrar")
+        m.setStyleSheet(f"QMenu::item:selected {{ color: {T.ACCENT}; }}")
+        own = m.styleSheet()
+        OLD.menu(m)
+        self.assertEqual(m.styleSheet(), own)
+        self.fc.on = True
+        OLD.ask(m)
+        self.assertIsNone(PINK.search(m.styleSheet()))
+        once = m.styleSheet()
+        OLD.menus(self.win, True)                                    # dos veces no lo cambia dos veces
+        self.assertEqual(m.styleSheet(), once)
+        OLD.menus(self.win, False)
+        self.assertEqual(m.styleSheet(), own)
+
+    def test_it_grows_to_what_it_measures(self):
+        d = QDialog(self.win)
+        f = QFormLayout(d)
+        f.addRow(QLabel("Calidad"), QComboBox())
+        for i in range(8):
+            f.addRow(QCheckBox(f"opción {i}"))
+        d.resize(300, 60)
+        self.fc.on = True
+        OLD.wear(d)
+        d.show()
+        pump()
+        self.assertGreaterEqual(d.height(), f.minimumSize().height())
+        self.assertGreaterEqual(f.itemAt(0, QFormLayout.LabelRole).widget().height(), 34)      # el nombre, centrado con su campo
+        d.close()
+
+    def test_propagate_in_two_columns_only_with_the_frame(self):
+        import propagate as P
+        import studio_layout as STL
+        cols = {}
+        for on in (False, True):
+            self.fc.on = on
+            d = STL.PropagateDialog(self.win, "foto", [], "C:/x/a.jpg")
+            d.show()
+            pump()
+            cols[on] = d.grid.columnCount(), d.height()
+            self.assertEqual(len(d.checks), len(P.STUDIO_GROUPS))
+            self.assertEqual(d.groups(), {g for g, _l, _k, o in P.STUDIO_GROUPS if o})
+            d.close()
+        self.assertEqual((cols[False], cols[True][0]), ((1, 520), 2))
 
 if __name__ == "__main__":
     unittest.main()

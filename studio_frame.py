@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QHBoxLay
 import shell_frame_tasks as FT
 import studio as ST
 import studio_layout as SL
+import theme as T
 from shell_frame import EDGE_GAP, Group
 
 tr = FT.tr
@@ -48,6 +49,7 @@ class StudioDeck(FT.Deck):
     # ------------------------------------------------------------ montar
     def build(self) -> None:
         v = self.view
+        self.blank = None
         self.back = self.back_part = ""                 # lo que había abierto antes de Recortar
         self.film_on = self.preset = False
         self.presets: dict[str, str] = {}
@@ -288,6 +290,9 @@ class StudioDeck(FT.Deck):
     def _canvas(self) -> None:
         v = self.view
         self.put(v.canvas, "pad", (0, 0, 0, 0))
+        self.put(v.canvas, "msg_font", T.ui_font(T.UI_TEXT, 15))
+        w = self.blank = FT.Blank(v.canvas, self.env, self.start)
+        self._undo.append(lambda: (w.hide(), w.setParent(None), w.deleteLater()))
         guide, draws = v._gz_comp, v.canvas.mask_drawing
         self.put(v, "_gz_comp", lambda: guide() if self.zone else None)
         self.put(v.canvas, "mask_drawing", lambda: (self.zone or bool(v._picking) or v.st_tool in ("brush", "erase", "dropper")) and draws())
@@ -302,6 +307,25 @@ class StudioDeck(FT.Deck):
         for r in v.rows.values():
             r.changed.connect(self._changed)
         self._undo.append(lambda: [r.changed.disconnect(self._changed) for r in v.rows.values()])
+
+    def start(self) -> None:
+        """Sin foto: abrir la carpeta o, con ella abierta, enseñar sus fotos."""
+        if self.view.film.count():
+            self.film_on or self.press("photos")
+        else:
+            self.fc.shell.open_folder()
+
+    def sync_blank(self) -> None:
+        v, c = self.view, self.view.canvas
+        if self.blank is None:
+            return
+        if v.cur is not None or c.pm is not None or v.survey.isVisible():
+            return self.blank.hide()
+        self.blank.setGeometry(c.rect())
+        if v.film.count():
+            self.blank.say(self.fc, tr("Elige una foto para revelarla"), tr("Están en la tira de fotos de la sesión."), "" if self.film_on else tr("Ver las fotos"))
+        else:
+            self.blank.say(self.fc, tr("Elige la carpeta de tus fotos"), tr("Lo que reveles se guarda aparte: tus originales no se tocan."), tr("Abrir carpeta"))
 
     def _soon(self, *_a) -> None:
         self.soon.start()
@@ -546,6 +570,7 @@ class StudioDeck(FT.Deck):
         if v.canvas.pad != pad:
             v.canvas.pad = pad
             v.canvas.update()
+        self.sync_blank()
         self.float_canvas()
 
     def float_canvas(self) -> None:

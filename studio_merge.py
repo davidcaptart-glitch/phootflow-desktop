@@ -108,6 +108,8 @@ def ask_options(parent, kind: str, n: int) -> dict | None:
     bb.accepted.connect(d.accept)
     bb.rejected.connect(d.reject)
     f.addRow(bb)
+    import shell_inside_old as OLD
+    OLD.wear(d)
     if d.exec() != QDialog.Accepted:
         return None
     if kind == "hdr":

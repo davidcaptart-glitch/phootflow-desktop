@@ -138,6 +138,45 @@ def events_extra(m, shots: Shots, folder: str) -> None:
     do("progreso", lambda: shots.take(pp))
 
 
+def studio_extra(v, shots: Shots) -> None:
+    """Lo de Studio que pide una elección o una sesión de Events, y los avisos y preguntas que abre."""
+    from types import SimpleNamespace as NS
+
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog, QProgressDialog
+
+    import studio_layout as STL
+    import studio_merge as STM
+    long = "Entrega de premios y foto de familia del torneo de primavera_00123"
+
+    def do(name, w):
+        shots.now = name
+        if w is not None:
+            w.exec()
+        pump(.1)
+
+    do("propagar", STL.PropagateDialog(v, long, [NS(path=f"C:/x/{i}.jpg", keep=i % 3 != 0) for i in range(24)], "C:/x/4.jpg"))
+    for k in ("hdr", "pano"):
+        shots.now = k
+        STM.ask_options(v, k, 5)
+    ask = QMessageBox(QMessageBox.Question, "Borrar preset", f"¿Borrar el preset «{long}»?\nLas fotos a las que ya lo aplicaste no cambian.",
+                      QMessageBox.Yes | QMessageBox.No, v)
+    do("pregunta", ask)
+    do("aviso", QMessageBox(QMessageBox.Warning, "Prueba de color", "Ese archivo no es un perfil de salida que se pueda usar.", QMessageBox.Ok, v))
+    name = QInputDialog(v)
+    name.setWindowTitle("Guardar preset")
+    name.setLabelText("Nombre del preset:")
+    name.setTextValue(long)
+    do("un nombre", name)
+    pd = QProgressDialog("Descargando los modelos de IA…", "Cancelar", 0, 1000, v)
+    pd.setWindowTitle("Mejorar con IA")
+    pd.setValue(420)
+    do("progreso corto", pd)
+    cd = QColorDialog(QColor("#3B82C4"), v)
+    cd.setOption(QColorDialog.DontUseNativeDialog)
+    do("un color", cd)
+
+
 def main(dest: str, what: str, size=(1366, 768)) -> None:
     import app as A
     import entitlements as EN
@@ -216,6 +255,8 @@ def main(dest: str, what: str, size=(1366, 768)) -> None:
                 shot("página " + str(key))
             except Exception:
                 traceback.print_exc()
+    if what == "studio":
+        studio_extra(v, shots)
     pump(.6)
     R.load_builtin()
     left = []

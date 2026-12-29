@@ -207,6 +207,7 @@ class Canvas(QWidget):
         self.zoom = Z.Zoom(self)
         self.crop = CV.CropTool(self)  # marco de recorte (modo Recortar)
         self.msg = "Abre una carpeta y elige una foto"
+        self.msg_font = None                  # la letra del marco nuevo (`studio_frame`)
         self.img_rect = QRectF()
         self.on_mouse = None  # callback(evento, x, y) con x, y en 0..1 sobre la foto mostrada
         self.overlay = None   # overlay(painter, rect_foto): guías de la máscara (líneas, elipse, punto)
@@ -316,6 +317,8 @@ class Canvas(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor(T.BG))
+        if self.msg_font is not None:
+            p.setFont(self.msg_font)
         pm = self.pm
         if pm is None:
             p.setPen(QColor(T.MUTED))
@@ -4099,9 +4102,12 @@ class StudioView(QWidget):
         bar.addWidget(no)
         go = VK.button("Exportar", "primary")
         go.setDefault(True)
+        go.setProperty("exports", True)
         go.clicked.connect(dlg.accept)
         bar.addWidget(go)
         v.addLayout(bar)
+        import shell_inside_old as OLD
+        OLD.wear(dlg)
         if dlg.exec() != QDialog.Accepted:
             return
         self._save_cur()

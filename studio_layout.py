@@ -678,11 +678,15 @@ class PropagateDialog(QDialog):
         t.setObjectName("cardTitle")
         v.addWidget(t)
         self.checks = {}
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(18)
+        self.grid.setVerticalSpacing(v.spacing())
+        v.addLayout(self.grid)
         for gid, label, _, on in P.STUDIO_GROUPS:
             c = QCheckBox(label)
             c.setChecked(on)
-            v.addWidget(c)
             self.checks[gid] = c
+        self.retone("")
         t = QLabel("A QUÉ FOTOS")
         t.setObjectName("cardTitle")
         v.addSpacing(6)
@@ -711,6 +715,15 @@ class PropagateDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
+        import shell_inside_old as OLD
+        OLD.wear(self)
+
+    def retone(self, tone: str) -> None:
+        """Con el marco nuevo, en dos columnas: con la letra de ahora, una sola no cabía en una pantalla baja."""
+        rows = (len(self.checks) + 1) // 2 if tone else len(self.checks)
+        for i, c in enumerate(self.checks.values()):
+            self.grid.addWidget(c, i % rows, i // rows)
+        self.resize(self.width(), 300 if tone else 520)                   # crece sola hasta lo que mide (`fit`)
 
     def groups(self):
         return {g for g, c in self.checks.items() if c.isChecked()}
