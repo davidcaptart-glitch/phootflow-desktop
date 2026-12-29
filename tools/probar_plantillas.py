@@ -1,6 +1,6 @@
 """Recorre las plantillas del catálogo con el GRAPHICS de verdad (sin enseñar la ventana en la pantalla).
 
-    python tools/probar_plantillas.py [texto del id] [--guardar <carpeta>]
+    python tools/probar_plantillas.py [texto del id, o varios con comas] [--guardar <carpeta>]
 
 Con cada una: la ficha «Nuevo desde…» (otro título, otro texto y otra foto), crear, ver cada medida, elegir y cambiar un texto en el
 lienzo, exportar PNG y PDF de todo y comprobar que se parecen, guardar, volver a abrir y comprobar que está igual."""
@@ -137,7 +137,7 @@ def main(only="", keep=""):
     cv2.imencode(".jpg", im)[1].tofile(photo)
     n, wrong, t0 = 0, 0, time.time()
     for t in GT.catalog():
-        if only and only not in t["id"]:
+        if only and not any(x in t["id"] for x in only.split(",")):
             continue
         n += 1
         try:

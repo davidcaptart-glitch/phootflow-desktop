@@ -1616,5 +1616,182 @@ def barcode(color, w=800, h=160, seed=7) -> dict:
     return _vec(round(x), h, [fill("".join(d), color)])
 
 
+def gingham(a, b, w=1080, h=1350, n=9) -> dict:
+    """Mantel de cuadros."""
+    s, m = w / n, math.ceil(h * n / w)
+    v = "".join(poly([(i * s, 0), (i * s + s / 2, 0), (i * s + s / 2, h), (i * s, h)]) for i in range(n))
+    u = "".join(poly([(0, j * s), (w, j * s), (w, min(h, j * s + s / 2)), (0, min(h, j * s + s / 2))]) for j in range(m))
+    x = "".join(poly([(i * s, j * s), (i * s + s / 2, j * s), (i * s + s / 2, min(h, j * s + s / 2)), (i * s, min(h, j * s + s / 2))]) for i in range(n) for j in range(m) if j * s < h)
+    return _vec(w, h, [fill(v, a), fill(u, a), fill(x, b)])
+
+
+def cutlery(plate, rim, steel, w=1080, h=780) -> dict:
+    """Plato, tenedor y cuchillo; el plato queda libre para escribir."""
+    c, y = w / 2, h / 2
+    out = [fill(circle(c + 6, y + 12, 372), "#00000022"), fill(circle(c, y, 372), plate), line(circle(c, y, 316), rim, 5)]
+    out += [fill(_rr(60 + i * 27, 90, 12, 170, 6), steel) for i in range(4)]
+    out += [fill(smooth([(60, 240), (153, 240), (148, 320), (118, 360), (95, 360), (65, 320)]), steel), fill(_rr(94, 340, 25, 350, 12), steel)]
+    out += [fill(smooth([(w - 118, 100), (w - 78, 150), (w - 62, 280), (w - 70, 396), (w - 118, 400)]), steel), fill(_rr(w - 118, 380, 28, 310, 12), steel)]
+    return _vec(w, h, out)
+
+
+def egg(white, edge, yolk, shine, w=1000, h=960) -> dict:
+    """Un huevo frito."""
+    pts = [(500, 40), (690, 20), (820, 130), (960, 230), (930, 420), (985, 600), (850, 760), (700, 800), (610, 930), (430, 900), (290, 920), (170, 780), (40, 680), (70, 480), (20, 300), (160, 190), (260, 60)]
+    out = [fill(smooth([(x, y + 14) for x, y in pts]), edge), fill(smooth(pts), white), fill(circle(500, 470, 292), yolk)]
+    out.append(line(smooth([(300, 380), (350, 290), (440, 236)], False), shine, 26))
+    return _vec(w, h, out)
+
+
+def paella(pan, handle, rice, rice2, shrimp, stripe, mussel, meat, pea, pepper, lemon, w=1000, h=1000) -> dict:
+    """Una paella desde arriba."""
+    r, c = np.random.default_rng(4), 500
+    out = [line(circle(x, 500, 54), handle, 26) for x in (46, 954)]
+    out += [fill(circle(c, c, 450), pan), fill(circle(c, c, 408), rice)]
+    out.append(fill("".join(smooth([(x + 13 * math.cos(a) + q * 5 * math.sin(a), y + 13 * math.sin(a) - q * 5 * math.cos(a)) for a, q in ((t, 0), (t + 1.57, .1), (t + 3.14, 0), (t + 4.71, .1))]) for x, y, t in
+                            ((c + d * math.cos(b), c + d * math.sin(b), t) for d, b, t in zip(390 * np.sqrt(r.uniform(0, 1, 170)), r.uniform(0, 6.28, 170), r.uniform(0, 3.1, 170)))), rice2))
+    for i in range(6):
+        a = i * math.pi / 3 + .3
+        x, y, k = c + 250 * math.cos(a), c + 250 * math.sin(a), a + 1.2
+        out.append(line(smooth([(x + 74 * math.cos(k + t), y + 74 * math.sin(k + t)) for t in np.linspace(0, 3.6, 8)], False), shrimp, 44))
+        out += [line(poly([(x + 56 * math.cos(k + t), y + 56 * math.sin(k + t)), (x + 92 * math.cos(k + t), y + 92 * math.sin(k + t))], False), stripe, 6) for t in (.6, 1.3, 2.0, 2.7)]
+    for i in range(5):
+        a = i * 2 * math.pi / 5 + .9
+        x, y = c + 118 * math.cos(a), c + 118 * math.sin(a)
+        p = [(x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a)) for u, v in ((-52, 0), (0, -34), (62, 0), (0, 34))]
+        out += [fill(smooth(p), mussel), fill(smooth([(x + (u - x) * .6, y + (v - y) * .6) for u, v in p]), meat)]
+    for i in range(7):
+        a = i * 2 * math.pi / 7
+        x, y, k = c + 348 * math.cos(a), c + 348 * math.sin(a), a + 1.57
+        out.append(line(smooth([(x - 52 * math.cos(k), y - 52 * math.sin(k)), (x + 10 * math.cos(a), y + 10 * math.sin(a)), (x + 52 * math.cos(k), y + 52 * math.sin(k))], False), pepper, 24))
+    out.append(fill("".join(circle(c + d * math.cos(b), c + d * math.sin(b), 13) for d, b in zip(r.uniform(40, 380, 24), r.uniform(0, 6.28, 24))), pea))
+    out += [fill(circle(c, c, 62), lemon), line("".join(poly([(c, c), (c + 52 * math.cos(i * math.pi / 4), c + 52 * math.sin(i * math.pi / 4))], False) for i in range(8)), "#FFFFFF", 6)]
+    return _vec(w, h, out)
+
+
+def jar(glass, fill_, fill2, cloth, dots, string, w=700, h=900) -> dict:
+    """Un bote de mermelada con su tapa de tela."""
+    out = [fill(_rr(40, 230, w - 80, 650, 84), glass), fill(_rr(66, 290, w - 132, 564, 62), fill_)]
+    out += [fill(circle(x, y, r), fill2) for x, y, r in ((160, 800, 46), (560, 780, 54), (130, 380, 36), (590, 420, 44), (350, 820, 34), (470, 330, 30))]
+    n, y0 = 9, 236
+    out.append(fill(poly([(60, y0)] + [(20 + (w - 40) * (i + q) / n, y0 + (56 if q else 14)) for i in range(n) for q in (0, .5)] + [(w - 20, y0 + 14), (w - 60, y0), (w - 96, 120), (w - 150, 46), (150, 46), (96, 120)]), cloth))
+    out += [fill(circle(x, y, 13), dots) for y, xs in ((90, (190, 290, 390, 490)), (150, (140, 240, 350, 450, 560)), (246, (110, 220, 330, 440, 550))) for x in xs]
+    out += [fill(_rr(70, 184, w - 140, 24, 12), string), line(smooth([(350, 196), (290, 150), (262, 200), (350, 196), (438, 150), (410, 206), (350, 196)], False), string, 9)]
+    return _vec(w, h, out)
+
+
+def cup(body, sleeve, lid, w=160, h=200) -> dict:
+    """Un vaso de café para llevar."""
+    return _vec(w, h, [fill(poly([(26, 44), (134, 44), (118, 196), (42, 196)]), body), fill(poly([(31, 88), (129, 88), (122, 152), (38, 152)]), sleeve), fill(_rr(16, 24, 128, 26, 8), lid), fill(_rr(34, 6, 92, 24, 8), lid)])
+
+
+def scooter(body, dark, seat, wheel, hub, box, light, w=1000, h=760) -> dict:
+    """Una moto de reparto con su cajón."""
+    out = [fill(circle(x, 620, 124), wheel) for x in (220, 790)] + [fill(circle(x, 620, 60), hub) for x in (220, 790)]
+    out += [line(poly([(790, 620), (690, 180)], False), dark, 30), line(smooth([(690, 180), (640, 150), (580, 160)], False), dark, 26),
+            fill(smooth([(90, 560), (110, 440), (220, 390), (400, 400), (440, 470), (450, 560), (560, 560), (600, 420), (640, 260), (730, 250), (760, 430), (720, 600), (600, 668), (380, 668), (330, 560), (220, 480), (120, 530)]), body),
+            fill(_rr(170, 360, 260, 56, 26), seat), fill(_rr(60, 80, 330, 290, 26), box), fill(_rr(60, 150, 330, 14, 4), dark), fill(circle(724, 292, 36), light),
+            fill(smooth([(660, 520), (720, 468), (800, 466), (880, 520), (900, 560), (850, 530), (780, 512), (700, 540)]), dark)]
+    return _vec(w, h, out)
+
+
+def citymap(ground, block, water, road, w=1080, h=900, seed=6) -> dict:
+    """Un plano de barrio inventado."""
+    r, out = np.random.default_rng(seed), [fill(_rr(0, 0, w, h, .1), ground)]
+    xs, ys = [0, 150, 330, 470, 660, 820, 960, w], [0, 130, 290, 430, 600, 740, h]
+    d = [_rr(a + 9, c + 9, b - a - 18, e - c - 18, 10) for a, b in zip(xs, xs[1:]) for c, e in zip(ys, ys[1:]) if r.uniform() > .12]
+    out += [fill("".join(d), block), line(smooth([(-20, h * .86), (w * .25, h * .70), (w * .5, h * .78), (w * .74, h * .52), (w + 20, h * .46)], False), water, 74), line(poly([(-10, h * .1), (w * .55, h * .52), (w + 10, h * .96)], False), road, 26)]
+    return _vec(w, h, out)
+
+
+def burger(bun, bun2, seed, lettuce, tomato, cheese, meat, onion, w=900, h=1100, gap=46) -> dict:
+    """Una hamburguesa abierta en pisos."""
+    c, y, out = w / 2, 250, []
+    out.append(fill(smooth([(90, y), (110, 130), (240, 36), (c, 10), (w - 240, 36), (w - 110, 130), (w - 90, y), (c, y + 12)]), bun))
+    out += [fill(circle(x, q, 11, 7), seed) for x, q in ((250, 110), (330, 70), (430, 56), (540, 64), (630, 104), (380, 130), (490, 120), (590, 160), (290, 170))]
+    y += gap
+    out.append(fill(smooth([(60, y + 20), (150, y - 8), (300, y + 10), (450, y - 8), (620, y + 10), (760, y - 6), (840, y + 22), (780, y + 66), (690, y + 40), (590, y + 74), (480, y + 42), (370, y + 76), (260, y + 42), (160, y + 72)]), lettuce))
+    y += 74 + gap
+    out += [fill(_rr(x, y, 330, 52, 26), tomato) for x in (100, 470)]
+    y += 52 + gap
+    out += [fill(_rr(80, y, w - 160, 106, 48), meat), fill(poly([(100, y - 12), (w - 100, y - 12), (w - 190, y + 34), (w - 300, y + 14), (c + 40, y + 74), (c - 80, y + 14), (240, y + 40)]), cheese)]
+    y += 106 + gap
+    out += [line(circle(x, y + 22, 120, 20), onion, 16) for x in (240, 460, 670)]
+    y += 44 + gap
+    out.append(fill(smooth([(90, y), (c, y - 6), (w - 90, y), (w - 100, y + 96), (w - 170, y + 130), (c, y + 136), (170, y + 130), (100, y + 96)]), bun2))
+    return _vec(w, round(y + 140), out)
+
+
+def cheese(top, side, hole, rind, w=1000, h=640) -> dict:
+    """Una cuña de queso."""
+    out = [fill(poly([(40, 330), (700, 60), (960, 300), (960, 360), (40, 330)]), top), fill(poly([(40, 330), (960, 300), (960, 560), (40, 600)]), side), fill(smooth([(700, 60), (820, 100), (930, 200), (960, 300), (880, 246), (790, 140)]), rind)]
+    out += [fill(circle(x, y, a, b), hole) for x, y, a, b in ((200, 460, 62, 54), (400, 400, 40, 34), (480, 520, 54, 46), (690, 420, 74, 64), (860, 500, 40, 36), (330, 540, 26, 22), (560, 206, 58, 22), (740, 220, 44, 18), (400, 282, 34, 12))]
+    return _vec(w, h, out)
+
+
+def shopsign(board, edge, chain, nail, w=900, h=640) -> dict:
+    """El cartel de la puerta, colgado de su cadena; el centro queda libre."""
+    out = [line(poly([(170, 240), (450, 34), (730, 240)], False), chain, 12), fill(circle(450, 34, 26), nail), fill(_rr(20, 226, w - 40, 400, 46), edge), fill(_rr(42, 248, w - 84, 356, 30), board)]
+    return _vec(w, h, out + [fill(circle(x, 268, 13), edge) for x in (170, 730)])
+
+
+def tupper(lid, body, foods, w=300, h=230) -> dict:
+    """Una fiambrera con lo de hoy."""
+    out = [fill(_rr(6, 30, w - 12, h - 36, 34), body), fill(_rr(24, 48, w - 48, h - 72, 22), lid)]
+    out += [fill(_rr(36, 60, 128, h - 96, 14), foods[0]), fill(_rr(174, 60, w - 210, 60, 14), foods[1]), fill(_rr(174, 130, w - 210, h - 166, 14), foods[2])]
+    return _vec(w, h, out)
+
+
+def icecream(cone, grid, s1, s2, s3, chip, w=640, h=1100) -> dict:
+    """Un cucurucho de tres bolas."""
+    c, out = w / 2, []
+    out += [fill(poly([(130, 560), (w - 130, 560), (c, 1090)]), cone)]
+    for i in range(1, 5):
+        t, u = i / 5, 380 * i / 5
+        out += [line(poly([(130 + u, 560), (130 + 190 * t, 560 + 530 * t)], False), grid, 8), line(poly([(w - 130 - u, 560), (w - 130 - 190 * t, 560 + 530 * t)], False), grid, 8)]
+    for x, y, r, k in ((c, 190, 176, s3), (c - 92, 400, 176, s1), (c + 92, 430, 176, s2)):
+        out.append(fill(circle(x, y, r), k))
+        out.append(fill(smooth([(x + r * 1.04 * math.cos(t), y + r * .62 + 22 * (i % 2)) for i, t in enumerate(np.linspace(math.pi, 0, 9))] + [(x + r * .8, y), (x - r * .8, y)]), k))
+    out += [fill(_rr(x, y, 34, 12, 6), chip) for x, y in ((250, 120), (340, 90), (390, 180), (280, 210), (330, 260), (150, 360), (230, 330), (190, 440), (440, 380), (480, 460), (400, 470))]
+    return _vec(w, h, out)
+
+
+def loaf(crust, cut, flour, pin, grip, w=1080, h=620) -> dict:
+    """Una hogaza con sus cortes y el rodillo."""
+    out = [fill(circle(420, 340, 380, 236), crust)]
+    for i in range(4):
+        x = 190 + i * 140
+        out.append(fill(smooth([(x, 480), (x + 10, 340), (x + 90, 200), (x + 100, 210), (x + 62, 350), (x + 22, 484)]), cut))
+    r = np.random.default_rng(3)
+    out.append(fill("".join(circle(x, y, q) for x, y, q in zip(r.uniform(180, 660, 46), r.uniform(200, 480, 46), r.uniform(3, 8, 46))), flour))
+    c, s = math.cos(-1.0), math.sin(-1.0)
+    m = lambda pts: [(860 + x * c - y * s, 340 + x * s + y * c) for x, y in pts]  # noqa: E731
+    return _vec(w, h, out + [line(poly(m([(-330, 0), (330, 0)]), False), grip, 40), line(poly(m([(-210, 0), (210, 0)]), False), pin, 104)])
+
+
+def cloche(dome, shine, plate, knob, w=1000, h=640) -> dict:
+    """La campana de un plato servido."""
+    out = [fill(circle(500, 72, 44), knob), fill(poly([(100, 520)] + [(500 + 400 * math.cos(t), 520 + 410 * math.sin(t)) for t in np.linspace(math.pi, 2 * math.pi, 41)]), dome),
+           line(smooth([(190, 440), (230, 310), (330, 210), (420, 172)], False), shine, 26), fill(_rr(30, 520, 940, 52, 26), plate), fill(_rr(180, 572, 640, 30, 15), shine)]
+    return _vec(w, h, out)
+
+
+def chefhat(cloth, fold, band, w=900, h=800) -> dict:
+    """Un gorro de cocina."""
+    out = [fill(smooth([(210, 560), (90, 480), (40, 330), (130, 190), (280, 170), (370, 60), (530, 40), (640, 150), (780, 170), (865, 310), (820, 470), (690, 560)]), cloth), fill(_rr(196, 500, 508, 250, 24), cloth)]
+    out += [line(smooth([(x, 700 if i % 2 else 560), (x + (450 - x) * .06, 420), (x - (450 - x) * .05, 300 + 20 * (i % 2))], False), fold, 11) for i, x in enumerate((290, 400, 510, 620))]
+    return _vec(w, h, out + [fill(_rr(196, 640, 508, 110, 20), band)])
+
+
+def foodtruck(body, band, glass, awn1, awn2, wheel, hub, dark, light, w=1080, h=700) -> dict:
+    """Una furgoneta de comida con el toldo abierto."""
+    out = [fill(_rr(30, 70, 760, 480, 40), body), fill(poly([(780, 200), (930, 200), (1040, 380), (1050, 550), (780, 550)]), body), fill(poly([(810, 236), (912, 236), (992, 372), (810, 372)]), glass), fill(_rr(30, 430, 1020, 56, .1), band),
+           fill(_rr(120, 190, 560, 200, 10), dark), fill(_rr(100, 384, 600, 26, 8), light)]
+    n, s = 8, 620 / 8
+    out += [fill(poly([(108 + i * 73, 150), (181 + i * 73, 150), (90 + (i + 1) * s, 236), (90 + i * s, 236)]) + poly([(90 + i * s + s / 2 + s / 2 * math.cos(t), 236 + s / 2 * math.sin(t)) for t in np.linspace(0, math.pi, 13)]), awn1 if i % 2 else awn2) for i in range(n)]
+    out += [fill(circle(x, 560, 88), wheel) for x in (220, 860)] + [fill(circle(x, 560, 40), hub) for x in (220, 860)]
+    return _vec(w, h, out + [fill(_rr(1006, 430, 40, 50, 12), light), fill(_rr(300, 30, 200, 44, 10), band)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
