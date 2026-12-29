@@ -146,6 +146,8 @@ class PeopleBar(QFrame):
         self.scroll.setFixedHeight(FACE + 46)
         v.addWidget(self.scroll)
         self.hide()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     # ---------------------------------------------------------- datos
     def work_dir(self) -> str:
@@ -532,6 +534,8 @@ class FacesDialog(QDialog):
             self.list.addItem(it)
         self._next = 0
         QTimer.singleShot(0, self._load_some)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _load_some(self):
         """Las caras se recortan poco a poco para que la ventana se abra al momento con cientos."""
@@ -614,9 +618,12 @@ class ExportPeopleDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         self.ok = bb.button(QDialogButtonBox.Ok)
+        self.ok.setProperty("exports", True)
         v.addWidget(bb)
         self.resize(460, 480)
         self._count()
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def chosen(self) -> list[str]:
         return [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
