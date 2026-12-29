@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+from render3d import exploded as EX
 from render3d import plate as PL
 from render3d import scene as SC
 from render3d.views import ViewCamera
@@ -46,6 +47,7 @@ def clean(s: dict) -> dict:
     s["tone"] = "filmic" if s["tone"] == "filmic" else "neutral"
     s["view"] = s["view"] if isinstance(s["view"], dict) else {}
     s["region"] = region(s["region"])
+    EX.clean(s)                                          # el despiece y el corte (`render3d.exploded`); sin ellos no se escribe nada
     PL.clean(s)                                          # tu foto detrás y la sombra suelta (`render3d.plate`); sin ellas no se escribe nada
     glow = _num(s.get("glow"), 0, 100, 0.0)              # el halo de lo que pasa del blanco (`still.Still.image`); sin él no se escribe nada
     if glow > 0:

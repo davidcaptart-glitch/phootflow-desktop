@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-                               QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox,
+                               QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox,
                                QStackedWidget, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import brand_icons as BI
@@ -18,6 +18,7 @@ import render_icons as RI
 import settings_link as SL
 import theme as T
 from brand_core import mockups as BMK
+from render3d import exploded as EX
 from render3d import glsl
 from render3d import lights as LT
 from render3d import link as LNK
@@ -91,6 +92,9 @@ QProgressBar#rdProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}
 
 
 # ------------------------------------------------------------------ piezas
+CUT_INK = "#C8503C"                          # el color del corte al encenderlo: el rojo ladrillo de los dibujos técnicos
+
+
 def label(text: str, name: str = "rdHint", wrap: bool = True) -> QLabel:
     w = QLabel(tr(text))
     w.setObjectName(name)
@@ -928,6 +932,10 @@ class Ui(QObject):
         self.turn.setAccessibleName(tr("Cómo sale el giro"))
         self.turn.activated.connect(lambda i: v.set_output(seconds=float(self.turn.itemData(i)[0]), photos=self.turn.itemData(i)[1]))
         h.addWidget(self.turn)
+        self.opens = QCheckBox(tr("Abrir y cerrar"))
+        self.opens.setToolTip(tr("Mientras gira, las piezas salen y vuelven a su sitio, y el corte entra y sale"))
+        self.opens.clicked.connect(lambda on: v.set_output(open=bool(on)))
+        h.addWidget(self.opens)
         self.secs = QSpinBox()
         self.secs.setRange(1, 30)
         self.secs.setSuffix(tr(" s por tramo"))
@@ -1365,6 +1373,20 @@ class Ui(QObject):
         self.p_pick = button("Elegir la foto…", v.plate_dialog, "JPG, PNG, TIFF o RAW. Se copia en la escena, sin sus datos; la tuya no se toca")
         self.p_off = button("Quitar la foto", v.drop_plate)
         g.addWidget(flow(self.p_pick, self.p_off))
+        self.x_box, g = self._group(lay, "DESPIECE Y CORTE")
+        self.x_box.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self.x_hint = label("Las piezas separadas, o la mitad fuera para ver el interior. Solo en esta cámara; el modelo no cambia.")
+        self.x_open = Num("Separar", 0, 100, lambda x: v.edit_apart(amount=x), 5, 0, " %", tip="Aparta las piezas unas de otras")
+        self.x_way = Pick("Hacia dónde", list(EX.WAYS.items()), lambda k: v.edit_apart(way=k), "En fila, sin tocarse; o cada una desde el centro hacia fuera")
+        self.x_one = label("Aquí solo hay una pieza: no hay nada que separar.")
+        self.x_cut = Num("Cortar", 0, 100, lambda x: v.edit_cut(at=x), 5, 0, " %", tip="Cuánto se quita, para ver lo de dentro. Lo macizo sale macizo; lo hueco, hueco")
+        self.x_axis = Pick("Se corta", [("z", "Por delante"), ("x", "Por un lado"), ("y", "Por arriba")], lambda k: v.edit_cut(axis=k))
+        self.x_flip = check("Quitar la otra parte", lambda on: v.edit_cut(flip=on))
+        self.x_keep = check("Dejar entera la pieza elegida", v.cut_whole, "El corte no la toca: para enseñar un eje, un tornillo o lo que va dentro")
+        self.x_tint = check("Pintar el corte", lambda on: v.edit_cut(color=CUT_INK if on else ""), "La cara cortada, de un color que se distinga; sin esto, del color de cada pieza")
+        self.x_ink = ColorButton(lambda c: v.edit_cut(color=c))
+        for w in (self.x_hint, self.x_open, self.x_way, self.x_one, self.x_cut, self.x_axis, self.x_flip, self.x_keep, self.x_tint, self.x_ink):
+            g.addWidget(w)
 
     def _shade_num(self) -> Num:
         return Num("Su sombra", 0, 100, lambda x: self.v.edit_shot(ground_shadow=x / 100), 5, 0, " %",
@@ -1389,6 +1411,31 @@ class Ui(QObject):
             self.p_zoom.set(p["zoom"] * 100)
             self.p_x.set(p["x"] * 100)
             self.p_y.set(p["y"] * 100)
+
+    def apart_values(self) -> None:
+        """El despiece y el corte de esta cámara; lo que no hace falta no se ve."""
+        v, s = self.v, self.v.shot()
+        self.x_box.setVisible(s is not None and not v.empty)
+        if s is None:
+            return
+        a, c = s.get("apart") or {}, s.get("cut") or {}
+        one = len(EX.pieces(v.sc)) < 2
+        self.x_open.set(a.get("amount", 0))
+        self.x_open.setVisible(not one)
+        self.x_one.setVisible(one)
+        self.x_way.setVisible(bool(a) and not one)
+        self.x_way.set(a.get("way", "y"))
+        self.x_cut.set(c.get("at", 0))
+        self.x_axis.set(c.get("axis", "z"))
+        for w in (self.x_axis, self.x_flip, self.x_tint):
+            w.setVisible(bool(c))
+        put(self.x_flip, c.get("flip"))
+        put(self.x_tint, bool(c.get("color")))
+        self.x_ink.setVisible(bool(c.get("color")))
+        self.x_ink.set(c.get("color") or CUT_INK)
+        self.x_keep.setVisible(bool(c) and v.item[0] == "node")
+        if v.item[0] == "node" and c:
+            put(self.x_keep, SC.children(v.doc, [v.item[1]]) | {v.item[1]} <= set(c["skip"]))
 
     def _thirds(self, on: bool) -> None:
         self.viewer.thirds = on
@@ -1495,6 +1542,8 @@ class Ui(QObject):
         self.fmt.setCurrentIndex(self.fmt.findData(o["format"]))
         self.turn.setVisible(o["kind"] == "turntable")
         self.turn.setCurrentIndex(next((i for i in range(self.turn.count()) if self.turn.itemData(i) == (round(o["seconds"]), o["photos"])), 0))
+        self.opens.setVisible(o["kind"] == "turntable" and bool(s and (s.get("apart") or s.get("cut"))))
+        put(self.opens, bool(o.get("open")))
         self.secs.setVisible(o["kind"] == "path")
         self.secs.blockSignals(True)
         self.secs.setValue(max(1, round(o["seconds"] / 2)))
@@ -1667,6 +1716,7 @@ class Ui(QObject):
         self.c_glow_r.set(s.get("glow_radius", SH.GLOW_RADIUS))
         put(self.c_alpha, s["transparent"])
         self.plate_values()
+        self.apart_values()
 
     # --- resultado
     def _s_result(self) -> None:

@@ -16,24 +16,13 @@ import os
 
 import numpy as np
 
+from render3d import exploded as EX
 from render3d import scene as SC
 from render3d import still as ST
 
 EXT, NAME = "psd", "PSD · por capas"
 MASK, SHARE = 32, 0.4                        # muestras de un recorte, y qué parte de las de la imagen lleva cada luz
 MOST = 40                                    # objetos con su capa: los más grandes; los demás van juntos
-
-
-def objects(sc: dict, hidden=()) -> list[tuple[str, set]]:
-    """(nombre, sus nodos) de cada pieza a la vista, el fondo aparte; si son muchas, juntas por el modelo del que vienen."""
-    seen = {n["id"] for n in SC.visible_nodes(sc, set(hidden)) if n.get("mesh") and n.get("role") != "backdrop"}
-    by, up = {n["id"]: n for n in sc["nodes"]}, {}
-    for i in seen:
-        r = i
-        while len(seen) > MOST and by[r].get("parent") in by:
-            r = by[r]["parent"]
-        up.setdefault(r, set()).add(i)
-    return [(n.get("name") or "Objeto", up[n["id"]]) for n in sc["nodes"] if n["id"] in up]
 
 
 def _alone(sc: dict, li: dict | None) -> dict:
@@ -71,7 +60,8 @@ def export(run) -> str:
     many = ST.QUALITY[t["quality"]][1]
     few = max(12, round(many * SHARE))
     hid = {n["id"] for n in sc["nodes"] if n.get("role") == "backdrop"} if shot["transparent"] or shot.get("plate") else set()
-    objs = objects(sc)
+    sc = EX.dress(sc, shot)
+    objs = EX.pieces(sc, (), MOST)
     size = {k: sum(len(p["pos"]) for n in sc["nodes"] if n["id"] in ids for p in sc["meshes"][n["mesh"]]["prims"]) for k, (_n, ids) in enumerate(objs)}
     keep = sorted(sorted(size, key=size.get, reverse=True)[:MOST])
     if len(objs) > MOST:

@@ -27,13 +27,17 @@ DEPTH_VERT = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
 uniform mat4 uLVP;
-void main() { gl_Position = uLVP * vec4(aPos, 1.0); }
+out vec3 vAt;
+void main() { vAt = aPos; gl_Position = uLVP * vec4(aPos, 1.0); }
 """
 
 DEPTH_FRAG = """
 #version 330 core
+in vec3 vAt;
 out vec4 frag;
+uniform vec4 uAway;              // lo que quita un corte (`render3d.exploded`), en los ejes de la pieza; a cero, nada
 void main() {
+    if (dot(uAway, vec4(vAt, 1.0)) > 0.0) discard;
     vec4 enc = vec4(1.0, 255.0, 65025.0, 16581375.0) * gl_FragCoord.z;
     enc = fract(enc);
     enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);

@@ -58,6 +58,8 @@ ACTIONS = [
     _a("view.shine", "Poner el brillo donde toques", kind="tool", keywords="luz reflejo destello colocar"),
     _a("view.compare", "Antes / después del render", ("\\",), kind="toggle", keywords="comparar anterior"),
     # Salida
+    _a("camera.explode", "Separar las piezas, o volver a juntarlas", effect="document", undo="history", keywords="despiece explosion vista explotada separar abrir montaje"),
+    _a("camera.cut", "Cortar para ver el interior, o quitar el corte", effect="document", undo="history", keywords="corte seccion plano interior dentro abrir mitad"),
     _a("output.region", "Renderizar solo una zona", ("R",), kind="tool", keywords="region recuadro trozo parte recorte"),
     _a("output.region_off", "Renderizar todo el encuadre", effect="document", undo="history", keywords="quitar zona region"),
     _a("output.image", "Renderizar la imagen", ("F12",), effect="disk", keywords="foto exportar png"),

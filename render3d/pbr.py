@@ -25,6 +25,7 @@ from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFr
 
 from render3d import edges as ED
 from render3d import envmap as EM
+from render3d import exploded as EX
 from render3d import gl as RG
 from render3d import glsl as SL
 from render3d import gobo as GO
@@ -69,13 +70,13 @@ uniform mat4 uVP, uM, uNM;
 uniform vec3 uScl;                       // lo que agranda la matriz: con ella, vLoc va en mm sobre los ejes de la pieza
 out vec3 vLoc;
 out vec3 vLNrm;
-out vec3 vPos;
+out vec3 vWorld;
 out vec3 vNrm;
 out vec2 vUV;
 out vec4 vTan;
 void main() {
     vec4 w = uM * vec4(aPos, 1.0);
-    vPos = w.xyz;
+    vWorld = w.xyz;
     vNrm = mat3(uNM) * aNrm;
     vTan = vec4(mat3(uM) * aExtra.xyz, aExtra.w);
     vUV = aUV;
@@ -87,7 +88,8 @@ void main() {
 
 FRAG = """
 #version 330 core
-in vec3 vPos;
+in vec3 vWorld;
+vec3 vPos;                       // `vWorld`, o su sitio en el corte
 in vec3 vNrm;
 in vec2 vUV;
 in vec4 vTan;
@@ -96,6 +98,9 @@ in vec3 vLNrm;
 out vec4 frag;
 const int NL = 8;
 uniform float uCatch;            // cuánto oscurece la sombra suelta; 0 = se está midiendo (`still`)
+uniform vec4 uAway;              // lo que quita un corte (`render3d.exploded`); a cero, nada
+uniform float uSolid;            // maciza: 1, o −1 si viene del revés; hueca: 0
+uniform vec4 uCap;               // color del corte; w = 0: el del material
 uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas, 3 la sombra suelta, 4 lo lejos que está (uInk = hacia dónde, uFlat.xy = entre qué dos distancias)
 uniform vec4 uView;              // xyz = ojo (w = 1) o dirección hacia quien mira (w = 0, ortográfica)
 uniform vec4 uBase;              // lineal
@@ -298,8 +303,15 @@ vec4 beside(vec3 P, vec3 d) {
 }
 vec2 onTex(vec2 p) { return vec2(dot(uTexM.xy, p), dot(uTexM.zw, p)); }
 void main() {
+    vPos = vWorld;
+    if (dot(uAway, vec4(vWorld, 1.0)) > 0.0) discard;
     vec3 V = uView.w > 0.5 ? normalize(uView.xyz - vPos) : normalize(uView.xyz);
     vec3 Ng = normalize(vNrm);
+    bool cap = false;
+    if (uSolid != 0.0 && gl_FrontFacing == (uSolid < 0.0)) {              // por el corte de una maciza se vería su espalda: ahí va la cara del corte
+        float k = dot(uAway.xyz, V);
+        if (k > 1e-5) { vPos -= V * dot(uAway, vec4(vPos, 1.0)) / k; Ng = uAway.xyz; cap = true; }
+    }
     float side = dot(Ng, V) < 0.0 ? -1.0 : 1.0;
     Ng *= side;
     if (uMode == 4) { frag = vec4(vec3(clamp((uFlat.y - dot(vPos, uInk)) / max(uFlat.y - uFlat.x, 1e-6), 0.0, 1.0)), 1.0); return; }
@@ -331,13 +343,14 @@ void main() {
         vec4 M = uDetail == 1 ? uDetM : uTexM;
         st = onTex(st) + uTexO; dx = onTex(dx); dy = onTex(dy);
         if (uDetail == 0) { sn = st; nx = dx; ny = dy; }
-        if (uHBase == 1) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(fromSrgb(t.rgb), t.a); }
-        if (uInside.w > 0.5 && !gl_FrontFacing) base.rgb = uInside.rgb;
+        if (uHBase == 1 && !cap) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(fromSrgb(t.rgb), t.a); }
+        if (cap && uCap.w > 0.5) base.rgb = uCap.rgb;
+        if (uInside.w > 0.5 && !cap && !gl_FrontFacing) base.rgb = uInside.rgb;
         if (base.a < uCut) discard;
-        if (uHOrm == 1) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
-        if (uHOcc == 1) occ = textureGrad(uTOcc, sn, nx, ny).r;
+        if (uHOrm == 1 && !cap) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
+        if (uHOcc == 1 && !cap) occ = textureGrad(uTOcc, sn, nx, ny).r;
         if (uHEmis == 1) emis *= fromSrgb(textureGrad(uTEmis, st, dx, dy).rgb);
-        if (uHNormal == 1 && dot(T0, T0) > 1e-12) {
+        if (uHNormal == 1 && !cap && dot(T0, T0) > 1e-12) {
             vec3 t = textureGrad(uTNormal, sn, nx, ny).xyz * 2.0 - 1.0;
             t.xy *= uNScale;
             T0 = normalize(T0 - Ng * dot(T0, Ng)); B0 = normalize(B0 - Ng * dot(B0, Ng));
@@ -455,7 +468,7 @@ uniform vec4 uEye;                       // desde dónde se mira, en el objeto; 
 out vec3 vAt;
 void main() {
     vec3 v = uEye.xyz - aMid * uEye.w;
-    vAt = vec3(0.0);
+    vAt = aPos / 100.0;
     gl_Position = dot(aN0, v) * dot(aN1, v) <= 0.0 ? uMVP * vec4(aPos, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }
 """
@@ -466,7 +479,8 @@ out vec4 frag;
 in vec3 vAt;
 uniform vec4 uColor;
 uniform float uFade;                     // cuadrícula: se desvanece antes de acabarse
-void main() { frag = vec4(uColor.rgb, uColor.a * (1.0 - uFade * smoothstep(0.35, 0.95, length(vAt)))); }
+uniform vec4 uAway;              // lo que quita un corte (`render3d.exploded`), en los ejes de la pieza; a cero, nada
+void main() { if (dot(uAway, vec4(vAt * 100.0, 1.0)) > 0.0) discard; frag = vec4(uColor.rgb, uColor.a * (1.0 - uFade * smoothstep(0.35, 0.95, length(vAt)))); }
 """
 
 
@@ -583,6 +597,7 @@ class SceneRenderer:
         self.textures: dict = {}
         self.shadow_fbo, self.tiles, self.empty = None, 1, None
         self.grid = None
+        self._solid: dict = {}                        # malla → si está cerrada (`exploded.solid`); se mira al cortarla
         self._sel_items: list = []
         self._sel_dirty = False
         self.sample = None
@@ -638,6 +653,7 @@ class SceneRenderer:
                 it.update(prim=p, gem=gem_planes(p), center=(lo + hi) / 2, edge=None, wire=None, turn=None,
                           corners=np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
                 self.prims[k] = it
+        self._solid = {k: v for k, v in self._solid.items() if all(live.get(i) is not None for i in k)}
         tex = (sc or {"textures": {}})["textures"]
         for k in [k for k, (src, _t) in self.textures.items() if tex.get(k) is not src]:
             t = self.textures.pop(k)[1]
@@ -933,6 +949,7 @@ class SceneRenderer:
                 if mat["transmission"] > 0.5 or mat["opacity"] < 0.5 or i >= 0 and nid in unseen[i]:
                     continue
                 self.dprog.setUniformValue("uLVP", RG.qmat(lvp @ m))
+                self.dprog.setUniformValue("uAway", self._local(nid, m))
                 it["vao"].bind()
                 f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                 it["vao"].release()
@@ -1186,6 +1203,7 @@ class SceneRenderer:
                     p.setUniformValue("uInk", QVector3D(*map(float, go)) if o.get("depth") else c)
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain else 0.0)
                 self._matrices(m)
+                self._opened(nid, it, mat)
                 self._wall(nid in plain)
                 for i in some:
                     lit = nid not in off[i][0]
@@ -1215,13 +1233,38 @@ class SceneRenderer:
             for s in self._sel_items:
                 if s["node"] in mats:
                     self._matrices(mats[s["node"]])
+                    self._opened(s["node"], None, None)
                     s["gl"]["vao"].bind()
                     f.glDepthFunc(0x0203)             # GL_LEQUAL
                     f.glDrawArrays(RG.GL_TRIANGLES, 0, s["gl"]["n"])
                     f.glDepthFunc(0x0201)             # GL_LESS
                     s["gl"]["vao"].release()
+        self._opened("", None, None)
         f.glActiveTexture(RG.GL_TEXTURE0)
         p.release()
+
+    def _away(self, nid: str):
+        return ((self.sc or {}).get("away") or {}).get(nid)
+
+    def _local(self, nid: str, m: np.ndarray) -> QVector4D:
+        """El plano del corte en los ejes de la pieza."""
+        a = self._away(nid)
+        return QVector4D() if a is None else QVector4D(*map(float, np.asarray(a) @ m))
+
+    def _opened(self, nid: str, it: dict | None, mat: dict | None) -> None:
+        """Lo que un corte le quita a la pieza, y si su interior es macizo."""
+        p, a = self.prog, self._away(nid)
+        p.setUniformValue("uAway", QVector4D() if a is None else QVector4D(*map(float, a)))
+        full, c = 0, self.sc.get("cap") if a is not None else ""
+        if a is not None and it is not None and not (it["gem"] is not None and mat["transmission"] > 0):
+            prims = self.sc["meshes"][SC.node(self.sc, nid)["mesh"]]["prims"]
+            k = tuple(id(q) for q in prims if len(q["tri"]))
+            if k not in self._solid:
+                self._solid[k] = EX.solid(prims)
+            full = self._solid[k]
+        p.setUniformValue1f("uSolid", float(full))
+        c = _lin3(c) if c else None
+        p.setUniformValue("uCap", QVector4D(c.x(), c.y(), c.z(), 1.0) if c else QVector4D())
 
     def _wall(self, on: bool) -> None:
         """El degradado, pintado en el fondo infinito: el suelo conserva su sombra."""
@@ -1331,10 +1374,12 @@ class SceneRenderer:
             if not it[key]["n"]:
                 continue
             p.setUniformValue("uMVP", RG.qmat(vp @ m))
+            p.setUniformValue("uAway", self._local(nid, m))
             p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), 0.9 if key == "edge" else 0.6))
             it[key]["vao"].bind()
             f.glDrawArrays(GL_LINES, 0, it[key]["n"])
             it[key]["vao"].release()
+        p.setUniformValue("uAway", QVector4D())
         p.release()
         if key == "wire":
             self._draw_turning(view, vp, cam.ortho, ink, sel, [x for x in todo if x[2]["prim"].get("lines") is not None])
@@ -1355,6 +1400,7 @@ class SceneRenderer:
                 it["turn"] = self._lines(both.reshape(-1, 12), p, (3, 3, 3, 3))
             if it["turn"]["n"]:
                 p.setUniformValue("uMVP", RG.qmat(vp @ m))
+                p.setUniformValue("uAway", self._local(nid, m))
                 p.setUniformValue("uEye", QVector4D(*map(float, np.linalg.inv(m) @ eye)))
                 p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), 0.6))
                 it["turn"]["vao"].bind()

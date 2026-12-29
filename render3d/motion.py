@@ -14,6 +14,7 @@ import shutil
 
 import numpy as np
 
+from render3d import exploded as EX
 from render3d import scene as SC
 from render3d import shots as SH
 
@@ -37,6 +38,8 @@ def turned(sc: dict, deg: float, center) -> dict:
     r[0, 2], r[2, 0] = math.sin(a), -math.sin(a)
     to[[0, 2], 3], back[[0, 2], 3] = [-center[0], -center[2]], [center[0], center[2]]
     m, ids = back @ r @ to, {n["id"] for n in sc["nodes"]}
+    if sc.get("away"):                                                         # el corte da la vuelta con la pieza
+        sc = {**sc, "away": {i: np.asarray(p) @ np.linalg.inv(m) for i, p in sc["away"].items()}}
     return {**sc, "nodes": [n if n.get("role") == "backdrop" or n.get("parent") in ids
                             else {**n, "matrix": m @ np.asarray(n["matrix"], float)} for n in sc["nodes"]]}
 
@@ -68,14 +71,18 @@ def between(shots: list[dict], t: float) -> dict:
     c.roll = (float(v[10]) + 180) % 360 - 180 if any(k.roll for k in cams) else 0.0
     out["view"] = c.state()
     out["focus"] = [float(x) for x in c.eye() - c.axes()[2] * math.exp(v[9])]
+    k = min(int(t), len(shots) - 2)
+    for key in ("apart", "cut"):
+        out.pop(key, None)
+    out.update(EX.between(shots[k], shots[k + 1], t - k))
     return out
 
 
-def turntable_task(shot: dict, folder: str, seconds: float = 6.0, photos: int = 0, clockwise: bool = False, **kw) -> dict:
+def turntable_task(shot: dict, folder: str, seconds: float = 6.0, photos: int = 0, clockwise: bool = False, opens: bool = False, **kw) -> dict:
     """El giro para `queue.Queue.add`. Con `photos`, esa cantidad de fotos en una carpeta en vez de un vídeo."""
     from render3d.queue import task
     return task(shot, folder, kind="turntable", seconds=float(min(60, max(1, seconds))), photos=int(min(360, max(0, photos))),
-                clockwise=bool(clockwise), **{"name": f"{shot['name']} · giro", "fmt": "png" if photos else "mp4", **kw})
+                clockwise=bool(clockwise), open=bool(opens), **{"name": f"{shot['name']} · giro", "fmt": "png" if photos else "mp4", **kw})
 
 
 def path_task(shots: list[dict], folder: str, seconds: float = 3.0, **kw) -> dict:
@@ -97,7 +104,16 @@ def at(sc: dict, t: dict, k: int, n: int, center) -> tuple[dict, dict]:
     """(escena, toma) del fotograma `k` de `n`."""
     if t["kind"] == "path":
         return sc, between(t["shots"], k / (n - 1))
-    return turned(sc, 360 * k / n * (-1 if t["clockwise"] else 1), center), t["shot"]
+    return turned(EX.dress(sc, opening(t, k / n)), 360 * k / n * (-1 if t["clockwise"] else 1), center), t["shot"]
+
+
+def opening(t: dict, u: float) -> dict:
+    """La toma del giro en `u` de la vuelta: con `open`, las piezas salen y vuelven a su sitio y el corte entra y sale."""
+    s = t["shot"]
+    if not t.get("open"):
+        return s
+    k = math.sin(math.pi * u) ** 2
+    return {**s, **{key: {**s[key], how: s[key][how] * k} for key, how in (("apart", "amount"), ("cut", "at")) if s.get(key)}}
 
 
 def _center(sc: dict) -> np.ndarray:
@@ -118,6 +134,8 @@ def export(run) -> str:
     if not photos:
         for s in (t["shot"], *t.get("shots", ())):
             s["transparent"] = False                                           # el vídeo no guarda transparencia
+    if t["kind"] == "turntable" and not t.get("open"):
+        sc = EX.dress(sc, t["shot"])                                           # se separa una vez, no en cada fotograma
     size = tuple(t["shot"]["size"]) if photos else video_size(t["shot"]["size"])
     if photos:
         path, i = os.path.join(t["folder"], t["name"]), 2

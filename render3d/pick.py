@@ -8,8 +8,9 @@ from __future__ import annotations
 import numpy as np
 
 
-def ray_hit(pos, tri, o: np.ndarray, dvec: np.ndarray) -> tuple[int, float, float, float] | None:
-    """(triángulo, u, v, distancia) del primer impacto del rayo con una malla, o None. `dvec` marca la unidad."""
+def ray_hit(pos, tri, o: np.ndarray, dvec: np.ndarray, away=None) -> tuple[int, float, float, float] | None:
+    """(triángulo, u, v, distancia) del primer impacto del rayo con una malla, o None. `dvec` marca la unidad.
+    `away`: un plano que quita la mitad donde da más de cero."""
     if len(tri) == 0:
         return None
     v0, v1, v2 = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
@@ -24,6 +25,8 @@ def ray_hit(pos, tri, o: np.ndarray, dvec: np.ndarray) -> tuple[int, float, floa
     v = f * np.sum(dvec * q, axis=1)
     dist = f * np.sum(e2 * q, axis=1)
     hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (dist > 1e-6)
+    if away is not None:
+        hit &= dist * float(away[:3] @ dvec) + float(away[:3] @ o + away[3]) <= 0
     if not np.any(hit):
         return None
     i = int(np.argmin(np.where(hit, dist, np.inf)))
@@ -70,9 +73,10 @@ def pick_scene(sc: dict, origin, direction, hidden=()) -> dict | None:
             continue
         inv = np.linalg.inv(m)
         lo, ld = inv[:3, :3] @ o + inv[:3, 3], inv[:3, :3] @ d
+        cut = (sc.get("away") or {}).get(nd["id"])
         size = float(np.linalg.norm(ld))              # se busca con dirección unitaria: el margen es el de siempre
         for k, p in enumerate(me["prims"]):
-            hit = ray_hit(p["pos"], p["tri"], lo, ld / size)
+            hit = ray_hit(p["pos"], p["tri"], lo, ld / size, None if cut is None else cut @ m)
             if hit and (best is None or hit[3] / size < best["dist"]):
                 i, u, v, dist = hit
                 t = p["tri"][i]

@@ -24,6 +24,7 @@ from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
 from render3d import lights as LT
+from render3d import exploded as EX
 from render3d import plate as PL
 from render3d import scene as SC
 from render3d import shots as SH
@@ -165,6 +166,7 @@ class Still:
 
     def _start(self, sc: dict, shot: dict) -> None:
         self.shot, self.k, self.cam = shot, 0, SH.camera(shot)
+        sc = EX.dress(sc, shot, self.only)
         self.radius, self.focus = SH.lens(shot)
         cut = shot["transparent"] or PL.photo(shot) is not None
         sc = {**sc, "env": {**sc["env"], "show": sc["env"].get("show", True) and not cut}}

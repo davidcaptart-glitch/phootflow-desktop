@@ -402,6 +402,7 @@ class RenderDeck(Stage):
         lay.addWidget(self.cams)
         lay.addWidget(self.take(cam_do))
         self._slot("camera", lay, "cam")
+        lay.addWidget(self.take(ui.x_box))
         lay.addStretch(1)
         lay = self._page("size")
         h = QHBoxLayout()
@@ -423,7 +424,7 @@ class RenderDeck(Stage):
             self.put_text(b, b.accessibleName())
             h.addWidget(self.take(b), 1)
         lay.addLayout(h)
-        for w in (ui.fmt, ui.turn, ui.secs, ui.sim):
+        for w in (ui.fmt, ui.turn, ui.opens, ui.secs, ui.sim):
             lay.addWidget(self.take(w))
         low, high = ui.secs.minimumWidth(), ui.secs.maximumWidth()
         ui.secs.setMinimumWidth(0)

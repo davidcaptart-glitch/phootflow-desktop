@@ -28,6 +28,7 @@ from render3d import materials as MT
 from render3d import model_import as MI
 from render3d import motion as MO
 from render3d import photo_maps as PM
+from render3d import exploded as EX
 from render3d import plate as PL
 from render3d import queue as Q
 from render3d import scene as SC
@@ -44,7 +45,8 @@ READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "rough
          ("white", "Producto blanco", "product", {"color": "#FFFFFF", "roughness": 0.95}, 85),
          ("wood", "Mesa de madera", "window", "pf.wood", 85),
          ("black", "Fondo negro", "backlight", {"color": "#121316", "roughness": 0.5}, 85))
-OUTPUT = {"kind": "image", "quality": "normal", "format": "png", "seconds": 6.0, "photos": 0, "label": True}
+OUTPUT = {"kind": "image", "quality": "normal", "format": "png", "seconds": 6.0, "photos": 0, "label": True, "open": False}
+PLACING = ("move", "rotate", "scale")
 
 
 def linear(n: dict) -> np.ndarray:
@@ -136,7 +138,7 @@ class RenderView(QWidget):
         v.lightPicked.connect(lambda i: self.select("light", i))
         v.lightMoved.connect(self._light_moved)
         v.escaped.connect(lambda: self.set_tool("select"))
-        v.toolChanged.connect(lambda _t: self.changed.emit())
+        v.toolChanged.connect(self._tooled)
         v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la escena en 3D: ") + e))
         self.jobChanged.connect(self._job)
         self.refresh(fit=True)
@@ -175,6 +177,7 @@ class RenderView(QWidget):
         self.fresh = fresh                          # aún sin nada: no se guarda en el disco
         self.item, self.mat_id, self.through, self._solo = ("", ""), "", False, None
         self.compare_got, self.states = {}, {}
+        self._was = {}                              # cómo estaban el despiece y el corte: al bajarlos a cero y volver, siguen igual
         self.output = {**OUTPUT, **(doc.get("output") if isinstance(doc.get("output"), dict) else {})}
         self.sc, self.notes = SD.resolve(doc, self.blobs)
 
@@ -189,13 +192,47 @@ class RenderView(QWidget):
         self.sc, self.notes = SD.resolve(self.doc, self.blobs)
         s = self.shot()
         self.viewer.shot_like = s
-        self.viewer.set_scene(self.sc, refit=fit)
+        self.viewer.set_scene(self.seen(), refit=fit)
         if self.through and s:
             self.viewer.set_shot(s)
         elif self.viewer.shot:
             self.through = False
             self.viewer.set_shot(None)
         self.changed.emit()
+
+    def seen(self) -> dict:
+        """La escena como la enseña la cámara: separada, con su corte. Para colocar piezas, montada y entera."""
+        return self.sc if self.viewer.tool in PLACING else EX.dress(self.sc, self.shot())
+
+    def _tooled(self, tool: str) -> None:
+        s = self.shot()
+        if s and (s.get("apart") or s.get("cut")):
+            self.viewer.set_scene(self.seen(), refit=False)
+            if tool in PLACING:
+                self.ui.say(tr("Mientras colocas, la escena se ve montada y entera."))
+        self.changed.emit()
+
+    def edit_apart(self, **kw) -> None:
+        """El despiece de esta cámara: `amount` y `way`."""
+        s = self.shot()
+        if s:
+            self._was["apart"] = {"way": "y", "amount": 0, **(s.get("apart") or self._was.get("apart") or {}), **kw}
+            self.edit_shot(apart=self._was["apart"])
+
+    def edit_cut(self, **kw) -> None:
+        """El corte de esta cámara: `at`, `axis`, `flip`, `skip` y `color` (vacío: el de cada material)."""
+        s = self.shot()
+        if s:
+            self._was["cut"] = {"axis": "z", "at": 0, "flip": False, **(s.get("cut") or self._was.get("cut") or {}), **kw}
+            self.edit_shot(cut=self._was["cut"])
+
+    def cut_whole(self, on: bool) -> None:
+        """Lo elegido se queda entero aunque el corte pase por él."""
+        s = self.shot()
+        if s and s.get("cut") and self.item[0] == "node":
+            ids = SC.children(self.doc, [self.item[1]]) | {self.item[1]}
+            old = set(s["cut"]["skip"])
+            self.edit_cut(skip=sorted(old | ids if on else old - ids))
 
     def commit(self, label: str, key: str | None = None, fit: bool = False) -> None:
         if self.hist.commit(self.doc, label, key):
@@ -848,12 +885,11 @@ class RenderView(QWidget):
     def solo_light(self, on: bool) -> None:
         """Solo esta luz, para ver qué hace; no cambia la escena."""
         li = self.light()
-        self.viewer.sc = self.sc
         if on and li:
             sc = {**self.sc, "lights": [li], "env": {**self.sc["env"], "strength": 0.0}}
-            self.viewer.set_scene(sc, refit=False)
+            self.viewer.set_scene(EX.dress(sc, self.shot()), refit=False)
         else:
-            self.viewer.set_scene(self.sc, refit=False)
+            self.viewer.set_scene(self.seen(), refit=False)
 
     def recipe(self, rid: str) -> None:
         LT.apply(self.doc, self.sc, self.blobs, rid)
@@ -1225,7 +1261,7 @@ class RenderView(QWidget):
         name = f"{self.doc['name']} · " + tr("Render ") + str(n)
         kw = {"quality": o["quality"], "name": name, "label": bool(o["label"]) and LNK.has_mockup(self.doc)}
         if o["kind"] == "turntable":
-            tasks = [MO.turntable_task(s, d, o["seconds"], o["photos"], **kw)]
+            tasks = [MO.turntable_task(s, d, o["seconds"], o["photos"], opens=bool(o.get("open") and (s.get("apart") or s.get("cut"))), **kw)]
         elif o["kind"] == "path":
             tasks = [MO.path_task(self.doc["shots"], d, max(1.0, o["seconds"] / 2), **kw)]
         else:
