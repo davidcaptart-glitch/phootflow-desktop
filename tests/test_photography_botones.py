@@ -180,6 +180,46 @@ class Botones(unittest.TestCase):
         for _ in range(20):
             app.processEvents()
 
+    def test_pincel_y_guias_con_el_raton(self):
+        """Solo actúan con su herramienta puesta: el pincel de «Recorte» y las líneas de «Guiada»."""
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QImage
+        from PySide6.QtTest import QTest
+
+        from product.cutout_ui import CutoutCanvas
+        from realestate.view import ImagePane
+        img = QImage(400, 300, QImage.Format_RGB32)
+        img.fill(Qt.gray)
+
+        def drag(w):
+            a, b = QPoint(w.width() // 2, w.height() // 3), QPoint(w.width() // 2 + 4, w.height() * 2 // 3)
+            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, a)
+            QTest.mouseMove(w, (a + b) / 2)
+            QTest.mouseMove(w, b)
+            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, b)
+        c, strokes = CutoutCanvas(), []
+        c.img = c.orig = img
+        c.stroked.connect(strokes.append)
+        c.resize(500, 400)
+        c.show()
+        drag(c)
+        self.assertEqual(strokes, [], "sin pincel no pinta")
+        c.mode = "add"
+        drag(c)
+        self.assertEqual((len(strokes), strokes[0]["op"]), (1, "add"))
+        self.assertTrue(all(0 <= x <= 1 and 0 <= y <= 1 for x, y, *_r in strokes[0]["pts"]))
+        g = ImagePane()
+        g.set_image(img)
+        g.resize(500, 400)
+        g.show()
+        drag(g)
+        self.assertEqual(g.guides, [])
+        g.guide_mode = True
+        drag(g)
+        self.assertEqual([x["axis"] for x in g.guides], ["v"])
+        QTest.mouseClick(g, Qt.RightButton)
+        self.assertEqual(g.guides, [], "clic derecho quita la última")
+
 
 if __name__ == "__main__":
     unittest.main()
