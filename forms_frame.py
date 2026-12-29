@@ -137,7 +137,6 @@ def _named(v) -> dict:
     return {**FPN.INFO, **{k: (n, tip, "", 1) for k, (_p, n, tip) in SKN.PLANES.items()}, **FWV.INFO, **{k: (n, t, key, 1) for k, (n, t, key, _o) in FAP.AssemblyUi.INFO.items() if k not in FPN.INFO}}
 
 
-NAME_MIN = 100                                # px: el icono, unas letras con «…» y la flecha
 
 
 class Section(QPushButton):
@@ -892,29 +891,21 @@ class FormsDeck(FT.Deck):
     def has_row(self) -> bool:
         return len(self.rows().get(self.task, ())) > 1
 
-    def _short_name(self) -> None:
-        """Si el nombre no deja sitio al selector, se acorta con «…» (entero, al pasar por encima); el selector sigue arriba."""
-        fc, g = self.fc, self.head if self.editing() else self.sel
-        if self.host is self.view or not fc.on or not (self.editing() or self.has_sel()):
-            return
-        g.layout().invalidate()
-        noted = not fc.notice.isHidden()
-        a = (fc.notice if noted else fc.left).geometry().right() + 13
-        short, now = g.layout().sizeHint().width() - (fc.right.x() - 12 - a), fc.b_name.width()
-        if short <= 0 or now - short < NAME_MIN:                          # ni así cabría: el nombre se queda entero
-            return
-        fc.b_name.setFixedWidth(now - short)
-        fc.left.layout().invalidate()
-        fc.left.resize(fc.left.layout().sizeHint().width(), fc.left.height())
-        if noted:
-            fc.notice.move(fc.notice.x() - short, fc.notice.y())
+    def dress(self, level: int, cls: str) -> None:
+        """Lo que se edita, en el sitio del selector: 1 sin teclas y 2, además, sin repetir el nombre, que está en el panel."""
+        if self.sel is not self.head:
+            return super().dress(level, cls)
+        for b in (self.h_front, self.h_no, self.h_yes):
+            b.set_mode({"pick_touch": "pick_touch_slim"}.get(cls, "pick_slim") if level else cls)
+        self.h_name.setVisible(level < 2)
+        lay = self.head.layout()
+        lay.setContentsMargins(14 if level < 2 else 5, 0, 5, 0)
+        lay.itemAt(1).spacerItem().changeSize(16 if level < 2 else 0, 0)
+        lay.invalidate()
 
     def _place_sel(self, d: dict) -> int:
         """El selector, o en su sitio lo que se está editando; y la fila de herramientas encima de las tareas."""
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
-        for b in (*self.picks.values(), self.h_front, self.h_no, self.h_yes):
-            b.set_mode(cls)
-        self._short_name()
         up, side, r = super()._place_sel(d), self.pen_side(), d["r"]
         if self.editing():
             had, sel, picks = self.has_sel, self.sel, self.picks

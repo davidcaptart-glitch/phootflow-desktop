@@ -648,6 +648,7 @@ class EditsDeck(FT.Deck):
     def paint(self, tone: str) -> None:
         v = self.view
         v.ed_tone = tone
+        self.tint((v.ed_vsize, v.ed_vhard, v.ed_vstr), tone)
         hit = {"touch": 44, "pen": 36}.get(self.fc.mode, 34) - 2
         self.panel.setStyleSheet(self.panel.styleSheet() + f"""
 QWidget#mcPanel QToolButton {{ min-height: {hit}px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 0 6px; }}

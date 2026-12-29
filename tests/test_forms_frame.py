@@ -416,11 +416,35 @@ class Forms(FrameCase):
             self.assertIn("terraza", self.f.b_name.toolTip())             # entero, al pasar por encima
             if w == 1500:
                 self.shot("9_nombre_largo")
-        self.sh.resize(1366, 768)                                         # aquí no cabrían ni tres letras: baja, y el nombre se lee entero
-        self.f.place()
-        self.idle(200)
-        self.assertGreater(d.sel.y(), 400)
-        self.assertGreater(self.f.b_name.width(), 300)
+
+    def test_the_selector_and_the_sketch_stay_on_top(self):
+        """A 1366, ni el selector ni lo que se edita bajan a hacer una tercera fila: se estrechan y, con el dedo, queda un botón con las demás."""
+        d, v = self.deck(), self.v
+        self.piece()
+        for mode in ("mouse", "touch", "pen"):
+            self.sh.menus.input.set_mode(mode, True)
+            self.sh.resize(1366, 768)
+            self.idle(200)
+            self.assertEqual(d.sel.y(), self.f.left.y(), mode)
+            self.assertGreater(d.sel.x(), self.f.left.geometry().right())
+            self.assertLess(d.sel.geometry().right(), self.f.right.x())
+            seen = [k for k, b in d.picks.items() if b.isVisible()]
+            self.assertEqual(seen, ["piece"] if mode == "touch" else list(d.picks), mode)
+            if mode == "touch":                                           # los otros tipos, en su desplegable
+                d.picks["piece"].click()
+                self.idle(50)
+                self.assertEqual([a.text() for a in d._sel_menu.actions()], [b.word() for b in d.picks.values()])
+                self.assertEqual([a.isChecked() for a in d._sel_menu.actions()], [True, False, False, False])
+                d._sel_menu.close()
+        v.open_sketch(next(f["id"] for f in v.part["features"] if f["type"] == "sketch"))
+        for mode in ("mouse", "touch"):
+            self.sh.menus.input.set_mode(mode, True)
+            self.idle(200)
+            self.assertEqual(d.head.y(), self.f.left.y(), mode)
+            self.assertLess(d.head.geometry().right(), self.f.right.x())
+            self.assertTrue(d.h_no.isVisible() and d.h_yes.isVisible() and d.bt["touch"].isVisible(), mode)      # «Retocar», a la vista
+        v.cancel_sketch()
+        self.sh.menus.input.set_mode("mouse", True)
 
     def test_sections_fold_and_remember(self):
         from forms_frame import Section

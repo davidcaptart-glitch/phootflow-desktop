@@ -105,7 +105,7 @@ class GraphicsDeck(FT.Deck):
     icons = {"select": "elegir_2d", "templates": "plantillas", "elements": "elementos", "text": "texto", "photos": "fotos", "draw": "pluma", "brand": "marca",
              "styles": "estilos", "bg": "fondo", "fx": "efectos", "size": "medida", "versions": "versiones", "series": "serie", "anim": "animar",
              "preview": "vista_previa", "pages": "paginas", "layers": "capas", "more": "mas"}
-    overflow = ("preview", "series", "templates", "elements", "photos", "styles", "pages")
+    overflow = ("preview", "series", "draw", "styles", "elements", "photos", "pages", "templates")
     whole = tr("La página entera")
     ready = False
     specs = (("select", "Elegir", "Elegir y mover lo que hay en la página", (), None), None,

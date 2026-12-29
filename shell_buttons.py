@@ -29,15 +29,19 @@ SIZES = {                         # tarea: palabra, valor, alto y margen, según
     "mouse": {"word": 19, "value": 14, "h": 54, "pad": 12},
     "pen": {"word": 19, "value": 14, "h": 54, "pad": 12},
     "touch": {"word": 21, "value": 16, "h": 78, "pad": 16},
+    "touch_slim": {"word": 19, "value": 16, "h": 78, "pad": 10},    # con el dedo, cuando no caben todas
     "pick": {"word": 19, "value": 14, "h": 36, "pad": 22},       # el selector de arriba (D-505): ratón, lápiz y dedo
     "pick_pen": {"word": 19, "value": 14, "h": 36, "pad": 22},
     "pick_touch": {"word": 21, "value": 16, "h": 52, "pad": 26},
+    "pick_slim": {"word": 17, "value": 14, "h": 36, "pad": 12},  # el mismo, cuando arriba queda poco sitio
+    "pick_touch_slim": {"word": 19, "value": 16, "h": 52, "pad": 15},
     "small": {"word": 16, "value": 13, "h": 54, "pad": 8},      # portátil o panel estrecho
 }
 ICONS = {                         # tarea con icono y nombre (D-512): dibujo, nombre, valor, margen y ancho mínimo; el alto, el de SIZES
     "mouse": {"icon": 26, "word": 14, "value": 13, "pad": 11, "min": 80},
     "pen": {"icon": 26, "word": 14, "value": 13, "pad": 11, "min": 80},
     "touch": {"icon": 34, "word": 17, "value": 15, "pad": 13, "min": 92},
+    "touch_slim": {"icon": 32, "word": 16, "value": 15, "pad": 6, "min": 78},
     "small": {"icon": 24, "word": 13, "value": 12, "pad": 7, "min": 60},
 }
 FRAME = {                         # marco: letra, alto, margen (el de Exportar aparte) y dibujo
@@ -599,7 +603,7 @@ class WordButton(QAbstractButton):
         room = r.width() - 8
         value = mv.elidedText(value, Qt.ElideRight, room - size - 6) if value else ""
         wide = size + (6 + mv.horizontalAdvance(value) if value else 0)
-        gap = 5 if self._mode != "touch" else 9
+        gap = 9 if self._mode.startswith("touch") else 5
         top = (self.height() - size - gap - mw.capHeight()) / 2
         x = r.center().x() - wide / 2
         p.drawPixmap(QPointF(x, top), task_icon(self.icon_name, size, self._color, "on" if on else "" if ok else "off"))
@@ -627,11 +631,16 @@ class ToolButton(WordButton):
         pass
 
     def _line(self):
-        icon, word, hint, pad = self.LINE.get(self._mode, self.LINE["pick"])
+        """Con poco sitio (`…_slim`), sin la tecla, que sigue en la ayuda; con el dedo, además, el nombre debajo del dibujo."""
+        icon, word, hint, pad = self.LINE.get(self._mode.removesuffix("_slim"), self.LINE["pick"])
         return icon, T.ui_font(T.UI_TEXT, word, 500), T.ui_font(T.UI_TEXT, hint, 500), pad
 
     def sizeHint(self) -> QSize:
         icon, a, b, pad = self._line()
+        if self._mode == "pick_touch_slim":
+            return QSize(int(max(56, QFontMetricsF(T.ui_font(T.UI_TEXT, 14, 500)).horizontalAdvance(self._word) + 18)), SIZES[self._mode]["h"])
+        if self._mode == "pick_slim":
+            return QSize(int(icon + 6 + QFontMetricsF(a).horizontalAdvance(self._word) + 2 * 9 + 2), SIZES[self._mode]["h"])
         w = icon + 8 + QFontMetricsF(a).horizontalAdvance(self._word) + (8 + QFontMetricsF(b).horizontalAdvance(self.hint) if self.hint else 0)
         return QSize(int(w + 2 * pad + 2), SIZES[self._mode]["h"])
 
@@ -639,14 +648,24 @@ class ToolButton(WordButton):
 
     def _paint_icon(self, p, r, on: bool, ok: bool) -> None:
         icon, a, b, pad = self._line()
+        if self._mode == "pick_touch_slim":
+            f = T.ui_font(T.UI_TEXT, 14, 500)
+            p.drawPixmap(QPointF(r.center().x() - 12, 5), task_icon(self.icon_name, 24, self._color, "off" if not ok else "on" if on else ""))
+            p.setFont(f)
+            p.setPen(QColor(INK if on else T.TEXT_STRONG if ok else T.MUTED))
+            p.drawText(QPointF(r.center().x() - QFontMetricsF(f).horizontalAdvance(self._word) / 2, self.height() - 7), self._word)
+            return
+        slim = self._mode == "pick_slim"
+        if slim:
+            pad = 9
         x = r.left() + pad
         p.drawPixmap(QPointF(x, (self.height() - icon) / 2), task_icon(self.icon_name, icon, self._color, "off" if not ok else "on" if on else ""))
-        x += icon + 8
+        x += icon + (6 if slim else 8)
         side = QRectF(x, 0, r.right() - x - pad + 1, self.height())
         p.setFont(a)
         p.setPen(QColor(INK if on else T.TEXT_STRONG if ok else T.MUTED))
         p.drawText(side, Qt.AlignVCenter | Qt.AlignLeft, self._word)
-        if self.hint:
+        if self.hint and not slim:
             p.setFont(b)
             p.setPen(QColor(INK if on else T.TEXT_SOFT if ok else T.MUTED))
             p.drawText(side, Qt.AlignVCenter | Qt.AlignRight, self.hint)

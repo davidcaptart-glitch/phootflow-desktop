@@ -86,8 +86,9 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - El panel suelto se cierra al tocar la foto, menos en Máscaras, Recortar y Referencias, o con el pincel o el cuentagotas en la mano: se trabaja sobre ella.
 - El velo y las guías de la máscara solo se ven en Máscaras: al pasar a otro panel se esconden y al volver siguen como estaban. Con el marco apagado, como siempre: en todos los paneles.
 - Selector de arriba (D-505): `Deck.parts` = (clave, palabra, tareas). Solo sale si el módulo tiene más de `MANY` (10) tareas; lo que no está en ninguna parte se ve siempre. Studio:
-  «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover y Más. Va centrado a la altura del marco y, si no cabe,
-  pegado encima de las tareas. Una tecla de otra parte lo cambia sola (`Deck.open`); se recuerda por módulo (`marco/<módulo>/part`); Tab lo esconde, F6 y Ctrl+K llegan.
+  «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover y Más. Va centrado a la altura del marco; si no cabe,
+  se estrecha, acorta el nombre de lo abierto y acaba en un botón con las demás partes en su desplegable (`Deck.dress`); solo si ni así, encima de las tareas.
+  Con el dedo, si no caben todas, las tareas acortan sus huecos (`touch_slim`) antes de pasar a «Más». Al moverse una fila, la mascota busca sitio al momento (`Deck._nudge`). Una tecla de otra parte lo cambia sola (`Deck.open`); se recuerda por módulo (`marco/<módulo>/part`); Tab lo esconde, F6 y Ctrl+K llegan.
   Con un panel abierto, al cambiar de parte se abre el último de esa parte; Recortar nunca se enciende solo.
 - Al mover un regulador, el panel se queda en ese renglón con una máscara (`Deck.lone`): esconder el panel de verdad cortaría el arrastre.
 - Al recortar, la foto se mete entre los mandos para poder coger las esquinas.

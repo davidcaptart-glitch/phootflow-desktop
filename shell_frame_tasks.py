@@ -10,7 +10,7 @@ from __future__ import annotations
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QRegion
-from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import settings_link as SL
 import shell_bars as SB
@@ -21,10 +21,11 @@ from shell_frame import BAR_W, EDGE_GAP, HAND_KEY, Group, _line
 tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
+NAME_MIN = 100                        # px: del nombre de lo abierto, su icono, unas letras con «…» y la flecha
 ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "sculpt", "forms", "library", "video", "motion", "cinematics")   # los módulos ya repartidos (Video, Motion y Cinematics, solo si están encendidos)
 DASH = "–"
 AIR = 7                               # lo que se separan los números del borde de su campo
-SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch",)}
+SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch", "touch_slim")}
 
 
 class Task(B.WordButton):
@@ -254,6 +255,9 @@ class Deck(QObject):
         self.soon.setSingleShot(True)
         self.soon.setInterval(40)
         self.soon.timeout.connect(self.sync)
+        self._was: list = []           # dónde estaban los grupos la última vez, para la mascota
+        self.nudge = QTimer(self, singleShot=True, interval=60)
+        self.nudge.timeout.connect(self._nudge)
         self._awake = _Shown(self)
         view.installEventFilter(self._awake)
         self._undo.append(lambda: view.removeEventFilter(self._awake))
@@ -286,8 +290,8 @@ class Deck(QObject):
         h.setContentsMargins(5, 0, 5, 0)
         h.setSpacing(0)
         for k, word, tasks in self.parts:
-            b = self.picks[k] = B.WordButton(tr(word), "", self.env, " · ".join(tr(s[1]) for s in self.specs if s and s[0] in tasks))
-            b.clicked.connect(lambda _=False, k=k: self.choose(k))
+            b = self.picks[k] = Task(tr(word), "", self.env, " · ".join(tr(s[1]) for s in self.specs if s and s[0] in tasks))
+            b.clicked.connect(lambda _=False, k=k: self._picked(k))
             h.addWidget(b)
         self.extra.append(g)
         self.part = str(self.fc.shell.s.value(self._key("part"), "") or "")
@@ -307,6 +311,47 @@ class Deck(QObject):
         self.set_part(part)
         self.sync()
 
+    def _picked(self, part: str) -> None:
+        if self.picks[part].menu_fn is not None:
+            self.picks[part].menu_fn(self.picks[part])
+        else:
+            self.choose(part)
+
+    def _parts_menu(self, b) -> None:
+        """El selector en un solo botón: las otras partes, en su desplegable."""
+        m = self._sel_menu = QMenu(b)
+        for k, o in self.picks.items():
+            a = m.addAction(o.word(), lambda k=k: self.choose(k))
+            a.setToolTip(o.toolTip())
+            a.setCheckable(True)
+            a.setChecked(k == self.part)
+        m.popup(b.mapToGlobal(QPoint(0, b.height() + 8)))
+
+    def dress(self, level: int, cls: str) -> None:
+        """El selector: 0 entero, 1 estrecho y 2 en un solo botón, con las demás partes en su desplegable."""
+        for k, b in self.picks.items():
+            one = level == 2 and k == self.part
+            if (b.menu_fn is not None) != one:
+                b.menu_fn = self._parts_menu if one else None
+                b.updateGeometry()
+            b.set_mode({"pick_touch": "pick_touch_slim"}.get(cls, "pick_slim") if level else cls)
+            b.setVisible(level < 2 or one)
+        self.sel.layout().invalidate()
+
+    def _cut_name(self, short: int, really: bool = True) -> bool:
+        """Acorta con «…» el nombre de lo abierto (entero, al pasar por encima) para que el selector siga arriba."""
+        fc = self.fc
+        now, noted = fc.b_name.width(), not fc.notice.isHidden()
+        if now - short < NAME_MIN:
+            return False
+        if really:
+            fc.b_name.setFixedWidth(now - short)
+            fc.left.layout().invalidate()
+            fc.left.resize(fc.left.layout().sizeHint().width(), fc.left.height())
+            if noted:
+                fc.notice.move(fc.notice.x() - short, fc.notice.y())
+        return True
+
     def has_sel(self) -> bool:
         """Si el selector viene a cuento ahora."""
         return True
@@ -324,15 +369,14 @@ class Deck(QObject):
         return [t for k, _w, tasks in self.parts if k != self.part for t in tasks] if self.sel is not None else []
 
     def _place_sel(self, d: dict) -> int:
-        """Arriba y centrado, a la altura del marco; si no cabe, encima de las tareas. Devuelve lo que sube el suelo."""
+        """Arriba y centrado, a la altura del marco. Si no cabe, se estrecha, acorta el nombre y acaba en un solo botón; solo si ni así, va
+        encima de las tareas. Devuelve lo que sube el suelo."""
         g, fc = self.sel, self.fc
         if g is None or not self.has_sel():
             return 0
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(fc.mode, "pick")
-        for b in self.picks.values():
-            b.set_mode(cls)
+        self.dress(0, cls)
         g.setFixedHeight(fc.d["group"])
-        g.layout().invalidate()
         w, r = g.layout().sizeHint().width(), d["r"]
         if self.host is self.view:
             y, a, b = r.top() + 6, r.left() + EDGE_GAP, r.right() + 1 - EDGE_GAP
@@ -345,6 +389,17 @@ class Deck(QObject):
             y, a, b, mid = fc.left.y(), fc.left.geometry().right() + 13, fc.right.x() - 12, self.host.width() // 2
             if not fc.notice.isHidden():
                 a = fc.notice.geometry().right() + 13
+            for level in (0, 1, 2):
+                self.dress(level, cls)
+                w = g.layout().sizeHint().width()
+                if b - a >= w:
+                    break
+                if level and self._cut_name(w - (b - a)):
+                    a -= w - (b - a)
+                    break
+            else:                                         # ni en un botón: entero, encima de las tareas
+                self.dress(0, cls)
+                w = g.layout().sizeHint().width()
         if b - a >= w and not (self.host is self.view and r.width() < 2 * PANEL_W + w):
             g.setGeometry(max(a, min(mid - w // 2, b - w)), y, w, g.height())
             return 0
@@ -411,13 +466,29 @@ class Deck(QObject):
         setattr(obj, name, value)
         self._undo.append(lambda: setattr(obj, name, old) if own else delattr(obj, name))
 
+    def tint(self, sliders, tone: str) -> None:
+        """Los reguladores del lápiz, que van sobre el lienzo, en el color del módulo."""
+        for w in sliders:
+            if "ACCENT" in vars(w):
+                w.ACCENT = tone
+            else:
+                self.put(w, "ACCENT", tone)
+            w.update()
+
     def hide_for_now(self, w: QWidget) -> None:
         shown = not w.isHidden()
         w.hide()
         self._undo.append(lambda: w.setVisible(shown))
 
+    def _nudge(self) -> None:
+        """Las filas han cambiado de sitio: la mascota busca el suyo, para no quedar encima de un botón."""
+        a = getattr(self.fc.shell, "assistant", None)
+        if a is not None and a.isVisible() and getattr(a, "framed", False):
+            a._place()
+
     def drop(self) -> None:
         self.soon.stop()
+        self.nudge.stop()
         self.lone(None, False)
         self.margin_layout().setContentsMargins(0, 0, 0, 0)       # antes que nada: con lo de siempre de vuelta, el hueco agrandaría la ventana
         for f in reversed(self._undo):
@@ -478,7 +549,7 @@ class Deck(QObject):
         self.lay = (QVBoxLayout if vertical else QHBoxLayout)(self.bar)
         self.lay.setContentsMargins(7, 7, 7, 7)
         self.lay.setSpacing(0)
-        gap, wide = (3 if cls == "small" else 7), 0
+        gap, wide = (7 if cls in ("mouse", "pen", "touch") else 3), 0
         for b in self.bt.values():
             b.set_mode(cls)
             b.setMinimumWidth(0)
@@ -522,7 +593,7 @@ class Deck(QObject):
             b._mode, old = cls, b._mode
             z = b.sizeHint()
             b._mode = old
-            n += z.height() if vertical else z.width() + ((2 * (3 if cls == "small" else 7) + 1) if last == "line" else 0)
+            n += z.height() if vertical else z.width() + ((2 * (7 if cls in ("mouse", "pen", "touch") else 3) + 1) if last == "line" else 0)
             last = k
         return n
 
@@ -668,6 +739,11 @@ class Deck(QObject):
                 g.raise_()
         if self.fc.pop is not None:
             self.fc.pop.raise_()
+        if self.host is not self.view:                                   # la mascota se aparta ya, sin esperar a su repaso
+            now = [g.geometry() for g in (*self.extra, self.panel, self.bar) if g.isVisible()]
+            if now != self._was:
+                self._was = now
+                self.nudge.start()
 
     def photo(self):
         """El lienzo con la foto y su «antes» (`cmp`), si el módulo lo tiene: con él sale «Antes y después» a su lado."""

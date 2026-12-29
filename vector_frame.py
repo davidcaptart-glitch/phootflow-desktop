@@ -739,6 +739,7 @@ class VectorDeck(FT.Deck):
         v = self.view
         VC.ACTIVE = VL.GREEN = tone
         VST.ACTIVE = tone
+        self.tint((v.vx_vs,), tone)
         if v.vx_tone != tone:
             v.vx_tone = tone
             VTU._rebuild(v)
