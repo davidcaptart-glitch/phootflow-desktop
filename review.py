@@ -193,7 +193,20 @@ class Big(QWidget):
                 p.setPen(QPen(QColor(T.DANGER), 3))
                 p.drawRect(r)
         p.setPen(QColor(T.MUTED))
-        p.drawText(self.rect().adjusted(16, 0, -16, -8), Qt.AlignBottom | Qt.AlignLeft, self.text)
+        r = self.rect().adjusted(16, 0, -16, -8)
+        if self.text and OLD.tone(self, ""):                             # cae sobre la foto: su fondo, y en una línea
+            r = self.rect().adjusted(22, 0, -22, -14)
+            t = p.fontMetrics().elidedText(self.text, Qt.ElideRight, r.width())
+            box = p.fontMetrics().boundingRect(r, Qt.AlignBottom | Qt.AlignLeft, t).adjusted(-10, -5, 10, 5)
+            back = QColor(T.SURFACE)
+            back.setAlphaF(.88)
+            p.setPen(Qt.NoPen)
+            p.setBrush(back)
+            p.drawRoundedRect(box, 9, 9)
+            p.setPen(QColor(T.TEXT))
+            p.drawText(r, Qt.AlignBottom | Qt.AlignLeft, t)
+            return
+        p.drawText(r, Qt.AlignBottom | Qt.AlignLeft, self.text)
 
 
 class ReviewDialog(QDialog):

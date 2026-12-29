@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import os
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
@@ -25,6 +25,8 @@ import graphics_engine as G
 import graphics_mytemplates as GT
 import graphics_versions as GV
 import graphics_versions_ui as GVU
+import shell_inside_old as OLD
+import theme
 import workspaces.view_kit as VK
 
 
@@ -277,7 +279,22 @@ class LibraryDialog(QDialog):
         rows = [i for i in range(self.folders.count()) if self.folders.item(i).data(Qt.UserRole) == cur]
         self.folders.setCurrentRow(rows[0] if rows else 0)
         self.folders.blockSignals(False)
+        self._head_look()
         self.fill()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        QTimer.singleShot(0, self, self._head_look)
+
+    def _head_look(self) -> None:
+        """«Catálogo», entre las carpetas: con el marco nuevo, un título y no una fila en mayúsculas."""
+        for i in range(self.folders.count()):
+            it = self.folders.item(i)
+            if it.data(Qt.UserRole) == ("head",) or it.data(Qt.UserRole) == ["head"]:
+                on = bool(OLD.tone(self.folders, ""))
+                it.setText("Catálogo" if on else "CATÁLOGO")
+                it.setData(Qt.FontRole, theme.ui_font(theme.UI_TITLE, 14, 600) if on else None)
+                it.setData(Qt.ForegroundRole, QColor(theme.TEXT_SOFT) if on else None)
 
     @staticmethod
     def _blank() -> QPixmap:

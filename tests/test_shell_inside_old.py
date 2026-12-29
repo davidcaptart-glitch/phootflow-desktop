@@ -267,5 +267,34 @@ class Pantalla(unittest.TestCase):
             d.close()
         self.assertEqual((cols[False], cols[True][0]), ((1, 520), 2))
 
+    def test_a_window_still_being_built_is_left_alone(self):
+        """La revisión de Events se maximiza lo primero: vestida a medio hacer, su `retone` buscaba piezas que aún no tenía y no se abría."""
+        class D(QDialog):
+            def retone(self, _tone):
+                self.side.setFixedWidth(300)
+        self.fc.on = True
+        d = D(self.win)
+        OLD.ask(d)
+        self.assertFalse(d.property("inTone"))
+        d.side = QLabel("x")
+        QVBoxLayout(d).addWidget(d.side)
+        OLD.ask(d)
+        self.assertEqual(d.side.width(), 300)
+        d.close()
+
+    def test_a_card_that_calls_text_its_label(self):
+        """Las tarjetas de «¿Cómo quieres editar?» guardan su etiqueta en `self.text`: la revisión del botón Exportar se rompía."""
+        d = QDialog(self.win)
+        b = QPushButton(d)
+        b.text = QLabel("Exportar", b)
+        QVBoxLayout(d).addWidget(b)
+        self.fc.on = True
+        OLD.wear(d)
+        d.show()
+        pump()
+        self.assertIsNotNone(d.property("inTone"))
+        d.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -234,7 +234,7 @@ def _lit(ic: QIcon, size, tone: str) -> QIcon:
 def _exports(b: QPushButton) -> bool:
     """El botón principal que dice «Exportar…» exporta: el único que sigue en magenta."""
     import settings_link as SL
-    return b.text().replace("&", "").strip().startswith(SL.tr("Exportar")) and (b.objectName() in ("primary", "stepNext") or b.isDefault())
+    return QAbstractButton.text(b).replace("&", "").strip().startswith(SL.tr("Exportar")) and (b.objectName() in ("primary", "stepNext") or b.isDefault())      # `QAbstractButton.text`: hay tarjetas que llaman `text` a su etiqueta
 
 
 class Columns(QStyledItemDelegate):
@@ -266,7 +266,7 @@ def _pink(ic: QIcon, size) -> bool:
     seen = [c for c in seen if c.alpha() > 200]
     own = [QColor(T.ACCENT), QColor(T.ACCENT_HOVER)]
     near = sum(any(abs(c.red() - o.red()) + abs(c.green() - o.green()) + abs(c.blue() - o.blue()) < 40 for o in own) for c in seen)
-    return bool(seen) and near > len(seen) * .8
+    return bool(seen) and near > len(seen) * .8 and len(seen) < im.width() * im.height() * .5      # un círculo lleno no es un trazo: su dibujo se perdía
 
 
 KEPT: "weakref.WeakSet" = weakref.WeakSet()
@@ -337,7 +337,7 @@ class _Keeper(QObject):
         self._labels(IN.HIT.get(mode, 34))
         for c in [self.w, *self._mine()]:
             css = c.styleSheet() if c is not self.w else ""
-            if isinstance(c, QPushButton) and c not in self.tall:             # una tarjeta que es un botón: su alto, no el de un botón
+            if isinstance(c, QPushButton) and c not in self.tall and not QAbstractButton.text(c):             # una tarjeta que es un botón: su alto, no el de un botón
                 high = max(c.maximumHeight() if c.maximumHeight() < 1000 else 0, c.layout().minimumSize().height() if c.layout() is not None else 0)
                 if high > IN.HIT.get(mode, 34) + 8:
                     self.tall[c] = f" QPushButton {{ min-height: {high - 2}px; padding-top: 0; padding-bottom: 0; }}" if "{" in css or not css else f"; min-height: {high - 2}px"
@@ -479,6 +479,8 @@ def ask(w: QWidget) -> None:
     if w.parentWidget() is None or w.property("inTone") or not isinstance(w, QDialog):
         return
     if not isinstance(w, ASKS):
+        if w.layout() is None and hasattr(type(w), "retone"):                                            # aún se está haciendo (la revisión se maximiza lo primero): ya se vestirá
+            return
         fc = frame_of(w)
         if fc is None or fc.key() in OWN:
             return
@@ -547,7 +549,7 @@ def fit(w: QWidget) -> None:
                 c.setMaximumWidth(min(more, 420))
                 c.setMinimumWidth(c.maximumWidth())
     for b in w.findChildren(QPushButton):                                 # un botón nunca enseña media palabra
-        if b.text() and b.isVisibleTo(w) and b.width() < b.fontMetrics().horizontalAdvance(b.text().replace("&", "")) + 14:
+        if QAbstractButton.text(b) and b.isVisibleTo(w) and b.width() < b.fontMetrics().horizontalAdvance(QAbstractButton.text(b).replace("&", "")) + 14:
             b.setMinimumWidth(b.sizeHint().width())
     for _i in range(4):                                                   # lo que se añade se reparte: hasta que llega a quien le falta
         lay.activate()
