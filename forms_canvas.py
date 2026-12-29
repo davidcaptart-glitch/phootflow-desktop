@@ -110,6 +110,7 @@ class FormsViewer(SceneViewer):
         self.aux: list[dict] = []            # planos, ejes y puntos auxiliares (`forms_helper_card.seen`)
         self.aux_on: set[str] = set()        # los elegidos en el árbol
         self.open = None                     # el croquis abierto en su sitio (`forms_sketch_card.Layer`)
+        self.grips = None                    # las asas de la operación elegida (`forms_grip_card.Grips`)
         self.opens = None                    # doble clic: abre el croquis de lo que se toca; False = no hay
         self.dimmed = ""                     # el color de la pieza mientras tanto
         self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
@@ -132,7 +133,7 @@ class FormsViewer(SceneViewer):
     def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
         self.shown = G.Shown(r) if r and r.get("mesh") else None
         self.sketches = sketches or {}
-        self.typed_lines = []
+        self.typed_lines, self._aside = [], []
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
         tint = self.skel.tint if self.skel else {}
         sc = self.shown.scene(self.color, self.apart or bool(tint) or bool(self.skins), self.part)[0] if self.shown else SC.new_scene()
@@ -396,6 +397,8 @@ class FormsViewer(SceneViewer):
             what, much = self.skel.measure()
         elif self.open:
             what, much = self.open.measure()
+        elif self.grips and self.grips.held:
+            what, much = self.grips.measure()
         if self._typed:
             what, much = what or "Medida", self._typed + "▏"
         self.measuring.emit(what, much)
@@ -570,6 +573,25 @@ class FormsViewer(SceneViewer):
         self._dirty = True
         self.update()
 
+    def trial_body(self, r: dict | None) -> None:
+        """La pieza como quedaría, en el sitio de la de ahora, mientras se tira de un asa. None = otra vez la de ahora."""
+        if not self.sc:
+            return
+        new = G.Shown(r) if r and r.get("mesh") else None
+        self.typed_lines = new.lines if new else []
+        self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "ghost-typed"]
+        if new is None:
+            self.sc["nodes"] += self._aside
+            self._aside = []
+        else:
+            mine = [n for n in self.sc["nodes"] if n["id"] == self.shown.oid or str(n["id"]).startswith("body-")]
+            self._aside += mine
+            self.sc["nodes"] = [n for n in self.sc["nodes"] if n not in mine]
+            mat = SC.add_material(self.sc, SC.material(color=self.color))
+            SC.add_object(self.sc, SC.prim(new.pos, new.tri, new.nrm, mat=mat), "Prueba", G.ZUP, oid="ghost-typed")
+        self._dirty = True
+        self.update()
+
     def tool_ghost(self, m) -> None:
         """La herramienta de lo que se está escribiendo, encima de la pieza: (puntos, normales, triángulos, aristas) o None."""
         self.typed_lines = m[3] if m is not None else []
@@ -707,6 +729,10 @@ class FormsViewer(SceneViewer):
             self.set_active(i)
             self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "open": True}
             return
+        if self.grips and e.button() == Qt.LeftButton and not self._press and i is not None and not lay.splitter(x, y, w, h) and self.ready and self.grips.press(x, y):
+            self.set_active(i)
+            self._press = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False, "grip": True}
+            return
         if e.button() != Qt.LeftButton or self._press or i is None or lay.splitter(x, y, w, h) or not self.ready \
                 or self.work in LOOK:
             return super().mousePressEvent(e)
@@ -741,6 +767,8 @@ class FormsViewer(SceneViewer):
     def mouseMoveEvent(self, e) -> None:
         x, y, p = e.position().x(), e.position().y(), self._press
         free = not e.modifiers() & Qt.ControlModifier
+        if p and p.get("grip"):
+            return self.grips.move(x, y, not free) if self.grips else None
         if p and p.get("open"):
             return self.open.move(x, y, not free) if self.open else None
         if p and p.get("stamp"):
@@ -769,6 +797,8 @@ class FormsViewer(SceneViewer):
     def _look(self, x, y, mods) -> None:
         """Lo que se marcaría al pulsar ahora."""
         if self.skel and self.skel.look(x, y):
+            return
+        if self.grips and self.grips.look(x, y):
             return
         if self.open and self.work not in DRAW:
             return self.open.look(x, y)
@@ -815,6 +845,8 @@ class FormsViewer(SceneViewer):
         if e.button() != p["button"]:
             return
         self._press = None
+        if p.get("grip"):
+            return self.grips.release() if self.grips else None
         if p.get("open"):
             return self.open.release() if self.open else None
         if p.get("stamp"):
@@ -978,13 +1010,15 @@ class FormsViewer(SceneViewer):
                 self.skel.key(e)
             e.accept()
             return True
-        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and (self.open or self.work not in LOOK + WD.CALM) \
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and (self.open or self.grips and self.grips.held or self.work not in LOOK + WD.CALM) \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()
             return True
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:
+        if self.grips and self.grips.key(e):
+            return
         if self.open and self.open.key(e):
             return
         if self.skel and self.skel.key(e):
@@ -1167,9 +1201,12 @@ class FormsViewer(SceneViewer):
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
         for ln in self.typed_lines:
-            line(ln, T.WARN, 2.0)
+            line(ln, T.WARN if not (self.grips and self.grips.held) else T.CHROME, 2.0 if not (self.grips and self.grips.held) else 1.2)
         if self.open:
             self.open.top(p, cam, w, h)
+        if self.grips and self.shown:
+            self.grips.before(line)
+            self.grips.top(p, cam, w, h)
         for ln in self.promised:
             line(ln, ACCENT, 1.4, Qt.DashLine)
         if self.promised and self.promise_say[0]:

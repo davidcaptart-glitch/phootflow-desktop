@@ -66,12 +66,12 @@ class Session:
             self.shown = r
         return r
 
-    def trial(self, fn) -> dict:
-        """Lo que saldría con `fn(pieza)`, sin cambiar nada. `fn` devuelve la operación que se prueba."""
+    def trial(self, fn, soft=None) -> dict:
+        """Lo que saldría con `fn(pieza)`, sin cambiar nada. `fn` devuelve la operación que se prueba; `soft` lo deja a medias."""
         part = copy.deepcopy(self.part)
         fid = fn(part)
         r = self.engine.call("rebuild", {**D.plan(part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
-                                         "simple": True, "ghost": fid})
+                                         "simple": True, "ghost": fid}, soft=soft)
         r["trial"] = fid
         return r
 

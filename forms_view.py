@@ -29,6 +29,7 @@ import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
 import forms_sketch_card as SK
+import forms_grip_card as GK
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
@@ -165,7 +166,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, SK.SketchMixin, FF.Files, Desk):
+class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.ReliefMixin, SK.SketchMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -217,6 +218,8 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         self.v.touched.connect(lambda k: self.inside and self.inside.touched(k))
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la pieza en 3D: ") + e))
         self.v.opens = self.sketch_open_at
+        self.v.chosen.connect(self.show_grips)
+        self.changed.connect(self.show_grips)
         self.v.ready = self.has_engine
         self.set_tool("select")
         self._show(True)

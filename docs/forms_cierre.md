@@ -61,7 +61,12 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - **Tirar**: de una línea, un punto, un círculo o un arco. Cede la cota que lo sujetaba (la que menos mueve lo demás); si es un parámetro, cambia el
   parámetro. Imán de 1 mm (Ctrl lo quita), Esc deja todo igual, un arrastre es un Ctrl+Z. Mientras se tira se ve la herramienta de su operación; la pieza se
   rehace al soltar. Si algo que se apoya en ello deja de caber, se dice y sale en el árbol. Elipses y curvas libres no se tiran.
-- El asa común es `forms_grip.py`.
+- El asa común es `forms_grip.py` (cómo se pinta). **Tirar de una operación ya hecha**: con «Elegir», la operación elegida en el árbol o la de la cara tocada
+  enseña su asa. Extrusión = altura; agujero = diámetro y sitio; redondeo y chaflán; revolución = giro; copias en línea y en círculo = cuántas; pestaña = largo
+  y ángulo. Cambia la operación que hay, nunca añade otra. Mientras se tira se prueba en el motor con lo último pedido; si no cabe, busca el límite, se queda
+  ahí y dice por qué. Cuentas en `forms/grips.py`; ventana y lienzo en `forms_grip_card.py`.
+- Sin asa: lo pasante (no tiene altura), el diámetro de un agujero con rosca (lo dice la rosca), girar alrededor de un auxiliar y las copias en círculo de la
+  pieza entera.
 
 ## Lo que falta
 
