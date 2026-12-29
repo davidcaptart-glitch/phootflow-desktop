@@ -260,3 +260,13 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Mate, Arcilla, Alambre y Rayos X, en «Vista». Pose no se pone: aún no existe.
 - Lo común con RENDER está en `render_frame.Stage`: el hueco libre, las filas (si no caben pierden las teclas y, si aún no, van en dos líneas) y las vistas.
 - `shell_frame_tasks.Deck`: al volver a un módulo sus tareas se colocan solas (`_Shown`), y las vistas junto al nombre son solo las suyas.
+
+## Espacios de trabajo (`space_frame.py`)
+
+- Los quince espacios con el esqueleto común (`WorkspaceFrame`) enseñan sus apartados abajo. La navegación de siempre sigue viva y escondida: cada tarea la mueve.
+- «Panel» va al final. En Más: lo que no quepa, lo que viene («Próximamente») y la ayuda del espacio.
+- Celebration lleva el selector de su lámina, Preparar · Entregar, y sus valores reales. Los de recorrido (DTF, Product…) dicen «Hecho» en los pasos terminados; los demás, solo la palabra.
+- La cabecera del espacio y sus paneles de los lados se quedan como están. Arriba, el nombre del trabajo abierto.
+- Con un módulo prestado delante (el dibujo de un tatuaje, la lámina de un vehículo) mandan las tareas de ese módulo; antes no salía ninguna.
+- Live, sin probar aquí: aún no está registrado como espacio.
+- **Lento, y no es del marco:** cambiar de Ratón a Táctil o Lápiz rehace el aspecto de toda la ventana. Con ocho espacios abiertos, unos 20 s, también con el marco apagado.

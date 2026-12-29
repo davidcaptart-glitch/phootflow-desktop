@@ -1,0 +1,118 @@
+"""Los espacios en el marco nuevo: sus apartados abajo, los mismos de siempre, y al apagarlo todo vuelve."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+from PySide6.QtCore import QRect  # noqa: E402
+
+import workspaces.registry as WR  # noqa: E402
+from tests.shell_frame_case import FrameCase, pump  # noqa: E402
+
+COMMON = ("brand", "celebration", "dtf", "engraving", "food", "illustration", "jewelry", "nightlife", "portrait", "print3d", "product",
+          "real-estate", "signage", "sports", "tattoo")
+
+
+class Spaces(FrameCase):
+    def enter(self, sid):
+        self.sh.switch("ws:" + sid)
+        pump(12)
+        self.assertEqual(self.sh.env, "ws:" + sid)
+        return self.sh._ws_views()["ws:" + sid]
+
+    def seen(self, v):
+        fr = v.frame
+        return (fr.nav.isHidden(), fr.route is not None and fr.route.isHidden(), fr.current(), fr.keys(), v.layout().contentsMargins().top(),
+                v.layout().contentsMargins().bottom())
+
+    def test_every_space_has_its_sections_below(self):
+        self.assertTrue(all(WR.get("ws:" + k) is not None for k in COMMON))
+        for sid in COMMON:
+            with self.subTest(sid):
+                self.f.set_on(False)
+                v = self.enter(sid)
+                before = self.seen(v)
+                self.on()
+                pump(12)
+                d, fr = v.mc, v.frame
+                open_ = [k for k in fr.keys() if not fr.is_locked(k)]
+                self.assertTrue(d.bar.isVisible() and fr.nav.isHidden() and (fr.route is None or fr.route.isHidden()))
+                self.assertEqual({k for k in d.bt if k != "more"}, set(open_))           # ninguno se pierde
+                room = QRect(v.frame.mapTo(self.f.root, v.frame.rect().topLeft()), v.frame.size())
+                self.assertFalse(room.intersects(d.bar.geometry()) or room.intersects(self.f.left.geometry()))
+                for k in open_:
+                    if d._ready(k):
+                        d.press(k)
+                        pump()
+                        self.assertIn(fr.current(), (k, "empty"))                # Brand sin marcas: su página vacía
+                        self.assertTrue(fr.current() == "empty" or d.bt[k].is_on() if k not in d.hidden else d.bt["more"].is_on())
+                fr.go("panel")
+                self.f.set_on(False)
+                pump(12)
+                self.assertIsNone(v.mc)
+                self.assertEqual(self.seen(v), before if before[2] == "panel" else (*before[:2], fr.current(), *before[3:]))
+
+    def test_celebration_has_its_selector_and_real_values(self):
+        import celebration.model as CM
+        v = self.enter("celebration")
+        self.on()
+        doc = CM.new_project("Boda inventada", "boda", "2027-06-12")
+        CM.add(doc, "moments", name="Ceremonia", start="12:00", status="hecho")
+        CM.add(doc, "moments", name="Cóctel", start="14:00")
+        v._set_doc(doc)
+        self.addCleanup(v._set_doc, None)
+        self.f.refresh()
+        pump(12)
+        d = v.mc
+        self.assertEqual([b.word() for b in d.picks.values()], ["Preparar", "Entregar"])
+        self.assertEqual((d.value("timeline"), d.value("people"), d.value("event")), ("1 de 2", "", "Boda"))
+        self.assertEqual(self.f._title()[0], "Boda inventada")
+        v.frame.go("album")                                              # desde dentro del espacio, el selector va con ello
+        pump(20)
+        d.sync()
+        self.assertEqual(d.part, "deliver")
+        self.assertTrue(d.bt["album"].isVisible() and not d.bt["people"].isVisible())
+        d.choose("prepare")
+        self.assertTrue(d.bt["people"].isVisible() and v.frame.current() == "album")
+
+    def test_more_says_what_is_coming(self):
+        v = self.enter("engraving")
+        self.on()
+        pump(12)
+        locked = [k for k in v.frame.keys() if v.frame.is_locked(k)]
+        got = []
+        with mock.patch.object(v.mc, "_pop", lambda m: got.extend((a.text(), a.isEnabled()) for a in m.actions() if a.text())):
+            v.mc.press("more")
+        self.assertEqual([t for t, on in got if t.endswith("Próximamente")], [v.mc.name(k) + " · Próximamente" for k in locked])
+        self.assertFalse(any(on for t, on in got if t.endswith("Próximamente")))
+
+    def test_a_borrowed_module_keeps_its_own_tasks(self):
+        import tattoo.model as TM
+        import tattoo.store as TS
+        self.sh.switch("vector")
+        pump(12)
+        v = self.enter("tattoo")
+        self.on()
+        doc = TM.new_project("Rama inventada", v.p_style.currentData())
+        d = TM.new_vector_design(doc, TS.designs_dir(v.cfg, doc["id"]), "Rama", 80, 120)
+        TS.save(v.cfg, doc)
+        v._set_doc(doc)
+        self.addCleanup(v._set_doc, None)
+        self.assertTrue(v.open_designer(d, TM.design_asset(doc, d)["path"]))
+        self.f.refresh()
+        pump(20)
+        vec = self.sh.vector.mc
+        self.assertTrue(vec.bar.isVisible())
+        self.assertFalse(v.mc.bar.isVisible())
+        at = QRect(vec.bar.mapTo(self.f.root, vec.bar.rect().topLeft()), vec.bar.size())
+        self.assertFalse(any(at.intersects(g.geometry()) for g in (self.f.low_right, self.f.low_left) if g.isVisible()))
+        v.close_designer()
+        self.f.refresh()
+        pump(20)
+        self.assertTrue(v.mc.bar.isVisible())
+
+
+if __name__ == "__main__":
+    unittest.main()

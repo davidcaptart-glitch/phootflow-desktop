@@ -1124,7 +1124,9 @@ class Frame(QObject):
             import workspaces.registry as R
             w = R.get("ws:" + ws)
             if w is not None:
-                return SS.nice_name(w), SS.badge(w, 26), ""
+                doc = getattr(getattr(s.stack.currentWidget(), "frame", None) and s.stack.currentWidget(), "doc", None)
+                name = str(doc.get("name") or "").strip() if isinstance(doc, dict) else ""
+                return name or SS.nice_name(w), SS.badge(w, 26), SS.nice_name(w) if name else ""
         if s.stack.currentWidget() is getattr(s, "spaces", None):
             return tr("Espacios"), I.pixmap("star", 24, T.TEXT_STRONG), ""
         env = self.env if self.env in SB.NAMES else "events"

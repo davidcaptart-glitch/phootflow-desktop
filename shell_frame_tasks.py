@@ -500,7 +500,7 @@ class Deck(QObject):
         if self.tucked or not self.view.isVisible():
             return False
         s = self.fc.shell
-        return self.alone() or self.view.window() is not s or self.fc.env == self.env
+        return self.alone() or self.view.window() is not s or self.fc.env == self.env or self.env in getattr(s, "_lent", {})      # prestado a un espacio
 
     def _host(self) -> QWidget:
         h = self.fc.root if self.alone() else self.view
@@ -776,7 +776,8 @@ def _mounted(env: str, v) -> bool:
 
 
 def decks(shell) -> list:
-    return [v.mc for v in (_view(shell, k) for k in ENVS) if v is not None and getattr(v, "mc", None) is not None]
+    import space_frame as WF
+    return [v.mc for v in (*(_view(shell, k) for k in ENVS), *WF.views(shell).values()) if v is not None and getattr(v, "mc", None) is not None]
 
 
 def sync(fc) -> None:
@@ -786,6 +787,11 @@ def sync(fc) -> None:
             continue
         if getattr(v, "mc", None) is None:
             _makers()[k](fc, v)
+        v.mc.sync()
+    import space_frame as WF
+    for k, v in WF.views(fc.shell).items():
+        if getattr(v, "mc", None) is None:
+            WF.SpaceDeck(fc, v, k)
         v.mc.sync()
 
 
@@ -811,7 +817,7 @@ def palette(fc) -> list[tuple]:
     d = here(fc)
     if d is None or d.sel is None:
         return []
-    return [("sliders", f"{SB.NAMES[d.env]}: {b.word()}", "parte selector tareas barra " + b.toolTip(), lambda k=k: d.choose(k)) for k, b in d.picks.items()]
+    return [("sliders", f"{SB.NAMES.get(d.env) or fc._title()[0]}: {b.word()}", "parte selector tareas barra " + b.toolTip(), lambda k=k: d.choose(k)) for k, b in d.picks.items()]
 
 
 def drop(shell) -> None:
