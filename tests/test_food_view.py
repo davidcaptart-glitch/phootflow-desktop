@@ -122,6 +122,30 @@ class TestWindow(_Base):
         v.shutdown()
 
 
+    def test_new_and_recover_by_clicking(self):
+        """Los botones y el menú, pulsados: el clic manda un False que «Nueva carta» tomaba por el nombre."""
+        from unittest import mock
+
+        from PySide6.QtWidgets import QInputDialog, QPushButton, QToolButton
+        v = self._view()
+        text = lambda t: mock.patch.object(QInputDialog, "getText", lambda *_a, **_k: (t, True))      # noqa: E731
+        v.frame.go("panel")
+        with text("Carta de verano"):
+            next(b for b in v.findChildren(QPushButton) if b.text().strip() == "Nueva carta").click()
+        self.assertEqual(v.doc["name"], "Carta de verano")
+        menu = next(b.menu() for b in v.findChildren(QToolButton) if b.menu() and "Cartas" in b.toolTip())
+        acts = {a.text(): a for a in menu.actions()}
+        with text("Carta de invierno"):
+            acts["Nueva carta"].trigger()
+        self.assertEqual(v.doc["name"], "Carta de invierno")
+        pid = v.doc["id"]
+        acts["Eliminar esta carta (a la papelera)"].trigger()
+        self.assertIsNone(v.doc)
+        with mock.patch.object(QInputDialog, "getItem", lambda _p, _t, _l, names, *_a: (names[0], True)):
+            acts["Recuperar una carta eliminada…"].trigger()
+        self.assertEqual((v.doc["id"], v.doc["name"]), (pid, "Carta de invierno"))
+
+
 class TestRegistry(unittest.TestCase):
     def test_registered_in_development_not_for_sale(self):
         import derechos as D

@@ -32,6 +32,7 @@ import food.store as FS
 import icons as I
 import theme as T
 import ui as UI
+from workspaces import photo_sessions as PS
 from workspaces import view_kit as VK
 from textos import claro
 
@@ -235,7 +236,7 @@ class SpotView(QWidget):
             p.setPen(QPen(col, 2, Qt.DashLine if s["keep"] else Qt.SolidLine))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(c, rad, rad)
-        lab = QRectF(r.x() + 8, r.y() + 8, 130, 20)
+        lab = QRectF(r.x() + 8, r.y() + 8, p.fontMetrics().horizontalAdvance("Lo que he encontrado") + 16, 22)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 150))
         p.drawRoundedRect(lab, 4, 4)
@@ -395,6 +396,7 @@ class FoodView(QWidget, FMV.MenuMixin):
         m.addAction("Volver a una versión…", lambda: self.restore_version())
         m.addSeparator()
         m.addAction(I.icon("trash", 16), "Eliminar esta carta (a la papelera)", self.delete_project)
+        m.addAction("Recuperar una carta eliminada…", self.restore_deleted)
         b.setMenu(m)
         fr.header_left(b)
         from PySide6.QtWidgets import QLineEdit
@@ -785,7 +787,7 @@ class FoodView(QWidget, FMV.MenuMixin):
         if self._busy():
             return
         self.save_now()
-        if name is None:
+        if not isinstance(name, str):                           # el clic del botón y el del menú mandan False
             name, ok = QInputDialog.getText(self, "Nueva carta", "Nombre de la carta o de la sesión:", text="Carta nueva")
             if not ok:
                 return
@@ -831,10 +833,30 @@ class FoodView(QWidget, FMV.MenuMixin):
         self._set_doc(d)
 
     def delete_project(self) -> None:
-        if self.doc is None or self._busy() or not self._ask(f"¿Eliminar «{self.doc['name']}»? Va a la papelera; las fotos no se tocan."):
+        if self.doc is None or self._busy() or not self._ask(
+                f"¿Eliminar «{self.doc['name']}»? Va a la papelera de COMIDA y se puede recuperar desde el menú de cartas. Las fotos no se tocan."):
             return
         FS.STORE.delete(self.cfg, self.doc["id"])
         self._set_doc(None)
+
+    def restore_deleted(self) -> None:
+        if self._busy():
+            return
+        items = FS.STORE.deleted_projects(self.cfg)
+        if not items:
+            self._info("La papelera de COMIDA está vacía.")
+            return
+        names = [f"{r['name']}  ·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(r['deleted']))}" for r in items]
+        choice, ok = QInputDialog.getItem(self, "Recuperar una carta", "Carta eliminada:", names, 0, False)
+        if not ok:
+            return
+        r = items[names.index(choice)]
+        try:
+            FS.STORE.restore_deleted(self.cfg, r["folder"])
+        except (OSError, ValueError) as e:
+            self._info(f"No se pudo recuperar: {claro(e)}")
+            return
+        self.open_project(r["id"])
 
     def save_version(self) -> None:
         if self.doc is None:
@@ -1509,7 +1531,8 @@ class FoodView(QWidget, FMV.MenuMixin):
         self.d_done.setText(FM.done_text(plan))
         self.d_montage.setVisible(FM.is_montage(plan))
         files = (ph.get("delivered") or {}).get("files") or []
-        self.d_saved.setText(f"Guardadas en {os.path.dirname(files[0]['path'])}" if files else "")
+        self.d_saved.setText(f"Guardadas en {PS.short(os.path.dirname(files[0]['path']))}" if files else "")
+        self.d_saved.setToolTip(os.path.dirname(files[0]["path"]) if files else "")
 
     def _refresh_clean_side(self) -> None:
         spots = self.spot_view.spots
