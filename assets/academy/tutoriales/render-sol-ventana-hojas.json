@@ -1,0 +1,38 @@
+{
+ "id": "render-sol-ventana-hojas",
+ "schema": 1,
+ "title": "Render: sol por la ventana y entre hojas",
+ "summary": "La sombra de una ventana o de unas hojas sobre el producto, y cómo hacer que parezca real.",
+ "body_md": "## 1. El sol\nElige la escena **Producto blanco**, quita sus luces y añade un **Sol** con el **＋** de la lista. En el visor, llévalo a un lado y bajo: cuanto más bajo, más\nlargas las sombras. Ponle 4200 K en **Color**.\n\nBaja la **Intensidad** del entorno a 0,25. Si el entorno ilumina mucho, tapa la sombra.\n\n## 2. Lo que hay delante\nEn **Sombra de**, elige:\n- **Ventana**: un rectángulo de luz, muy limpio.\n- **Persiana**: líneas.\n- **Hojas**, **Palmera** o **Ramas**: manchas de luz, como al lado de un árbol.\n- **Tu imagen…**: lo que tú quieras, por ejemplo tu logotipo. Lo oscuro de la imagen hace sombra.\n\nLa sombra cae sobre el objeto y sobre el fondo a la vez. Mueve el sol hasta que la parte importante quede iluminada.\n\n## 3. Que parezca de verdad\nRecién puesta queda dura, como recortada. Dos cambios:\n- **Fuerza** al 55 %: por la sombra también llega algo de luz.\n- **Suavidad** al 40 %: las hojas de verdad están lejos, y su sombra se difumina.\n\n## 4. Lo mismo, en un clic\nEn las luces preparadas están **Ventana**, **Persiana** y **Entre hojas**. Sirven para probar si la idea te gusta antes de\najustarla.\n\n## Consejo\nUn fondo liso y claro es donde mejor se ven. Con mucho dibujo en el producto, usa una sombra sencilla, como la ventana.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Una imagen cálida, con la luz de una tarde, sin montar nada alrededor.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.view.live"
+ ],
+ "techniques": [
+  "iluminación",
+  "sombras",
+  "ambiente"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

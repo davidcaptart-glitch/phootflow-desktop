@@ -1,0 +1,39 @@
+{
+ "id": "render-a-studio-cine",
+ "schema": 1,
+ "title": "Render: del render a Studio, halo y color de cine",
+ "summary": "El brillo alrededor de un neón se hace en Render; el color final, en Studio. Por qué en ese orden.",
+ "body_md": "## 1. Una escena que lo pida\nHace falta algo que dé luz: un rótulo, una pantalla o una bombilla. En **Materiales**, ponle **Neón** y ajusta **Brilla**.\n\nUsa la escena **Fondo negro** y baja la **Potencia** de sus luces unos 3 EV. En **Cámara**, quita **Medir la luz sola**: si no, Render\naclara la escena entera y el neón sale blanco.\n\n## 2. El halo\nEn **Cámara**, sube el **Halo** a un 45 %. Cada tubo suelta un resplandor de su propio color. **Alcance** dice hasta dónde llega: corto\npara un rótulo pequeño, largo para una calle con niebla.\n\nHazlo aquí y no después: Render sabe qué brilla más que el blanco. En una foto ya acabada, un fondo blanco y un neón son iguales.\n\n## 3. Sácala\nPulsa **Renderizar · F12**. Guarda en PNG o en TIFF, sin pérdida: vas a seguir editando.\n\nEn el resultado, pulsa **Retocar en STUDIO**.\n\n## 4. El color\nLa primera vez que se abre una imagen, Studio le propone una **Exposición**. En una escena de noche puede sobrar: ponla a 0.\n\nEn **Presets**, elige **Noche** y pasa el ratón por la lista: cada uno se ve antes de aplicarlo. Uno que funciona con casi todo es el de\nazules en las sombras y naranjas en las luces. Baja después lo que se pase.\n\nEn **Flash, grano y película** hay un poco de grano. Un render es demasiado limpio, y el grano lo acerca a una foto.\n\n## 5. Si quieres cambiar la escena\nPulsa **Volver a RENDER**, cambia lo que haga falta y saca otra imagen. Es un archivo nuevo: lo que retocaste en Studio sigue en el\nanterior. Puedes copiar los ajustes de una a otra.\n\n## Consejo\nDeja el halo por debajo de lo que te pide el cuerpo. Si se nota antes que el producto, sobra.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una imagen de noche con su resplandor y su color, sin tocar el modelo.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render",
+  "studio"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.output.image"
+ ],
+ "techniques": [
+  "halo",
+  "color",
+  "render"
+ ],
+ "programs": [
+  "Lightroom",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

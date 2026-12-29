@@ -1,0 +1,37 @@
+{
+ "id": "render-tres-luces",
+ "schema": 1,
+ "title": "Render: tres luces, una a una",
+ "summary": "Qué hace cada luz de un esquema clásico: la principal, el relleno y el contorno.",
+ "body_md": "## 1. Empieza a oscuras\nTrae un objeto y elige la escena **Fondo negro**. Quita sus luces: clic derecho en cada una, en la lista de la escena, y **Quitar**.\nEn **Luz**, baja la **Intensidad** del entorno casi a cero.\n\nAhora, en **Cámara**, quita la marca de **Medir la luz sola**. Con ella puesta, Render compensa cada cambio y no se nota qué hace cada\nluz.\n\n## 2. La principal\nCon el **＋** de la lista de la escena, añade una luz de área y arrástrala en el visor: a un lado de la cámara y algo más alta que el objeto. Es la que dice de\ndónde viene la luz, así que la mitad del objeto queda a oscuras. Está bien.\n\n## 3. El relleno\nAñade otra luz de área al lado contrario, baja y con mucha **Suavidad**. Con la **Potencia** en −3 EV empieza a verse lo oscuro. Si se\nnotan dos sombras igual de fuertes, sobra relleno.\n\n## 4. El contorno\nLa tercera va detrás del objeto, alta. Dibuja un borde claro que lo despega del fondo. Ponla algo más fría que las otras: 7500 K en\n**Color**.\n\nSi ilumina demasiado el suelo, bájale la potencia o súbela más.\n\n## 5. Comprueba cada una\nElige una luz y pulsa **Ver solo esta luz**. La escena no cambia: solo la ves por separado. Si una luz sola no aporta nada, quítala.\n\n## Consejo\nSi quieres un brillo en un sitio concreto, pulsa **Brillo donde toques** y toca ahí el objeto: la luz se coloca sola.\nPara ahorrarte todo esto, la luz preparada **Estudio** ya trae las tres.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Un objeto con volumen, sombras que se ven por dentro y un borde que lo separa del fondo.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.view.live"
+ ],
+ "techniques": [
+  "iluminación",
+  "render"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

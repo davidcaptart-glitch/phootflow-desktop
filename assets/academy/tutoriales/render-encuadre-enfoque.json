@@ -1,0 +1,39 @@
+{
+ "id": "render-encuadre-enfoque",
+ "schema": 1,
+ "title": "Render: encuadre, objetivo y enfoque",
+ "summary": "La cámara de Render funciona como la tuya: focal, distancia, altura y diafragma.",
+ "body_md": "## 1. Primero, el tamaño\nEn **Cámara**, elige la proporción según dónde vaya la imagen. Cambiarla al final obliga a encuadrar otra vez.\n\nCon **Guías de tercios** ves las líneas en el visor. No salen en la imagen.\n\n## 2. El objetivo\nCambia el **Objetivo** y mira la forma, no el tamaño: el objeto se queda igual de grande.\n- 24 mm: lo de delante crece y las líneas se abren. Sirve para algo monumental, y deforma un producto pequeño.\n- 85 a 105 mm: las proporciones se ven como son. Es lo normal en producto.\n\nSi algo se sale, **Encuadrar** mete todo dentro.\n\n## 3. La altura\nBaja la **Altura** hasta mirar el objeto casi de frente, un poco desde arriba. Si se ve mucho la parte de arriba, pierde presencia.\n\n## 4. El enfoque\nPor defecto está en **Todo nítido**, que es lo que pide una tienda. Para algo más fotográfico:\n1. Pulsa **Tocar dónde enfocar** y toca la parte que importa.\n2. Ajusta el **Diafragma**. A f/2.8 lo de detrás se ablanda un poco; a f/1.4, mucho.\n\nMira que la parte enfocada sea de verdad la importante: con un diafragma muy abierto, el propio producto queda borroso por detrás.\n\n## 5. Que no se mueva\nCuando te guste, marca **Bloquear la cámara**. Puedes girar la vista para mirar otra cosa sin perder el encuadre. Y con\n**Por la cámara** vuelves a él.\n\n## Consejo\nHaz una cámara para cada imagen: la general, el detalle y la vertical. Todas comparten la misma luz.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Una foto limpia de producto, con el tamaño que necesitas y lo importante enfocado.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.view.live",
+  "render.output.image"
+ ],
+ "techniques": [
+  "encuadre",
+  "profundidad de campo",
+  "render"
+ ],
+ "programs": [
+  "KeyShot",
+  "Lightroom"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

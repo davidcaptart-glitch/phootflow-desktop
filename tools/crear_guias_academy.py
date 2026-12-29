@@ -1658,6 +1658,213 @@ con un número al lado.
 ## Si te equivocas
 Ctrl+Z deshace. En **Historial**, abajo, ves cada paso con su imagen y puedes volver a cualquiera, también otro día.
 """),
+    dict(id="render-tres-luces", title="Render: tres luces, una a una",
+         envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=10,
+         techniques=["iluminación", "render"], programs=["KeyShot", "Blender"],
+         actions=["render.view.live"],
+         summary="Qué hace cada luz de un esquema clásico: la principal, el relleno y el contorno.",
+         result="Un objeto con volumen, sombras que se ven por dentro y un borde que lo separa del fondo.",
+         body_md="""## 1. Empieza a oscuras
+Trae un objeto y elige la escena **Fondo negro**. Quita sus luces: clic derecho en cada una, en la lista de la escena, y **Quitar**.
+En **Luz**, baja la **Intensidad** del entorno casi a cero.
+
+Ahora, en **Cámara**, quita la marca de **Medir la luz sola**. Con ella puesta, Render compensa cada cambio y no se nota qué hace cada
+luz.
+
+## 2. La principal
+Con el **＋** de la lista de la escena, añade una luz de área y arrástrala en el visor: a un lado de la cámara y algo más alta que el objeto. Es la que dice de
+dónde viene la luz, así que la mitad del objeto queda a oscuras. Está bien.
+
+## 3. El relleno
+Añade otra luz de área al lado contrario, baja y con mucha **Suavidad**. Con la **Potencia** en −3 EV empieza a verse lo oscuro. Si se
+notan dos sombras igual de fuertes, sobra relleno.
+
+## 4. El contorno
+La tercera va detrás del objeto, alta. Dibuja un borde claro que lo despega del fondo. Ponla algo más fría que las otras: 7500 K en
+**Color**.
+
+Si ilumina demasiado el suelo, bájale la potencia o súbela más.
+
+## 5. Comprueba cada una
+Elige una luz y pulsa **Ver solo esta luz**. La escena no cambia: solo la ves por separado. Si una luz sola no aporta nada, quítala.
+
+## Consejo
+Si quieres un brillo en un sitio concreto, pulsa **Brillo donde toques** y toca ahí el objeto: la luz se coloca sola.
+Para ahorrarte todo esto, la luz preparada **Estudio** ya trae las tres.
+"""),
+    dict(id="render-sol-ventana-hojas", title="Render: sol por la ventana y entre hojas",
+         envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         techniques=["iluminación", "sombras", "ambiente"], programs=["KeyShot", "Blender"],
+         actions=["render.view.live"],
+         summary="La sombra de una ventana o de unas hojas sobre el producto, y cómo hacer que parezca real.",
+         result="Una imagen cálida, con la luz de una tarde, sin montar nada alrededor.",
+         body_md="""## 1. El sol
+Elige la escena **Producto blanco**, quita sus luces y añade un **Sol** con el **＋** de la lista. En el visor, llévalo a un lado y bajo: cuanto más bajo, más
+largas las sombras. Ponle 4200 K en **Color**.
+
+Baja la **Intensidad** del entorno a 0,25. Si el entorno ilumina mucho, tapa la sombra.
+
+## 2. Lo que hay delante
+En **Sombra de**, elige:
+- **Ventana**: un rectángulo de luz, muy limpio.
+- **Persiana**: líneas.
+- **Hojas**, **Palmera** o **Ramas**: manchas de luz, como al lado de un árbol.
+- **Tu imagen…**: lo que tú quieras, por ejemplo tu logotipo. Lo oscuro de la imagen hace sombra.
+
+La sombra cae sobre el objeto y sobre el fondo a la vez. Mueve el sol hasta que la parte importante quede iluminada.
+
+## 3. Que parezca de verdad
+Recién puesta queda dura, como recortada. Dos cambios:
+- **Fuerza** al 55 %: por la sombra también llega algo de luz.
+- **Suavidad** al 40 %: las hojas de verdad están lejos, y su sombra se difumina.
+
+## 4. Lo mismo, en un clic
+En las luces preparadas están **Ventana**, **Persiana** y **Entre hojas**. Sirven para probar si la idea te gusta antes de
+ajustarla.
+
+## Consejo
+Un fondo liso y claro es donde mejor se ven. Con mucho dibujo en el producto, usa una sombra sencilla, como la ventana.
+"""),
+    dict(id="render-encuadre-enfoque", title="Render: encuadre, objetivo y enfoque",
+         envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         techniques=["encuadre", "profundidad de campo", "render"], programs=["KeyShot", "Lightroom"],
+         actions=["render.view.live", "render.output.image"],
+         summary="La cámara de Render funciona como la tuya: focal, distancia, altura y diafragma.",
+         result="Una foto limpia de producto, con el tamaño que necesitas y lo importante enfocado.",
+         body_md="""## 1. Primero, el tamaño
+En **Cámara**, elige la proporción según dónde vaya la imagen. Cambiarla al final obliga a encuadrar otra vez.
+
+Con **Guías de tercios** ves las líneas en el visor. No salen en la imagen.
+
+## 2. El objetivo
+Cambia el **Objetivo** y mira la forma, no el tamaño: el objeto se queda igual de grande.
+- 24 mm: lo de delante crece y las líneas se abren. Sirve para algo monumental, y deforma un producto pequeño.
+- 85 a 105 mm: las proporciones se ven como son. Es lo normal en producto.
+
+Si algo se sale, **Encuadrar** mete todo dentro.
+
+## 3. La altura
+Baja la **Altura** hasta mirar el objeto casi de frente, un poco desde arriba. Si se ve mucho la parte de arriba, pierde presencia.
+
+## 4. El enfoque
+Por defecto está en **Todo nítido**, que es lo que pide una tienda. Para algo más fotográfico:
+1. Pulsa **Tocar dónde enfocar** y toca la parte que importa.
+2. Ajusta el **Diafragma**. A f/2.8 lo de detrás se ablanda un poco; a f/1.4, mucho.
+
+Mira que la parte enfocada sea de verdad la importante: con un diafragma muy abierto, el propio producto queda borroso por detrás.
+
+## 5. Que no se mueva
+Cuando te guste, marca **Bloquear la cámara**. Puedes girar la vista para mirar otra cosa sin perder el encuadre. Y con
+**Por la cámara** vuelves a él.
+
+## Consejo
+Haz una cámara para cada imagen: la general, el detalle y la vertical. Todas comparten la misma luz.
+"""),
+    dict(id="render-metal", title="Render: metal que parece metal",
+         envs=["render"], categories=["fotografia.producto"], level="intermedio", minutes=10,
+         techniques=["materiales", "reflejos", "iluminación"], programs=["KeyShot", "Blender"],
+         actions=["render.material.apply", "render.view.live"],
+         summary="Un metal casi no tiene color propio: enseña lo que hay alrededor. Se arregla con el entorno y no con el material.",
+         result="Acero, oro o latón con reflejos claros y bordes que se leen.",
+         body_md="""## Por qué sale negro
+Pon **Acero** en un objeto con la escena **Fondo negro**: sale casi negro. El material está bien. Un metal refleja lo que tiene
+alrededor, y ahí no hay nada que reflejar.
+
+## 1. Dale algo que reflejar
+Elige **Producto blanco**. El mismo acero ya parece acero, porque refleja el fondo claro. En **Luz de** puedes cambiar lo que hay
+alrededor:
+- **Exposición**: una sala con luces. Es la que más contraste da, y el oro sale con color.
+- **Caja de luz**: todo claro y suave. El acero sale limpio y el oro, más apagado.
+- **Estudio**: término medio.
+
+Con el **Giro** del entorno mueves los reflejos sin mover el objeto.
+
+## 2. Coloca un reflejo
+Elige una luz de área y pulsa **Brillo donde toques**. Toca un borde de la pieza: ahí aparece su reflejo. Las luces grandes y
+suaves hacen reflejos anchos; las pequeñas, un punto.
+
+Lo que hace que un metal se lea es el salto de claro a oscuro. Si todo el objeto brilla por igual, quita una luz.
+
+## 3. Ajusta el material
+- **Rugosidad** cerca de 0: espejo. Se ve todo lo que hay alrededor, también lo que no quieres.
+- Entre 0,15 y 0,3: metal pulido de verdad.
+- **Acero cepillado**: con sus líneas. Va bien en piezas grandes y planas.
+
+Deja marcado **Metálico**. A medias no existe ningún metal.
+
+## Consejo
+Para joyas, empieza por **Joyería sobre arena**: ya trae los destellos puestos.
+"""),
+    dict(id="render-textura-tamano-real", title="Render: una textura a su tamaño real",
+         envs=["render"], categories=["fotografia.producto"], level="intermedio", minutes=7,
+         techniques=["materiales", "texturas"], programs=["KeyShot", "Blender"],
+         actions=["render.material.apply"],
+         summary="Las maderas, las telas y las piedras de Render miden lo que miden en la realidad. Cómo aprovecharlo y guardar la tuya.",
+         result="Un material a escala, con la veta hacia donde quieres, guardado para otras escenas.",
+         body_md="""## 1. Comprueba lo que mide el objeto
+Si el modelo mide 7 cm, la madera saldrá como un taco de 7 cm, con la veta grande. Si llegó en otra unidad y mide 7 metros,
+parecerá un tablero lleno de vetas finas.
+
+Cuando una textura sale rara, casi siempre es esto. Mira la **Escala** del objeto antes de tocar el material.
+
+## 2. Ponla
+En **Materiales**, elige una madera y toca la pieza. El **Dibujo** está al 100 %, que es su tamaño de verdad.
+
+## 3. La veta
+Con **Giro** le das la vuelta. En una tabla, la veta va a lo largo; en una caja, de lado a lado. Es el detalle que más delata a una
+madera falsa.
+
+## 4. Si quieres saltarte la escala
+Sube el **Dibujo** para verlo más grande y bájalo para verlo más pequeño. En una pieza diminuta puede quedar mejor algo menor que el
+real.
+
+## 5. Hazla tuya
+Cambia el **Color** para teñirla: tiñe la veta, no la tapa. Un toque de **Barniz** le da brillo por encima.
+
+Después pulsa **Guardar en mis materiales** y ponle un nombre. Se guarda con su color, su giro y su tamaño, y aparece en todas tus
+escenas.
+
+## Consejo
+Si varias piezas comparten el material, cambiarlo las cambia todas. Pulsa antes **Duplicar y cambiar** para tocar solo una.
+"""),
+    dict(id="render-a-studio-cine", title="Render: del render a Studio, halo y color de cine",
+         envs=["render", "studio"], categories=["fotografia.producto"], level="intermedio", minutes=10,
+         techniques=["halo", "color", "render"], programs=["Lightroom", "Blender"],
+         actions=["render.output.image"],
+         summary="El brillo alrededor de un neón se hace en Render; el color final, en Studio. Por qué en ese orden.",
+         result="Una imagen de noche con su resplandor y su color, sin tocar el modelo.",
+         body_md="""## 1. Una escena que lo pida
+Hace falta algo que dé luz: un rótulo, una pantalla o una bombilla. En **Materiales**, ponle **Neón** y ajusta **Brilla**.
+
+Usa la escena **Fondo negro** y baja la **Potencia** de sus luces unos 3 EV. En **Cámara**, quita **Medir la luz sola**: si no, Render
+aclara la escena entera y el neón sale blanco.
+
+## 2. El halo
+En **Cámara**, sube el **Halo** a un 45 %. Cada tubo suelta un resplandor de su propio color. **Alcance** dice hasta dónde llega: corto
+para un rótulo pequeño, largo para una calle con niebla.
+
+Hazlo aquí y no después: Render sabe qué brilla más que el blanco. En una foto ya acabada, un fondo blanco y un neón son iguales.
+
+## 3. Sácala
+Pulsa **Renderizar · F12**. Guarda en PNG o en TIFF, sin pérdida: vas a seguir editando.
+
+En el resultado, pulsa **Retocar en STUDIO**.
+
+## 4. El color
+La primera vez que se abre una imagen, Studio le propone una **Exposición**. En una escena de noche puede sobrar: ponla a 0.
+
+En **Presets**, elige **Noche** y pasa el ratón por la lista: cada uno se ve antes de aplicarlo. Uno que funciona con casi todo es el de
+azules en las sombras y naranjas en las luces. Baja después lo que se pase.
+
+En **Flash, grano y película** hay un poco de grano. Un render es demasiado limpio, y el grano lo acerca a una foto.
+
+## 5. Si quieres cambiar la escena
+Pulsa **Volver a RENDER**, cambia lo que haga falta y saca otra imagen. Es un archivo nuevo: lo que retocaste en Studio sigue en el
+anterior. Puedes copiar los ajustes de una a otra.
+
+## Consejo
+Deja el halo por debajo de lo que te pide el cuerpo. Si se nota antes que el producto, sobra.
+"""),
     dict(id="sculpt-dibujo-a-figura", title="Sculpt: de tu dibujo a una figura 3D",
          envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=15,
          techniques=["escultura digital", "modelado 3D", "impresión 3D"], programs=["ZBrush", "Blender", "Nomad Sculpt"],

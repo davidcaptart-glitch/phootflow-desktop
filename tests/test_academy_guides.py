@@ -128,7 +128,12 @@ class Guides(unittest.TestCase):
                 self.assertIn(label, src, f"{gid}: {label}")
 
     def test_render_guide(self):
-        self._check_guide("render-primera-imagen", ("render_view.py", "render_panels.py", os.path.join("actions", "render.py")))
+        files = ["render_view.py", "render_panels.py", os.path.join("actions", "render.py")]
+        self._check_guide("render-primera-imagen", files)
+        files += [os.path.join("render3d", "lights.py"), os.path.join("render3d", "glsl.py"), os.path.join("assets", "render3d", "luces.json"),
+                  os.path.join("assets", "render3d", "materiales.json"), "studio.py"]
+        for gid in ("tres-luces", "sol-ventana-hojas", "encuadre-enfoque", "metal", "textura-tamano-real", "a-studio-cine"):
+            self._check_guide("render-" + gid, files, skip=("Volver a RENDER",))      # el nombre del módulo lo pone Studio
 
     def test_dtf_guide(self):
         self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (

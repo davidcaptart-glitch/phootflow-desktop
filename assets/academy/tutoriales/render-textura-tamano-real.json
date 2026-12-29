@@ -1,0 +1,37 @@
+{
+ "id": "render-textura-tamano-real",
+ "schema": 1,
+ "title": "Render: una textura a su tamaño real",
+ "summary": "Las maderas, las telas y las piedras de Render miden lo que miden en la realidad. Cómo aprovecharlo y guardar la tuya.",
+ "body_md": "## 1. Comprueba lo que mide el objeto\nSi el modelo mide 7 cm, la madera saldrá como un taco de 7 cm, con la veta grande. Si llegó en otra unidad y mide 7 metros,\nparecerá un tablero lleno de vetas finas.\n\nCuando una textura sale rara, casi siempre es esto. Mira la **Escala** del objeto antes de tocar el material.\n\n## 2. Ponla\nEn **Materiales**, elige una madera y toca la pieza. El **Dibujo** está al 100 %, que es su tamaño de verdad.\n\n## 3. La veta\nCon **Giro** le das la vuelta. En una tabla, la veta va a lo largo; en una caja, de lado a lado. Es el detalle que más delata a una\nmadera falsa.\n\n## 4. Si quieres saltarte la escala\nSube el **Dibujo** para verlo más grande y bájalo para verlo más pequeño. En una pieza diminuta puede quedar mejor algo menor que el\nreal.\n\n## 5. Hazla tuya\nCambia el **Color** para teñirla: tiñe la veta, no la tapa. Un toque de **Barniz** le da brillo por encima.\n\nDespués pulsa **Guardar en mis materiales** y ponle un nombre. Se guarda con su color, su giro y su tamaño, y aparece en todas tus\nescenas.\n\n## Consejo\nSi varias piezas comparten el material, cambiarlo las cambia todas. Pulsa antes **Duplicar y cambiar** para tocar solo una.",
+ "level": "intermedio",
+ "minutes": 7,
+ "result": "Un material a escala, con la veta hacia donde quieres, guardado para otras escenas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.material.apply"
+ ],
+ "techniques": [
+  "materiales",
+  "texturas"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
