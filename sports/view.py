@@ -1827,9 +1827,12 @@ class SportsView(QWidget):
             st = self._stats.get(s["id"]) or {"exists": os.path.isdir(s["folder"]), "photos": 0, "analyzed": 0,
                                                "kept": 0, "exported": 0}
             vals = (s["label"] + ("" if st["exists"] else "  (no se encuentra)"), s["photographer"], st["photos"],
-                    st["analyzed"], st["kept"], st["exported"], s["folder"])
+                    st["analyzed"], st["kept"], st["exported"], PS.short(s["folder"]))
             for c, val in enumerate(vals):
-                self.t_sess.setItem(r, c, QTableWidgetItem(str(val)))
+                it = QTableWidgetItem(str(val))
+                if c == len(vals) - 1:
+                    it.setToolTip(s["folder"])
+                self.t_sess.setItem(r, c, it)
         for b in self.sess_btns[:2]:
             b.setEnabled(e is not None)
         self._find_button()

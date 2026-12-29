@@ -1082,7 +1082,7 @@ class NightlifeView(QWidget):
             self.t_sess.insertRow(r)
             kept = str(st["kept"]) if st["reviewed"] else "—"
             vals = (s["label"], s["photographer"], str(st["photos"]), str(st["analyzed"]), kept,
-                    str(st["exported"]), s["folder"] if st["exists"] else "⚠ no se encuentra: " + s["folder"])
+                    str(st["exported"]), ("" if st["exists"] else "⚠ no se encuentra: ") + PS.short(s["folder"]))
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(val)
                 if c == 4 and not st["reviewed"]:

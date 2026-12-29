@@ -83,6 +83,12 @@ def rebase(path: str, old: str, new: str) -> str:
     return os.path.join(new, os.path.relpath(path, old))
 
 
+def short(path: str, n: int = 2) -> str:
+    """Una carpeta para leerla en pantalla: sus últimos nombres («… › Boda › Tarjeta 1»). La ruta entera va en el globo de ayuda."""
+    ends = [x for x in os.path.normpath(path).split(os.sep) if x] if path else []
+    return path if len(ends) <= n else "… › " + " › ".join(ends[-n:])
+
+
 def default_out(folder: str) -> str:
     """Carpeta de salida de una sesión: la de su archivo «.phootflow» si lo tiene; si no, «Editadas»."""
     import session_file as SF

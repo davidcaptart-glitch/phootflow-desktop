@@ -37,6 +37,7 @@ import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from product.work import TITLE, WorkMixin
+from workspaces import photo_sessions as PSS
 from workspaces.strip_icons import LazyIcons, blank
 from textos import claro, coma
 
@@ -1205,8 +1206,7 @@ class ProductView(QWidget, WorkMixin):
                         "Si la has movido, dime dónde está: los recortes, las escenas y la tienda siguen igual.")
         folder = self.doc["folder"]
         self.p_folder.setToolTip(folder)                          # entera, al pasar el ratón: en la ficha, las dos últimas
-        ends = os.path.normpath(folder).split(os.sep) if folder else []
-        self.p_folder.setText((folder if len(ends) < 4 else "… › " + " › ".join(ends[-2:])) + ("" if not folder or os.path.isdir(folder) else "  (no se encuentra)")
+        self.p_folder.setText(PSS.short(folder) + ("" if not folder or os.path.isdir(folder) else "  (no se encuentra)")
                               if folder else "Sin carpeta: las fotos se enlazan donde están")
         if self.p_notes.toPlainText() != self.doc["notes"]:
             self.p_notes.setPlainText(self.doc["notes"])
@@ -1335,7 +1335,7 @@ class ProductView(QWidget, WorkMixin):
         st = PM.edit_state(path)
         self.im_state.setText(" · ".join(x for x, on in (("Revelado en Studio", st["studio"]),
                                                           ("Capas en Edits", st["edits"])) if on) or "Sin editar")
-        self.im_file.setText(path.replace(os.sep, os.sep + "\u200b"))    # sin espacios, que pueda partirse en líneas
+        self.im_file.setText(PSS.short(path, 3))
         self.im_file.setToolTip(path)
         self.im_flow.setCurrentIndex(max(0, self.im_flow.findData(im["workflow"] or self._default_workflow(p))))
         self.b_flow_undo.setEnabled(im["id"] in self._wf_undo)

@@ -29,6 +29,7 @@ import shell_inside_old as OLD
 import theme as T
 from realestate.marketing_view import Thumb, _chips, note
 from textos import claro
+from workspaces import photo_sessions as PSS
 from workspaces import view_kit as VK
 
 NO_DRIVE = "Conecta tu Drive en Ajustes › Almacenamiento y nube para mandar un enlace. La carpeta ya está preparada."
@@ -504,7 +505,8 @@ class HandoverPage:
             self.view._loading = was
         self.how_note.setText(f"Dura {HO.DRIVE_DAYS} días; pueden ver, descargar y comentar." if s["how"] == "drive"
                               else "Una carpeta en tu equipo; se la mandas como quieras.")
-        self.dest_lbl.setText(s["dest"] or "Sin carpeta elegida")
+        self.dest_lbl.setText(PSS.short(s["dest"]) or "Sin carpeta elegida")
+        self.dest_lbl.setToolTip(s["dest"])
         self.path_lbl.setText(f"{HO.example_path(d)} — {HO.NOT_UPLOADED}")
         rv = HO.review(d)
         self.b_go.setEnabled(st == "setup" or not rv["block"])

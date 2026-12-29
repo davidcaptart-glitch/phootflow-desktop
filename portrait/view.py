@@ -2888,9 +2888,12 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.t_sess.setRowCount(len(sess))
         for r, (s, st) in enumerate(zip(sess, stats)):
             cols = (s["label"], st["photos"], st["analyzed"], st["reviewed"], st["kept"], st["exported"],
-                    s["folder"] if st["exists"] else f"No se encuentra: {s['folder']}")
+                    ("" if st["exists"] else "No se encuentra: ") + PS.short(s["folder"]))
             for c, txt in enumerate(cols):
-                self.t_sess.setItem(r, c, _cell(txt, s["id"] if c == 0 else None))
+                it = _cell(txt, s["id"] if c == 0 else None)
+                if c == len(cols) - 1:
+                    it.setToolTip(s["folder"])
+                self.t_sess.setItem(r, c, it)
         lost = RM.lost_text(self.doc) if self.doc else ""
         self.ph_lost.setText(lost and lost + " Para eso, elígela en la tabla y pulsa «Decir dónde está…».")
         self.ph_lost.setVisible(bool(lost))
