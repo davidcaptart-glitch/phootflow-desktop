@@ -1,0 +1,125 @@
+{
+ "id": "dia",
+ "name": "Diurno",
+ "colors": {
+  "BG": "#C6C6C6",
+  "PASTEBOARD": "#D3D4D8",
+  "CHROME": "#E7EAF1",
+  "SURFACE": "#FCFCFE",
+  "SURFACE_2": "#F0F2F7",
+  "SURFACE_3": "#E3E7EF",
+  "SURFACE_4": "#CFD6E4",
+  "BORDER": "#C9CFDB",
+  "LINE": "#D3D8E3",
+  "EDGE": "#757D92",
+  "EDGE_HOVER": "#5A6278",
+  "TEXT_STRONG": "#0B0E17",
+  "TEXT": "#262B38",
+  "TEXT_SOFT": "#383F50",
+  "ICON": "#3E4557",
+  "MUTED": "#4A5164",
+  "FAINT": "#596075",
+  "ACCENT": "#C8006B",
+  "ACCENT_HOVER": "#A60059",
+  "ACCENT_PRESS": "#8F004C",
+  "VIOLET": "#6A22E0",
+  "VIOLET_LIGHT": "#6A3FD0",
+  "WHITE": "#FFFFFF",
+  "OK": "#13744A",
+  "WARN": "#855600",
+  "DANGER": "#C0282F",
+  "DANGER_TEXT": "#B3232B",
+  "TECH": "#0A60B5",
+  "SNAP": "#8A5A00",
+  "CROSS_WARN": "#965300",
+  "INK": "#07090F",
+  "CELL": "#E4E4E4",
+  "VIEW3D": "#D4D7DD",
+  "VIEW3D_FLOOR": "#C4C8D0",
+  "FACE_1": "#0B0E17",
+  "FACE_2": "#5C6479",
+  "FACE_3": "#9AA2B5"
+ },
+ "modules": {
+  "events@Photography": {
+   "fill": "#FE853E",
+   "tone": "#B54000"
+  },
+  "studio@Photography": {
+   "fill": "#FFB42D",
+   "tone": "#905B06"
+  },
+  "edits@Photography": {
+   "fill": "#F6DC42",
+   "tone": "#7A6301"
+  },
+  "flow@Photography": {
+   "fill": "#EAB07D",
+   "tone": "#9E5206"
+  },
+  "graphics@Graphic Design": {
+   "fill": "#AD7BFE",
+   "tone": "#6D33D7"
+  },
+  "vector@Graphic Design": {
+   "fill": "#8E9AFF",
+   "tone": "#4058CB"
+  },
+  "edits@Graphic Design": {
+   "fill": "#D5BDFD",
+   "tone": "#744AD5"
+  },
+  "flow@Graphic Design": {
+   "fill": "#DF82FB",
+   "tone": "#9736CA"
+  },
+  "fashion@Fashion": {
+   "fill": "#FE7972",
+   "tone": "#C30839"
+  },
+  "graphics@Fashion": {
+   "fill": "#FEA8B7",
+   "tone": "#B53663"
+  },
+  "vector@Fashion": {
+   "fill": "#FDBCA6",
+   "tone": "#B73B23"
+  },
+  "forms@3D Design": {
+   "fill": "#B3E635",
+   "tone": "#5F6B04"
+  },
+  "sculpt@3D Design": {
+   "fill": "#5DD972",
+   "tone": "#237502"
+  },
+  "render@3D Design": {
+   "fill": "#E3EA89",
+   "tone": "#6E6702"
+  },
+  "cinematics@3D Design": {
+   "fill": "#8FF0C4",
+   "tone": "#137350"
+  },
+  "video@Video": {
+   "fill": "#4FB0FF",
+   "tone": "#0B62B8"
+  },
+  "motion@Video": {
+   "fill": "#4FB0FF",
+   "tone": "#0B62B8"
+  },
+  "compose@Music": {
+   "fill": "#3ADBC8",
+   "tone": "#157167"
+  },
+  "voice@Music": {
+   "fill": "#9BE9DF",
+   "tone": "#07443F"
+  },
+  "dj@Music": {
+   "fill": "#41C3E6",
+   "tone": "#126E87"
+  }
+ }
+}

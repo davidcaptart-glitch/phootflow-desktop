@@ -1,0 +1,67 @@
+"""Temas (D-518, D-522): la noche es exactamente lo de siempre; el día está apagado y se lee."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import theme as T  # noqa: E402
+
+NIGHT_QSS = "8f4a24febb539dc723c1afb203e4724a1bc50d7f4ae997482a226001ce08b20b"      # la hoja de noche del 29-12-2026. Si cambias a propósito el aspecto nocturno, cámbiala
+
+
+def of(tid):
+    env = {**os.environ, "PHOOTFLOW_TEMA": tid}
+    return json.loads(subprocess.run([sys.executable, "-c", "import json, theme as T; print(json.dumps({'id': T.THEME['id'], 'qss': T.QSS, "
+                                      "'c': {k: v for k, v in vars(T).items() if k.isupper() and isinstance(v, str) and v.startswith('#')}}))"],
+                                     cwd=ROOT, env=env, capture_output=True, text=True, check=True).stdout)
+
+
+def light(c):
+    v = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+    return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+
+
+def contrast(a, b):
+    a, b = sorted((light(a), light(b)), reverse=True)
+    return (a + .05) / (b + .05)
+
+
+class Temas(unittest.TestCase):
+    def test_night_is_todays_look(self):
+        n = of("noche")
+        whole = n["qss"] + "".join(T.slider_qss(k) for k in T.GRADIENTS)
+        self.assertEqual(hashlib.sha256(whole.encode()).hexdigest(), NIGHT_QSS)
+        d = T.load_theme("noche")["colors"]
+        self.assertEqual({k: v.upper() for k, v in d.items()}, {k: n["c"][k].upper() for k in d})
+        self.assertEqual(set(n["c"]) - set(d), {"OPEN_ERR"})                      # todo color con nombre está en el tema
+
+    def test_day_is_off_and_complete(self):
+        self.assertEqual(T.load_theme("noche")["colors"].keys(), T.load_theme("dia")["colors"].keys())
+        d = of("dia")
+        self.assertEqual((d["id"], d["c"]["SURFACE"].upper(), d["c"]["OPEN_ERR"]), ("dia", "#FCFCFE", d["c"]["DANGER"]))
+        self.assertIn(d["c"]["SURFACE"], d["qss"])
+
+    def test_a_wrong_theme_is_the_night(self):
+        for t in ("no existe", "../../theme", ""):
+            self.assertEqual(T.load_theme(t)["id"], "noche")
+
+    def test_it_reads(self):
+        for tid in ("noche", "dia"):
+            t = T.load_theme(tid)
+            c = t["colors"]
+            for text in ("TEXT_STRONG", "TEXT", "TEXT_SOFT", "ICON", "MUTED"):
+                self.assertGreaterEqual(contrast(c[text], c["SURFACE"]), 4.5, (tid, text))
+            for k, m in t["modules"].items():
+                self.assertTrue(re.fullmatch(r"#[0-9A-F]{6}", m["fill"], re.I))
+                self.assertGreaterEqual(contrast(c["INK"], m["fill"]), 4.5, (tid, k))
+                self.assertGreaterEqual(contrast(m["tone"], c["SURFACE"]), 4.5, (tid, k))
+
+
+if __name__ == "__main__":
+    unittest.main()

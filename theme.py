@@ -37,6 +37,48 @@ TECH = "#5FB4FF"        # tinta y distintivo de la capa técnica de VECTOR (D-21
 SNAP = "#FFD24A"        # marcas del imán y su píldora (capa técnica)
 OPEN_ERR = DANGER       # contorno abierto (capa técnica)
 CROSS_WARN = "#F5A524"  # contorno que se cruza (capa técnica)
+# D-522: la letra sobre un relleno de color (de noche es igual que CHROME, de día no), la celda de una foto, las vistas 3D y las tres caras de los dibujos
+INK = "#07090F"
+CELL = "#262626"
+VIEW3D = "#2B2D31"
+VIEW3D_FLOOR = "#3A3C41"
+FACE_1 = "#EEF0F6"
+FACE_2 = "#A9B0C2"
+FACE_3 = "#6B738A"
+
+# Temas (D-518, D-522): los colores de arriba son los de noche. Con otro tema, `assets/temas/<id>.json` los cambia aquí, antes que nadie los lea: vale al abrir
+# PhootFlow, no en caliente. El diurno está apagado (PHOOTFLOW_TEMA=dia) hasta que esté en todas las pantallas; no sale en Ajustes.
+NIGHT = "noche"
+
+
+def load_theme(tid: str) -> dict:
+    """El tema como datos: {id, name, colors, modules}. Uno que no exista o esté dañado, el de noche."""
+    import json
+    import os
+    for t in (tid, NIGHT):
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "temas", f"{t}.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            if t.isalnum() and isinstance(d.get("colors"), dict):
+                return d
+        except (OSError, ValueError, AttributeError):
+            pass
+    return {"id": NIGHT, "colors": {}, "modules": {}}
+
+
+def _apply(d: dict) -> None:
+    import re
+    g = globals()
+    for k, v in d["colors"].items():
+        if k.isupper() and isinstance(g.get(k), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v)):
+            g[k] = v
+    g["OPEN_ERR"] = g["DANGER"]
+
+
+THEME = {"id": NIGHT, "colors": {}, "modules": {}}
+if __import__("os").environ.get("PHOOTFLOW_TEMA", NIGHT) != NIGHT:
+    THEME = load_theme(__import__("os").environ["PHOOTFLOW_TEMA"])
+    _apply(THEME)
 
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
 GRADIENTS = {
