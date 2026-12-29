@@ -1,0 +1,40 @@
+{
+ "id": "forms-dos-engranajes",
+ "schema": 1,
+ "title": "Forms: dos engranajes que giran juntos",
+ "summary": "Una pareja que engrana a la distancia que necesitas, con sus agujeros para los ejes, y cómo comprobar que gira.",
+ "body_md": "## 1. La pareja\nElige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.\n\n## 2. La distancia que tienes\nEn **Entre ejes** escribe 48. Cambia el **Módulo**, que es el tamaño del diente, y no los dientes. Las dos ruedas llevan siempre el mismo.\n\n## 3. Los ejes\nEscribe 5,4 en **Agujero** y en **Su agujero**: para una varilla o un tornillo de 5 mm, con un poco de sitio para que giren.\n\nDebajo se lee cuánto miden y cuántas vueltas da una por cada una de la otra. Pulsa **Hacer la pareja**.\n\n## 4. Comprueba que giran\nCon **Girar** (Q), toca la rueda pequeña, escribe 45 y pulsa **Girar**. Toca luego la grande y gírala -22,5: la mitad y al revés, porque tiene el doble de\ndientes. Los dientes siguen metidos unos en otros sin tocarse. Deshaz con Ctrl+Z.\n\n## 5. A la impresora\n**Exportar…** y elige STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras, súbela y vuelve a imprimir.\n\nPara montarlas, pon los dos ejes en una tabla, a 48 mm uno de otro.\n\n## Si te falta otra rueda\nAbre **Engranajes** otra vez y toca una de las que ya están: la nueva engrana con ella, con su mismo módulo.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Dos ruedas de 16 y 32 dientes con los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.volume.gear",
+  "forms.edit.rotate",
+  "forms.file.export"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "engranajes",
+  "impresión 3D"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -138,7 +138,7 @@ class Guides(unittest.TestCase):
     def test_forms_guides(self):
         """Los botones de las guías de FORMS que se han hecho en el programa (`tests/test_forms_guides.py`)."""
         files = [f for f in os.listdir(ROOT) if f.startswith("forms_") and f.endswith(".py")] + [os.path.join("render3d", "views.py"), os.path.join("actions", "forms.py")]
-        for gid in ("medidas-con-nombre", "pomo-torneado", "nombre-en-redondo", "chapa-a-dxf", "pieza-a-medida", "maceta"):
+        for gid in ("medidas-con-nombre", "pomo-torneado", "nombre-en-redondo", "chapa-a-dxf", "pieza-a-medida", "maceta", "bote-con-tapa", "dos-engranajes"):
             self._check_guide("forms-" + gid, files)
 
     def test_dtf_guide(self):

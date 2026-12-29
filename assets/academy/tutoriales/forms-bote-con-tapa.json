@@ -1,0 +1,42 @@
+{
+ "id": "forms-bote-con-tapa",
+ "schema": 1,
+ "title": "Forms: un bote con su tapa de rosca",
+ "summary": "Tres círculos hacen el bote; la rosca del cuello y su tapa salen juntas, con la holgura para imprimirlas.",
+ "body_md": "## 1. El cuerpo\nCon **Círculo** (C), pulsa en el origen, escribe 60 y pulsa Intro. Con **Empujar / tirar** (P), toca el círculo, escribe 40 y pulsa Intro.\n\n## 2. El cuello\nOtro círculo en el centro de la cara de arriba, de 48. Con **Empujar / tirar**, súbelo 14.\n\nDibuja el cuello con el diámetro de su rosca: 48 mm para una M48.\n\n## 3. El hueco\nUn círculo de 40 en lo alto del cuello y, con **Empujar / tirar**, -51: hacia dentro. El bote mide 54, así que quedan 3 mm de fondo.\n\n## 4. La rosca y su tapa\nElige **Rosca por fuera** y toca la pared del cuello. La medida sale sola: M48. En **Paso** elige 3 mm, que muerde menos la pared y se imprime bien.\n\nPulsa **Con su tapa**: aparece enroscada en su sitio. **Pared** y **Techo** dicen lo gruesa que es. Pulsa **Poner la rosca**.\n\n## 5. La holgura\nEs lo que se separan la rosca y la tapa por cada lado. Vacía, usa la que hayas probado en tu impresora o, si no, 0,2 mm. Es un punto de partida:\nimprime antes un cuello corto con su tapa y, si va dura, súbela.\n\n## 6. Mírala por dentro\nCon **Mover** (M), toca la tapa y escribe 90 en X: queda al lado. En **Roscas**, elige **Detalladas** para ver la hélice de verdad; tarda unos segundos.\n\n## 7. A la impresora\n**Exportar…** y elige STL o 3MF: la hélice va dentro, la veas o no. Imprime la tapa con el techo hacia abajo.\n\n## Si algo no cuadra\nDoble clic en la rosca o en la tapa, en el árbol, y se abre otra vez su tarjeta. Al cambiar la rosca, la tapa cambia con ella.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Un bote de 60 mm con el cuello M48 × 3 y su tapa, que se enrosca.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.draw.circle",
+  "forms.volume.push",
+  "forms.finish.thread",
+  "forms.edit.move",
+  "forms.file.export"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "rosca",
+  "impresión 3D"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

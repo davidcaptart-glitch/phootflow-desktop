@@ -1753,6 +1753,70 @@ Pulsa **Planta** para mirar desde arriba. Con **Agujero**, escribe 8 en **Diáme
 En el árbol, el plano guarda la altura y cada croquis su diámetro. Cambia uno y la pared y el desagüe se rehacen. Para una boca cuadrada, dibuja
 arriba un rectángulo en vez de un círculo.
 """),
+    dict(id="forms-bote-con-tapa", title="Forms: un bote con su tapa de rosca",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
+         techniques=["modelado 3D", "rosca", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.draw.circle", "forms.volume.push", "forms.finish.thread", "forms.edit.move", "forms.file.export"],
+         summary="Tres círculos hacen el bote; la rosca del cuello y su tapa salen juntas, con la holgura para imprimirlas.",
+         result="Un bote de 60 mm con el cuello M48 × 3 y su tapa, que se enrosca.",
+         body_md="""## 1. El cuerpo
+Con **Círculo** (C), pulsa en el origen, escribe 60 y pulsa Intro. Con **Empujar / tirar** (P), toca el círculo, escribe 40 y pulsa Intro.
+
+## 2. El cuello
+Otro círculo en el centro de la cara de arriba, de 48. Con **Empujar / tirar**, súbelo 14.
+
+Dibuja el cuello con el diámetro de su rosca: 48 mm para una M48.
+
+## 3. El hueco
+Un círculo de 40 en lo alto del cuello y, con **Empujar / tirar**, -51: hacia dentro. El bote mide 54, así que quedan 3 mm de fondo.
+
+## 4. La rosca y su tapa
+Elige **Rosca por fuera** y toca la pared del cuello. La medida sale sola: M48. En **Paso** elige 3 mm, que muerde menos la pared y se imprime bien.
+
+Pulsa **Con su tapa**: aparece enroscada en su sitio. **Pared** y **Techo** dicen lo gruesa que es. Pulsa **Poner la rosca**.
+
+## 5. La holgura
+Es lo que se separan la rosca y la tapa por cada lado. Vacía, usa la que hayas probado en tu impresora o, si no, 0,2 mm. Es un punto de partida:
+imprime antes un cuello corto con su tapa y, si va dura, súbela.
+
+## 6. Mírala por dentro
+Con **Mover** (M), toca la tapa y escribe 90 en X: queda al lado. En **Roscas**, elige **Detalladas** para ver la hélice de verdad; tarda unos segundos.
+
+## 7. A la impresora
+**Exportar…** y elige STL o 3MF: la hélice va dentro, la veas o no. Imprime la tapa con el techo hacia abajo.
+
+## Si algo no cuadra
+Doble clic en la rosca o en la tapa, en el árbol, y se abre otra vez su tarjeta. Al cambiar la rosca, la tapa cambia con ella.
+"""),
+    dict(id="forms-dos-engranajes", title="Forms: dos engranajes que giran juntos",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
+         techniques=["modelado 3D", "engranajes", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.volume.gear", "forms.edit.rotate", "forms.file.export"],
+         summary="Una pareja que engrana a la distancia que necesitas, con sus agujeros para los ejes, y cómo comprobar que gira.",
+         result="Dos ruedas de 16 y 32 dientes con los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
+         body_md="""## 1. La pareja
+Elige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.
+
+## 2. La distancia que tienes
+En **Entre ejes** escribe 48. Cambia el **Módulo**, que es el tamaño del diente, y no los dientes. Las dos ruedas llevan siempre el mismo.
+
+## 3. Los ejes
+Escribe 5,4 en **Agujero** y en **Su agujero**: para una varilla o un tornillo de 5 mm, con un poco de sitio para que giren.
+
+Debajo se lee cuánto miden y cuántas vueltas da una por cada una de la otra. Pulsa **Hacer la pareja**.
+
+## 4. Comprueba que giran
+Con **Girar** (Q), toca la rueda pequeña, escribe 45 y pulsa **Girar**. Toca luego la grande y gírala -22,5: la mitad y al revés, porque tiene el doble de
+dientes. Los dientes siguen metidos unos en otros sin tocarse. Deshaz con Ctrl+Z.
+
+## 5. A la impresora
+**Exportar…** y elige STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras, súbela y vuelve a imprimir.
+
+Para montarlas, pon los dos ejes en una tabla, a 48 mm uno de otro.
+
+## Si te falta otra rueda
+Abre **Engranajes** otra vez y toca una de las que ya están: la nueva engrana con ella, con su mismo módulo.
+"""),
     dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
          envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,
          techniques=["ensamblajes", "modelado 3D", "CAD", "render"], programs=["SolidWorks", "Fusion 360", "Inventor"],

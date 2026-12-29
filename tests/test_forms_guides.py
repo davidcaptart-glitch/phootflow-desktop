@@ -252,6 +252,70 @@ class Guias(V.Ventana):
         self.assertEqual(self.box(), [90, 90, 120])
 
 
+    def test_bote_con_tapa(self):
+        w = self.w
+        self.start("Bote")
+        self.draw("circle", (0, 0, 0), (20, 0, 0), "60")
+        self.push((5, 5, 0), "40")
+        self.look("iso")
+        self.draw("circle", (0, 0, 40), (15, 0, 40), "48")
+        self.push((5, 5, 40), "14")
+        self.look("iso")
+        self.draw("circle", (0, 0, 54), (15, 0, 54), "40")
+        self.push((5, 5, 54), "-51")
+        self.good(*("sketch", "extrude") * 3)
+        self.assertAlmostEqual(self.vol, math.pi * (900 * 40 + 576 * 14 - 400 * 51), delta=1)
+        w.set_tool("thread")
+        self.click((17, -17, 47))
+        self.ready(w.thread_ready)
+        c = w.ui.card["Paso"]
+        self.assertEqual((w.th["size"], w.th["dia"]), ("M48", 48))
+        i = next(i for i in range(c.count()) if c.itemText(i).startswith("3 mm"))
+        c.setCurrentIndex(i)
+        c.activated.emit(i)
+        self.ready(w.thread_ready)
+        w.ui.card["Tapa:True"].click()
+        self.ready(w.thread_ready)
+        w.ui.thread_go.click()
+        self.idle()
+        self.good(*("sketch", "extrude") * 3, "thread", "cap")
+        lid = w.part["features"][-1]["id"]
+        w.set_tool("move")
+        self.click((0, 0, 56.4))
+        self.assertEqual(w.mv["body"], lid)
+        self.put(w.ui.mv_f[0], "90")
+        w.ui.mv_go.click()
+        self.idle()
+        self.assertEqual(w.s.failed, [])
+        self.assertAlmostEqual(self.box()[0], 30 + 90 + 26.4, delta=0.1)
+
+    def test_dos_engranajes(self):
+        w = self.w
+        self.start("Pareja")
+        w.set_tool("gear")
+        self.ready(w.gear_ready)
+        for k, v in (("Dientes", "16"), ("Sus dientes", "32"), ("Entre ejes", "48"), ("Agujero", "5,4"), ("Su agujero", "5,4")):
+            self.put(w.ui.card[k], v)
+            self.ready(w.gear_ready)
+        self.assertEqual((w.gr["m"]["module"], w.ui.card["Dato:Entre ejes"].text(), w.ui.card["Dato:Una vuelta de la segunda"].text()), (2, "48 mm", "2 de la primera"))
+        w.ui.gear_go.click()
+        self.idle()
+        self.good("gear", "gear")
+        for k, deg in zip([f["id"] for f in w.part["features"]], ("45", "-22,5")):
+            w.set_tool("rotate")
+            b = w.body_box(k)
+            c = (b[0] + b[1]) / 2
+            self.click((c[0] + 5, c[1], b[1][2]))
+            self.assertEqual(w.mv["body"], k)
+            self.put(w.ui.mv_f[0], deg)
+            w.ui.mv_go.click()
+            self.idle()
+        self.good("gear", "gear", "rotate", "rotate")
+        ids = [f["id"] for f in w.part["features"][:2]]
+        r = w.s.trial(lambda p: D.add(p, "combine", op="intersect", target=ids[0], tools=[ids[1]]))
+        self.assertTrue(r["failed"] or r["body"]["volume"] < 1e-3, r["failed"])
+
+
 class AMedida(IV.Aqui):
     only_the_window(IV.Aqui, locals())
 
