@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import geom as G
-from .errors import CadError, untrusted
+from .errors import CadError, check, untrusted
 from .xt import NULL
 
 MM = 1000.0                             # XT va en metros
@@ -42,6 +42,7 @@ class _Geo:
         self.approx: dict[int, float] = {}
 
     def _once(self, table: dict, i: int, make):
+        check()
         if i in table:
             return table[i]
         n = self.x.get(i)
@@ -349,6 +350,7 @@ class _Geo:
         if far.max() > 10 * TOL:
             raise CadError("mismatch", f"los puntos de un cruce están a {far.max():.3g} mm de sus superficies")
         for _ in range(8):
+            check()
             c = {"type": "bspline", **G.interpolate(pts)}
             t = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
             mid = G.spline_points(c, (t[1:] + t[:-1]) / 2)

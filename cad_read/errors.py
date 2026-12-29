@@ -1,7 +1,9 @@
 """El único error que sale de este paquete: un `code` para el programa y una frase para la persona."""
 from __future__ import annotations
 
+import contextlib
 import functools
+import threading
 
 WORDS = {
     "too_big": "El archivo es demasiado grande para abrirlo.",
@@ -39,6 +41,25 @@ class CadError(ValueError):
     def __init__(self, code: str, detail: str = ""):
         super().__init__(WORDS.get(code, code) + (f" ({detail})" if detail else ""))
         self.code, self.detail = code, detail
+
+
+_now = threading.local()
+
+
+@contextlib.contextmanager
+def cancelling(event):
+    """Mientras dure, en este hilo `check()` lanza «Cancelado» en cuanto se pida (`event`: un `threading.Event` o None)."""
+    before, _now.event = getattr(_now, "event", None), event
+    try:
+        yield
+    finally:
+        _now.event = before
+
+
+def check() -> None:
+    e = getattr(_now, "event", None)
+    if e is not None and e.is_set():
+        raise CadError("cancelled")
 
 
 def untrusted(fn):

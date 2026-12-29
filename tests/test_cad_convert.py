@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from cad_read import bridge as B
 from cad_read import convert as C
 from cad_read import registry as R
 from cad_read import solid
@@ -198,6 +199,32 @@ class TestConvert(Base):
         with open(self.to("mal.step"), "w") as f:
             f.write("esto no es un STEP")
         self.fails("engine", C.convert, self.to("mal.step"), self.to("f.step"))
+
+    def test_the_open_of_forms_gets_the_same_answer_as_with_a_step(self):
+        from forms import doc as D
+        from forms import importer as IM
+        engine = FE.Engine()
+        self.addCleanup(engine.close)
+        src = self.file("dos.sldprt", M.box().data(), M.cylinder().data())
+        with open(self.to("c.x_t"), "wb") as f:
+            f.write(M.text(M.cylinder()))
+        C.convert(self.to("c.x_t"), self.to("c.step"))
+        a, b = IM.look(engine, self.to("c.step")), B.look(engine, self.to("c.x_t"))
+        self.assertLessEqual(set(a), set(b))
+        self.assertLessEqual(set(a["bodies"][0]), set(b["bodies"][0]))
+        two = B.look(engine, src)
+        self.assertEqual([q["name"] for q in two["bodies"]], ["dos · configuración 1", "dos · configuración 2"])
+        doc = D.new_form("prueba")
+        IM.bring(D.first(doc), two, 1, self.dir)
+        self.assertEqual(IM.state(D.first(doc)["sources"][0]), "ok")
+        self.assertEqual(IM.lost(D.first(doc), self.dir), [])
+        self.assertTrue(B.takes("x.CATPart") and not B.takes("x.step"))
+        self.assertEqual(B.extensions(), (".sldprt", ".x_t", ".x_b"))
+        self.fails("no_reader", B.look, engine, self.to("x.CATPart"))
+        self.fails("no_file", B.look, engine, self.to("x.sldprt"))
+        stop = threading.Event()
+        stop.set()
+        self.fails("cancelled", B.look, engine, src, cancel=stop)
 
     def test_how_far_apart_two_shapes_are(self):
         p = self.file("a.sldprt", M.box().data())

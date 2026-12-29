@@ -5,6 +5,7 @@ que el archivo; el `.brep` (`path`) solo existe si lo es.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -15,7 +16,7 @@ import temporales
 from forms import engine as FE
 
 from . import brep, registry, seam, sldprt, xt
-from .errors import CadError
+from .errors import CadError, check
 
 SECONDS, MB = 120.0, 4000
 
@@ -76,9 +77,13 @@ def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict
                              stderr=subprocess.DEVNULL, cwd=folder, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     job = FE._job_object(int(p._handle), mb) if os.name == "nt" else None
     try:
-        p.wait(seconds)
-    except subprocess.TimeoutExpired:
-        raise CadError("engine", "ha tardado demasiado") from None
+        end = time.monotonic() + seconds
+        while p.poll() is None:
+            check()
+            if time.monotonic() > end:
+                raise CadError("engine", "ha tardado demasiado")
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                p.wait(0.1)
     finally:
         if p.poll() is None:
             p.kill()

@@ -21,7 +21,7 @@ from forms.export import ExportError
 
 from . import registry as R
 from . import solid
-from .errors import CadError
+from .errors import CadError, cancelling
 
 FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges"), "stl": (".stl",)}
 QUALITY = {"draft": (0.1, 20.0), "normal": (0.02, 8.0), "fine": (0.005, 4.0)}      # lo que un triángulo se separa de la curva: mm y grados
@@ -31,6 +31,11 @@ REL, SIZE = 1e-5, 0.01                           # diferencia admitida: volumen 
 
 def convert(source: str, target: str, format: str = "step", config: int | None = None, engine=None, progress=None, cancel=None,
             quality: str = "normal") -> dict:
+    with cancelling(cancel):
+        return _convert(source, target, format, config, engine, progress, cancel, quality)
+
+
+def _convert(source, target, format, config, engine, progress, cancel, quality) -> dict:
     """`config` (desde 1) elige la configuración si el archivo trae varias formas distintas; sin decirla, se pregunta con un error."""
     _target(target, format)
     if quality not in QUALITY:
@@ -45,6 +50,11 @@ def convert(source: str, target: str, format: str = "step", config: int | None =
 
 
 def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None, quality: str = "normal") -> dict:
+    with cancelling(cancel):
+        return _many(sources, folder, format, progress, cancel, quality)
+
+
+def _many(sources, folder, format, progress, cancel, quality) -> dict:
     """Uno detrás de otro; que uno falle no para a los demás. Un archivo con varias configuraciones da uno por cada una."""
     done, failed = [], []
     if format not in FORMATS:
@@ -65,7 +75,7 @@ def convert_many(sources: list[str], folder: str, format: str = "step", progress
                 groups = _read(source)
             except CadError as e:
                 failed.append({"source": source, "code": e.code, "why": str(e)})
-                continue
+                continue                        # si es que se ha cancelado, la vuelta siguiente apunta los que quedan
             stem = os.path.splitext(os.path.basename(source))[0]
             for k, got in enumerate(groups, 1):
                 name = stem if len(groups) == 1 else f"{stem} (configuración {k} de {len(groups)})"
