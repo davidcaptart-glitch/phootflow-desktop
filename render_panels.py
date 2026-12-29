@@ -834,9 +834,12 @@ class Ui(QObject):
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
         lay.addWidget(button("Importar un archivo 3D (GLB u OBJ)…", v.import_dialog, "También puedes soltarlo aquí", True))
-        r = QHBoxLayout()
-        r.addWidget(button("Traer una prenda de FASHION…", v.bring_garment, "Entra ya caída, con su arte, y queda enlazada"))
-        r.addWidget(button("Traer un vehículo de SIGNAGE…", v.bring_vehicle, "Entra con sus láminas y queda enlazado"))
+        r = QGridLayout()
+        for i, (t, fn, tip) in enumerate((("Traer una pieza de FORMS…", v.bring_piece, "Una pieza o un ensamblaje, con sus materiales; queda enlazado"),
+                                          ("Traer una figura de SCULPT…", v.bring_figure, "Con sus colores, y queda enlazada"),
+                                          ("Traer una prenda de FASHION…", v.bring_garment, "Entra ya caída, con su arte, y queda enlazada"),
+                                          ("Traer un vehículo de SIGNAGE…", v.bring_vehicle, "Entra con sus láminas y queda enlazado"))):
+            r.addWidget(button(t, fn, tip), i // 2, i % 2)
         lay.addLayout(r)
         lay.addWidget(label("ESCENA CON LA QUE EMPEZAR", "rdLbl"))
         self.start = {}
@@ -1408,9 +1411,11 @@ class Ui(QObject):
         self.c_glow = Num("Halo", 0, 100, lambda x: v.edit_shot(glow=x), 5, 0, " %",
                           tip="Resplandor alrededor de lo que brilla más que el blanco: neones, reflejos. Se ve en vivo y en la imagen")
         self.c_glow_r = Num("Alcance", 1, 200, lambda x: v.edit_shot(glow_radius=x), 5, 0, " ‰", log=True, tip="Hasta dónde llega el halo, en milésimas del encuadre")
+        self.c_mirror = Num("Reflejo en el suelo", 0, 100, lambda x: v.edit_shot(mirror=x), 5, 0, " %", tip="Como sobre un cristal o una mesa lacada. Se ve en la imagen acabada")
+        self.c_mirror_b = Num("Difuminado", 0, 100, lambda x: v.edit_shot(mirror_blur=x), 5, 0, " %", tip="0: un espejo. Más: el reflejo se deshace cuanto más arriba está lo reflejado")
         self.c_alpha = check("Fondo transparente", lambda on: v.edit_shot(transparent=on), "En PNG, TIFF o WebP; el JPG no lo guarda")
         self.c_shade = self._shade_num()
-        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_glow, self.c_glow_r, self.c_alpha, self.c_shade):
+        for w in (self.c_auto, self.c_ev, self.c_tone, self.c_glow, self.c_glow_r, self.c_mirror, self.c_mirror_b, self.c_alpha, self.c_shade):
             g.addWidget(w)
         self.p_box, g = self._group(lay, "TU FOTO DETRÁS")
         self.p_hint = label("Pon el producto en una foto tuya: su sombra cae sobre ella.")
@@ -1773,6 +1778,9 @@ class Ui(QObject):
         self.c_glow.set(s.get("glow", 0))
         self.c_glow_r.setVisible(bool(s.get("glow")))
         self.c_glow_r.set(s.get("glow_radius", SH.GLOW_RADIUS))
+        self.c_mirror.set(s.get("mirror", 0))
+        self.c_mirror_b.setVisible(bool(s.get("mirror")))
+        self.c_mirror_b.set(s.get("mirror_blur", SH.MIRROR_BLUR))
         put(self.c_alpha, s["transparent"])
         self.plate_values()
         self.apart_values()

@@ -329,6 +329,7 @@ def changed_faces(cfg: str, doc: dict, mid: str) -> list[str]:
 
 # ------------------------------------------------------------------ lo común
 # ------------------------------------------------------------------ piezas de FORMS y figuras de SCULPT
+FORM_SECONDS = 600.0                                                          # la pieza entera desde el principio: en FORMS se ha ido haciendo paso a paso
 FORM_MESH = {"deflection": 0.03, "angle": 6.0}                                 # más fina que la de trabajo: las curvas se ven de cerca
 
 
@@ -379,7 +380,7 @@ def _read_piece(cfg: str, src: dict, progress=None) -> dict:
     from forms import look as LK
     store = _forms(src.get("path") or "")
     d = _saved(store, cfg, src, "La pieza")
-    eng = EN.Engine()
+    eng = EN.Engine(seconds=FORM_SECONDS)
     try:
         sc, notes = LK.scene(cfg, d, eng, store.project_dir(cfg, d["id"]), FORM_MESH, progress=progress)
     except EN.EngineError as e:

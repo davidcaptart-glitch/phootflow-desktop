@@ -25,6 +25,7 @@ RATIOS = {"4:5": (4, 5), "1:1": (1, 1), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9
 MIN_PX, MAX_PX = 16, 8192
 SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "auto": True,
         "exposure": 0.0, "tone": "neutral", "transparent": False, "region": None}
+MIRROR_BLUR = 20.0                           # lo que se difumina el reflejo del suelo, en %
 GLOW_RADIUS = 30.0                           # en milésimas del lado largo, como en `night_fx`
 MIN_REGION = 0.01                            # por lado, en partes del encuadre
 
@@ -55,6 +56,12 @@ def clean(s: dict) -> dict:
     else:
         s.pop("glow", None)
         s.pop("glow_radius", None)
+    mirror = _num(s.get("mirror"), 0, 100, 0.0)          # el reflejo en el suelo (`render3d.reflection`)
+    if mirror > 0:
+        s["mirror"], s["mirror_blur"] = mirror, _num(s.get("mirror_blur"), 0, 100, MIRROR_BLUR)
+    else:
+        s.pop("mirror", None)
+        s.pop("mirror_blur", None)
     return s
 
 

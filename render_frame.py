@@ -411,7 +411,7 @@ class RenderDeck(Stage):
         lay.addLayout(h)
         lay.addWidget(RP.label("La proporción, encima de la barra. Con otra, la cámara no se mueve."))
         lay.addStretch(1)
-        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha, ui.c_shade))):
+        for key, ws in (("focus", (ui.c_f, ui.c_dof, focus)), ("expo", (ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_mirror, ui.c_mirror_b, ui.c_alpha, ui.c_shade))):
             lay = self._page(key)
             for w in ws:
                 lay.addWidget(self.take(w))
@@ -437,7 +437,7 @@ class RenderDeck(Stage):
         lay.addWidget(self.all_btn)
         lay.addStretch(1)
         self.pages["results"] = self._old("result")
-        self.no_cam = [ui.c_name, ui.c_focal, ui.c_dist, ui.c_high, ui.c_lock, ui.c_thirds, *ui.c_size, ui.c_f, ui.c_dof, focus, ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_alpha, ui.c_auto,
+        self.no_cam = [ui.c_name, ui.c_focal, ui.c_dist, ui.c_high, ui.c_lock, ui.c_thirds, *ui.c_size, ui.c_f, ui.c_dof, focus, ui.c_ev, ui.c_tone, ui.c_glow, ui.c_glow_r, ui.c_mirror, ui.c_mirror_b, ui.c_alpha, ui.c_auto,
                        ui.c_region, region]
         for w in self.pages.values():
             self.panel.box.addWidget(w, 1)
@@ -763,7 +763,8 @@ class RenderDeck(Stage):
             self.cams.set(v.shot()["id"])
         self.all_btn.setVisible(len(rows) > 1)
         n = sum(1 for i in ui._items() if i.parent() is None or i.parent().isExpanded())
-        ui.tree.setFixedHeight(max(1, min(n, 14)) * max(30, ui.tree.sizeHintForRow(0)) + 6)
+        most = 14 if not v.item[0] else max(5, min(14, (v.height() - 400) // 60))          # con algo elegido, lo suyo se ve debajo sin desplazarse
+        ui.tree.setFixedHeight(max(1, min(n, most)) * max(30, ui.tree.sizeHintForRow(0)) + 6)
         lay, tone = v.viewer.layout3d, self.fc.color(self.env)
         now = "quad" if lay.mode == "quad" else getattr(lay.cams[lay.active], "view", "")
         for k, b in self.v_btn.items():

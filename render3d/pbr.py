@@ -345,7 +345,7 @@ void main() {
         st = onTex(st) + uTexO; dx = onTex(dx); dy = onTex(dy);
         if (uDetail == 0) { sn = st; nx = dx; ny = dy; }
         if (uHBase == 1 && !cap) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(fromSrgb(t.rgb), t.a); }
-        if (cap && uCap.w > 0.5) base.rgb = uCap.rgb;
+        if (cap && uCap.w > 0.5) { base.rgb = uCap.rgb; metal = 0.0; rough = max(rough, 0.55); }      // un color puesto es pintura: en un metal salía casi negro
         if (uInside.w > 0.5 && !cap && !gl_FrontFacing) base.rgb = uInside.rgb;
         if (base.a < uCut) discard;
         if (uHOrm == 1 && !cap) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
@@ -603,7 +603,7 @@ class SceneRenderer:
         self._solid: dict = {}                        # malla → si está cerrada (`exploded.solid`); se mira al cortarla
         self._sel_items: list = []
         self._sel_dirty = False
-        self.sample = None
+        self.sample, self.flip = None, False          # `flip` = se mira reflejado (`render3d.reflection`)
         self.gprog = None                             # el fondo degradado
         self.phprog, self.quad, self.plates = None, None, {}              # tu foto detrás y la sombra suelta (`render3d.plate`)
         self._cells: dict = {}
@@ -1231,7 +1231,7 @@ class SceneRenderer:
                 self._facets(it, m, mat)
                 self._beside(nid, it, mat)
                 it["vao"].bind()
-                f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
+                f.glFrontFace(GL_CCW if (np.linalg.det(m[:3, :3]) >= 0) != self.flip else GL_CW)
                 if glass:                             # primero su cara de atrás y luego la de delante
                     f.glEnable(GL_CULL_FACE)
                     for side in ways[k]:

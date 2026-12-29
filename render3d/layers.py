@@ -91,7 +91,7 @@ def export(run) -> str:
     run.preview(first)
     base = _array(first, 4 if first.hasAlphaChannel() else 3)
     h, w = base.shape[:2]
-    fixed = {**shot, "auto": False, "exposure": main["exposure"], "glow": 0.0, "transparent": False}
+    fixed = {**shot, "auto": False, "exposure": main["exposure"], "glow": 0.0, "mirror": 0.0, "transparent": False}
     for k in ("plate", "ground_shadow"):
         fixed.pop(k, None)
     raw = {**fixed, "tone": "linear", "exposure": 0.0}

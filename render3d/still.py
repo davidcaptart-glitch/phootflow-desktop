@@ -26,6 +26,7 @@ from render3d import glsl as SL
 from render3d import lights as LT
 from render3d import exploded as EX
 from render3d import plate as PL
+from render3d import reflection as RF
 from render3d import scene as SC
 from render3d import shots as SH
 
@@ -162,6 +163,7 @@ class Still:
         self.exposure = self.r.opts["exposure"]
         self.one, self.sum = _Fbo(self.f, self.w, self.h, RGBA16F, True), _Fbo(self.f, self.w, self.h, RGBA32F)
         self.shade = [_Fbo(self.f, self.w, self.h, RGBA16F), _Fbo(self.f, self.w, self.h, RGBA32F)] if self.ground else None
+        self.under = RF.Floor(self.sc, shot, self.w, self.h, self.hidden, _Fbo(self.f, self.w, self.h, RGBA16F, True)) if shot.get("mirror") else None
         self._clear()
 
     def _start(self, sc: dict, shot: dict) -> None:
@@ -193,6 +195,8 @@ class Still:
         """Otro fotograma del mismo tamaño: la exposición ya medida se queda, para que un vídeo no parpadee."""
         self._start(sc, shot)
         self.r.opts["exposure"] = self.exposure
+        if self.under is not None and shot.get("mirror"):
+            self.under.move(self.sc, shot, self.hidden)
         self._clear()
 
     # --- pasadas
@@ -243,8 +247,10 @@ class Still:
         s, crop = self.pattern[k], self.crop if lens else None
         fw, fh = self.full if lens else (w, h)
         cam = SampleCam(self.cam, s["lens"] * self.radius if lens else (0.0, 0.0), self.focus, s["px"] * [2 / fw, 2 / fh], crop)
-        self.r.draw([(cam, (0, 0, w, h), None)], w, h, fbo.handle(),
-                    {"lights": s["lights"], "sky": s["sky"], "ground": GROUND if self.floor else -1.0})
+        given = {"lights": s["lights"], "sky": s["sky"], "ground": GROUND if self.floor else -1.0}
+        self.r.draw([(cam, (0, 0, w, h), None)], w, h, fbo.handle(), given)
+        if lens and self.under is not None and self.shot.get("mirror"):
+            self.under.draw(self.r, cam, self.one, given, RF.turn(k, self.n))
 
     def meter(self, side: int = 96) -> float:
         """Los EV que hacen que un objeto blanco salga blanco sin quemarse, con las luces y desde la cámara de la toma."""
@@ -319,6 +325,9 @@ class Still:
     def release(self) -> None:
         self.one = self.sum = self.shade = None
         self.vao.destroy()
+        if self.under is not None:
+            self.under.vao.destroy()
+            self.under = None
         self.r.look_around(False)
         self.r.sample = None
 
