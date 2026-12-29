@@ -16,9 +16,9 @@ import re
 import weakref
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QColorDialog, QDateTimeEdit, QDialog, QFormLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QProgressDialog, QPushButton,
-                               QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QTableWidget, QWidget)
+                               QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionFrame, QStyleOptionViewItem, QTableView, QTableWidget, QToolTip, QWidget)
 
 import shell_buttons as B
 import shell_inside as IN
@@ -269,6 +269,38 @@ def _pink(ic: QIcon, size) -> bool:
     return bool(seen) and near > len(seen) * .8 and len(seen) < im.width() * im.height() * .5      # un círculo lleno no es un trazo: su dibujo se perdía
 
 
+class _Long(QObject):
+    """Un campo con un nombre que no cabe: sin escribir en él, enseña el principio y «…», y el nombre entero al pasar por encima. Al pulsarlo, el campo de siempre."""
+
+    @staticmethod
+    def room(c: QLineEdit):
+        o = QStyleOptionFrame()
+        c.initStyleOption(o)
+        m = c.textMargins()
+        return o, c.style().subElementRect(QStyle.SE_LineEditContents, o, c).adjusted(m.left() + 2, m.top(), -m.right() - 2, -m.bottom())
+
+    def cut(self, c) -> bool:
+        return bool(c.text()) and not c.hasFocus() and c.echoMode() == QLineEdit.Normal and bool(tone(c, "")) \
+            and c.fontMetrics().horizontalAdvance(c.text()) > self.room(c)[1].width()
+
+    def eventFilter(self, c, e):      # noqa: N802
+        t = e.type()
+        if t not in (QEvent.Paint, QEvent.ToolTip) or not isinstance(c, QLineEdit) or not self.cut(c):
+            return False
+        if t == QEvent.ToolTip:
+            QToolTip.showText(e.globalPos(), "\n".join(x for x in (c.text(), c.toolTip()) if x), c)
+            return True
+        o, r = self.room(c)
+        p = QPainter(c)
+        c.style().drawPrimitive(QStyle.PE_PanelLineEdit, o, p, c)
+        p.setFont(c.font())
+        p.setPen(c.palette().color(QPalette.Text))
+        p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, c.fontMetrics().elidedText(c.text(), Qt.ElideRight, r.width()))
+        p.end()
+        return True
+
+
+_LONG = _Long()
 KEPT: "weakref.WeakSet" = weakref.WeakSet()
 
 
@@ -348,8 +380,9 @@ class _Keeper(QObject):
                 self.was[c] = css
                 c.setStyleSheet(modern(css, tone, mode) + self.tall.get(c, ""))
                 self._watch(c)
-            if isinstance(c, QLineEdit) and not c.hasFocus() and c.cursorPosition() and c.fontMetrics().horizontalAdvance(c.text()) > c.width() - 20:
-                c.home(False)                                                # un nombre largo se lee por el principio, no por el final
+            if isinstance(c, QLineEdit) and c not in self.seen:
+                self.seen.add(c)
+                c.installEventFilter(_LONG)
             if isinstance(c, QScrollArea) and c.widget() is not None:
                 self._watch(c.widget())
             if isinstance(c, QListWidget) and c not in self.cols and c.count() and "\t" in c.item(0).text():

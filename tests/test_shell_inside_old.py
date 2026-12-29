@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
-from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QListWidget, QMenu, QMessageBox,  # noqa: E402
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
@@ -280,6 +280,26 @@ class Pantalla(unittest.TestCase):
         QVBoxLayout(d).addWidget(d.side)
         OLD.ask(d)
         self.assertEqual(d.side.width(), 300)
+        d.close()
+
+    def test_a_long_name_shows_its_beginning(self):
+        from PySide6.QtWidgets import QLineEdit
+        d = QDialog(self.win)
+        a, b = QLineEdit("La boda de primavera de Marta y Hugo en la ermita de San Bartolomé"), QLineEdit("Corto")
+        lay = QVBoxLayout(d)
+        for x in (a, b):
+            x.setFixedWidth(200)
+            lay.addWidget(x)
+        for x in (a, b):
+            x.setFocusPolicy(Qt.NoFocus)
+        d.show()
+        self.assertFalse(OLD._LONG.cut(a))                                # apagado, el campo de siempre
+        self.fc.on = True
+        OLD.wear(d)
+        pump()
+        self.assertTrue(OLD._LONG.cut(a) and not OLD._LONG.cut(b))
+        self.assertEqual(a.text()[-9:], "Bartolomé")                      # solo cambia lo que se ve
+        d.grab()
         d.close()
 
     def test_a_card_that_calls_text_its_label(self):

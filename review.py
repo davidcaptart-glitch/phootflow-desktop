@@ -7,7 +7,7 @@ import os
 import threading
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout,
                                QLabel, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton,
@@ -577,6 +577,7 @@ class ReviewDialog(QDialog):
         self.side.setFixedWidth(OLD.wide(self, 330, 400, 446) + self.side.verticalScrollBar().sizeHint().width())
         self._tight = None
         self._fit_dock()
+        QTimer.singleShot(0, self, self._fit_dock)                       # la primera vez solo mide; con la letra ya puesta, decide
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -599,6 +600,9 @@ class ReviewDialog(QDialog):
             b_.setMinimumWidth(0 if tight else 150)
         if not tight:
             self._fit_dock()  # ya con los nombres puestos: lo que piden de verdad
+        for lay in (self.dock.layout(), self.layout()):    # en el mismo momento: si no, por un instante los botones se pisaban
+            lay.invalidate()
+            lay.activate()
 
     def _show_title(self):
         if self.photos:
