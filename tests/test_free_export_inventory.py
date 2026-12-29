@@ -210,6 +210,7 @@ INVENTORY = {
     "proposals_ui.py::_run_publish": ENGINE + ": proposal_render.render aplica FE.finish",
     "proposals_ui.py::work": ENGINE + ": proposal_render.render aplica FE.finish",
     "realestate/view.py::link_session": SPACE,
+    "render3d/queue.py::_image": ENGINE + ": como _motion; el PSD por capas y el giro se piden ya al tamaño del límite en RenderView.render",
     "render3d/queue.py::_motion": ENGINE + ": la cola de RENDER apunta cada resultado con note_exports (FE.finish)",
     "render_view.py::_save_path": THREE_D,
     "sculpt_view.py::_save_path": THREE_D,
