@@ -28,10 +28,10 @@ with open(_f, "w") as _fh:
 os.chdir(os.path.dirname(_f))
 os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=pantalla.json"
 import tests._qt_env  # noqa: E402,F401
-from PySide6.QtCore import QCoreApplication, QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QItemSelectionModel, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import (QAbstractButton, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,  # noqa: E402
-                               QFileDialog, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QProgressDialog, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,  # noqa: E402
+                               QFileDialog, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QProgressDialog, QTableView, QTabBar, QWidget)
 import PySide6.QtWidgets as _QW  # noqa: E402
 
 
@@ -113,7 +113,7 @@ class Walk:
                         e.setText("Prueba larga de nombre y apellidos")
                 d.accept()
                 pump(.05)
-                r = d.result()
+                r = int(not d.isVisible())
             else:
                 d.reject()
             d.hide()
@@ -149,7 +149,11 @@ class Walk:
         for n in ("getOpenFileName", "getSaveFileName"):
             setattr(QFileDialog, n, staticmethod(lambda *a, n=n, **k: (me.note("archivo", str(a[1] if len(a) > 1 else n)),
                                                                      (me.save_name(box_dir, a), "") if ACCEPT and "Save" in n else ("", ""))[1]))
-        QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: (me.note("archivos", str(a[1] if len(a) > 1 else "")), ([], ""))[1])
+        from PIL import Image
+        pics = [os.path.join(tempfile.mkdtemp(), f"referencia {i}.jpg") for i in (1, 2)]
+        for i, p in enumerate(pics):
+            Image.new("RGB", (600, 400 + 100 * i), (180, 120 + 40 * i, 90)).save(p)
+        QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: (me.note("archivos", str(a[1] if len(a) > 1 else "")), (pics if ACCEPT else [], ""))[1])
         QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: (me.note("carpeta", str(a[1] if len(a) > 1 else "")), box_dir if ACCEPT else "")[1])
         for n, v in (("getText", lambda a: ("Prueba", True)), ("getMultiLineText", lambda a: ("Prueba", True)), ("getItem", lambda a: (a[3][0] if a[3] else "", True)),
                      ("getInt", lambda a: (1, True)), ("getDouble", lambda a: (1.0, True))):
@@ -220,7 +224,9 @@ class Walk:
         d = getattr(self.v, "doc", None)
         if not isinstance(d, dict):
             return ""
-        d = {k: x for k, x in d.items() if k not in ("modified", "updated", "last_page", "ui")}
+        d = {k: x for k, x in d.items() if k not in ("modified", "updated", "last_page", "ui", "log", "history")}
+        if isinstance(d.get("privacy"), dict):
+            d["privacy"] = {k: x for k, x in d["privacy"].items() if k != "log"}
         return json.dumps(d, sort_keys=True, default=str, ensure_ascii=False)
 
     def look(self) -> bytes:
@@ -318,7 +324,12 @@ class Walk:
                 u()
                 pump(.05)
                 row["undo"] = self.doc() == before
-        if self.v.doc is None:
+                if not row["undo"] and self.v.doc is not None:
+                    a, b = json.loads(before), json.loads(self.doc())
+                    row["differs"] = [k for k in {*a, *b} if a.get(k) != b.get(k)]
+        if after != before and self.v.doc is not None and self.v.doc.get("id") != self.pid:
+            row.pop("undo", None)                              # es otro trabajo: no hay nada que deshacer
+        if self.v.doc is None or self.v.doc.get("id") != self.pid:
             self.reopen_doc()
         self.go(self.page)
         self.now = None
@@ -328,6 +339,8 @@ class Walk:
         return row
 
     def reopen_doc(self) -> None:
+        if self.base is not None and self.pid not in [x["id"] for x in self.store.list_projects(self.cfg)]:
+            self.store.save(self.cfg, json.loads(self.base))          # se acaba de eliminar: vuelve como estaba
         for n in ("open_project", "open_event", "open_club", "open_property"):
             if callable(getattr(self.v, n, None)):
                 getattr(self.v, n)(self.pid)
@@ -348,23 +361,54 @@ class Walk:
         pump(.3)
         self.shot(self.sh, f"apartado_{key}")
         self.rows.append({"page": key, "control": "(el apartado)", "kind": "pantalla", "did": [], "layout": self.layout(self.sh)})
-        done = set()
-        for _ in range(4):                                     # lo que aparece después de pulsar también se pulsa
+        done, off = set(), {}
+        pages = self.v.frame.pages
+        for tb in [t for t in pages.findChildren(QTabBar) if t.isVisible()]:
+            for i in range(tb.count()):
+                tb.setCurrentIndex(i)
+                pump(.1)
+                if i:
+                    self.shot(self.sh, f"apartado_{key}_{tb.tabText(i)}")
+                    self.rows.append({"page": key, "control": f"(pestaña {tb.tabText(i)})", "kind": "pantalla", "did": [], "layout": self.layout(self.sh)})
+                self.sweep(key, done, off, tb.tabText(i))
+        self.sweep(key, done, off, "")
+        for (name, _c), tip in off.items():
+            self.rows.append({"page": key, "control": name, "kind": "apagado", "did": [tip]})
+
+    def pick(self, how: int) -> None:
+        """Elige en las listas y tablas a la vista: nada, la primera o las dos primeras."""
+        for w in self.v.frame.pages.findChildren(QAbstractItemView):
+            if w.isVisible() and w.model() is not None and not isinstance(w.parentWidget(), QComboBox) and w.model().rowCount():
+                try:
+                    if how == 0:
+                        w.clearSelection()
+                    else:
+                        w.setCurrentIndex(w.model().index(0, 0))
+                        for r in range(1, min(how, w.model().rowCount())):
+                            w.selectionModel().select(w.model().index(r, 0), QItemSelectionModel.Select | (QItemSelectionModel.Rows if isinstance(w, QTableView) else QItemSelectionModel.Select))
+                except RuntimeError:
+                    pass
+        pump(.05)
+
+    def sweep(self, key: str, done: set, off: dict, tab: str) -> None:
+        for how in (1, 2, 0):                                  # lo que aparece o se enciende al elegir también se pulsa
+            self.pick(how)
             new = [w for w in self.controls() if (self.name(w), type(w).__name__) not in done]
-            if not new:
-                break
             for w in new:
                 try:
                     k = (self.name(w), type(w).__name__)
                     if k in done or not w.isVisible():
                         continue
-                    done.add(k)
                     if self.done_all.get(k, 0) >= 1 and self.common(w):
                         continue
-                    self.done_all[k] = 1
+                    if how:
+                        self.pick(how)
                     if not w.isEnabled():
-                        self.rows.append({"page": key, "control": k[0], "kind": "apagado", "did": [w.toolTip()[:120]]})
+                        off[k] = w.toolTip()[:160]
                         continue
+                    off.pop(k, None)
+                    done.add(k)
+                    self.done_all[k] = 1
                     kind = "lista" if isinstance(w, QComboBox) else "botón"
                     self.press(w, kind)
                     menu = list(self.found)
@@ -380,16 +424,15 @@ class Walk:
         return not self.v.frame.pages.isAncestorOf(w)
 
     def run(self) -> None:
-        cfg, drive = seed(self.space)
         import app as A
+        A.make_app()                                           # antes de nada: si no, sin el fondo ni los botones en español
+        cfg, drive = seed(self.space)
         import entitlements as EN
         import settings_link as SL
         SL.notices = lambda *a, **k: []
         A.CFG_DIR = cfg
         A.Main.load_models = lambda s: None
         A.Main.check_update = lambda s, manual: None
-        app = QApplication.instance()
-        A.make_app() if app is None else None
         self.install()
         A.Shell.remember_start = False
         sh = self.sh = A.Shell()
@@ -407,8 +450,10 @@ class Walk:
         import importlib
         self.store = importlib.import_module(self.space + ".store").STORE
         self.pid = max(self.store.list_projects(cfg), key=lambda x: str(x.get("modified", "")))["id"]
+        self.cfg, self.base = cfg, None
         self.reopen_doc()
         pump(.5)
+        self.base = json.dumps(self.v.doc)
         if self.v.doc is None:
             raise SystemExit("no se ha abierto el trabajo")
         self.done_all = {}
@@ -437,7 +482,9 @@ def main() -> None:
     dead = [r for r in n if not r["did"]]
     print(sys.argv[2], SIZE, "pulsados", len(n), "· sin efecto", len(dead), "· errores", sum(any("ERROR" in d for d in r["did"]) for r in n))
     for r in w.rows:
-        flags = [d for d in r["did"] if d.startswith(("ERROR", "OJO", "TAPADO"))] + (["NO SE DESHACE"] if r.get("undo") is False else []) + (["SIN EFECTO"] if r in dead else [])
+        flags = [d for d in r["did"] if d.startswith(("ERROR", "OJO", "TAPADO"))] + (["NO SE DESHACE: " + ", ".join(r.get("differs", []))] if r.get("undo") is False else []) + (["SIN EFECTO"] if r in dead else [])
+        if r["kind"] == "apagado":
+            flags = ["APAGADO SIEMPRE: " + r["did"][0]]
         if flags or r.get("layout"):
             print("-", r["page"], "·", r["control"], "·", flags, *(["\n     " + x for x in r.get("layout", [])]))
     sys.stdout.flush()
