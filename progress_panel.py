@@ -145,6 +145,8 @@ class ExportProgress(QDialog):
         self.tick = QTimer(self)
         self.tick.timeout.connect(self._update_times)
         self.tick.start(1000)
+        import shell_inside_old as OLD
+        OLD.wear(self)
 
     def _strip(self, w, h) -> QListWidget:
         lw = QListWidget()
