@@ -223,3 +223,11 @@ def old_sldprt(items):
     head = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 16 + struct.pack("<5H", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 10
     head += struct.pack("<8I", n, at, 0, 4096, small, 1, 0xFFFFFFFE, 0) + b"".join(struct.pack("<I", x) for x in where)
     return head.ljust(512, b"\xff") + b"".join(body) + table.ljust(n * 512, b"\xff")
+
+
+def nx_prt(*streams):
+    """Un `.prt` de NX inventado: su índice con dos entradas y los flujos comprimidos en la de la pieza."""
+    part = b"\2\0\0\0" * 6 + b"".join(zlib.compress(s) + b"\1" * 9 for s in streams)
+    names, head = (b"/Root/UG_PART/UG_PART", b"/Root/part/attrs"), b"SPLMSSTR\x06" + b"\0" * 16 + b"HEADER\x0f\0\0\0"
+    at = len(head) + sum(4 + len(n) + 16 for n in names)
+    return head + b"".join(struct.pack("<I", len(n)) + n + struct.pack("<QQ", *w) for n, w in zip(names, ((at, len(part)), (at + len(part), 5)))) + part + b"attrs"

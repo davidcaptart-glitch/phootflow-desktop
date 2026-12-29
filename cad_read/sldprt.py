@@ -84,7 +84,7 @@ def xt_streams(b: bytes) -> list[bytes]:
         if old and "Ghost" in name:         # copia auxiliar, no la pieza
             continue
         some = some or not old or name.startswith("Config-")
-        for z in _inner(data, budget):
+        for z in inner(data, budget):
             if z not in seen:
                 seen.add(z)
                 out.append(z)
@@ -93,7 +93,7 @@ def xt_streams(b: bytes) -> list[bytes]:
     return out
 
 
-def _inner(data: bytes, budget: Budget):
+def inner(data: bytes, budget: Budget):
     """Los bloques zlib de una ficha que empiezan como un flujo XT."""
     i = 0
     while (i := data.find(b"\x78", i)) >= 0:

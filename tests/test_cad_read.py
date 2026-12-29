@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cad_read import brep, cfb, geom, seam, sldprt, solid, xt
+from cad_read import brep, cfb, geom, nx, seam, sldprt, solid, xt
 from cad_read.errors import CadError
 from forms import engine as FE
 from tests import xt_maker as M
@@ -54,6 +54,25 @@ class TestContainer(Base):
         self.assertEqual(sldprt.xt_streams(file), [a, b])
         self.assertEqual([n for n, _ in cfb.streams(file)], ["Config-0-Partition", "Config-1-Partition", "Contents"])
         self.fails("not_sldprt", sldprt.xt_streams, M.old_sldprt({"WordDocument": b"hola" * 20}))
+
+    def test_an_nx_part(self):
+        a, b = M.box().data(), M.cylinder().data()
+        file = M.nx_prt(a, b, a)
+        self.assertEqual(nx.xt_streams(file), [a, b])
+        self.fails("damaged", nx.xt_streams, file[:-40])
+        self.fails("no_shape", nx.xt_streams, file.replace(b"UG_PART/UG_PART", b"UG_PART/UG_OTRA"))
+        self.fails("not_nx", nx.xt_streams, b"hola" * 50)
+        self.fails("no_reader", nx.xt_streams, b"#UGC:2 PART 1 2 3")
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.prt")
+            with open(p, "wb") as f:
+                f.write(M.nx_prt(a))
+            self.assertEqual(len(solid.read_configs(p)), 1)
+            with open(p, "wb") as f:
+                f.write(b"#UGC:2 PART 1 2 3")
+            with self.assertRaises(CadError) as e:
+                solid.read_configs(p)
+            self.assertIn("Creo", str(e.exception))
 
     def test_a_broken_old_file_never_hangs(self):
         file = M.old_sldprt({"Config-0-Partition": b"\0" * 9000, "Config-1-Partition": b"\0" * 500})

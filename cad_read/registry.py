@@ -43,7 +43,10 @@ PROGRAMS = {p.id: p for p in (
         "Si hay varias configuraciones, salen todas numeradas: no se sabe su nombre ni cuál es la activa.",
         "Con otras versiones está sin probar."))),
     Program("catia", "CATIA", (".catpart",), (".catproduct",)),
-    Program("nx", "NX", (".prt",), ()),
+    Program("nx", "NX", (".prt",), (), read=Ability(True, ("1980",), (
+        "Solo piezas: los conjuntos no se abren.",
+        "Hay redondeos de radio variable y algún cruce de superficies que aún no se saben leer: esas piezas se rechazan.",
+        "Con otras versiones está sin probar."))),
     Program("creo", "Creo", (".prt",), (".asm",)),
     Program("inventor", "Inventor", (".ipt",), (".iam",)),
     Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",)),

@@ -134,7 +134,7 @@ class TestNobodyWritesNative(Base):
 
 class TestRefuses(Base):
     def test_programs_without_reader_and_other_files(self):
-        for name, code in (("a.CATPart", "no_reader"), ("a.prt", "no_reader"), ("a.ipt", "no_reader"), ("a.par", "no_reader"), ("a.txt", "bad_source"),
+        for name, code in (("a.CATPart", "no_reader"), ("a.prt", "no_file"), ("a.ipt", "no_reader"), ("a.par", "no_reader"), ("a.txt", "bad_source"),
                            ("a.sldasm", "assembly"), ("no_esta.sldprt", "no_file")):
             self.fails(code, C.convert, self.to(name), self.to("b.step"))
 

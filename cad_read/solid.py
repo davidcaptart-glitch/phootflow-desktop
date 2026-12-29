@@ -15,16 +15,18 @@ import time
 import temporales
 from forms import engine as FE
 
-from . import brep, registry, seam, sldprt, xt
+from . import brep, nx, registry, seam, sldprt, xt
 from .errors import CadError, check
 
 SECONDS, MB = 120.0, 4000
+READERS = {"solidworks": sldprt.xt_streams, "nx": nx.xt_streams}        # los que llevan Parasolid dentro
 
 
 def read_configs(path: str) -> list[list[dict]]:
     """Los sólidos de la pieza, en neutro, por configuración; las configuraciones idénticas, una vez. Pasa por el registro."""
-    registry.require("solidworks", registry.READ)
-    streams = sldprt.xt_streams(_bytes(path))
+    program = next((p for p in READERS if any(q.id == p for q in registry.of(path))), "solidworks")
+    registry.require(program, registry.READ)
+    streams = READERS[program](_bytes(path))
     files = [xt.read(z) for z in streams if xt.what(z) != "deltas"]
     if not files:
         raise CadError("no_shape")
@@ -72,10 +74,10 @@ def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict
         json.dump(data, f)
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "occt_solid.py")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "_PYI", "_MEI"))}
-    with FE._clean_dlls():
+    with FE.clean_dlls():
         p = subprocess.Popen([python, "-I", "-X", "utf8", script, packages, folder], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, cwd=folder, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    job = FE._job_object(int(p._handle), mb) if os.name == "nt" else None
+    job = FE.job_object(int(p._handle), mb) if os.name == "nt" else None
     try:
         end = time.monotonic() + seconds
         while p.poll() is None:

@@ -8,6 +8,7 @@ import threading
 WORDS = {
     "too_big": "El archivo es demasiado grande para abrirlo.",
     "not_sldprt": "Esto no es una pieza de SolidWorks que sepamos leer.",
+    "not_nx": "Esto no es una pieza de NX que sepamos leer. Si es de una versión antigua, guárdala con una más reciente o expórtala a STEP.",
     "no_shape": "El archivo no trae la forma de la pieza.",
     "damaged": "El archivo está dañado o incompleto.",
     "unknown": "La pieza usa algo que todavía no sabemos leer.",
