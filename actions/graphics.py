@@ -507,3 +507,11 @@ DESIGN = [
 ACTIONS += DESIGN
 
 register_all(ACTIONS)
+
+
+def sync_templates_list() -> None:
+    """Vuelve a registrar `graphics.templates.list` según el interruptor de graphics_ai_templates (para quien lo
+    cambia con el programa en marcha: `graphics_ai_templates.set_on`, pruebas y generadores de ejemplos)."""
+    import actions.registry as R
+    a = _templates_list()
+    R._REGISTRY[a.id] = a

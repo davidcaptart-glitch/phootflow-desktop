@@ -108,6 +108,9 @@ class Teacher:
     # ------------------------------------------------------------------ paso 3: plantilla y medida
     def _start(self, data: dict) -> PV.Turn:
         size = self.size or self.spec.size
+        import graphics_ai_templates as AT
+        if AT.on():
+            return self._start_by_size(data, size)
         if self.listed is None:
             self.listed = []
             return self.call("graphics__templates__list")
@@ -126,6 +129,22 @@ class Teacher:
         if self.peeked < len(self.candidates):
             self.peeked += 1
             return self.call("graphics__templates__slots", template=self.candidates[self.peeked - 1])
+        return self._new(size)
+
+    def _start_by_size(self, data: dict, size: str) -> PV.Turn:
+        """La regla que se ve (interruptor de graphics_ai_templates, 29-12-2026): las plantillas de la medida con el
+        título del encargo como `query`, y la primera sin marcos de foto; si no hay ninguna, de cero."""
+        if self.listed is None:
+            self.listed = []
+            return self.call("graphics__templates__list", size=size, query=self.spec.texts[0])
+        if not self.candidates and isinstance(data.get("templates"), list):
+            first = next((t["name"] for t in data["templates"] if t.get("photos") == 0), "")
+            if not first:
+                return self._new(size)
+            self.candidates, self.peeked = [first], 1
+            return self.call("graphics__templates__slots", template=first)
+        if self.peeked and "texts" in data:
+            self.template, self.slots = data.get("template", self.candidates[0]), data
         return self._new(size)
 
     def _new(self, size: str) -> PV.Turn:

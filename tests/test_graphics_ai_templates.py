@@ -21,10 +21,10 @@ import graphics_engine as G  # noqa: E402
 class Switch(unittest.TestCase):
     def setUp(self):
         self.was = AT.ON
-        self.addCleanup(setattr, AT, "ON", self.was)
+        self.addCleanup(AT.set_on, self.was)
 
     def test_off_is_the_tool_of_always(self):
-        AT.ON = False
+        AT.set_on(False)
         r = C.templates(None, C.Ctx())
         self.assertEqual(set(r), {"templates", "sizes", "styles"})
         self.assertEqual([t["name"] for t in r["templates"]], list(G.TEMPLATES))
@@ -34,7 +34,7 @@ class Switch(unittest.TestCase):
             C.template_slots(None, C.Ctx(), next(iter(AT.catalog())))
 
     def test_on_lists_one_size_short_and_ranked(self):
-        AT.ON = True
+        AT.set_on(True)
         r = C.templates(None, C.Ctx(), size="Instagram vertical 4:5", query="taller de cerámica")
         self.assertNotIn("sizes", r)
         self.assertLessEqual(len(r["templates"]), AT.LIST_MAX)
@@ -48,9 +48,13 @@ class Switch(unittest.TestCase):
         with self.assertRaises(C.ToolError):
             C.templates(None, C.Ctx())
         self.assertIn("note", C.templates(None, C.Ctx(), size="Roll up 85 × 200"))
+        import actions.registry as R
+        self.assertIn("query", R.get("graphics.templates.list").params)
+        AT.set_on(False)
+        self.assertNotIn("query", R.get("graphics.templates.list").params)
 
     def test_rank_rule(self):
-        AT.ON = True
+        AT.set_on(True)
         some = [n for n in AT.names() if AT.size(n) == "Instagram vertical 4:5"][:6]
         with_photo = {some[0]: 2}
         got = AT.rank(some, "", lambda n: with_photo.get(n, 0))
@@ -58,7 +62,7 @@ class Switch(unittest.TestCase):
         self.assertEqual(got[:-1], sorted(some[1:], key=AT.fold))
 
     def test_catalog_templates_work_end_to_end(self):
-        AT.ON = True
+        AT.set_on(True)
         self.assertGreater(len(AT.catalog()), 150)
         name = C.templates(None, C.Ctx(), size="Instagram vertical 4:5", query="taller")["templates"][0]["name"]
         s = C.template_slots(None, C.Ctx(), name)
@@ -74,7 +78,7 @@ class Switch(unittest.TestCase):
         self.assertTrue(any(C._norm_text(x["text"]) in texts for x in s["texts"] if len(x["text"].split()) >= 2))
 
     def test_names_never_clash(self):
-        AT.ON = True
+        AT.set_on(True)
         names = AT.names()
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len(names), len(G.TEMPLATES) + len(AT.catalog()))

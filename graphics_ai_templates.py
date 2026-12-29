@@ -30,6 +30,15 @@ def on() -> bool:
     return bool(ON)
 
 
+def set_on(value: bool) -> None:
+    """Encender o apagar con el programa en marcha: también vuelve a registrar `graphics.templates.list`, porque las
+    herramientas de la IA se leen del registro de acciones (lo normal es la variable de entorno al arrancar)."""
+    global ON
+    ON = bool(value)
+    import actions.graphics as AGR
+    AGR.sync_templates_list()
+
+
 def fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", (text or "").lower()) if unicodedata.category(c) != "Mn")
 

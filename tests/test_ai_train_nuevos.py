@@ -47,3 +47,35 @@ class NewKindsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VisibleTemplateRuleTest(unittest.TestCase):
+    """Con el interruptor de graphics_ai_templates encendido, el profesor no elige al azar: pide las plantillas de la
+    medida con el título como `query` y toma la primera sin marcos de foto (29-12-2026)."""
+
+    def test_teacher_takes_the_first_without_photos(self):
+        import json
+        import graphics_ai_templates as AT
+        was = AT.ON
+        AT.set_on(True)
+        self.addCleanup(AT.set_on, was)
+        res = B.generate(4, seed=4242)
+        self.assertEqual(res["report"]["errands"], 4, res["report"]["rejected"])
+        seen = 0
+        for r in res["examples"]:
+            call = (r["messages"][-1].get("tool_calls") or [None])[0]
+            if not call or call["function"]["name"] != "graphics__templates__slots":
+                continue
+            listed = next(json.loads(m["content"]) for m in reversed(r["messages"])
+                          if m.get("role") == "tool" and '"templates"' in str(m.get("content")))
+            listed = listed.get("data", listed)
+            first = next(t["name"] for t in listed["templates"] if t["photos"] == 0)
+            self.assertEqual(json.loads(call["function"]["arguments"])["template"], first)
+            seen += 1
+        lists = [c for r in res["examples"] for c in r["messages"][-1].get("tool_calls") or ()
+                 if c["function"]["name"] == "graphics__templates__list"]
+        self.assertEqual(len(lists), 4)
+        for c in lists:
+            a = json.loads(c["function"]["arguments"])
+            self.assertTrue(a["size"] and a["query"])
+        self.assertGreater(seen, 0)
