@@ -16,7 +16,7 @@ tr = SL.tr
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
 
-SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry"}       # sin segunda barra
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:
@@ -136,6 +136,9 @@ class SpaceDeck(FT.Deck):
         return super().eventFilter(w, e)
 
     def _rename(self, name: QLineEdit) -> None:
+        import shell_rename as SRN
+        if SRN.here(self.view, name.text(), lambda n: SRN.field(name, n)):
+            return
         text, ok = QInputDialog.getText(self.view, tr("Cambiar el nombre"), tr("Nombre:"), text=name.text())
         if ok and text.strip():
             name.setText(text.strip())
@@ -174,6 +177,8 @@ class SpaceDeck(FT.Deck):
         """Delante hay un módulo prestado (el dibujo de un tatuaje, la lámina de un vehículo): mandan sus tareas."""
         from workspaces.view_kit import BorrowBand
         w = self.fr.pages.currentWidget()
+        if hasattr(w, "lends"):                                                # ILUSTRACIÓN pinta con sus pinceles y solo a ratos con las herramientas
+            return w.lends()
         return isinstance(w, BorrowBand) and w.view is not None
 
     def showing(self) -> bool:
@@ -253,7 +258,15 @@ class SpaceDeck(FT.Deck):
         super().sync()
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
-        """Las páginas, entre los grupos de arriba y la barra: nada queda debajo, ni una tabla larga."""
+        """Las páginas, entre los grupos de arriba y la barra: nada queda debajo, ni una tabla larga. La que tiene `bleed(px)` llega hasta el
+        borde de abajo (una vista 3D) y aparta ella lo suyo de la barra."""
+        self._lay_pages(d, show, m)
+        bleed = getattr(self.fr.pages.currentWidget(), "bleed", None)
+        if bleed is not None:
+            bleed(m[3])
+            m[3] = 0
+
+    def _lay_pages(self, d: dict, show: bool, m: list) -> None:
         r = d["r"]
         more = self._lay_top(d, show) if self.top is not None else 0
         if self.host is self.view:

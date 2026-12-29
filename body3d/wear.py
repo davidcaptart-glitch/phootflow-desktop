@@ -9,6 +9,10 @@ debajo que enseñar. El color se puede cambiar; que sea opaca, no.
 `model(…, bare=True)` es la única excepción (D-322): solo para TATTOO, con cuerpos adultos y porque quien lo usa apaga «Ropa interior».
 La piel entera, lisa como un maniquí de escaparate, para colocar tatuajes en la cadera, la ingle, el glúteo o el bajo vientre.
 
+`model(…, wear={"top": "bra", "bottom": "brief"})` es de TATTOO (D-532): otra ropa interior (`garments`), siempre opaca, también solo con cuerpos
+adultos. Ahí la piel lleva la misma malla que entera, para que un tatuaje a medio tapar siga en su sitio; la que queda bajo la tela no se
+pinta (`show`).
+
 La malla fina tiene siempre los mismos triángulos en el mismo orden para un mismo sexo: `Surface.posed` de TATTOO sigue valiendo.
 """
 from __future__ import annotations
@@ -19,6 +23,7 @@ import os
 import numpy as np
 
 from body3d import figure as F
+from body3d import garments as G
 from body3d import pose as P
 
 SKIN, WEAR, EYES = "Piel", "Prenda base", "Ojos"
@@ -28,6 +33,7 @@ SINK = 5.0
 COLOR = "#3A3F47"
 BARE = "bare"                                # la piel entera: los mismos triángulos para mujer y hombre
 CALM = 26.0                                  # mm alrededor de la punta del pecho que se dejan lisos
+BURIED = 14.0                                # mm bajo una prenda elegida desde los que la piel ya no se pinta
 PUBIS = (45.0, 40.0, -90.0, -60.0)           # lo mismo entre las piernas: medio ancho, de arriba abajo desde la cadera, y desde dónde hacia delante
 
 
@@ -72,17 +78,22 @@ class _Fine:
         return np.concatenate([np.where(n > 0, p, v), e, f])
 
 
+def _halves(b: F.Base, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(arriba, abajo) de la prenda base en esos puntos."""
+    y = p[:, 1]
+
+    def at(bone, end="head"):
+        return b.v[b.bones[bone][end], 1].mean()
+    hip, knee, waist, breast = at("upperleg01.L"), at("lowerleg01.L"), at("spine04"), at("breast.L", "tail")
+    return np.minimum(breast + 75 - y, y - breast + 85), np.minimum(waist - 0.02 * (waist - hip) - y, y - hip + 0.42 * (hip - knee))
+
+
 def _zones(b: F.Base, sex: str) -> np.ndarray:
     """Cuánto entra cada punto en la prenda (mm; negativo, fuera), por su sitio en la malla de partida: vale para toda complexión y
     postura."""
-    y = b.v[:, 1]
-
-    def at(bone, end="head"):
-        return y[b.bones[bone][end]].mean()
-    hip, knee, waist, breast = at("upperleg01.L"), at("lowerleg01.L"), at("spine04"), at("breast.L", "tail")
-    d = np.minimum(waist - 0.02 * (waist - hip) - y, y - hip + 0.42 * (hip - knee))
+    top, d = _halves(b, b.v)
     if sex == "female":
-        d = np.maximum(d, np.minimum(breast + 75 - y, y - breast + 85))
+        d = np.maximum(d, top)
     return np.minimum(d, (0.5 - F.limb(b)) * 200)
 
 
@@ -107,14 +118,29 @@ def _cut(t: np.ndarray, d: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return np.array(tri, np.int64), p, np.where(p[:, 0] == p[:, 1], 0.0, da / np.where(da == db, 1, da - db))
 
 
+def _cut_fast(t: np.ndarray, d: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Lo mismo que `_cut`, mirando uno a uno solo los triángulos del borde."""
+    n = (d[t] > 0).sum(axis=1)
+    tri, p, w = _cut(t[(n > 0) & (n < 3)], d)
+    ids, inv = np.unique(t[n == 3], return_inverse=True)
+    pts, of = np.unique(np.concatenate([p, np.stack([ids, ids], 1)]), axis=0, return_inverse=True)
+    of = of.reshape(-1)
+    w2 = np.zeros(len(pts))
+    w2[of[:len(p)]] = w
+    return np.concatenate([of[tri], of[len(p) + inv.reshape(-1, 3)]]), pts, w2
+
+
 class _Kit:
     """Lo que no cambia entre figuras del mismo sexo: triángulos, UV y qué es cada cosa."""
 
-    def __init__(self, b: F.Base, sex: str):
+    def __init__(self, b: F.Base, sex: str, own: tuple = ()):
         d = _zones(b, sex) if sex != BARE else np.full(len(b.v), -1e3)
         g = _group(b, "helper-tights")
-        self.calm = _calm(b) if sex == BARE else []
-        self.hidden = (d[b.quads] > UNDER).all(axis=1)
+        self.calm = _calm(b) if sex == BARE or own else []
+        self.hidden = (d[b.quads] > UNDER).all(axis=1) & (not own)
+        if own:
+            self._chosen(b, sex, own, g)
+            return
         self.skin = b.quads[~self.hidden]
         self.fs, self.fc = _Fine(self.skin, len(b.v)), _Fine(g, len(b.v))
         self.pull = np.clip((d - 80) / 60, 0, 1)[:, None]                                    # la tela se tensa lejos de los bordes
@@ -130,14 +156,53 @@ class _Kit:
             self.wtri, self.wp, self.wt = _cut(F.tris(self.fc.quads), self.fc.smooth(d[:, None])[:, 0])
         self.eyes = _Eyes(b)
 
+    def _chosen(self, b: F.Base, sex: str, own: tuple, g: np.ndarray) -> None:
+        """Una prenda elegida. El corte se mide en la malla ya afinada, que un tirante es más estrecho que los cuadros de partida."""
+        whole, wear, arm = _kit(b, BARE), dict(zip(("top", "bottom"), own)), F.limb(b)[:, None]
+
+        def deep(p, a):
+            return G.depth(sex, wear, p, a, lambda q: _halves(b, q))
+        for k in ("skin", "fs", "of", "uv", "tri", "eyes"):
+            setattr(self, k, getattr(whole, k))
+        self.depth = deep(self.fs.smooth(b.v), self.fs.smooth(arm)[:, 0])
+        self.sink = np.clip((self.depth[:, None] - 3) / 6, 0, 1) * SINK
+        gone = (self.depth[self.of] > BURIED)[self.tri].all(axis=1)
+        self.show = np.where(gone[:, None], self.tri[0, 0], self.tri)
+        if own == (G.BASE, G.BASE):                                                          # la de siempre, tal cual: solo cambia de qué puntos de piel cuelga
+            old = _kit(b, sex)
+            for k in ("fc", "pull", "links", "hem", "hug", "tow", "wtri", "wp", "wt"):
+                setattr(self, k, getattr(old, k))
+            self.to = _same(old, self, len(b.v))[old.to]
+            return
+        once = _Fine(g, len(b.v))
+        d = deep(once.smooth(b.v), once.smooth(arm)[:, 0])
+        near = once.quads[(d[once.quads] > -30).any(axis=1)]
+        self.twice = [once, _Fine(near, len(d))]
+        self.fc = self.twice[1]
+        rest = self.fc.smooth(once.smooth(b.v))
+        d = deep(rest, self.fc.smooth(once.smooth(arm))[:, 0])
+        self.links = np.concatenate([self.fc.e, self.fc.e[:, ::-1]])
+        self.wtri, self.wp, self.wt = _cut_fast(F.tris(self.fc.quads), d)
+        self._rest(rest, d, self.fs.smooth(b.v), np.unique(self.fs.quads), 34.0)
+
     def _hug(self, b: F.Base, d: np.ndarray) -> None:
         """Junto a los bordes, la tela se apoya en la piel: cada punto, sobre los puntos de piel que tiene más cerca en la malla de partida."""
-        c, near = self.fc.smooth(b.v), self.fc.smooth(d[:, None])[:, 0]
-        self.hem = np.nonzero((near > -25) & (near < 45))[0]
         used = np.unique(self.fs.quads)
-        s = self.fs.smooth(b.v)[used]
+        self._rest(self.fc.smooth(b.v), self.fc.smooth(d[:, None])[:, 0], self.fs.smooth(b.v), used)
+
+    def _rest(self, c, near, s, used, reach: float = 0.0) -> None:
+        """`reach`: por franjas de altura, buscando solo a esos mm por encima y por debajo."""
+        self.hem = np.nonzero((near > (-14 if reach else -25)) & (near < 45))[0]
+        if reach:
+            self.hem = self.hem[np.argsort(c[self.hem, 1], kind="stable")]
+            used = used[np.argsort(s[used, 1], kind="stable")]
+        full = used
+        s = whole = s[used]
         i, w = [], []
         for x in np.array_split(c[self.hem], max(1, len(self.hem) // 400)):
+            if reach:
+                a, z = np.searchsorted(whole[:, 1], [x[0, 1] - reach, x[-1, 1] + reach])
+                s, used = whole[a:z], full[a:z]
             q = np.sum(x * x, 1)[:, None] - 2 * x @ s.T + np.sum(s * s, 1)
             k = np.argpartition(q, 16, axis=1)[:, :16]
             z = 1 / (np.maximum(np.take_along_axis(q, k, 1), 0) + 60)
@@ -145,6 +210,12 @@ class _Kit:
             w.append(z / z.sum(1, keepdims=True))
         self.to, self.tow = np.concatenate(i), np.concatenate(w)
         self.hug = np.clip((45 - near[self.hem]) / 30, 0, 1)[:, None]
+
+
+def _same(old: _Kit, new: _Kit, n: int) -> np.ndarray:
+    """Cada punto de la piel fina de `old`, qué punto es en la de `new` (que la tiene entera)."""
+    a, z = old.fs.e @ [n, 1], new.fs.e @ [n, 1]                                              # las dos listas de lados, ordenadas
+    return np.concatenate([np.arange(n), n + np.searchsorted(z, a), n + len(z) + np.nonzero(~old.hidden)[0]])
 
 
 def _calm(b: F.Base) -> list:
@@ -236,9 +307,9 @@ class _Eyes:
         return out
 
 
-@functools.lru_cache(maxsize=4)
-def _kit(b: F.Base, sex: str) -> _Kit:
-    return _Kit(b, sex)
+@functools.lru_cache(maxsize=8)
+def _kit(b: F.Base, sex: str, own: tuple = ()) -> _Kit:
+    return _Kit(b, sex, own)
 
 
 def across(b: F.Base, tri: int, was: str, now: str) -> int | None:
@@ -268,14 +339,17 @@ def _mix(x: np.ndarray, k: _Kit) -> np.ndarray:
     return x[k.wp[:, 0]] * (1 - k.wt)[:, None] + x[k.wp[:, 1]] * k.wt[:, None]
 
 
-def model(f: F.Figure, pose: dict | None = None, bare: bool = False) -> dict:
+def model(f: F.Figure, pose: dict | None = None, bare: bool = False, wear: dict | None = None) -> dict:
     """{"figure", "pose", "v" (la malla de partida movida), "skin", "wear", "eyes": {"pos", "nrm", "uv", "tri"},
-    "covered": qué triángulos de la piel quedan bajo la prenda}. Con `bare` (solo TATTOO), la piel entera y lisa, y "wear" es None."""
-    if bare:
+    "covered": qué triángulos de la piel quedan bajo la prenda}. Con `bare` (solo TATTOO), la piel entera y lisa, y "wear" es None.
+    `wear` (solo TATTOO): otra ropa interior; con ella, "depth" dice cuánto entra cada punto de la piel bajo la tela."""
+    if bare or wear is not None:
         F.adult(f.spec)
-        if f.spec.get("toon"):                                                               # un personaje de cómic, siempre vestido
+        if f.spec.get("toon") and (bare or wear):                                       # un personaje de cómic, siempre vestido
             raise F.BodyError("Un personaje de cómic va siempre con su ropa base.")
-    k, v = _kit(f.base, BARE if bare else f.spec["sex"]), P.move(f, pose)
+    sex = f.spec["sex"]
+    own = () if bare or wear is None else tuple(G.clean(sex, wear).values())
+    k, v = _kit(f.base, BARE) if bare else _kit(f.base, sex, own), P.move(f, pose)
     body = v
     if k.calm:
         body = v.copy()
@@ -283,21 +357,27 @@ def model(f: F.Figure, pose: dict | None = None, bare: bool = False) -> dict:
             body[i] = m @ v[j]
     s = k.fs.smooth(body)
     ns = normals(s, F.tris(k.fs.quads))
-    wear = None if bare else _dress(k, v, s)
+    cloth = None if bare else _dress(k, body, s, ns) if own else _dress(k, v, s)
     s = s - ns * k.sink
     e = k.eyes.place(f, v)
     ne = normals(e, k.eyes.of[k.eyes.tri])
     return {"figure": f, "pose": P.clean(pose), "v": v, "covered": (k.sink[k.of] > 0)[k.tri, 0].all(axis=1),
-            "skin": {"pos": s[k.of], "nrm": ns[k.of], "uv": k.uv, "tri": k.tri},
-            "wear": wear,
+            "skin": {"pos": s[k.of], "nrm": ns[k.of], "uv": k.uv, "tri": k.tri, **({"show": k.show} if own else {})},
+            **({"depth": k.depth[k.of]} if own else {}),
+            "wear": cloth,
             "eyes": {"pos": e[k.eyes.of], "nrm": ne[k.eyes.of], "uv": k.eyes.uv, "tri": k.eyes.tri, "png": k.eyes.png}}
 
 
-def _dress(k: _Kit, v: np.ndarray, s: np.ndarray) -> dict:
-    c = k.fc.smooth(_tense(v, k))
+def _dress(k: _Kit, v: np.ndarray, s: np.ndarray, ns: np.ndarray | None = None) -> dict:
+    c = k.fc.smooth(k.twice[0].smooth(v)) if hasattr(k, "twice") else k.fc.smooth(_tense(v, k))
     c[k.hem] += (np.einsum("nk,nkj->nj", k.tow, s[k.to]) - c[k.hem]) * k.hug
     n = normals(c, F.tris(k.fc.quads))
-    return {"pos": _mix(c + n * OFF, k), "nrm": _mix(n, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri}
+    out = c + n * OFF
+    if ns is not None:                                                                       # doblado, el borde no se mete en la piel en que se apoya
+        q, m = (np.einsum("nk,nkj->nj", k.tow, x[k.to]) for x in (s, ns))
+        m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+        out[k.hem] += np.maximum(OFF * 0.6 - np.sum((out[k.hem] - q) * m, axis=1), 0)[:, None] * m
+    return {"pos": _mix(out, k), "nrm": _mix(n, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri}
 
 
 def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
@@ -312,5 +392,5 @@ def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
         d = m[k]
         if d is None:
             continue
-        SC.add_object(sc, SC.prim(d["pos"], d["tri"], d["nrm"], d["uv"], mats[k]), name)
+        SC.add_object(sc, SC.prim(d["pos"], d.get("show", d["tri"]), d["nrm"], d["uv"], mats[k]), name)
     return sc

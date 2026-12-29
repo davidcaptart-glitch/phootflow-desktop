@@ -13,7 +13,7 @@ import math
 import cv2
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QMouseEvent, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QImage, QInputDevice, QLinearGradient, QMouseEvent, QPainter, QPen, QPolygonF
 
 import theme as T
 import workspaces.view_kit as VK
@@ -24,8 +24,9 @@ from render3d.viewer import DRAG, SceneViewer
 from tattoo import placement as PL
 from tattoo import stage as S
 
-NEAR = 11                                    # px para coger un asa
-KNOB = 34                                    # px del círculo que gira, por encima del dibujo
+NEAR = 18                                    # px para coger un asa; con el dedo, `FINGER`
+FINGER = 28
+KNOB = 40                                    # px del círculo que gira, por encima del dibujo
 SLOW = 0.42                                  # cuánto tiene que mirar la piel hacia aquí para no girar la vista
 CLEAR = 18                                   # px libres entre un punto del cuerpo y el tatuaje
 EDGE = 13                                    # puntos por lado del marco
@@ -56,6 +57,7 @@ class TattooCanvas(SceneViewer):
         self.joints: list[dict] = []         # los puntos que se agarran para doblar el cuerpo, si está encendido
         self.joint = ""
         self.person = False                  # en una persona, su izquierda es la nuestra al revés
+        self.top, self.low, self._finger = 14, 42, False     # dónde van las frases de arriba y de abajo, debajo y encima de lo que flota
         self._own: dict | None = None
         self._frame3: dict | None = None
         self._hot = ""
@@ -226,8 +228,11 @@ class TattooCanvas(SceneViewer):
         return ""
 
     def _handle_at(self, x: float, y: float) -> str:
-        best, far = "", NEAR ** 2
-        for k, (a, b) in self.knobs().items():
+        hs = self.knobs()
+        far = [math.hypot(a - hs["center"][0], b - hs["center"][1]) for k, (a, b) in hs.items() if k not in ("center", "rot")] if "center" in hs else []
+        near = min(FINGER if self._finger else NEAR, max(9.0, 0.45 * min(far, default=99.0)))    # en uno pequeño queda sitio en medio para moverlo
+        best, far = "", near ** 2
+        for k, (a, b) in hs.items():
             d = (a - x) ** 2 + (b - y) ** 2
             if k != "center" and d <= far:
                 best, far = k, d
@@ -278,7 +283,12 @@ class TattooCanvas(SceneViewer):
         q = self.joint_spots()[1]
         d = np.hypot(q[:, 0] - x, q[:, 1] - y)
         i = int(np.argmin(d))
-        return self.joints[i] if d[i] <= NEAR + 3 else None
+        return self.joints[i] if d[i] <= (FINGER if self._finger else 14) else None
+
+    def event(self, e) -> bool:
+        if e.type() in (QEvent.MouseButtonPress, QEvent.MouseMove):
+            self._finger = e.device() is not None and e.device().type() == QInputDevice.DeviceType.TouchScreen
+        return super().event(e)
 
     def _grab(self, _i: int, x: float, y: float) -> bool:
         if self.carry or self.stage is None:
@@ -460,9 +470,9 @@ class TattooCanvas(SceneViewer):
         if self.legend:
             self._scale(p)
         elif self.say and self.width() > 340:
-            self._pill(p, 14, 14, p.fontMetrics().elidedText(self.say, Qt.ElideRight, self.width() - 170))
+            self._pill(p, 14, self.top, p.fontMetrics().elidedText(self.say, Qt.ElideRight, self.width() - 170))
         if self.stage is not None:
-            y = self.height() - 42
+            y = self.height() - self.low
             r = self._pill(p, 14, y, "Simulación orientativa")
             if self.warn:
                 self._pill(p, r.right() + 8, y, self.warn, T.WARN, T.WARN)
@@ -493,11 +503,11 @@ class TattooCanvas(SceneViewer):
             p.drawLine(QPointF(*m), QPointF(*hs["rot"]))
         for k, (x, y) in hs.items():
             p.setBrush(QColor(T.WHITE))
-            p.setPen(QPen(col, 3 if k == self._hot else 2))
+            p.setPen(QPen(col, 4 if k == self._hot else 2.5))
             if k == "rot":
-                p.drawEllipse(QPointF(x, y), 7, 7)
+                p.drawEllipse(QPointF(x, y), 10, 10)
             else:
-                p.drawRoundedRect(QRectF(x - 5, y - 5, 10, 10), 2, 2)
+                p.drawRoundedRect(QRectF(x - 7, y - 7, 14, 14), 3, 3)
         if c and not la["locked"] and hs:
             on = [v for k, v in hs.items() if k != "rot"] or [c]
             x, y = max(v[0] for v in [*hs.values(), *on]) + 14, min(v[1] for v in on)
@@ -532,7 +542,7 @@ class TattooCanvas(SceneViewer):
             self._pill(p, r.x(), r.y(), text, self.color.name() if on else T.EDGE_HOVER)
 
     def _scale(self, p: QPainter) -> None:
-        r = QRectF(14, 14, 290, 50)
+        r = QRectF(14, self.top, 290, 50)
         p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
         p.setBrush(QColor(T.SURFACE))
         p.drawRoundedRect(r, 6, 6)

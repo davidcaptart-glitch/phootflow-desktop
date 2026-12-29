@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from body3d import figure as F
+from body3d import garments as G
 from body3d import pose as BP
 from body3d import wear as W
 from sculpt import mesh as M
@@ -26,7 +27,8 @@ from tattoo import placement as PL
 from tattoo.surface import Patch, Surface, SurfaceError
 
 PLACE = BP.POSES["stand"][1]
-UNDER = "En este cuerpo, el tatuaje queda debajo de la ropa: aquí no se ve. No se ha quitado; muévelo, vuelve al cuerpo de antes o apaga «Ropa interior»."
+UNDER = "En este cuerpo, el tatuaje queda debajo de la ropa: aquí no se ve. No se ha quitado; muévelo, vuelve al cuerpo de antes, elige otra prenda o pulsa «Sin ropa interior»."
+WHOLE = 0.985                                # tapado hasta aquí, a todos los efectos no se ve
 
 
 def auto_name(spec: dict) -> str:
@@ -67,6 +69,26 @@ def add(doc: dict, spec: dict | None = None, name: str = "") -> dict:
     return m
 
 
+def garments(m: dict) -> dict:
+    """La ropa interior elegida (D-532): {"top", "bottom"}. Un proyecto de antes, la de siempre."""
+    return G.clean(F.clean(m["body"])["sex"], m.get("garments"))
+
+
+def wear(m: dict, part: str, key: str) -> dict:
+    """Cambia la prenda de arriba o la de abajo, por separado. Los tatuajes no se tocan."""
+    PL.usable(m)
+    F.adult(F.clean(m["body"]))
+    sex = F.clean(m["body"])["sex"]
+    if part not in ("top", "bottom") or key != G.BASE and key not in (G.TOPS if part == "top" else G.BOTTOMS)[sex]:
+        raise SurfaceError("Esa prenda no es de este cuerpo.")
+    now = {**(m["garments"] if isinstance(m.get("garments"), dict) else {}), part: key}
+    now = {k: v for k, v in now.items() if v != G.BASE}
+    m.pop("garments", None)
+    if now:
+        m["garments"] = now
+    return m
+
+
 @functools.lru_cache(maxsize=4)
 def _topo(b, sex: str) -> str:
     return Surface.name_of(W._kit(b, sex).tri)
@@ -81,21 +103,33 @@ class Body:
         self.bare = not dressed(m)
         self._models: list = []
         self._baked = None
+        self.wear = None if self.bare else garments(m)
         d = self._model(PLACE)
         self.surface = Surface(d["skin"]["pos"], d["skin"]["tri"])
 
     def local(self, a: dict) -> dict:
-        """El ancla de un tatuaje en este cuerpo. Si se puso con otro (mujer u hombre, con ropa interior o sin ella), el mismo trozo de piel."""
+        """El ancla de un tatuaje en este cuerpo. La piel es la misma malla con cualquier prenda y en mujer y hombre; un proyecto de antes de
+        D-532 lleva la de su cuerpo vestido: el mismo trozo de piel."""
         if a.get("topo") == self.surface.topo:
             return a
-        me = W.BARE if self.bare else self.figure.spec["sex"]
-        other = next((s for s in (*F.SEX, W.BARE) if s != me and a.get("topo") == _topo(self.figure.base, s)), None)
-        if other is None:
+        was = next((s for s in F.SEX if a.get("topo") == _topo(self.figure.base, s)), None)
+        if was is None:
             return a                                                                         # de otro modelo: `Surface.check` lo dice
-        t = W.across(self.figure.base, int(a["tri"]), other, me)
-        if t is None or self._model(PLACE)["covered"][t]:
-            raise SurfaceError(UNDER)
-        return {**a, "topo": self.surface.topo, "tri": t}
+        return {**a, "topo": self.surface.topo, "tri": W.across(self.figure.base, int(a["tri"]), was, W.BARE)}
+
+    def covered(self, patch, picture=None) -> float:
+        """Qué parte del dibujo (0..1; con `picture`, de su tinta) queda bajo la prenda, por su corte de verdad."""
+        deep = self._model(PLACE).get("depth")
+        if deep is None or not len(patch.faces):
+            return 0.0
+        w, h = patch.size
+        n = 90
+        x, y = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n)
+        f, bar = patch.find(np.column_stack([(x.ravel() - 0.5) * w, (0.5 - y.ravel()) * h]))
+        ink = np.ones(n * n) if picture is None else cv2.resize(picture[..., 3].astype(np.float32) / 255, (n, n), interpolation=cv2.INTER_AREA).ravel()
+        ink = np.where(f >= 0, ink, 0.0)
+        d = np.sum(deep[self.surface.tri[patch.faces[np.maximum(f, 0)]]] * bar, axis=1)
+        return float(ink[d > 0].sum() / max(ink.sum(), 1e-9))
 
     def _model(self, pose) -> dict:
         """Las últimas posturas se guardan: al mover un tatuaje no cambian."""
@@ -103,7 +137,7 @@ class Body:
         for q, d in self._models:
             if q == k:
                 return d
-        self._models = [(k, W.model(self.figure, k, self.bare)), *self._models[:2]]
+        self._models = [(k, W.model(self.figure, k, self.bare, self.wear)), *self._models[:2]]
         return self._models[0][1]
 
     def joint(self, bone: str, end: str = "head", pose=None) -> np.ndarray:
@@ -196,7 +230,10 @@ class Body:
         """Una colocación del proyecto. Con `band` = {"bone", "to", "at", "side"}, da la vuelta como un brazalete."""
         k = p.get("band")
         if not isinstance(k, dict):
-            return PL.lay(self.surface, {**p, "anchor": self.local(p["anchor"])}, quick)
+            out = PL.lay(self.surface, {**p, "anchor": self.local(p["anchor"])}, quick)
+            if self._model(PLACE)["covered"][out.faces].all():
+                raise SurfaceError(UNDER)
+            return out
         return self.band(k["bone"], k["to"], float(k["at"]), p["size_mm"][1], k.get("side", (0.0, 0.0, 1.0)))
 
     def posed(self, pose=None) -> Surface:
@@ -204,9 +241,14 @@ class Body:
 
     def report(self, patch, picture=None, pose=None) -> dict:
         """El informe de `placement.report` y, con una postura, lo que hace la piel al doblar: `longer`, lo que más se estira el dibujo
-        (0.1 = 10 %), y `creased_mm2`, la tinta que queda metida en un pliegue (la piel, a menos de la mitad)."""
+        (0.1 = 10 %), `covered`, la parte que tapa la prenda, y `creased_mm2`, la tinta que queda metida en un pliegue (la piel, a menos de la mitad)."""
         r = PL.report(patch, picture)
-        r["longer"], r["creased_mm2"] = 0.0, 0.0
+        r["longer"], r["creased_mm2"], r["covered"] = 0.0, 0.0, self.covered(patch, picture)
+        if r["covered"] > WHOLE:
+            raise SurfaceError(UNDER)
+        if r["covered"] >= 0.01:
+            r["notes"].insert(0, {"level": "info", "text": f"La prenda tapa un {r['covered'] * 100:.0f} % del tatuaje."})
+            r["notes"].sort(key=lambda n: n["level"] != "error")
         if pose is None:
             return r
         step = max(0.5, max(patch.size) / 1200)
@@ -234,7 +276,7 @@ class Body:
         sc, d = copy.copy(self._baked[1]), self._model(pose)
         n, old = self._node(sc), W.scene(d, skin)
         prims = sc["meshes"][n["mesh"]]["prims"]
-        own = d["skin"]["tri"][np.unique(np.concatenate([p.faces for p, _a, op in layers if op > 0]))].reshape(-1) if len(prims) > 1 else None
+        own = d["skin"].get("show", d["skin"]["tri"])[np.unique(np.concatenate([p.faces for p, _a, op in layers if op > 0]))].reshape(-1) if len(prims) > 1 else None
         moved = [{**prims[0], "pos": d["skin"]["pos"], "nrm": d["skin"]["nrm"]}]
         moved += [{**q, "pos": d["skin"]["pos"][own], "nrm": d["skin"]["nrm"][own]} for q in prims[1:]]
         me = {n["mesh"]: {**sc["meshes"][n["mesh"]], "prims": moved}}

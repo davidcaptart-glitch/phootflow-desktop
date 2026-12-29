@@ -127,7 +127,7 @@ class VectorDeck(FT.Deck):
         self._docks_off()
         self.ready = True
         self._follow()
-        if self.fc.shell.s.value(self._key("open"), "layers") in PAGES:
+        if not getattr(v, "vx_half", False) and self.fc.shell.s.value(self._key("open"), "layers") in PAGES:      # en media pantalla (TATTOO) taparía el dibujo
             self.open(self.fc.shell.s.value(self._key("open"), "layers"))
 
     @staticmethod
@@ -687,18 +687,35 @@ class VectorDeck(FT.Deck):
             self.sel.move(self.sel.x(), self.sel.y() - z.height() - 6)
         return up + z.height() + 6
 
+    def quiet(self) -> bool:
+        """Prestado a quien trae sus propios pinceles (ILUSTRACIÓN): ni tareas ni selector, solo el dibujo y el panel."""
+        return bool(getattr(self.view, "vx_quiet", False))
+
+    def has_sel(self) -> bool:
+        return not self.quiet()
+
+    def touch(self) -> None:
+        if not self.quiet():
+            super().touch()
+
     def side_w(self) -> int:
+        if self.quiet():
+            return 0
         return self.bar.width() + (6 + self.row.width() if self.task else 0)
 
     def place(self) -> None:
         if self.ready:
             super().place()
+            if self.quiet():
+                self.bar.hide()
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         v, c, r = self.view, self.view.canvas, d["r"]
-        self.row.setVisible(show and bool(self.task))
+        self.row.setVisible(show and bool(self.task) and not self.quiet())
+        if self.quiet():
+            d["floor"] = r.bottom() + 1
         top = d["top"]
-        if self.sel is not None and self.host is v and self.sel.y() < r.top() + 60:
+        if self.sel is not None and not self.quiet() and self.host is v and self.sel.y() < r.top() + 60:
             top = max(top, self.sel.geometry().bottom() + 7)
         a = max(r.left() + m[0], d["left"] if not self.pen_side() else 0)
         b = r.right() + 1 - m[2]
@@ -706,7 +723,7 @@ class VectorDeck(FT.Deck):
         m[:] = [a - r.left(), top - r.top(), 0, 0] if rulers else [0, 0, 0, 0]          # las reglas, por dentro de los grupos; sin ellas, hasta el borde
         x0, y0 = (a, top) if rulers else (r.left(), r.top())
         n = VC.RULER if rulers else 0
-        low = d["floor"] if self.task or self.pen_side() else d["floor"] - getattr(self, "_row_h", 46) - 6     # abrir una tarea no mueve el dibujo
+        low = d["floor"] if self.task or self.pen_side() or self.quiet() else d["floor"] - getattr(self, "_row_h", 46) - 6     # abrir una tarea no mueve el dibujo
         pad = (max(0, a - x0) + n, max(0, top - y0) + n, max(0, r.right() + 1 - b), max(0, r.bottom() + 1 - low)) if show else (0, 0, 0, 0)
         self.hole = QRect(a, top, max(1, b - a), max(1, d["floor"] - top))
         if pad != self._pad:

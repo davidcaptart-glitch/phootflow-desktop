@@ -33,10 +33,11 @@ os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32" else "coco
 if GL:
     os.environ.update(QT_ENABLE_HIGHDPI_SCALING="0", QT_SCALE_FACTOR="1")
 import tests._qt_env  # noqa: E402,F401
+import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication, QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen  # noqa: E402
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPen, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QAbstractButton, QColorDialog, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QColorDialog, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox, QWidget  # noqa: E402
 
 import theme as T  # noqa: E402
 
@@ -51,15 +52,45 @@ def pump(s: float = .15) -> None:
         time.sleep(.004)
 
 
+def _array(im: QImage) -> np.ndarray:
+    return np.frombuffer(im.constBits(), np.uint8).reshape(im.height(), im.bytesPerLine() // 4, 4)[:, :im.width()].copy()
+
+
 class Shots:
     def __init__(self, dest: str, space: str, title: str):
         self.dest, self.space, self.title, self.n, self.rows, self.seen, self.where = dest, space, title, 0, [], set(), ""
         self.end = time.time() + 330
         self.state, self.last = "cerrada", None
 
+    def grab(self) -> QPixmap:
+        """La ventana. Lo que una vista 3D pinta encima de su escena (asas, medidas) no sale en `grab`: se pone aparte, con lo que flota."""
+        pm = self.sh.grab()
+        if GL:
+            from PySide6.QtOpenGLWidgets import QOpenGLWidget
+            for w in self.sh.findChildren(QOpenGLWidget):
+                if not w.isVisible():
+                    continue
+                at, k = w.mapTo(self.sh, QPoint(0, 0)), pm.devicePixelRatio()
+                own, top = (_array(x.convertToFormat(QImage.Format_RGB32)) for x in (w.grab().toImage(), w.grabFramebuffer()))
+                x, y = round(at.x() * k), round(at.y() * k)
+                im = pm.toImage().convertToFormat(QImage.Format_RGB32)
+                all_ = _array(im).copy()
+                here = all_[y:y + own.shape[0], x:x + own.shape[1]]
+                own, top = own[:here.shape[0], :here.shape[1]], top[:here.shape[0], :here.shape[1]]
+                free = (here == own).all(axis=2)                                              # donde no hay nada de la ventana por encima…
+                for c in w.children():
+                    if isinstance(c, QWidget) and c.isVisible():                              # …ni nada que flote en la propia vista
+                        g = c.geometry()
+                        free[max(0, round(g.y() * k)):round((g.y() + g.height()) * k), max(0, round(g.x() * k)):round((g.x() + g.width()) * k)] = False
+                here[free] = top[free]
+                im = QImage(all_.tobytes(), all_.shape[1], all_.shape[0], all_.shape[1] * 4, QImage.Format_RGB32).copy()
+                im.setDevicePixelRatio(k)
+                pm = QPixmap.fromImage(im)
+        return pm
+
     def save(self, name: str, what: str, over=None) -> None:
         self.n += 1
-        pm = self.sh.grab()
+        pm = self.grab()
         if over is not None:
             w, at = over
             p = QPainter(pm)

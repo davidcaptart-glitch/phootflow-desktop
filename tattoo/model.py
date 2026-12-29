@@ -249,14 +249,14 @@ def relink(doc: dict, did: str, new_path: str) -> int:
     return n
 
 
-def svg_to_vector(doc: dict, did: str, folder: str) -> str:
+def svg_to_vector(doc: dict, did: str, folder: str, svg: str = "") -> str:
     """El SVG de un diseño pasa a ser un dibujo de VECTOR del proyecto, para poder retocarlo: el SVG no se toca y donde ya estaba puesto se
-    sigue viendo, ahora con el dibujo. Devuelve su ruta."""
+    sigue viendo, ahora con el dibujo. Devuelve su ruta. `svg`: el archivo que sale de vectorizar una imagen, si el diseño lo es."""
     import vector_model as VM
     import vector_svg as VS
     d = design(doc, did)
     old = d["asset"]
-    vd, _rep = VS.open_svg_as_document(doc["assets"][old]["path"])
+    vd, _rep = VS.open_svg_as_document(svg or doc["assets"][old]["path"])
     vd.setdefault("view", {})["stroke_unit"] = "mm"
     os.makedirs(folder, exist_ok=True)
     path = _free(folder, d["name"], VM.EXT)

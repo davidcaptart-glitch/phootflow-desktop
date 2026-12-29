@@ -146,6 +146,7 @@ QPushButton#primary[exports="true"]:enabled, QPushButton#primary[exports="true"]
     background: {T.ACCENT_FILL}; border-color: {T.ACCENT_FILL}; color: white; }}
 QPushButton#ghost {{ background: transparent; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ghost:hover, QPushButton#flat:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#ghost:checked {{ background: {tone}; border-color: {tone}; }}
 QPushButton#flat {{ background: transparent; border-color: transparent; color: {T.TEXT_SOFT}; padding: 0 6px; }}
 QPushButton#flat:checked {{ color: {B.ink_of(tone)}; }}
 QPushButton#step, QPushButton#stepDone {{ min-height: {hit - 2}px; font-size: {px - 1}px; font-weight: 500; padding: 0 9px; }}

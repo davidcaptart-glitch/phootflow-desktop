@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
+import shell_buttons as SBU
 import tattoo.model as TM
 import tattoo.store as TS
 import tattoo.styles as ST
@@ -38,9 +39,13 @@ from tattoo.canvas3d import TattooCanvas
 from tattoo.designer import stroke_style
 from tattoo.live3d import Engine
 from tattoo.split import Split
+from tattoo.wear_ui import WearMenu, names
 from textos import claro
 
 MODES = (("2d", "Dibujo"), ("both", "2D + 3D"), ("3d", "3D"))
+MODE_ICONS = {"2d": "pluma", "both": "comparar", "3d": "modelo_3d"}
+DRESS = ((True, "Con ropa interior"), (False, "Sin ropa interior"))
+IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 SIDE_W = 336
 LEAST = (400, 380)                           # px útiles del dibujo y de la piel: la división no pasa de ahí
 ROOMY = 540                                  # px del lado de la piel con los que cabe la frase de la deformación
@@ -54,6 +59,16 @@ def _spin(suffix: str, lo: float, hi: float, dec: int = 0) -> QDoubleSpinBox:
     s.setKeyboardTracking(False)
     s.setFixedWidth(88)
     return s
+
+
+def _draw(b, name: str) -> None:
+    """El dibujo de la barra nueva en un botón: con el color del espacio y, pulsado, en su tinta."""
+    c = VK.space_color(VK._ws("tattoo"))
+    ic = QIcon(SBU.task_icon(name, 20, c))
+    ic.addPixmap(SBU.task_icon(name, 20, c, "on"), QIcon.Normal, QIcon.On)
+    ic.addPixmap(SBU.task_icon(name, 20, c, "off"), QIcon.Disabled)
+    b.setIcon(ic)
+    b.setIconSize(QSize(20, 20))
 
 
 def _seg(items, fn) -> tuple[QFrame, dict]:
@@ -135,7 +150,8 @@ class Try3DPage(QStackedWidget):
         self.live: dict = {}                                                                 # {ruta: foto} de lo abierto en VECTOR sin guardar
         self.vector, self.watch, self.timing = None, None, []
         self._busy_fill, self._refit, self._look_at = False, False, 0.0
-        self._pull, self._fits = None, ""
+        self._was_open = ""
+        self._pull, self._fits, self._low = None, "", 0
         self.engine = Engine(self)
         self.engine.ready.connect(self._show, Qt.QueuedConnection)
         self.engine.failed.connect(self._failed, Qt.QueuedConnection)
@@ -205,12 +221,13 @@ class Try3DPage(QStackedWidget):
         h.addWidget(self.private)
         h.addStretch(1)
         seg, self.b_mode = _seg(MODES, self.set_mode)
+        for k, b in self.b_mode.items():
+            _draw(b, MODE_ICONS[k])
         h.addWidget(seg)
         h.addStretch(1)
         self.b_list = VK.button("Tatuajes", "ghost")
         self.b_look = VK.button("Cómo se ve", "ghost")
-        self.b_body = VK.button("Mover el cuerpo", "ghost")
-        self.b_panel = {"list": self.b_list, "look": self.b_look, "body": self.b_body}
+        self.b_panel = {"list": self.b_list, "look": self.b_look}
         for k, b in self.b_panel.items():
             b.setCheckable(True)
             b.clicked.connect(lambda on, x=k: self._panel(x if on else ""))
@@ -256,13 +273,19 @@ class Try3DPage(QStackedWidget):
         h.addWidget(b)
         v.addWidget(f)
         self.slot = QVBoxLayout()
-        v.addLayout(self.slot, 1)
+        v.addLayout(self.slot, 1000)
         self.no2d = VK.note("", "empty")
         self.b_no2d = VK.button("Abrir en su editor", "ghost", "open")
         self.b_no2d.clicked.connect(self.edit_design)
-        v.addWidget(self.no2d, 1)
+        self.no2d.setAlignment(Qt.AlignCenter)
+        self.b_convert = VK.button("Convertir en vector…", "primary", "vector")
+        self.b_convert.clicked.connect(self.convert)
+        v.addStretch(1)
+        v.addWidget(self.no2d)
+        v.addSpacing(12)
+        v.addWidget(self.b_convert, 0, Qt.AlignHCenter)
         v.addWidget(self.b_no2d, 0, Qt.AlignHCenter)
-        v.addSpacing(8)
+        v.addStretch(1)
         return w
 
     def _right(self) -> QWidget:
@@ -297,7 +320,7 @@ class Try3DPage(QStackedWidget):
         self.b_fit.setToolTip("Ver la deformación en colores")
         self.b_fit.toggled.connect(self.set_colors)
         h.addWidget(self.b_fit)
-        self.props = f
+        self.props, self.right_lay = f, v
         v.addWidget(f)
         self.canvas = TattooCanvas()
         self.canvas.moved.connect(self._moved)
@@ -321,6 +344,7 @@ class Try3DPage(QStackedWidget):
             if name in "−+":
                 x.setAccessibleName("Alejar" if name == "−" else "Acercar")
             b.addWidget(x)
+        self._tools()
         self.wait = QLabel("Preparando el modelo…", self.canvas)
         self.wait.setObjectName("chip")
         self.wait.hide()
@@ -330,6 +354,39 @@ class Try3DPage(QStackedWidget):
         self.b_lost.hide()
         self.canvas.installEventFilter(self)
         return w
+
+    def _tools(self) -> None:
+        """Sobre la propia piel, lo que se le hace al cuerpo: moverlo y la ropa interior (D-311, D-322, D-532)."""
+        f = self.tools = QFrame(self.canvas)
+        f.setObjectName("sessionChip")
+        f.setProperty("assistantAvoid", True)
+        g = self.tools_lay = QGridLayout(f)
+        g.setContentsMargins(8, 6, 8, 6)
+        g.setSpacing(8)
+        self.b_body = VK.button("Mover el cuerpo", "ghost", tip="Dobla el brazo, la pierna, el torso o la cabeza: el tatuaje va con la piel")
+        self.b_body.setCheckable(True)
+        _draw(self.b_body, "posturas")
+        self.b_body.clicked.connect(self._body_pressed)
+        self.b_panel["body"] = self.b_body
+        self.seg_dress, self.b_dress = _seg(DRESS, self.set_underwear)
+        _draw(self.b_dress[True], "camiseta")
+        _draw(self.b_dress[False], "cuerpo")
+        self.b_dress[False].setToolTip("Para colocar tatuajes en la cadera, la ingle, el glúteo o el bajo vientre. El cuerpo es liso, como un maniquí.")
+        self.b_wear = VK.button("Prendas", "ghost", tip="Qué ropa interior lleva, arriba y abajo por separado")
+        self.wear_menu = WearMenu(self.b_wear)
+        self.wear_menu.aboutToShow.connect(self._fill_wear)
+        self.wear_menu.chosen.connect(self.set_garment)
+        self.b_wear.setMenu(self.wear_menu)
+        self._stack = None
+
+    def _body_pressed(self, on: bool) -> None:
+        """Lo que no es un cuerpo no se dobla: ahí el botón lo lleva a uno."""
+        m = self.map()
+        if m is not None and not isinstance(m.get("body"), dict):
+            self.b_body.setChecked(False)
+            self.new_model()
+            return
+        self._panel("body" if on else "")
 
     @staticmethod
     def _side(title: str) -> tuple[QWidget, QVBoxLayout]:
@@ -624,6 +681,7 @@ class Try3DPage(QStackedWidget):
         self.cancel()
         TB.configure(m, spec, name)
         self.view._changed(label, key)
+        self._dress(m)
         self.b_model.setText(self.b_model.fontMetrics().elidedText(self._model_name(m), Qt.ElideRight, 210))
         self.ask()
 
@@ -636,7 +694,45 @@ class Try3DPage(QStackedWidget):
         self.cancel()
         TB.dress(m, on)
         self.view._changed("Poner la ropa interior" if on else "Quitar la ropa interior")
+        self._dress(m)
         self.ask()
+
+    def set_garment(self, part: str, key: str) -> None:
+        """Otra prenda, arriba o abajo (D-532): los tatuajes no se mueven y la vista tampoco."""
+        from tattoo import body as TB
+        m = self.map()
+        if m is None or not isinstance(m.get("body"), dict) or TB.garments(m)[part] == key:
+            return
+        self.cancel()
+        TB.wear(m, part, key)
+        self.view._changed("Cambiar la prenda de arriba" if part == "top" else "Cambiar la prenda de abajo")
+        self._dress(m)
+        self.ask()
+
+    def _fill_wear(self) -> None:
+        from tattoo import body as TB
+        m = self.map()
+        if m is not None and isinstance(m.get("body"), dict):
+            self.wear_menu.show_wear(BF.clean(m["body"])["sex"], TB.garments(m))
+
+    def _dress(self, m: dict) -> None:
+        """Los botones de la ropa, como está el proyecto."""
+        from tattoo import body as TB
+        moves = isinstance(m.get("body"), dict)
+        for w in (self.seg_dress, self.b_wear):
+            w.setVisible(moves)
+        self.b_body.setText("Mover el cuerpo" if moves else "Probarlo en el cuerpo")
+        self.b_body.setToolTip("Dobla el brazo, la pierna, el torso o la cabeza: el tatuaje va con la piel" if moves else
+                               "Esto es una forma fija: no se dobla. Para ver cómo se estira el dibujo, pruébalo en el cuerpo.")
+        if moves:
+            on = TB.dressed(m)
+            self.b_dress[on].setChecked(True)
+            self.setup.b_under.setChecked(on)
+            self.b_wear.setEnabled(on)
+            sex, now = BF.clean(m["body"])["sex"], TB.garments(m)
+            self.b_wear.setAccessibleDescription(", ".join(names(sex, k)[now[k]] for k in (("top", "bottom") if sex == "female" else ("bottom",))))
+            self._fill_wear()
+        self._place()
 
     def use_body(self, b: dict) -> None:
         """Uno de los guardados: cambia el cuerpo que hay o, sobre un escaneo o un objeto, se añade al proyecto."""
@@ -787,7 +883,9 @@ class Try3DPage(QStackedWidget):
         rep = r["report"]
         c.red = bool(rep) and not rep["can"]
         c.legend = self.colors and rep is not None and rep["can"]
-        c.warn = "Aproximado. Comprueba el tamaño sobre la piel" if self.map()["kind"] == "scan" else ""
+        hid = rep.get("covered", 0) if rep else 0
+        c.warn = ("Aproximado. Comprueba el tamaño sobre la piel" if self.map()["kind"] == "scan" else
+                  f"La prenda tapa un {hid * 100:.0f} % del tatuaje" if hid >= 0.01 else r["notes"].get(self.pick, "").split(":")[0] if rep is None else "")
         c.show_result(r["scene"], r["surface"], r["layers"], first, (r["pose"], r["stage"]) != getattr(self, "_seen", None) and self._pull is None)
         self._seen = (r["pose"], r["stage"])
         if first:
@@ -1066,6 +1164,7 @@ class Try3DPage(QStackedWidget):
         self.b_onbody.setVisible(not moves)
         self.bend.setVisible(moves)
         self.setup.show_spec(m["body"] if moves else None, self.setup.say.text(), m.get("underwear") is not False)
+        self._dress(m)
         self._busy_fill = True
         self.lst.clear()
         for p in reversed(m["placements"]):
@@ -1281,12 +1380,39 @@ class Try3DPage(QStackedWidget):
         self.right.setVisible(self.mode != "2d")
         self.h2.setVisible(self.mode != "3d")
         self.h3.setVisible(self.mode == "both")
+        self._float(self.mode == "3d")
         if self.mode == "both":
             try:
                 self.split.set_share(float(self.view.qs.value(SPLIT, 0.45)))
             except (TypeError, ValueError):
                 self.split.set_share(0.45)
         self._narrow()
+
+    def _float(self, on: bool) -> None:
+        """En 3D las medidas van sobre la piel, sin otra barra; con el dibujo al lado, en la cabecera de su mitad."""
+        f = self.props
+        if (f.parentWidget() is self.canvas) == on:
+            return
+        f.setObjectName("sessionChip" if on else "wsBand")
+        if on:
+            self.right_lay.removeWidget(f)
+            f.setParent(self.canvas)
+        else:
+            self.right_lay.insertWidget(1, f)
+        f.style().unpolish(f)
+        f.style().polish(f)
+        f.show()
+        self._place()
+
+    def bleed(self, low: int) -> None:
+        """El marco: la piel llega hasta el borde de abajo y pasa por detrás de su barra; lo demás se queda por encima (`space_frame`)."""
+        if low == self._low:
+            return
+        self._low = low
+        self.left.layout().setContentsMargins(0, 0, 0, low)
+        for w in (self.panel, self.widget(0), self.sheet):
+            w.setContentsMargins(0, 0, 0, low)
+        self._place()
 
     def _design_path(self) -> str:
         p = self.placed()
@@ -1317,10 +1443,14 @@ class Try3DPage(QStackedWidget):
             self.vector.setVisible(show)
         self.inks.setVisible(show)
         self.no2d.setVisible(not show)
-        self.b_no2d.setVisible(not show and bool(path))
-        self.no2d.setText("Elige un tatuaje para ver su dibujo." if not path else
-                          "Este diseño no es un dibujo de VECTOR: se cambia en su editor, y al volver se actualiza aquí." if not path.lower().endswith(".pfvector") else
-                          "No se encuentra el dibujo.")
+        ext, there = os.path.splitext(path)[1].lower(), os.path.isfile(path)
+        self.no2d.setText("Elige un tatuaje para ver su dibujo." if not path else "No se encuentra el dibujo." if not there else
+                          "Este diseño es un SVG. Para retocarlo aquí se hace una copia como dibujo de VECTOR: el tuyo no cambia." if ext == ".svg" else
+                          "Este diseño es una imagen: no tiene líneas que se puedan mover. Conviértelo en vector para retocarlo aquí; la imagen no cambia."
+                          if ext in IMAGES else "Este diseño se cambia en su editor, y al volver se actualiza aquí.")
+        self.b_convert.setVisible(not show and there and ext in (".svg", *IMAGES))
+        self.b_convert.setText("Retocarlo aquí" if ext == ".svg" else "Convertir en vector…")
+        self.b_no2d.setVisible(not show and there and ext != ".svg")
         p = self.placed()
         self.h2.meta.setText(f"{p['name']} · {p['size_mm'][0]:.0f} × {p['size_mm'][1]:.0f} mm" if p else "")
 
@@ -1354,6 +1484,15 @@ class Try3DPage(QStackedWidget):
             if self._style is not None and cv is not None:
                 cv.current_style.clear()
                 cv.current_style.update(self._style)
+        v.vx_half = on
+        mc = getattr(v, "mc", None)
+        if on and mc is not None and getattr(mc, "at", ""):                                  # sus paneles, cerrados: en media pantalla taparían el dibujo
+            self._was_open = mc.at
+            super(type(mc), mc).close()
+        elif not on and mc is not None and self._was_open:
+            mc.open(self._was_open)
+        if not on:
+            self._was_open = ""
         card = getattr(v, "vx_card", None)
         if card is not None:                                                                 # trazo y tinta están en la fila de arriba
             card.setMaximumSize(*((0, 0) if on else (16777215, 16777215)))
@@ -1414,6 +1553,36 @@ class Try3DPage(QStackedWidget):
     def _mine(self, path: str) -> bool:
         m = self.map()
         return bool(m) and any(VL.same((self.doc["assets"].get(p["asset"]) or {}).get("path", ""), path) for p in m["placements"])
+
+    def convert(self) -> None:
+        """Un tatuaje sin líneas que retocar: el SVG pasa a dibujo; una imagen, se vectoriza (el original no cambia)."""
+        p, path = self.placed(), self._design_path()
+        d = TM.design(self.doc, p.get("design", "")) if p else None
+        if d is None:
+            return
+        if path.lower().endswith(".svg"):
+            self.edit_design()
+            return
+        import vectorize_ui as VU
+        action, job = VU.convert_to_vector(self, path, "tattoo", (("insert", "Usarlo en el tatuaje"),), name=d["name"], profile="logo_icon")
+        if action == "insert":
+            self.use_vector(d, VU.VE.get_engine().import_as(job, "svg"))
+
+    def use_vector(self, d: dict, svg: str) -> None:
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".svg")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(svg)
+            TM.svg_to_vector(self.doc, d["id"], TS.designs_dir(self.view.cfg, self.doc["id"]), tmp)
+        except (OSError, ValueError, SyntaxError) as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", "No se ha podido convertir. " + claro(e))
+            return
+        finally:
+            os.remove(tmp)
+        self.view._changed("Convertir la imagen en vector")
+        self.refresh()
+        self._sync2d()
 
     def _stroke(self, path: str, photo: bytes) -> None:
         """Se ha soltado un trazo en VECTOR."""
@@ -1487,15 +1656,37 @@ class Try3DPage(QStackedWidget):
             self._fit_text()
         elif t == QEvent.Resize and self.vector is not None and o is getattr(self.vector, "canvas", None):
             a, b = e.oldSize(), e.size()                                                     # el dibujo sigue centrado, con su mismo zoom
-            if a.width() > 0 and hasattr(o, "pan"):
+            mc = getattr(self.vector, "mc", None)
+            fit = getattr(mc, "_fit", None)
+            if fit is not None and fit[0] == mc._where():                                    # si estaba encajado, se vuelve a encajar
+                QTimer.singleShot(0, mc, lambda: mc._fit and mc._fit[1]())
+            elif a.width() > 0 and hasattr(o, "pan"):
                 o.pan = [o.pan[0] + (b.width() - a.width()) / 2, o.pan[1] + (b.height() - a.height()) / 2]
         return False
 
     def _place(self) -> None:
-        w, h = self.canvas.width(), self.canvas.height()
+        w, h = self.canvas.width(), self.canvas.height() - self._low
         self.views.adjustSize()
-        self.views.move(max(8, w - self.views.width() - 12), h - self.views.height() - (12 if w > self.views.width() + 210 else 48))
-        self.inset.move(14, max(52, h - self.inset.height() - 50))
+        one = sum(x.sizeHint().width() + 8 for x in (self.b_body, self.seg_dress, self.b_wear) if not x.isHidden()) + 16
+        stack = one > w - 28
+        if stack != self._stack:                                                             # en media ventana, en dos filas
+            self._stack = stack
+            for x, at in ((self.b_body, (0, 0)), (self.b_wear, (0, 1) if stack else (0, 2)), (self.seg_dress, (1, 0, 1, 2) if stack else (0, 1))):
+                self.tools_lay.addWidget(x, *at)
+        self.tools_lay.activate()
+        self.tools.adjustSize()
+        t, v = self.tools, self.views
+        apart = t.width() + v.width() + 40 <= w
+        v.move(max(8, w - v.width() - 12), h - v.height() - 12)
+        t.move(12, h - t.height() - 12 if apart else v.y() - t.height() - 8)
+        self.canvas.low = self.canvas.height() - t.y() + 36
+        top = 14
+        if self.props.parentWidget() is self.canvas:
+            self.props.adjustSize()
+            self.props.move(12, 12)
+            top = self.props.height() + 22
+        self.canvas.top = top
+        self.inset.move(14, max(top + 38, t.y() - self.inset.height() - 44))
         self.wait.adjustSize()
         self.wait.move(max(8, (w - self.wait.width()) // 2), h // 2)
         self.wait.raise_()
@@ -1504,8 +1695,8 @@ class Try3DPage(QStackedWidget):
         self.b_lost.raise_()
 
     def _narrow(self) -> None:
-        small = self.width() < (1180 if self.mode == "both" else 860)
-        for b in self.b_panel.values():
+        small = self.width() < 1060
+        for b in (self.b_list, self.b_look):
             b.setVisible(not small)
         self.b_more.setVisible(small)
 

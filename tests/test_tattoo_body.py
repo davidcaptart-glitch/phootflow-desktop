@@ -94,8 +94,10 @@ class Cuerpo(unittest.TestCase):
         big = B.Body(B.add({"bodymaps": []}, {"sex": "male", "weight": 1, "height_mm": 1900}))
         p = big.surface.frame(w)[0]
         self.assertLess(np.linalg.norm(p - big.joint("lowerarm01.L")), 90)
+        her = B.Body(B.add({"bodymaps": []}, {"sex": "female"}))                              # la misma malla de piel en mujer y hombre (D-532)
+        self.assertLess(np.linalg.norm(her.surface.frame(w)[0] - her.joint("lowerarm01.L")), 90)
         with self.assertRaises(OtherMesh):
-            B.Body(B.add({"bodymaps": []}, {"sex": "female"})).surface.frame(w)
+            her.surface.frame({**w, "topo": "otra"})
 
 
 if __name__ == "__main__":
