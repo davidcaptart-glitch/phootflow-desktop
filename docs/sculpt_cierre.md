@@ -31,6 +31,20 @@ Con 399 000 triángulos en total y el equipo ocupado: subir el detalle, 17 s; un
 - **Aristas y huecos** en «Color»: aclara lo que asoma y oscurece lo hundido de la parte elegida (`sculpt/edges.py`). Mover un regulador
   rehace el mismo paso, no añade otro. Va encima de lo pintado y respeta la máscara.
 
+## Añadido el 29/12 (tanda 2)
+
+- **Formas básicas** para empezar sin dibujo o añadirlas: esfera, cubo, cilindro, cápsula, cono, aro y losa. La primera mide 60 mm.
+- **Mover, girar, escalar, duplicar y pasar al otro lado** una parte, con el asa común o escribiendo la medida. Mover conserva el enlace con
+  su dibujo; girar y escalar le dan malla propia.
+- **Pincel «Textura»** (T): escamas, poros, cuero, corteza, piedra, tejido o el relieve de una imagen tuya (`sculpt/texture.py`). «Al pasar»
+  llena: insistir no lo engorda y otro trazo igual sigue la misma capa, hasta que cambias algo o usas otro pincel. «Estampa» lo pone una vez,
+  tan grande como el pincel. De la imagen se guarda solo el relieve, sin color ni datos. Avisa si la malla es gruesa para ese dibujo.
+- **Una sola piel**: «se movió 11 mm» era un fallo de la medida, que contaba puntos de dentro. La superficie de fuera se mueve como mucho
+  0,58 mm en la figura de prueba.
+
+Fluidez del pincel «Textura» en una parte de 500 000 triángulos: 5 ms por toque en 2 800 puntos y 10 ms en 7 000, como «Inflar»
+(`python tools/medir_sculpt.py 500`, con el equipo ocupado).
+
 ## Lo que falta
 
 - No se ha probado con lápiz, ni cerrar la ventana a mitad de un trazo.

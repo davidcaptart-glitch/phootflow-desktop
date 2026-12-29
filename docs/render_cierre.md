@@ -32,6 +32,14 @@ Un vídeo entre dos cámaras de 2 s en Normal, a 1920 × 1080, tardó 59 s con e
 
 Con todo lo nuevo apagado, 27 imágenes de referencia salen iguales al píxel.
 
+## Añadido el 29/12 (tanda 2)
+
+- **A qué piezas da cada luz**: en «Luz elegida», quitar a una pieza su luz, su brillo o su sombra.
+- **Tu foto detrás**: cada cámara puede llevar la suya, con el producto encima y su sombra sobre ella. Los vídeos entre cámaras van sin foto.
+- **Sombra en el PNG transparente**: «Su sombra», junto a «Fondo transparente».
+- **Materiales con tus fotos**: con una foto suelta se hace que repita sin juntas y se calcula un relieve aproximado; de una textura con varias
+  imágenes, eligiendo una vienen las demás. Se dice cuánto mide y sale a su tamaño. El regulador «Transparente» se llama ahora «Cristal».
+
 ## Lo que falta
 
 - **Seguir un vídeo a medias lo empieza de cero.** Las imágenes ya hechas sí se conservan.
