@@ -213,10 +213,24 @@ def design_thumb(d: dict, side: int = 190, cache=None, seed: int = 0, page: int 
     return img
 
 
-def template_thumb(name: str, side: int = 190) -> QImage:
-    """Miniatura de una plantilla para el inicio: los huecos de foto salen con un degradado en vez del aspa."""
+def _ready_thumb(name: str) -> str:
+    """La miniatura que viene hecha con el programa (`python tools/captura_plantillas.py miniaturas`), si la trae."""
+    import engine as E
+    key = "".join(c if c.isalnum() else "-" for c in unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower())
+    return os.path.join(E.asset(os.path.join("graphics", "miniaturas")), "-".join(x for x in key.split("-") if x) + ".jpg")
+
+
+def template_thumb(name: str, side: int = 190, fresh: bool = False) -> QImage:
+    """Miniatura de una plantilla (con huecos de ejemplo donde no hay foto). Las de «Equipo de la temporada» vienen hechas: pintar su pabellón
+    y medir sus letras paraba la ventana, y en un hilo no se puede (a Qt se le estropean las letras de los demás). `fresh`: pintarla de verdad."""
+    if not fresh and os.path.isfile(_ready_thumb(name)):
+        img = QImage(_ready_thumb(name))
+        if not img.isNull():
+            return img.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    import champions as CH
     d = G.design_from_preset(G.TEMPLATE_SIZE[name])
-    G.apply_template(d, name)
+    with CH.small(max(480, 2 * side)):
+        G.apply_template(d, name)
     return design_thumb(d, side, seed=sum(map(ord, name)), page=0)
 
 

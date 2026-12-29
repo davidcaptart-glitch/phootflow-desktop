@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 import tests._qt_env  # noqa: F401
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 import champions as CH
@@ -100,6 +101,34 @@ class TestWideGround(unittest.TestCase):
             self.assertEqual(int(max(b[0].max(), b[-1].max(), b[:, 0].max(), b[:, -1].max())), 0)   # sin corte
         e = CH.edge_from_inside(a)
         self.assertLess(int(e[977, 175, 0]), 150)                  # el filo ya no es amarillo: es el de dentro
+
+
+class Miniaturas(unittest.TestCase):
+    app = QApplication.instance() or QApplication([])
+
+
+    def test_the_ready_ones_are_up_to_date(self):
+        """Las de «Equipo de la temporada» vienen hechas: si cambia la plantilla, `python tools/captura_plantillas.py miniaturas`."""
+        import graphics_engine as G
+        import graphics_home as GH
+        names = [n for n in G.TEMPLATES if n.startswith("Equipo de la temporada")]
+        self.assertGreaterEqual(len(names), 7)
+
+        def grey(q):
+            q = q.scaled(64, 64).convertToFormat(QImage.Format_RGB32)
+            return np.frombuffer(bytes(q.constBits()), np.uint8).reshape(64, 64, 4)[..., :3].astype(float)
+        for n in names:
+            self.assertTrue(os.path.isfile(GH._ready_thumb(n)), n)
+            got = GH.template_thumb(n, 190)
+            self.assertEqual(max(got.width(), got.height()), 190)
+            self.assertLess(abs(grey(got) - grey(GH.template_thumb(n, 190, True))).mean(), 6, n)
+
+    def test_small_does_not_stay(self):
+        import champions as CH
+        with self.assertRaises(ValueError), CH.small(300):
+            self.assertEqual(CH._LONG[0], 300)
+            raise ValueError
+        self.assertEqual(CH._LONG[0], CH.SIDE)
 
 if __name__ == "__main__":
     unittest.main()

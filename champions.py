@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 
@@ -24,6 +25,7 @@ FLOOR = 0.905           # donde apoyan los pies del equipo
 KINDS = {"basket": "Pabellón de baloncesto", "football": "Estadio de fútbol"}
 DEFAULT_COLORS = ["#F2A900", "#1E5BD8"]      # zona pintada / luz, y el segundo color del club
 SIDE = 2000             # lado largo con el que se pinta (es fondo: lo que más se ve va desenfocado)
+_LONG = [SIDE]          # el tope de ahora mismo (`small`)
 
 
 def _rgb(hexc: str) -> np.ndarray:
@@ -282,10 +284,21 @@ def _dir() -> str:
     return d
 
 
+@contextlib.contextmanager
+def small(side: int = 480):
+    """Mientras dure, los fondos se pintan pequeños: para miniaturas. A tamaño de cartel eran hasta 7 segundos con la ventana parada."""
+    was = _LONG[0]
+    _LONG[0] = side
+    try:
+        yield
+    finally:
+        _LONG[0] = was
+
+
 def background_png(w: int, h: int, kind: str = "basket", colors=None, folder: str | None = None) -> str:
     """El fondo como PNG (en caché por tamaño, tipo y colores)."""
     colors = list(colors or DEFAULT_COLORS)
-    s = min(1.0, SIDE / max(w, h))
+    s = min(1.0, min(SIDE, _LONG[0]) / max(w, h))
     pw, ph = int(round(w * s)), int(round(h * s))
     key = hashlib.sha1(f"{pw}x{ph}|{kind}|{','.join(colors)}|2".encode()).hexdigest()[:16]
     path = os.path.join(folder or _dir(), f"campeones_{kind}_{key}.png")
@@ -324,7 +337,7 @@ def image_background(src: str, w: int, h: int, zoom: float = 1.10, folder: str |
 def shade_png(w: int, h: int, box, strength: float = 0.8, folder: str | None = None) -> str:
     """Oscurecido suave (RGBA negro) de la zona `box` (x0, y0, x1, y1 en px del cartel), para que el escudo se
     lea sin ponerle fondo ni círculo."""
-    s = min(1.0, 1024 / max(w, h))
+    s = min(1.0, min(1024, _LONG[0]) / max(w, h))
     pw, ph = max(8, int(w * s)), max(8, int(h * s))
     key = hashlib.sha1(f"{pw}x{ph}|{[round(v * s) for v in box]}|{strength}".encode()).hexdigest()[:16]
     path = os.path.join(folder or _dir(), f"sombra_escudo_{key}.png")

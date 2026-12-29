@@ -1,6 +1,7 @@
 """Hoja de la muestra de plantillas, con el GRAPHICS de verdad (sin abrir ventanas en la pantalla):
 
     python tools/captura_plantillas.py <carpeta>      # PlantillasMuestra.png
+    python tools/captura_plantillas.py miniaturas     # las que vienen hechas (assets/graphics/miniaturas): al cambiar «Equipo de la temporada»
 """
 import os
 import sys
@@ -120,8 +121,22 @@ def sheet(shots, path):
     print(path, im.width(), im.height())
 
 
+def thumbs() -> None:
+    """Las miniaturas que cuestan de pintar, hechas con el programa de verdad."""
+    import graphics_engine as G
+    import graphics_home as GH
+    for n in G.TEMPLATES:
+        if n.startswith("Equipo de la temporada"):
+            os.makedirs(os.path.dirname(GH._ready_thumb(n)), exist_ok=True)
+            print(GH._ready_thumb(n), GH.template_thumb(n, 380, True).save(GH._ready_thumb(n), "JPG", 88))
+
+
 if __name__ == "__main__":
     a = QApplication([])
+    if sys.argv[1] == "miniaturas":
+        thumbs()
+        sys.stdout.flush()
+        sys.exit(0)
     got = program(a)
     os.makedirs(sys.argv[1], exist_ok=True)
     sheet(got, os.path.join(sys.argv[1], "PlantillasMuestra.png"))
