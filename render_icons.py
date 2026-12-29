@@ -208,8 +208,19 @@ def svg(name: str, fill: str, line: str = "#FFFFFF", width: float = 1.9) -> byte
             f'<g fill="none" stroke="{line}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{a}</g></svg>').encode()
 
 
+def ink() -> str:
+    """La línea de los dibujos: blanca sobre paneles oscuros y, en un aspecto claro, la letra fuerte (la blanca no se vería)."""
+    import theme as T
+    from PySide6.QtGui import QColor
+    return "#FFFFFF" if QColor(T.SURFACE).lightnessF() < .5 else T.TEXT_STRONG
+
+
+def pixmap(name: str, size: int, fill: str, line: str = ""):
+    return _pixmap(name, size, fill, line or ink())
+
+
 @lru_cache(maxsize=256)
-def pixmap(name: str, size: int, fill: str, line: str = "#FFFFFF"):
+def _pixmap(name: str, size: int, fill: str, line: str):
     from PySide6.QtCore import QByteArray, Qt
     from PySide6.QtGui import QPainter, QPixmap
     from PySide6.QtSvg import QSvgRenderer

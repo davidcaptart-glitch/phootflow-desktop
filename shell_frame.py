@@ -73,9 +73,9 @@ SMALL = 1500                      # por debajo, los de abajo se quedan en su dib
 def dims(mode: str) -> dict:
     """Medidas según se trabaje con ratón, lápiz (nada pulsable por debajo de `MIN_HIT`) o el dedo."""
     if mode == "touch":
-        return {"group": 62, "btn": 50, "pad": 15, "main": 22, "band": 78, "font": 17, "row": 50}
+        return {"group": 62, "btn": 50, "pad": 15, "main": 22, "band": 78, "font": 17, "row": 50, "pin": 38}
     return {"group": 46, "btn": max(34, SB.MIN_HIT.get(mode, 0)), "pad": 11, "main": 16, "band": 62, "font": 15,
-            "row": max(34, SB.MIN_HIT.get(mode, 0))}
+            "row": max(34, SB.MIN_HIT.get(mode, 0)), "pin": 32 if mode == "pen" else 24}
 
 
 def _rgba(hexa: str, a: float) -> str:
@@ -118,7 +118,7 @@ QToolButton#mcChip:focus {{ border: 2px solid {T.TEXT_STRONG}; padding: 0 10px; 
 QToolButton#mcMod {{ font-size: 13px; min-width: 68px; max-width: 68px; min-height: 58px; max-height: 58px; padding: 0; }}
 QToolButton#mcMod[dim="true"] {{ color: {T.MUTED}; }}
 QToolButton#mcEnv {{ min-height: 54px; max-height: 54px; min-width: 80px; max-width: 80px; padding: 0; }}
-QToolButton#mcPin {{ font-size: 13px; color: {T.TEXT_SOFT}; min-height: 24px; padding: 0 6px; }}
+QToolButton#mcPin {{ font-size: 13px; color: {T.TEXT_SOFT}; min-height: {d['pin']}px; padding: 0 6px; }}
 QToolButton#mcPin:checked {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
 QPushButton#mcLink {{ {text} font-size: 14px; color: {T.TEXT_SOFT}; text-decoration: underline; min-height: 26px; padding: 0; border: 0; background: transparent;
     text-align: left; }}
@@ -943,6 +943,8 @@ class Frame(QObject):
             shown = not w.isHidden()
             lay.insertWidget(min(i, lay.count()), w)
             w.setVisible(shown)
+            if hasattr(w, "set_hit"):
+                w.set_hit(0)
         self._moved = []
         self._drop_bottom()
         FBK.drop(self)
@@ -1286,6 +1288,9 @@ class Frame(QObject):
                 self._moved.append((w, lay, i, shown))
                 self.extras.addWidget(w)
                 w.setVisible(shown)
+        for w, *_x in self._moved:                         # con el dedo o el lápiz, tan altos como los de al lado
+            if hasattr(w, "set_hit"):
+                w.set_hit(SB.MIN_HIT.get(self.mode, 0))
 
     def extras_has(self, w: QWidget) -> bool:
         """¿Es de los que otros ponen (agentes, tableta) y están aquí de prestado?"""

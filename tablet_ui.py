@@ -796,7 +796,7 @@ class Panel(QDialog):
 class Button(QToolButton):
     def __init__(self, tab: Tablet, shell: QWidget):
         super().__init__()
-        self.t, self.shell, self.panel, self._was, self._on = tab, shell, None, None, False
+        self.t, self.shell, self.panel, self._was, self._on, self._hit = tab, shell, None, None, False, 0
         self.setObjectName("tabletBtn")
         self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.setIconSize(QSize(14, 14))
@@ -806,16 +806,23 @@ class Button(QToolButton):
         tab.changed.connect(self.show_state)
         self.show_state()
 
+    def set_hit(self, px: int) -> None:
+        """Alto mínimo para el dedo o el lápiz (0 = el de siempre)."""
+        self._hit = px
+        self.setIconSize(QSize(18, 18) if px else QSize(14, 14))
+        self.show_state()
+
     def show_state(self) -> None:
         t = self.t
         ms = t.numbers()[0] if t.state == t.ON else None
         text = tr("Tablet") + (f" · {round(ms)} ms" if ms is not None else "")
         c = T.OK if t.state == t.ON else T.WARN if t.state in (t.LOST, t.ASK) else T.MUTED
-        if (text, c) != self._was:
-            self._was = (text, c)
+        if (text, c, self._hit) != self._was:
+            self._was = (text, c, self._hit)
             self.setText(text)
-            self.setIcon(icons.icon("tablet", 14, c))
-            self.setStyleSheet(f"QToolButton#tabletBtn {{ border: 0; background: transparent; color: {c}; font-size: 11.5px; padding: 3px 6px; }}"
+            self.setIcon(icons.icon("tablet", 18 if self._hit else 14, c))
+            self.setStyleSheet(f"QToolButton#tabletBtn {{ border: 0; background: transparent; color: {c}; font-size: {14 if self._hit else 11.5}px; padding: 3px 6px;"
+                               f"{f' min-height: {self._hit - 6}px; min-width: {self._hit - 12}px;' if self._hit else ''} }}"
                                f" QToolButton#tabletBtn:hover {{ color: {T.TEXT}; }}")
         on = t.state == t.ON
         if on and not self._on and self.panel is not None:

@@ -81,6 +81,17 @@ class Graphics(FrameCase):
     def near_words(self, d):
         return [w.text() for k in (QPushButton, QToolButton) for w in d.near.findChildren(k) if w.isVisible() and w.text()]
 
+    def test_small_buttons_grow_for_the_finger_and_the_pen(self):
+        d, was = self.deck(), self.sh.tablet_btn.styleSheet()
+        for mode, need in (("pen", 36), ("touch", 44)):
+            self.sh.menus.input.set_mode(mode, emit=True)
+            d.open("layers")
+            QTest.qWait(300)
+            small = {"fijar la barra": self.f.bar.pin, "tablet": self.sh.tablet_btn, "fijar el panel": d.panel.pin, "cerrar": d.panel.shut}
+            self.assertEqual([k for k, b in small.items() if min(b.width(), b.height()) < need], [], mode)
+        self.f.set_on(False)
+        self.assertEqual(self.sh.tablet_btn.styleSheet(), was)        # apagado, el botón de siempre
+
     def test_icons_with_their_name(self):
         """D-512: cada tarea con su dibujo y su nombre, sin cortarse, con ratón, lápiz y dedo."""
         import os

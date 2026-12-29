@@ -665,7 +665,7 @@ class Ui(QObject):
         def row(up, text, right, icon, key, dim=False):
             nonlocal cur
             i = QTreeWidgetItem([text, right])
-            i.setIcon(0, QIcon(RI.pixmap(icon, 17, T.FAINT if dim else ACCENT, T.FAINT if dim else T.WHITE)))
+            i.setIcon(0, QIcon(RI.pixmap(icon, 17, T.FAINT if dim else ACCENT, T.FAINT if dim else "")))
             i.setForeground(1, QColor(T.MUTED))
             i.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             i.setToolTip(0, text)

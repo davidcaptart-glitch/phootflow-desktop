@@ -122,9 +122,10 @@ QWidget#mcPanel QPushButton:focus {{ border-color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QPushButton:checked {{ border-color: {tone}; background: {T.SURFACE_4}; }}
 QWidget#mcPanel QPushButton:disabled {{ color: {T.MUTED}; }}
 QWidget#mcPanel QPushButton#section {{ min-height: 36px; max-height: 36px; border: 0; background: transparent; padding: 0; }}
-QWidget#mcPanel QPushButton#mcSmall {{ min-height: {min(hit, 28) if hit < 34 else hit}px; max-height: {hit}px; min-width: 18px; background: transparent; border-color: transparent;
+QWidget#mcPanel QPushButton#mcSmall {{ min-height: {min(hit, 28) if hit < 34 else hit}px; max-height: {hit}px; min-width: {hit - 10 if mode != 'mouse' else 18}px; background: transparent; border-color: transparent;
     color: {T.TEXT_SOFT}; padding: 0 5px; }}
 QWidget#mcPanel QPushButton#mcSmall:hover, QWidget#mcPanel QPushButton#mcSmall:checked {{ color: {T.TEXT_STRONG}; background: {T.SURFACE_3}; }}
+QWidget#mcPanel QPushButton#mcSmall[shut="true"] {{ font-size: {20 if mode != 'mouse' else 14}px; }}
 QWidget#mcPanel QPushButton#mcSmall:focus {{ border-color: {T.TEXT_STRONG}; }}
 QWidget#mcPanel QPushButton#stAdd {{ min-height: {max(hit, 34)}px; padding: 0 2px; font-size: 13px; }}
 QWidget#mcPanel QWidget#mcRefs QPushButton {{ font-size: 12px; }}
@@ -157,6 +158,7 @@ class Panel(Group):
         self.pin.setToolTip(tr("Fijado, el panel no se cierra al tocar el lienzo"))
         self.pin.toggled.connect(deck.set_pinned)
         self.shut = QPushButton("×")
+        self.shut.setProperty("shut", True)
         self.shut.setAccessibleName(tr("Cerrar el panel"))
         self.shut.setToolTip(tr("Cerrar el panel"))
         self.shut.clicked.connect(deck.close)
