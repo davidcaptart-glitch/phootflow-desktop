@@ -18,6 +18,7 @@ import motion.moves as MV
 import motion.ops as O
 import shell_buttons as B
 import theme as T
+from video.stage import reach
 
 HEAD, RULER, ROW, PROP, GAP = 208, 24, 32, 26, 4
 EDGE, SNAP_PX, EYE = 7, 8, 34
@@ -165,6 +166,8 @@ class Lanes(QWidget):
         """(«ruler» | «eye» | «twist» | «head» | «left» | «right» | «body» | «key» | «prop» | «», capa, qué, instante)."""
         if p.y() < RULER:
             return "ruler", None, "", None
+        far = reach(self.view)                         # con el dedo o el lápiz se coge desde más lejos
+        edge, more = EDGE * (far if far == 1 else far * 1.5), 3 if far == 1 else 10
         for c, k, deep, y, h in self.rows():
             if not y <= p.y() < y + h:
                 continue
@@ -174,10 +177,10 @@ class Lanes(QWidget):
                 return ("eye" if p.x() > HEAD - EYE else "twist" if c["kind"] == "group" and p.x() < 34 + 14 * deep else "head"), c, "", None
             if k:
                 got = min(((abs(self.x(c["start"] + q["t"]) - p.x()), c["start"] + q["t"]) for q in c["keys"][k]), default=(99, None))
-                return ("key", c, k, got[1]) if got[0] <= 9 else ("prop", c, k, None)
+                return ("key", c, k, got[1]) if got[0] <= 9 * far else ("prop", c, k, None)
             r = self.bar(c, y, h)
-            if r.left() - 3 <= p.x() <= r.right() + 3:
-                e = min(EDGE, r.width() / 3)
+            if r.left() - more <= p.x() <= r.right() + more:
+                e = min(edge, r.width() / 3)
                 return ("left" if p.x() < r.left() + e else "right" if p.x() > r.right() - e else "body"), c, "", None
             return "", c, "", None
         return "", None, "", None
@@ -372,7 +375,7 @@ class Lanes(QWidget):
         if d["what"] == "seek":
             self._seek(p.x())
             return
-        if not d["moved"] and abs(p.x() - d["p"].x()) < 4:
+        if not d["moved"] and abs(p.x() - d["p"].x()) < 4 * reach(self.view):
             return
         d["moved"] = True
         ed, free = self.view.ed, bool(e.modifiers() & Qt.ControlModifier)

@@ -171,6 +171,15 @@ class View(unittest.TestCase):
         v.remove()                                                    # con un punto elegido, Supr quita el punto
         self.assertEqual(len(self.c["keys"]["rot"]), 1)
 
+    def test_a_finger_catches_a_bar_end_from_further(self):
+        from motion import timeline as MT
+        tl = self.v.tl
+        c, k, _d, y, h = next(r for r in tl.rows() if not r[1])
+        p = QPointF(tl.bar(c, y, h).right() - 14, y + h / 2)
+        self.assertEqual(tl.hit(p)[0], "body")
+        with mock.patch.object(MT, "reach", return_value=1.8):
+            self.assertEqual(tl.hit(p)[0], "right")
+
     def test_eye_and_order(self):
         v, tl = self.v, self.v.tl
         b = v.act("Otra", O.add_shape, "star", F(0))["id"]
