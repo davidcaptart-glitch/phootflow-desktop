@@ -497,6 +497,47 @@ sus colores; con **Siempre estos**, no. Ves cómo quedaría en otro club y tus e
 palabra no cabe o pisa el escudo, te lo dice con su salida: **Bajar el alto** o **Bajarla un poco** (solo en ese
 equipo), o **Dejarla**.
 """),
+    dict(id="graphics-cartel-plano", title="Convertir un cartel en JPG en un diseño que puedes cambiar",
+         envs=["graphics"], categories=["diseno_grafico"], level="inicial", minutes=6,
+         techniques=["leer textos", "rehacer el fondo"], programs=["Canva", "Photoshop"],
+         actions=["graphics.file.open_flat"],
+         summary="Tienes el cartel del año pasado en una imagen y solo quieres cambiar la fecha: PhootFlow lee los "
+                 "textos, los repasas y salen editables sobre el fondo limpio.",
+         result="Un diseño nuevo con los textos que puedes cambiar. La imagen original no se toca.",
+         body_md="""## 1. Abrir el cartel
+En GRAPHICS, Archivo › **Convertir un cartel en diseño…** y elige el JPG o el PNG. También puedes soltarlo en un diseño:
+se pone como una imagen, igual que siempre, y si parece un cartel sale abajo **Convertir en diseño**.
+
+La imagen no sale de tu equipo y el archivo original no cambia.
+
+## 2. Si es una foto del cartel
+Verás cuatro puntos. Pon cada uno en una esquina del cartel y pulsa **Enderezar y leer**. Si ya está recto, **Leer tal cual**.
+
+## 3. Repasar
+A la derecha está cada texto con su color y su letra. PhootFlow lo lee dos veces: lo que no sale igual, o huele a mal
+leído, va en ámbar. Pulsa **Siguiente** para ir de uno a otro.
+- Mira el recorte y corrige lo que pone. Si te pregunta «¿Es 8,50 €?», un botón lo cambia por ti.
+- Elige una de las tres letras más parecidas. En el diseño podrás poner cualquier otra.
+- **Está bien** lo da por bueno. **Dejar en la imagen** lo deja pintado en el fondo, como un logotipo: no se podrá cambiar.
+
+**Puede haber fallos sin marcar.** Repasa siempre fechas, horas y precios antes de imprimir nada.
+
+## 4. Si falta un texto
+Pulsa **Marcar un texto**, dibuja un recuadro encima y escribe lo que pone. Pasa sobre todo con letras de rótulo muy adornadas.
+
+## 5. Ver cómo queda
+Arriba, **Cómo quedará** enseña el resultado y **Cartel original**, el de partida. Sobre un color liso o un degradado el fondo
+queda limpio. Encima de una foto puede notarse: con el relleno bueno, que se baja una vez, queda mejor.
+
+## 6. Crear el diseño
+**Crear el diseño** abre un diseño nuevo: el fondo, bloqueado, y encima los textos. Cambia la fecha y expórtalo.
+
+## En Mac
+Todavía no lee los textos solo. Los marcas a mano, los escribes, y lo demás es igual.
+
+## Consejo
+Usa carteles tuyos o de quien te haya dado permiso: que se pueda cambiar no quiere decir que sea tuyo.
+"""),
     dict(id="graphics-fotos-sesion", title="Diseñar con las fotos de una sesión de Events",
          envs=["graphics", "events"], categories=["diseno_grafico", "fotografia.eventos"], level="inicial",
          minutes=5, techniques=["álbum", "carrusel"],
@@ -3405,44 +3446,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-"""),
-    dict(id="graphics-cartel-plano", title="Convertir un cartel en JPG en un diseño que puedes cambiar",
-         envs=["graphics"], categories=["diseno_grafico"], level="inicial", minutes=6,
-         techniques=["leer textos", "rehacer el fondo"], programs=["Canva", "Photoshop"],
-         actions=["graphics.file.open_flat"],
-         summary="Tienes el cartel del año pasado en una imagen y solo quieres cambiar la fecha: PhootFlow lee los "
-                 "textos, los repasas y salen editables sobre el fondo limpio.",
-         result="Un diseño nuevo con los textos que puedes cambiar. La imagen original no se toca.",
-         body_md="""## 1. Abrir el cartel
-En GRAPHICS, Archivo › **Convertir un cartel en diseño…** y elige el JPG o el PNG. También puedes soltarlo en un diseño:
-se pone como una imagen, igual que siempre, y si parece un cartel sale abajo **Convertir en diseño**.
-
-La imagen no sale de tu equipo y el archivo original no cambia.
-
-## 2. Si es una foto del cartel
-Verás cuatro puntos. Pon cada uno en una esquina del cartel y pulsa **Enderezar y leer**. Si ya está recto, **Leer tal cual**.
-
-## 3. Repasar
-A la derecha está cada texto con su color y su letra. PhootFlow lo lee dos veces: lo que no sale igual, o huele a mal
-leído, va en ámbar. Pulsa **Siguiente** para ir de uno a otro.
-- Mira el recorte y corrige lo que pone. Si te pregunta «¿Es 8,50 €?», un botón lo cambia por ti.
-- Elige una de las tres letras más parecidas. En el diseño podrás poner cualquier otra.
-- **Está bien** lo da por bueno. **Dejar en la imagen** lo deja pintado en el fondo, como un logotipo: no se podrá cambiar.
-
-**Puede haber fallos sin marcar.** Repasa siempre fechas, horas y precios antes de imprimir nada.
-
-## 4. Si falta un texto
-Pulsa **Marcar un texto**, dibuja un recuadro encima y escribe lo que pone. Pasa sobre todo con letras de rótulo muy adornadas.
-
-## 5. Ver cómo queda
-Arriba, **Cómo quedará** enseña el resultado y **Cartel original**, el de partida. Sobre un color liso o un degradado el fondo
-queda limpio. Encima de una foto puede notarse: con el relleno bueno, que se baja una vez, queda mejor.
-
-## 6. Crear el diseño
-**Crear el diseño** abre un diseño nuevo: el fondo, bloqueado, y encima los textos. Cambia la fecha y expórtalo.
-
-## En Mac
-Todavía no lee los textos solo. Los marcas a mano, los escribes, y lo demás es igual.
-
-## Consejo
-Usa carteles tuyos o de quien te haya dado permiso: que se pueda cambiar no quiere decir que sea tuyo.
