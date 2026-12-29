@@ -80,6 +80,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   cuentagotas, ver y activar la máscara, arriba de Máscaras; estrellas y marcas, en la tira «Fotos», bajo la foto elegida; el navegador sale solo al ampliar; la banda
   «Volver a…», en una píldora arriba que Tab no esconde; el zoom, en Vista; lo demás, en «Más». La lista propia de historial de Studio no sale: es la común.
 - El panel suelto se cierra al tocar la foto, menos en Máscaras, Recortar y Referencias, o con el pincel o el cuentagotas en la mano: se trabaja sobre ella.
+- El velo y las guías de la máscara solo se ven en Máscaras: al pasar a otro panel se esconden y al volver siguen como estaban. Con el marco apagado, como siempre: en todos los paneles.
 - Selector de arriba (D-505): `Deck.parts` = (clave, palabra, tareas). Solo sale si el módulo tiene más de `MANY` (10) tareas; lo que no está en ninguna parte se ve siempre. Studio:
   «Revelar» (Presets, Luz, Color, Efectos, Detalle) y «Retocar» (Recortar, Máscaras, Pincel, IA); siempre, Fotos, Mover, Antes y Más. Va centrado a la altura del marco y, si no cabe,
   pegado encima de las tareas. Una tecla de otra parte lo cambia sola (`Deck.open`); se recuerda por módulo (`marco/<módulo>/part`); Tab lo esconde, F6 y Ctrl+K llegan.

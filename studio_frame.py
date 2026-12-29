@@ -51,6 +51,7 @@ class StudioDeck(FT.Deck):
         self.film_on = self.preset = False
         self.presets: dict[str, str] = {}
         self.mine: dict[str, str] = {}                  # el último panel de cada parte
+        self.zone, self.veil = True, False              # si se ven las guías de la máscara; si el velo estaba puesto al salir de Máscaras
         self.last: dict[tuple, str] = {}
         specs = [t and (t[0], tr(t[1]), tr(t[2]), t[3], self.before_menu if t[0] == "before" else None) for t in TASKS]
         self.add_tasks(specs)
@@ -283,6 +284,9 @@ class StudioDeck(FT.Deck):
     def _canvas(self) -> None:
         v = self.view
         self.put(v.canvas, "pad", (0, 0, 0, 0))
+        guide, draws = v._gz_comp, v.canvas.mask_drawing
+        self.put(v, "_gz_comp", lambda: guide() if self.zone else None)
+        self.put(v.canvas, "mask_drawing", lambda: (self.zone or bool(v._picking) or v.st_tool in ("brush", "erase", "dropper")) and draws())
         self._undo.append(lambda: (v.st_toast.setMinimumWidth(0), v.st_toast.setMaximumWidth(16777215)))
         v.canvas.installEventFilter(self)
         self._undo.append(lambda: v.canvas.removeEventFilter(self))
@@ -444,8 +448,26 @@ class StudioDeck(FT.Deck):
         v.exif.setVisible(key in HISTO and bool(v.exif.text()))
         self.auto.setVisible(key == "light")
         super().open(key)
+        self._zone(key == "masks")
         if key != "crop":
             self.fc.shell.s.setValue(self._key("open"), "1")
+
+    def drop(self) -> None:
+        super().drop()
+        self._zone(True)                                  # lo último: al devolver los paneles se pasa por Luz
+
+    def _zone(self, on: bool) -> None:
+        """El velo y las guías de la máscara son de Máscaras: en otro panel se esconden (y no se tocan) y al volver siguen como estaban."""
+        if on == self.zone:
+            return
+        self.zone, show = on, self.view.b_mshow
+        if not on:
+            self.veil = show.isChecked()
+            show.setChecked(False)
+        elif self.veil:
+            self.veil = False
+            show.setChecked(True)
+        self.view.canvas.update()
 
     def close(self) -> None:
         super().close()

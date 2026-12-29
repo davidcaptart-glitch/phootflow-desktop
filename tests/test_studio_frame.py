@@ -30,6 +30,8 @@ def tree(view) -> dict:
     """Dónde está cada widget: padre, puesto en su caja, si se ve y lo que mide de fijo."""
     out = {}
     for w in view.findChildren(QWidget):
+        if view.st_mask_panel.isAncestorOf(w):                 # sus renglones se rehacen solos con cada máscara
+            continue
         lay = FP.find_layout(w)
         out[w] = (w.parentWidget(), lay.indexOf(w) if lay is not None else -1, w.isHidden(), w.maximumWidth(), w.maximumHeight())
     return out
@@ -206,6 +208,25 @@ class Studio(FrameCase):
         pump()
         self.assertTrue(not d.solo and d.panel.mask().isEmpty() and f.left.isVisible() and d.bar.isVisible())
         self.assertNotEqual(self.v.cur.settings["contrast"], 0)
+
+    def test_mask_guides_and_veil_belong_to_masks(self):
+        d, v = self.deck(), self.v
+        d.press("masks")
+        v.add_mask("radial")
+        v.b_mshow.setChecked(True)
+        self.assertIsNotNone(v._gz_comp())
+        d.press("light")
+        self.assertFalse(v.b_mshow.isChecked() or v._gz_comp() or v.canvas.mask_drawing())
+        d.press("masks")
+        self.assertTrue(v.b_mshow.isChecked() and v._gz_comp() and v.canvas.mask_drawing())
+        d.press("masks")                                                   # cerrar el panel para ver más foto no las quita
+        self.assertTrue(v.b_mshow.isChecked() and v._gz_comp())
+        d.press("light")
+        self.f.set_on(False)
+        self.assertTrue(v.b_mshow.isChecked() and v._gz_comp())            # apagado, como siempre
+        v.b_mshow.setChecked(False)
+        v._delete_mask()
+        pump(5)
 
     # ------------------------------------------------------------ el selector de arriba (D-505)
     def test_the_selector_shares_out_the_bar(self):
