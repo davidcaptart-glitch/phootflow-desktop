@@ -3,7 +3,7 @@
 En el giro da vueltas el objeto, no la cámara, como sobre un plato: las luces y el fondo se quedan quietos y el último
 fotograma empalma con el primero. El recorrido pasa por las tomas en orden, con una curva suave, y arranca y frena sin
 tirones. La exposición se mide una vez para todo el vídeo. Sale en MP4, o el giro también en fotos numeradas (las que piden
-los visores 360° de las tiendas).
+los visores 360° de las tiendas), o en una página para la web que se gira con el dedo (`render3d.webturn`).
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import numpy as np
 from render3d import exploded as EX
 from render3d import scene as SC
 from render3d import shots as SH
+from render3d import webturn as WT
 
 FPS = 30
 MAX_SIDE = 1920                              # del vídeo; las fotos del giro salen al tamaño de la toma
@@ -78,9 +79,11 @@ def between(shots: list[dict], t: float) -> dict:
     return out
 
 
-def turntable_task(shot: dict, folder: str, seconds: float = 6.0, photos: int = 0, clockwise: bool = False, opens: bool = False, **kw) -> dict:
-    """El giro para `queue.Queue.add`. Con `photos`, esa cantidad de fotos en una carpeta en vez de un vídeo."""
+def turntable_task(shot: dict, folder: str, seconds: float = 6.0, photos: int = 0, clockwise: bool = False, opens: bool = False, web: bool = False, **kw) -> dict:
+    """El giro para `queue.Queue.add`. Con `photos`, esa cantidad de fotos en una carpeta en vez de un vídeo; con `web`, dentro de una página que se gira con el dedo."""
     from render3d.queue import task
+    if web:
+        photos, kw = photos or WT.PHOTOS, {"fmt": "html", **kw}
     return task(shot, folder, kind="turntable", seconds=float(min(60, max(1, seconds))), photos=int(min(360, max(0, photos))),
                 clockwise=bool(clockwise), open=bool(opens), **{"name": f"{shot['name']} · giro", "fmt": "png" if photos else "mp4", **kw})
 
@@ -130,13 +133,23 @@ def export(run) -> str:
     for s in t.get("shots", ()):
         s["region"] = None
         s.pop("plate", None)                                                   # tu foto no se mueve con la cámara: en un recorrido no casaría
-    n, center, photos = frames(t), _center(sc), t["format"] != "mp4"
+    web, photos = t["format"] == "html", t["format"] != "mp4"
+    n, center = frames(t), _center(sc)
     if not photos:
         for s in (t["shot"], *t.get("shots", ())):
             s["transparent"] = False                                           # el vídeo no guarda transparencia
     if t["kind"] == "turntable" and not t.get("open"):
         sc = EX.dress(sc, t["shot"])                                           # se separa una vez, no en cada fotograma
-    size = tuple(t["shot"]["size"]) if photos else video_size(t["shot"]["size"])
+    size = WT.size(t["shot"]["size"]) if web else tuple(t["shot"]["size"]) if photos else video_size(t["shot"]["size"])
+    shoot = run.stills((at(sc, t, k, n, center) for k in range(n)), n, SAMPLES[t["quality"]], size)
+    if web:
+        jpgs, bg = [], "#FFFFFF"
+        for img in shoot:
+            bg = bg if jpgs else WT.corner(img)
+            jpgs.append(WT.jpg(img))
+        path = Q.free_path(t["folder"], t["name"], "html")
+        WT.write(path, WT.page(jpgs, t.get("title") or t["name"], bg, t["clockwise"]))
+        return path
     if photos:
         path, i = os.path.join(t["folder"], t["name"]), 2
         while os.path.exists(path):
@@ -154,7 +167,7 @@ def export(run) -> str:
             raise RuntimeError("Este equipo no puede escribir vídeo MP4")
     ok = False
     try:
-        for k, img in enumerate(run.stills((at(sc, t, k, n, center) for k in range(n)), n, SAMPLES[t["quality"]], size)):
+        for k, img in enumerate(shoot):
             if photos:
                 Q.save_image(img, os.path.join(tmp, f"{k + 1:03d}.{t['format']}"), t["format"])
             else:

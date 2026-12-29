@@ -37,7 +37,12 @@ _NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 def task(shot: dict, folder: str, quality: str = "normal", fmt: str = "png", name: str = "", kind: str = "image", **kw) -> dict:
     """Una salida. `kind`: «image», o las de `render3d.motion`."""
     return {"kind": kind, "shot": copy.deepcopy(shot), "folder": folder, "quality": quality, "format": fmt,
-            "name": _NAME.sub("_", name or shot["name"]).strip(" .")[:120] or "Toma", "path": "", "done": False, "error": "", **kw}
+            "name": plain(name or shot["name"]) or "Toma", "path": "", "done": False, "error": "", **kw}
+
+
+def plain(name: str) -> str:
+    """Un nombre que vale para un archivo."""
+    return _NAME.sub("_", name).strip(" .")[:120]
 
 
 def free_path(folder: str, name: str, ext: str) -> str:
@@ -233,13 +238,23 @@ class Queue:
         from render3d.pbr import SceneOffscreen
         d, tasks = job.data["d"], job.data["d"]["tasks"]
         doc = SD.normalize(d["doc"])
-        sc, notes = SD.resolve(doc, SD.STORE.blobs(self.cfg, doc["id"]))
+        blobs = SD.STORE.blobs(self.cfg, doc["id"])
+        sc, notes = SD.resolve(doc, blobs)
         for n in notes:
             job.warn(n)
         off = SceneOffscreen(self.surface)
         if not off.ok:
             raise RuntimeError(f"Este equipo no puede hacer la imagen: {off.err}")
         off.gl.make_current()
+
+        def dressed(fid):
+            """La escena con ese acabado; la geometría es la misma y no se vuelve a subir."""
+            if not fid:
+                return sc
+            from render3d import finishes as FN
+            one = copy.deepcopy(doc)
+            FN.put(one, fid)
+            return SD.resolve(one, blobs)[0]
 
         def check():
             job.check()
@@ -263,7 +278,7 @@ class Queue:
                 t0 = time.time()
                 try:
                     os.makedirs(t["folder"], exist_ok=True)
-                    t["path"] = KINDS[t["kind"]](Run(off, sc, t, check, progress, preview))
+                    t["path"] = KINDS[t["kind"]](Run(off, dressed(t.get("finish")), t, check, progress, preview))
                 except Cancelled:
                     raise
                 except Exception as e:                         # una salida que falla no para las demás

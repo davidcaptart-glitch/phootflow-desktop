@@ -215,6 +215,9 @@ def normalize(d: dict) -> dict:
     d["env"] = SC.environment(d.get("env"))
     d["models"] = _table(d.get("models"))
     d["shots"] = _unique([SH.clean(s) for s in _dicts(d.get("shots"))])
+    if "finishes" in d:
+        from render3d import finishes as FN
+        FN.clean(d)
     return d
 
 
@@ -288,6 +291,9 @@ def prune(doc: dict, before: set) -> None:
     doc["materials"] = {k: m for k, m in doc["materials"].items() if k in still or k not in before}
     maps = {t for m in doc["materials"].values() for t in m["maps"].values()} | {doc["env"].get("texture")} | {li.get("gobo_tex") for li in doc["lights"]}
     maps |= {(s.get("plate") or {}).get("tex") for s in doc["shots"]}
+    if doc.get("finishes"):
+        from render3d import finishes as FN
+        maps |= FN.textures(doc)
     doc["textures"] = {k: t for k, t in doc["textures"].items() if k in maps}
     models = {n.get("model") for n in doc["nodes"]}
     doc["models"] = {k: m for k, m in doc["models"].items() if k in models}

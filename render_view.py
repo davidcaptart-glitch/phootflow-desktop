@@ -29,6 +29,7 @@ from render3d import model_import as MI
 from render3d import motion as MO
 from render3d import photo_maps as PM
 from render3d import exploded as EX
+from render3d import finishes as FN
 from render3d import plate as PL
 from render3d import queue as Q
 from render3d import scene as SC
@@ -1102,6 +1103,40 @@ class RenderView(QWidget):
             self.lib.save(self.doc, self.blobs, self.mat_id, n)
             self.ui.fill_library(MT.MINE)
 
+    # ------------------------------------------------------------------ acabados
+    def save_finish(self, fid: str = "") -> None:
+        """Guarda cómo está ahora: uno nuevo, o en el que se dice."""
+        old = FN.get(self.doc, fid)
+        n = old["name"] if old else self._name(tr("Nombre del acabado:"), tr("Acabado ") + str(len(self.doc.get("finishes") or ()) + 1))
+        if not n or self.empty:
+            return
+        try:
+            FN.save(self.doc, n, fid)
+        except ValueError as e:
+            self._warn(tr(str(e)))
+            return
+        self.commit(tr("Guardar el acabado"))
+
+    def put_finish(self, fid: str) -> None:
+        f = FN.get(self.doc, fid)
+        if f and FN.current(self.doc) != fid:
+            FN.put(self.doc, fid)
+            if self.mat_id not in self.doc["materials"]:
+                self.mat_id = ""
+            self.commit(tr("Acabado: ") + f["name"])
+
+    def rename_finish(self, fid: str) -> None:
+        f = FN.get(self.doc, fid)
+        n = self._name(tr("Nombre del acabado:"), f["name"]) if f else ""
+        if n:
+            f["name"] = n[:120]
+            self.commit(tr("Cambiar el nombre"))
+
+    def drop_finish(self, fid: str) -> None:
+        if FN.get(self.doc, fid):
+            FN.drop(self.doc, fid)
+            self.commit(tr("Quitar el acabado"))
+
     # ------------------------------------------------------------------ cámara
     def shot(self) -> dict | None:
         """La cámara elegida, o la primera."""
@@ -1248,8 +1283,9 @@ class RenderView(QWidget):
             return tr("El vídeo recorre las cámaras de la escena: hacen falta dos o más.")
         return ""
 
-    def render(self, all_shots: bool = False) -> bool:
-        why = self.why_not()
+    def render(self, all_shots: bool = False, all_finishes: bool = False) -> bool:
+        """`all_finishes`: lo que diga la salida, una vez por acabado guardado."""
+        why = self.why_not() or (tr("Guarda antes algún acabado, en Materiales.") if all_finishes and not self.doc.get("finishes") else "")
         if why:
             self.ui.say(why)
             return False
@@ -1261,13 +1297,16 @@ class RenderView(QWidget):
         name = f"{self.doc['name']} · " + tr("Render ") + str(n)
         kw = {"quality": o["quality"], "name": name, "label": bool(o["label"]) and LNK.has_mockup(self.doc)}
         if o["kind"] == "turntable":
-            tasks = [MO.turntable_task(s, d, o["seconds"], o["photos"], opens=bool(o.get("open") and (s.get("apart") or s.get("cut"))), **kw)]
+            tasks = [MO.turntable_task(s, d, o["seconds"], abs(o["photos"]), web=o["photos"] < 0, title=self.doc["name"], opens=bool(o.get("open") and (s.get("apart") or s.get("cut"))), **kw)]
         elif o["kind"] == "path":
             tasks = [MO.path_task(self.doc["shots"], d, max(1.0, o["seconds"] / 2), **kw)]
         else:
             many = self.doc["shots"] if all_shots else [s]
             tasks = [Q.task(x, d, o["quality"], o["format"], (f"{name} · {x['name']}" if len(many) > 1 else name)
                             + (tr(" · zona") if x.get("region") else ""), label=kw["label"]) for x in many]
+        if all_finishes:
+            tasks = [{**copy.deepcopy(t), "name": f"{t['name']} · {Q.plain(f['name'])}", "finish": f["id"], **({"title": f"{t['title']} · {f['name']}"} if t.get("title") else {})}
+                     for f in self.doc["finishes"] for t in tasks]
         self.save_now()
         try:
             self.job_id = self.queue.add(self.doc, tasks).id
@@ -1364,7 +1403,7 @@ class RenderView(QWidget):
             dst = Q.free_path(d, os.path.basename(r["path"]), "").rstrip(".")
             shutil.copytree(r["path"], dst)
             return dst
-        flt = "MP4 (*.mp4)" if ext == ".mp4" else "Photoshop (*.psd)" if ext == ".psd" else ";;".join(f"{v} (*.{k})" for k, v in sorted(Q.FORMATS.items(), key=lambda t: t[0] != ext[1:]))
+        flt = "MP4 (*.mp4)" if ext == ".mp4" else "Photoshop (*.psd)" if ext == ".psd" else "Página web (*.html)" if ext == ".html" else ";;".join(f"{v} (*.{k})" for k, v in sorted(Q.FORMATS.items(), key=lambda t: t[0] != ext[1:]))
         dst = self._save_path(tr("Guardar"), os.path.basename(r["path"]), flt)
         if not dst:
             return ""

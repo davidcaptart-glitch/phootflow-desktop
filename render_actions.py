@@ -96,6 +96,8 @@ def handlers(v) -> dict:
         "view.focus": lambda: v.set_tool("focus"), "view.shine": lambda: v.set_tool("shine"), "view.compare": ui.toggle_compare, "view.isolate": lambda: v.isolate() if v.viewer.isolated or v.item[0] == "node" else ui.say(SL.tr("Elige antes el objeto que quieres ver solo")),
         "camera.explode": lambda: v.edit_apart(amount=0 if (v.shot() or {}).get("apart") else 100),
         "camera.cut": lambda: v.edit_cut(at=0 if (v.shot() or {}).get("cut") else 50),
+        "materials.finish": v.save_finish,
+        "output.finishes": lambda: v.render(all_finishes=True), "output.web": lambda: (v.set_output(kind="turntable", photos=-36), v.render()),
         "output.region": lambda: v.set_tool("region"), "output.region_off": lambda: v.set_region(None),
         "output.image": out("image"), "output.turntable": out("turntable"), "output.video": out("path"),
         "output.layers": lambda: (v.set_output(kind="image", format="psd"), v.render()),

@@ -7,7 +7,7 @@ import os
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox,
                                QStackedWidget, QStyledItemDelegate, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -19,6 +19,7 @@ import settings_link as SL
 import theme as T
 from brand_core import mockups as BMK
 from render3d import exploded as EX
+from render3d import finishes as FN
 from render3d import glsl
 from render3d import lights as LT
 from render3d import link as LNK
@@ -252,6 +253,22 @@ def ball(color: str, metal: float = 0.0, rough: float = 0.5, size: int = 56) -> 
     p.end()
     pm.setDevicePixelRatio(2)
     return pm
+
+
+def swatches(colours: list[str]) -> QIcon:
+    """Hasta cuatro colores en una tira."""
+    pm = QPixmap(132, 66)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(1, 1, 130, 64), 12, 12)
+    p.setClipPath(clip)
+    w = 132 / max(1, len(colours))
+    for k, c in enumerate(colours):
+        p.fillRect(QRectF(k * w, 0, w + 1, 66), QColor(c))
+    p.end()
+    return plain(pm)
 
 
 def plain(pm: QPixmap) -> QIcon:
@@ -927,8 +944,9 @@ class Ui(QObject):
         self.fmt.activated.connect(lambda i: v.set_output(format=self.fmt.itemData(i)))
         h.addWidget(self.fmt)
         self.turn = QComboBox()
-        for t, s, n in (("Vídeo de 6 s", 6, 0), ("Vídeo de 10 s", 10, 0), ("24 fotos", 6, 24), ("36 fotos", 6, 36), ("72 fotos", 6, 72)):
+        for t, s, n in (("Vídeo de 6 s", 6, 0), ("Vídeo de 10 s", 10, 0), ("24 fotos", 6, 24), ("36 fotos", 6, 36), ("72 fotos", 6, 72), ("Página web", 6, -36)):
             self.turn.addItem(tr(t), (s, n))
+        self.turn.setItemData(self.turn.count() - 1, tr("Un archivo .html que se gira con el dedo o el ratón: para tu web o tu tienda. Lo lleva todo dentro"), Qt.ToolTipRole)
         self.turn.setAccessibleName(tr("Cómo sale el giro"))
         self.turn.activated.connect(lambda i: v.set_output(seconds=float(self.turn.itemData(i)[0]), photos=self.turn.itemData(i)[1]))
         h.addWidget(self.turn)
@@ -1237,6 +1255,46 @@ class Ui(QObject):
         g.addWidget(self.m_rot)
         g.addWidget(flow(button("Duplicar y cambiar", v.split_material, "La pieza elegida pasa a tener el suyo"),
                          button("Guardar en mis materiales", v.save_material)))
+        self.f_box, g = self._group(lay, "ACABADOS")
+        self.f_hint = label("El mismo producto en varios colores o materiales. Ponlo como lo quieres y guárdalo; luego cambia y guarda el siguiente.")
+        g.addWidget(self.f_hint)
+        self.f_list = QListWidget()
+        self.f_list.setObjectName("rdList")
+        self.f_list.setIconSize(QSize(44, 22))
+        self.f_list.setAccessibleName(tr("Acabados"))
+        self.f_list.itemClicked.connect(lambda i: v.put_finish(i.data(Qt.UserRole)))
+        self.f_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.f_list.customContextMenuRequested.connect(self._finish_menu)
+        g.addWidget(self.f_list)
+        self.f_all = button("Renderizar todos", lambda: v.render(all_finishes=True), "Una imagen, o un giro, de cada acabado: lo que esté elegido en la salida")
+        g.addWidget(flow(button("Guardar este acabado", v.save_finish, "Los materiales de todas las piezas, como están ahora"), self.f_all))
+
+    def _finish_menu(self, pos) -> None:
+        i = self.f_list.itemAt(pos)
+        if i is None:
+            return
+        v, fid, menu = self.v, i.data(Qt.UserRole), QMenu(self.f_list)
+        for t, fn in (("Guardar aquí lo de ahora", v.save_finish), ("Cambiar el nombre…", v.rename_finish), ("Quitar", v.drop_finish)):
+            menu.addAction(tr(t), lambda fn=fn: fn(fid))
+        menu.exec(self.f_list.viewport().mapToGlobal(pos))
+
+    def finish_values(self) -> None:
+        """Los acabados guardados, con el que está puesto marcado."""
+        doc = self.v.doc
+        got, on = doc.get("finishes") or [], FN.current(doc)
+        self.f_box.setVisible(not self.v.empty)
+        self.f_list.clear()
+        for f in got:
+            i = QListWidgetItem(swatches(FN.colours(f)), f["name"])
+            i.setData(Qt.UserRole, f["id"])
+            i.setToolTip(tr("Clic: ponerlo. Botón derecho: guardar aquí lo de ahora, cambiar el nombre o quitarlo"))
+            self.f_list.addItem(i)
+            if f["id"] == on:
+                self.f_list.setCurrentItem(i)
+        self.f_list.setVisible(bool(got))
+        self.f_list.setFixedHeight(min(6, max(1, len(got))) * max(34, self.f_list.sizeHintForRow(0)) + 6)
+        self.f_hint.setVisible(len(got) < 2)
+        self.f_all.setVisible(bool(got))
 
     def _zoom(self, x: float) -> None:
         """Lo grande que se ve el dibujo: en mm sobre la pieza, o las veces que se repite."""
@@ -1652,6 +1710,7 @@ class Ui(QObject):
 
     def _s_material(self) -> None:
         v = self.v
+        self.finish_values()
         m = v.doc["materials"].get(v.mat_id)
         self.m_box.setVisible(m is not None)
         lib = v.brush or (m or {}).get("lib") or ""
@@ -1812,6 +1871,13 @@ def thumb(path: str, side: int) -> QImage:
             return QImage()
         a = np.ascontiguousarray(a)
         img = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format_BGR888).copy()
+        return img.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation) if max(img.width(), img.height()) > side else img
+    if path.lower().endswith(".html"):
+        from render3d import webturn as WT
+        try:
+            img = QImage.fromData(WT.first(path))
+        except (OSError, ValueError):
+            return QImage()
         return img.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation) if max(img.width(), img.height()) > side else img
     if path.lower().endswith(".psd"):
         from interchange.psd_read import open_psd

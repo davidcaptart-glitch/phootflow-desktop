@@ -5,10 +5,13 @@ import unittest
 import numpy as np
 
 from render3d import exploded as EX
+from render3d import finishes as FN
 from render3d import layers as LY
+from render3d import materials as MT
 from render3d import motion as MO
 from render3d import queue as Q
 from render3d import scene as SC
+from render3d import scene_doc as SD
 from render3d import shots as SH
 from render3d import still as ST
 from tests.test_render3d_viewer import solid
@@ -246,6 +249,115 @@ class Corte(unittest.TestCase):
         o, d = (0.5, 100, 0.3), (0, -1, 0)
         self.assertEqual(name(pick_scene(sc, o, d)), "tapa")
         self.assertEqual(name(pick_scene(cut, o, d)), "base")
+
+
+class Acabados(Base):
+    def paint(self, name, colour):
+        v = self.v
+        v.select("node", self.node(name))
+        v.mat_id = MT.of(v.doc, self.node(name), 0)
+        v.edit_material(color=colour)
+
+    def colour(self, name):
+        return self.v.doc["materials"][MT.of(self.v.doc, self.node(name), 0)]["color"].upper()
+
+    def test_guardar_cambiar_y_volver(self):
+        v = self.v
+        v.open_path(self.path)
+        self.assertNotIn("finishes", v.doc)
+        self.paint("Bola", "#112233")
+        v._name = lambda _t, _x: "Azul"
+        v.save_finish()
+        self.paint("Bola", "#AA5500")
+        v.split_material()                                                                      # otro material, no solo otro color
+        v._name = lambda _t, _x: "Naranja"
+        v.save_finish()
+        blue, orange = (f["id"] for f in v.doc["finishes"])
+        self.assertEqual(FN.current(v.doc), orange)
+        v.put_finish(blue)
+        self.assertEqual((self.colour("Bola"), FN.current(v.doc)), ("#112233", blue))
+        self.paint("Bola", "#000000")                                                           # cambiar la escena no cambia lo guardado
+        self.assertEqual(FN.current(v.doc), "")
+        v.put_finish(orange)
+        self.assertEqual(self.colour("Bola"), "#AA5500")
+        v.undo()
+        self.assertEqual(self.colour("Bola"), "#000000")
+        self.assertEqual(SD.normalize(v.doc)["finishes"], v.doc["finishes"])
+        v.drop_finish(blue)
+        v.drop_finish(orange)
+        self.assertNotIn("finishes", v.doc)
+
+    def test_dos_piezas_con_la_misma_malla(self):
+        v = self.v
+        v.open_path(self.path)
+        a = SC.node(v.doc, self.node("Bola"))
+        v.doc["nodes"].append({**a, "id": "otra", "name": "Otra"})
+        MT.assign(v.doc, ["otra"], MT.of(v.doc, self.node("Peana"), 0))
+        fid = FN.save(v.doc, "x")
+        want = {n["id"]: MT.of(v.doc, n["id"], 0) for n in v.doc["nodes"] if n["mesh"]}
+        SC.node(v.doc, "otra")["mesh"] = a["mesh"]
+        FN.put(v.doc, fid)
+        self.assertEqual({n["id"]: MT.of(v.doc, n["id"], 0) for n in v.doc["nodes"] if n["mesh"]}, want)
+
+    def test_la_textura_guardada_no_se_pierde(self):
+        v = self.v
+        v.open_path(self.path)
+        mid = MT.of(v.doc, self.node("Bola"), 0)
+        v.doc["textures"]["t"] = {"name": "", "mime": "image/png", "wrap": "repeat", "file": "0" * 64}
+        v.doc["materials"][mid]["maps"] = {"base": "t"}
+        FN.save(v.doc, "con dibujo")
+        before = SD.used_materials(v.doc)
+        MT.assign(v.doc, [self.node("Bola")], MT.of(v.doc, self.node("Peana"), 0))
+        SD.prune(v.doc, before)
+        self.assertIn("t", v.doc["textures"])
+
+    @GL
+    def test_todos_de_una_vez(self):
+        from PIL import Image
+        v = self.v
+        v.open_path(self.path)
+        self.assertFalse(v.render(all_finishes=True))                                           # aún no hay ninguno, y lo dice
+        v.edit_shot(size=[96, 96])
+        v.set_output(quality="draft", kind="image", format="png")
+        for n, c in (("Rojo/uno", "#E01010"), ("Verde", "#10C010")):
+            self.paint("Bola", c)
+            v._name = lambda _t, _x, n=n: n
+            v.save_finish()
+        self.assertTrue(v.render(all_finishes=True))
+        self.wait(lambda: v.job().is_final)
+        got = {r["name"].rsplit(" · ", 1)[1]: np.asarray(Image.open(r["path"]).convert("RGB")) for r in v.renders()}
+        self.assertEqual(set(got), {"Rojo_uno", "Verde"})
+        many = {k: (int(((a[..., 0] > a[..., 1] + 60)).sum()), int((a[..., 1] > a[..., 0] + 60).sum())) for k, a in ((k, a.astype(int)) for k, a in got.items())}
+        self.assertGreater(many["Rojo_uno"][0], 100)
+        self.assertGreater(many["Verde"][1], 100)
+        self.assertEqual((many["Rojo_uno"][1], many["Verde"][0]), (0, 0))
+
+
+class Web(Base):
+    def test_la_pagina_lo_lleva_todo_dentro(self):
+        from render3d import webturn as WT
+        t = WT.page([b"a", b"b", b"c"], 'Taza <"roja">', "#112233")
+        self.assertEqual(t.count("data:image/jpeg;base64,"), 3)
+        self.assertNotIn("http", t)
+        self.assertNotIn("@", t.split("<script>")[0].replace("@media", ""))
+        self.assertIn("Taza &lt;&quot;roja&quot;&gt;", t)
+        self.assertEqual(WT.size((3000, 1500)), (1200, 600))
+        self.assertEqual(WT.size((300, 150)), (300, 150))
+
+    @GL
+    def test_se_hace_se_ve_y_se_guarda(self):
+        from render_panels import thumb
+        v = self.v
+        v.open_path(self.path)
+        v.edit_shot(size=[80, 100])
+        v.set_output(kind="turntable", photos=-6, quality="draft")
+        self.assertTrue(v.render())
+        self.wait(lambda: v.job().is_final)
+        r = v.renders()[0]
+        self.assertTrue(r["path"].endswith(".html"), v.job().warnings)
+        with open(r["path"], encoding="utf-8") as f:
+            self.assertEqual(f.read().count("<img"), 6)
+        self.assertEqual((thumb(r["path"], 400).width(), thumb(r["path"], 400).height()), (80, 100))
 
 
 class Ventana(Base):
