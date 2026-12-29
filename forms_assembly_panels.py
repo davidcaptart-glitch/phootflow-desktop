@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import render_icons as RI
+import qt_gc
 import theme as T
 import forms_mass_ui as MSU
 from forms import assembly as A
@@ -707,8 +708,7 @@ class AssemblyUi(Ui):
             self._piece()
             self._warnings()
             self._joints()
-        for k in range(self.p_lay.count()):                   # ya, y no en la vuelta siguiente: se puede seguir escribiendo
-            w = self.p_lay.itemAt(k).widget()
+        for w in qt_gc.widgets(self.p_lay):                   # ya, y no en la vuelta siguiente: se puede seguir escribiendo
             w.setVisible(not w.property("mass_hidden"))
         self.p_lay.addStretch(1)
         self._type_on(keep)

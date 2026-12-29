@@ -10,6 +10,7 @@ import os
 from PySide6.QtCore import QBuffer, QStandardPaths, Qt
 from PySide6.QtWidgets import QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+import qt_gc
 import theme as T
 from forms import kinds as K
 from forms import out as O
@@ -66,11 +67,9 @@ QLabel#ffLost {{ color: {T.MUTED}; }}""")
             v.addWidget(label(good))
             v.addWidget(label(lost, "ffLost"))
             h.addLayout(v, 1)
-            for i in range(h.count()):
-                if h.itemAt(i).widget():
-                    h.itemAt(i).widget().setAttribute(Qt.WA_TransparentForMouseEvents)
-            for i in range(v.count()):
-                v.itemAt(i).widget().setAttribute(Qt.WA_TransparentForMouseEvents)
+            for w in (*qt_gc.widgets(h), *qt_gc.widgets(v)):
+                if w:
+                    w.setAttribute(Qt.WA_TransparentForMouseEvents)
             g.addButton(b)
             lay.addWidget(b)
             self.rows[ext] = b

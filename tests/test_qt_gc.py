@@ -6,8 +6,10 @@ import unittest
 import weakref
 
 import tests._qt_env as QE
+import shiboken6
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtOpenGL import QOpenGLShaderProgram
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSpacerItem, QWidget, QWidgetItem
 
 import qt_gc
 
@@ -104,6 +106,46 @@ class Basura(unittest.TestCase):
             qt_gc.spawn(h, "end", qt_gc.Job(f, lambda r, e: got.append((r, type(e).__name__, threading.current_thread() is threading.main_thread()))), "prueba")
             turn(3000, lambda n=len(got): len(got) > n)
         self.assertEqual(got, [(7, "NoneType", True), (None, "ZeroDivisionError", True)])
+
+
+class Fichas(unittest.TestCase):
+    """`lay.itemAt(i)` deja una ficha que apunta a memoria ya borrada; `qt_gc.widgets(lay)`, no."""
+
+    def test_nothing_is_left_behind(self):
+        w = QWidget()
+        lay, inner = QHBoxLayout(w), QHBoxLayout()
+        bs = [QPushButton(str(i)) for i in range(4)]
+        for b in bs:
+            lay.addWidget(b)
+        lay.addStretch(1)
+        lay.addLayout(inner)
+        self.assertEqual(qt_gc.widgets(lay), [*bs, None, None])
+        self.assertTrue(all(shiboken6.isValid(x) for x in (*bs, lay, inner)))
+        self.assertEqual([x for x in shiboken6.getAllValidWrappers() if type(x) in (QWidgetItem, QSpacerItem)], [])
+        self.assertEqual(qt_gc.widgets(lay), [*bs, None, None])           # y se puede volver a preguntar
+
+    def test_a_python_layout_keeps_its_own(self):
+        from ui import FlowLayout
+        w = QWidget()
+        lay, b = FlowLayout(w), QPushButton("x")
+        lay.addWidget(b)
+        for _ in range(2):
+            self.assertEqual(qt_gc.widgets(lay), [b])
+        self.assertTrue(shiboken6.isValid(lay.itemAt(0)))
+
+    def test_new_things_in_the_same_memory(self):
+        """Con `itemAt` a secas, esto cierra el programa de golpe en la primera vuelta."""
+        w, keep = QWidget(), []
+        lay = QHBoxLayout(w)
+        for _ in range(30):
+            bs = [QPushButton("a") for _ in range(40)]
+            for b in bs:
+                lay.addWidget(b)
+            self.assertEqual(len(qt_gc.widgets(lay)), 40)
+            for b in bs:
+                shiboken6.delete(b)
+            keep = keep[-240:] + [QOpenGLShaderProgram() for _ in range(60)]
+        self.assertEqual(lay.count(), 0)
 
 
 if __name__ == "__main__":

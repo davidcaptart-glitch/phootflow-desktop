@@ -7,6 +7,10 @@ aviso. Dos piezas:
 - `install()`: el recolector automático se apaga y un temporizador del hilo principal recoge con las mismas cuentas de siempre.
 - `Job`: un trabajo para otro hilo. El hilo solo conoce la caja; lo que hay dentro (la función, la ventana, el resultado) se suelta en el
   principal, aunque la ventana se haya cerrado entretanto: soltar la última referencia también destruye.
+
+Y una tercera, sin hilos: `widgets(lay)` en vez de `lay.itemAt(i).widget()`. Python guarda una ficha de cada `itemAt` mientras viva el `lay`,
+pero Qt borra ese elemento al quitar o mover el botón, sin avisar. Si algo nuevo de Qt cae en esa misma memoria (un botón, un programa de la
+tarjeta gráfica…), PySide encuentra la ficha vieja y el programa se cierra de golpe.
 """
 from __future__ import annotations
 
@@ -14,7 +18,9 @@ import gc
 import threading
 import time
 from collections import deque
+from types import FunctionType
 
+import shiboken6
 from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer
 
 EVERY = 200                                                    # ms entre miradas
@@ -37,6 +43,18 @@ def tidy() -> int:
                 _next = time.perf_counter() + 50 * (time.perf_counter() - t)
             return k
     return -1
+
+
+def widgets(lay) -> list:
+    """Lo que hay en cada sitio de `lay` (None en los huecos y en los `lay` de dentro), sin dejar fichas que luego apunten a nada."""
+    out = []
+    mine = isinstance(type(lay).itemAt, FunctionType)           # un `lay` hecho en Python (`FlowLayout`) guarda él sus elementos: no se tocan
+    for i in range(lay.count()):
+        it = lay.itemAt(i)
+        out.append(it.widget())
+        if not mine and not isinstance(it, QObject) and not shiboken6.ownedByPython(it):      # un `lay` de dentro es él mismo; lo que hizo Python, suyo
+            shiboken6.invalidate(it)
+    return out
 
 
 def install() -> bool:
@@ -87,4 +105,4 @@ def spawn(owner: QObject, signal: str, job: Job, name: str) -> None:
     threading.Thread(target=go, daemon=True, name=name).start()
 
 
-__all__ = ["Job", "install", "spawn", "tidy"]
+__all__ = ["Job", "install", "spawn", "tidy", "widgets"]

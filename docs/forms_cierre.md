@@ -104,3 +104,11 @@ python -m unittest tests.test_forms_recorrido    # roturas (con QT_QPA_PLATFORM=
 python -m unittest tests.test_forms_viajes       # dentro del Shell: RENDER, SCULPT, IMPRESIÓN 3D, STEP
 python -m unittest tests.test_qt_gc              # el cierre inesperado
 ```
+
+## Cierre de golpe al abrir una ventana 3D (29/12/2026)
+
+- No era la tarjeta gráfica ni su controlador: es PySide6 (6.12.0). `lay.itemAt(i)` crea en Python una ficha del elemento y la guarda mientras viva el `lay`; Qt borra ese
+  elemento al quitar, mover o borrar el botón, sin avisar. Si algo nuevo de Qt cae en esa misma memoria, PySide encuentra la ficha vieja y accede a nada (`retrieveMetaObject`, 0xC0000005).
+- Se veía al preparar los sombreados porque ahí se crean varios objetos seguidos de ese tamaño, pero puede pasar en cualquier sitio, también en el programa abierto.
+- Regla: `qt_gc.widgets(lay)` en vez de `lay.itemAt(i).widget()`; para los `lay` de dentro, `lay.children()`. Hecho en FORMS y en `fold_panel`. Se repite siempre con `tests.test_qt_gc.Fichas` usando `itemAt`.
+- Falta en el resto de módulos y en el marco: buscar `itemAt(` (los de listas y árboles no cuentan).

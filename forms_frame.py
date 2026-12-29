@@ -22,6 +22,7 @@ import forms_weld_view as FWV
 import settings_link as SL
 import shell_buttons as B
 import shell_frame_tasks as FT
+import qt_gc
 import theme as T
 from edits_frame import Tool
 from forms_canvas import fine_step
@@ -408,11 +409,11 @@ class FormsDeck(FT.Deck):
     @staticmethod
     def _wrap(lay) -> None:
         """Un rótulo más ancho que el panel, en las líneas que haga falta."""
-        for i in range(lay.count()):
-            w = lay.itemAt(i).widget()
+        ws = qt_gc.widgets(lay)
+        for i, w in enumerate(ws):
             if isinstance(w, QLabel):
                 w.ensurePolished()
-                alone = i == 0 and lay.count() > 1 and isinstance(lay.itemAt(1).widget(), QLabel)       # la pista, en su línea; las casillas, debajo
+                alone = i == 0 and len(ws) > 1 and isinstance(ws[1], QLabel)       # la pista, en su línea; las casillas, debajo
                 if alone or QFontMetricsF(w.font()).horizontalAdvance(w.text()) > 262:
                     w.setWordWrap(True)
                     w.setFixedWidth(280)

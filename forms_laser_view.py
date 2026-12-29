@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLineEdit,
                                QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+import qt_gc
 import theme as T
 from forms import laser as L
 from forms import laser_out as LO
@@ -830,8 +831,8 @@ class LaserDesk(QObject):
         else:
             self._stale()
             self._one(r)
-        for k in range(self.p.count()):                        # ya, y no en la vuelta siguiente
-            self.p.itemAt(k).widget().show()
+        for w in qt_gc.widgets(self.p):                        # ya, y no en la vuelta siguiente
+            w.show()
         self.p.addStretch(1)
 
     def _stale(self) -> None:

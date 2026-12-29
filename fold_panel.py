@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRectF, QSettings, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QKeyEvent, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit,
                                QPushButton, QTextEdit, QWidget)
 
 import theme as T
@@ -244,10 +244,7 @@ def find_layout(w: QWidget):
         lay = todo.pop()
         if lay.indexOf(w) >= 0:
             return lay
-        for i in range(lay.count()):
-            sub = lay.itemAt(i).layout()
-            if sub is not None:
-                todo.append(sub)
+        todo += [sub for sub in lay.children() if isinstance(sub, QLayout)]      # los de dentro; sin `itemAt` (`qt_gc.widgets`)
     return None
 
 

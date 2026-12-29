@@ -30,6 +30,7 @@ import forms_prefs as FPR
 import icons
 import render_icons as RI
 import settings_link as SL
+import qt_gc
 import theme as T
 from actions import bind as AB
 from actions import forms as AF
@@ -434,7 +435,7 @@ class Ui(QObject):
         if not hasattr(self, "opt_area"):
             return
         up, down = self.ctx.layout(), self.ctx2.layout()
-        rest = [up.itemAt(i).widget() for i in range(up.count())]
+        rest = qt_gc.widgets(up)
         rest = [w for w in rest if w is not None and w is not self.opt_area and not w.isHidden()]
         m = up.contentsMargins()
         have = self.ctx.width() - m.left() - m.right() - sum(w.sizeHint().width() for w in rest) - up.spacing() * len(rest)
