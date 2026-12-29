@@ -1954,6 +1954,46 @@ cambiada.
 ## Consejo
 Un rótulo se lee mejor si está quieto al menos dos segundos. Haz que entre y salga deprisa, y déjalo descansar en medio.
 """),
+    dict(id="cinematics-anuncio-de-producto", title="Rueda tu producto en 3D",
+         envs=["cinematics", "render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         techniques=["cámara", "animación 3D", "vídeo de producto"], programs=["Blender", "Cinema 4D", "KeyShot"],
+         actions=["cinematics.bring.scene", "cinematics.camera.around", "cinematics.camera.in", "cinematics.shot.add", "cinematics.view.through",
+                  "cinematics.camera.key", "cinematics.panel.lights", "cinematics.file.export"],
+         summary="De una escena de Render a un vídeo corto con varios planos de cámara.",
+         result="Un MP4 con tus planos, y el rodaje guardado para cambiarlo cuando quieras.",
+         body_md="""## Antes de empezar
+Necesitas algo en 3D: una escena de Render, una pieza de Forms, una figura de Sculpt, una prenda de Fashion o un archivo GLB, OBJ, STL, PLY o 3MF.
+
+## 1. Tráelo
+En Cinematics, pulsa **Una escena de Render** y elige la tuya. Llega con sus luces, y cada cámara que tenía es ya un plano. Con lo demás
+tienes un primer plano hecho.
+
+Todo sigue enlazado: si cambias el original, Cinematics te avisa y tú decides cuándo actualizarlo.
+
+## 2. Mueve la cámara
+Pulsa **Cámara** y elige cómo se mueve: **Quieta**, **Acercar**, **De lado**, **Rodear** o **Seguir**. En la escena ves por dónde pasa, y en el
+recuadro de abajo, lo que ve. Espacio lo reproduce.
+
+**Objetivo** cambia cuánto entra en la imagen, **Duración** lo que dura el plano y **Desenfoque del fondo** deja nítido solo lo que tú digas.
+
+## 3. A tu manera
+Elige **Por la cámara** (C) y mueve la vista como siempre: la cámara se queda como la dejas. Lleva el cursor a otra hora, muévela otra vez y
+va de un sitio al otro. Cada sitio es un rombo en la línea de tiempo: se arrastra para que llegue antes o después, y Supr lo quita.
+
+## 4. Más planos
+Desde fuera, busca un buen sitio y pulsa **Planos** y **Plano nuevo desde lo que se ve** (N). Arrastra los planos en la línea de tiempo para
+cambiar el orden, o su borde para que duren más.
+
+## 5. La luz
+**Luces** enciende, apaga y cambia la fuerza y el color de cada una. **Entorno** cambia el fondo.
+
+## 6. Míralo y guárdalo
+**Vista previa** lo enseña entero por la cámara. Con **Exportar** eliges **Borrador**, para verlo pronto, o **Normal**, y te dice cuánto tardará.
+Puedes seguir trabajando mientras se hace. Si cierras a medias, al volver te ofrece seguir donde estaba.
+
+## Consejo
+Un movimiento lento y corto queda mejor que uno grande. Entre tres y cinco segundos por plano suele bastar.
+"""),
     dict(id="video-primer-video", title="Tu primer vídeo",
          envs=["video"], categories=["fotografia"], level="inicial", minutes=10,
          techniques=["montaje de vídeo", "títulos", "color"], programs=["CapCut", "Premiere", "DaVinci Resolve"],

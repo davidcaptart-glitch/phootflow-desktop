@@ -738,6 +738,22 @@ class MotionAdapter(RenderAdapter):
         return out
 
 
+class CinematicsAdapter(RenderAdapter):
+    """Los rodajes de CINEMATICS (`cinematics.store`): solo con su interruptor. Lo que se ha traído de otros módulos «se usa en» ellos."""
+    name, module, editable_in = "cinematics", "cinematics", "env:cinematics"
+    folder, ext, doc_type = ("cinematics", "proyectos"), ".pfcinema", "model3d.film"
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("scene"), dict) and isinstance(d["scene"].get("nodes"), list) else None
+
+    def meta(self, doc):
+        return {"shots": len(doc.get("shots") or []), "size": f"{doc.get('w')} × {doc.get('h')}"}
+
+    def used(self, doc):
+        return super().used(doc["scene"])
+
+
 class AssemblyAdapter(FormsAdapter):
     """Los ensamblajes de FORMS (`forms.assembly`, en `forms/ensamblajes`). Las piezas de FORMS, STEP e IGES que
     enlaza «se usan en» él (lo que guarda copiado junto al ensamblaje no cuenta aparte)."""

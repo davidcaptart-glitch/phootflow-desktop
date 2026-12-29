@@ -123,7 +123,7 @@ class Store:
             d.update(self._load_dir(self.user_tutorials_dir, None))
             self._cache = d
         import video_shell
-        rows = [t for t in self._cache.values() if video_shell.on() or not set(t["envs"]) or not set(t["envs"]) <= set(video_shell.ENVS)]      # VIDEO apagado: su guía tampoco se ve
+        rows = [t for t in self._cache.values() if not set(t["envs"]) & set(video_shell.asleep())]      # de un módulo apagado, su guía tampoco se ve
         return sorted(rows, key=lambda t: M.fold(t["title"]))
 
     def get(self, tid: str) -> dict | None:

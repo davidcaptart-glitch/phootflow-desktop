@@ -1,0 +1,173 @@
+"""Capturas de CINEMATICS dentro del programa, con el marco nuevo y una escena de RENDER dibujada aquí (sin nada real).
+
+    python tools/captura_cinematics.py <carpeta> [--video]        necesita OpenGL: la ventana se abre fuera de la pantalla, sin coger el foco"""
+import math
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(HERE), HERE]
+os.environ["PHOOTFLOW_CINEMATICS"] = "1"
+os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+
+
+def lathe(profile, n: int = 96):
+    """Una pieza de torno: [(radio, alto)] en mm, con sus cantos vivos."""
+    import numpy as np
+    from render3d import scene as SC
+    pos, nrm, uv, tri = [], [], [], []
+    for (r0, y0), (r1, y1) in zip(profile, profile[1:]):
+        d = math.hypot(r1 - r0, y1 - y0) or 1
+        nr, ny, base = (y1 - y0) / d, (r0 - r1) / d, len(pos)
+        for i in range(n + 1):
+            a = 2 * math.pi * i / n
+            c, s = math.cos(a), math.sin(a)
+            for r, y in ((r0, y0), (r1, y1)):
+                pos.append((r * s, y, r * c))
+                nrm.append((nr * s, ny, nr * c))
+                uv.append((i / n, y / 100))
+        for i in range(n):
+            k = base + 2 * i
+            tri += [(k, k + 2, k + 3), (k, k + 3, k + 1)]
+    return SC.prim(np.array(pos), np.array(tri), np.array(nrm), np.array(uv))
+
+
+def demo(cfg: str) -> dict:
+    """Un frasco y su caja en un pedestal, con luz de producto y dos cámaras: una escena de RENDER guardada."""
+    import numpy as np
+    from render3d import lights as LT
+    from render3d import scene as SC
+    from render3d import scene_doc as SD
+    from render3d import shots as SH
+    doc = SD.new_doc("Frasco Alba")
+    blobs = SD.STORE.blobs(cfg, doc["id"])
+    sc = SC.new_scene()
+
+    def put(prim, name, at, **mat):
+        prim["mat"] = SC.add_material(sc, SC.material(name=name, **mat))
+        m = np.eye(4)
+        m[:3, 3] = at
+        SC.add_object(sc, prim, name, m)
+    put(lathe([(0, 0), (120, 0), (120, 38), (118, 40), (0, 40)]), "Pedestal", (0, 0, 0), color="#C9B7A6", roughness=.8)
+    put(lathe([(0, 0), (30, 0), (33, 3), (33, 78), (28, 88), (12, 92), (12, 100), (0, 100)]), "Frasco", (-28, 40, 10), color="#2F7F6B", roughness=.12, metallic=0.0)
+    put(lathe([(0, 0), (15, 0), (15, 30), (13, 32), (0, 32)]), "Tapón", (-28, 138, 10), color="#D9B36A", roughness=.25, metallic=1.0)
+    put(lathe([(0, 0), (22, 0), (22, 52), (20, 54), (0, 54)]), "Bálsamo", (52, 40, 38), color="#E8E2D6", roughness=.45)
+    put(lathe([(0, 0), (22.6, 0), (22.6, 14), (21, 16), (0, 16)]), "Tapa del bálsamo", (52, 94, 38), color="#D9B36A", roughness=.25, metallic=1.0)
+    SD.add_scene(doc, sc, blobs)
+    now, _n = SD.resolve(doc, blobs)
+    LT.apply(doc, now, blobs, "product")
+    now, _n = SD.resolve(doc, blobs)
+    a = SH.new(now, "General", [1920, 1080], 50)
+    c = SH.camera(a)
+    c.yaw, c.pitch = -32, 14
+    a["view"] = c.state()
+    b = SH.new(now, "Detalle", [1920, 1080], 85)
+    c = SH.camera(b)
+    c.yaw, c.pitch, c.dist, c.target = 28, 8, c.dist * .5, np.array([-24, 120, 10.0])
+    b["view"], b["fstop"] = c.state(), 2.8
+    SH.add(doc, a)
+    SH.add(doc, b)
+    SD.STORE.save(cfg, doc)
+    return doc
+
+
+def main(out: str, video: bool) -> None:
+    import tests._qt_env  # noqa: F401
+    from fractions import Fraction as F
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QApplication, QLabel, QWidget
+
+    import cinematics.bring as BR
+    import cinematics.ops as O
+    from tests.shell_frame_case import FrameCase
+    os.makedirs(out, exist_ok=True)
+
+    def wait(ms):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            QApplication.processEvents()
+            time.sleep(.004)
+
+    def shot(name):
+        wait(500)
+        fake = None
+        if v is not None and v.stage.isVisible():      # `grab` no recoge lo que se pinta encima de OpenGL: su imagen, en su sitio
+            fake = QLabel(v)
+            fake.setPixmap(QPixmap.fromImage(v.stage.grabFramebuffer()))
+            fake.setGeometry(v.stage.geometry())
+            fake.stackUnder(v.stage)
+            v.stage.setVisible(False)
+            fake.show()
+        sh.grab().save(os.path.join(out, name + ".png"))
+        if fake is not None:
+            v.stage.setVisible(True)
+            fake.deleteLater()
+        print(name, sh.width(), sh.height(), "gl", v.stage.r.ok, flush=True)
+    show = QWidget.show
+
+    def aside(w):
+        if w.isWindow():
+            w.setAttribute(Qt.WA_ShowWithoutActivating)
+            w.move(-6000, 0)
+        show(w)
+    QWidget.show = aside
+    FrameCase.setUpClass()
+    sh, f = FrameCase.sh, FrameCase.f
+    sh.switch("cinematics")
+    v = sh.made("cinematics")
+    f.set_on(True)
+    f.set_environment("PF-3D")
+    sh.switch("cinematics")
+    sh.resize(1920, 1080)
+    shot("0_inicio")
+    demo(v.cfg)
+    v.bring_row(BR.rows(v.cfg, "scene")[0])
+    while v.work is not None or v.jobs:
+        wait(20)
+    first, second = (s["id"] for s in v.doc["shots"])
+    v.act("Cámara", O.set_move, first, "around", "", 1)
+    v.act("Duración", O.set_dur, first, F(5))
+    v.act("Cámara", O.set_move, second, "in")
+    third = v.act("Plano", lambda d: O.duplicate_shot(d, first))["id"]
+    v.act("Plano", O.place_shot, third, 2)
+    v.act("Plano", O.rename_shot, third, "Final")
+    v.act("Cámara", O.set_move, third, "side")
+    v.player.seek(F(2))
+    c = v.stage.layout3d.cams[v.stage.layout3d.main]
+    c.yaw, c.pitch = 62, 34
+    v.stage.fit()
+    wait(900)
+    shot("1_planos")
+    v.press("camera")
+    v.tl.choose_key(first, v.doc["shots"][0]["keys"][1]["id"])
+    v.player.seek(v.doc["shots"][0]["keys"][1]["t"])
+    shot("2_camara")
+    v.set_through(True)
+    v.player.seek(F(7))
+    shot("2_por_la_camara")
+    v.set_through(False)
+    v.press("lights")
+    shot("2_luces")
+    v.show_page("scene")
+    shot("1_enlazado")
+    v.show_page("export")
+    shot("2_exportar")
+    v.show_page("camera")
+    sh.resize(1366, 768)
+    shot("2_portatil")
+    if video:
+        t = time.time()
+        v.export_to(os.path.join(out, "rodaje.mp4"), "draft")
+        while v.job is not None:
+            wait(100)
+        print("video", round(time.time() - t, 1), "s", os.listdir(out), flush=True)
+        shot("2_guardado")
+    sys.stdout.flush()
+    os._exit(0)          # solo es una captura: sin cerrar el programa entero
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], "--video" in sys.argv)

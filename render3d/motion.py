@@ -131,7 +131,6 @@ def _center(sc: dict) -> np.ndarray:
 
 def export(run) -> str:
     """Lo llama la cola (`queue.Run`). Escribe aparte: si se para, no queda nada."""
-    import export_formats as EF
     from render3d import queue as Q
     t, sc = run.task, run.sc
     t["shot"]["region"] = None                                                 # la zona es para la imagen
@@ -155,38 +154,48 @@ def export(run) -> str:
         path = Q.free_path(t["folder"], t["name"], "html")
         WT.write(path, WT.page(jpgs, t.get("title") or t["name"], bg, t["clockwise"]))
         return path
-    if photos:
-        path, i = os.path.join(t["folder"], t["name"]), 2
-        while os.path.exists(path):
-            path, i = os.path.join(t["folder"], f"{t['name']}-{i}"), i + 1
-        tmp = path + ".part"
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp)
-        writer = None
-    else:
-        import cv2
-        path = Q.free_path(t["folder"], t["name"], "mp4")
-        tmp = path + ".part.mp4"
-        writer = cv2.VideoWriter(tmp, cv2.VideoWriter_fourcc(*"mp4v"), FPS, size)
-        if not writer.isOpened():
-            raise RuntimeError("Este equipo no puede escribir vídeo MP4")
+    if not photos:
+        return write_mp4(Q.free_path(t["folder"], t["name"], "mp4"), shoot, n, size)
+    path, i = os.path.join(t["folder"], t["name"]), 2
+    while os.path.exists(path):
+        path, i = os.path.join(t["folder"], f"{t['name']}-{i}"), i + 1
+    tmp = path + ".part"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
     ok = False
     try:
         for k, img in enumerate(shoot):
-            if photos:
-                Q.save_image(img, os.path.join(tmp, f"{k + 1:03d}.{t['format']}"), t["format"])
-            else:
-                writer.write(np.ascontiguousarray(EF.qimage_to_array(img)[..., 2::-1]))
+            Q.save_image(img, os.path.join(tmp, f"{k + 1:03d}.{t['format']}"), t["format"])
         ok = True
     finally:
-        if writer is not None:
-            writer.release()
         if not ok:
-            shutil.rmtree(tmp, ignore_errors=True) if photos else os.path.exists(tmp) and os.remove(tmp)
-    if not photos and os.path.getsize(tmp) < 1000:
+            shutil.rmtree(tmp, ignore_errors=True)
+    os.rename(tmp, path)
+    return path
+
+
+def write_mp4(path: str, shoot, n: int, size, fps: float = FPS) -> str:
+    """Las `n` imágenes de `shoot`, en un MP4 nuevo. Se escribe aparte y se comprueba entero: a medias no queda nada."""
+    import cv2
+
+    import export_formats as EF
+    tmp = path + ".part.mp4"
+    writer = cv2.VideoWriter(tmp, cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    if not writer.isOpened():
+        raise RuntimeError("Este equipo no puede escribir vídeo MP4")
+    ok = False
+    try:
+        for img in shoot:
+            writer.write(np.ascontiguousarray(EF.qimage_to_array(img)[..., 2::-1]))
+        ok = True
+    finally:
+        writer.release()
+        if not ok and os.path.exists(tmp):
+            os.remove(tmp)
+    if os.path.getsize(tmp) < 1000:
         os.remove(tmp)
         raise OSError("No se ha podido escribir el vídeo: comprueba que queda sitio en el disco")
-    if not photos and _length(tmp) < n:                                        # sin sitio, el vídeo se queda cortado y nadie avisa
+    if _length(tmp) < n:                                                       # sin sitio, el vídeo se queda cortado y nadie avisa
         os.remove(tmp)
         raise OSError("El vídeo se ha quedado cortado: comprueba que queda sitio en el disco y vuelve a hacerlo")
     os.rename(tmp, path)

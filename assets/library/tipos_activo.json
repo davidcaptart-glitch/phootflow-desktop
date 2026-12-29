@@ -85,6 +85,8 @@
      "meta": [{"key": "triangles", "label": "Triángulos", "type": "int"}, {"key": "units", "label": "Unidades", "type": "str"}]},
     {"id": "model3d.scene", "parent": "model3d", "label": "Escena 3D", "ext": [".pfscene"],
      "meta": [{"key": "objects", "label": "Objetos", "type": "int"}, {"key": "shots", "label": "Tomas", "type": "int"}]},
+    {"id": "model3d.film", "parent": "model3d", "label": "Rodaje 3D", "ext": [".pfcinema"],
+     "meta": [{"key": "shots", "label": "Planos", "type": "int"}, {"key": "size", "label": "Medida", "type": "str"}]},
     {"id": "model3d.part", "parent": "model3d", "label": "Pieza 3D", "icon": "part3d", "ext": [".pfpart", ".pfform", ".step", ".stp", ".iges", ".igs"],
      "meta": [{"key": "operations", "label": "Operaciones", "type": "int"}]},
     {"id": "model3d.figure", "parent": "model3d", "label": "Figura 3D", "ext": [".pfsculpt"],

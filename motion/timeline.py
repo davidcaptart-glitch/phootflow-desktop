@@ -102,10 +102,10 @@ class Lanes(QWidget):
         return HEAD + 12 + float(t) * self.scale - self.off
 
     def time(self, x: float) -> F:
-        return max(F(0), M.snap(self.view.doc, M.near((x - HEAD - 12 + self.off) / self.scale)))
+        return max(F(0), self.view.M.snap(self.view.doc, M.near((x - HEAD - 12 + self.off) / self.scale)))
 
     def fit(self) -> None:
-        self.scale = min(600.0, max(4.0, (self.width() - HEAD - 30) / float(M.duration(self.view.doc))))
+        self.scale = min(600.0, max(4.0, (self.width() - HEAD - 30) / float(self.view.M.duration(self.view.doc) or 1)))
         self.off, self.fitted = 0.0, True
         self.update()
 
@@ -116,7 +116,7 @@ class Lanes(QWidget):
         self._scroll(t * self.scale + HEAD + 12 - x)
 
     def _scroll(self, off: float) -> None:
-        self.off = max(0.0, min(off, float(M.duration(self.view.doc)) * self.scale + HEAD + 60 - self.width()))
+        self.off = max(0.0, min(off, float(self.view.M.duration(self.view.doc)) * self.scale + HEAD + 60 - self.width()))
         self.update()
 
     def set_time(self, t, follow: bool) -> None:

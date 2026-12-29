@@ -232,3 +232,20 @@ class MotionDeck(VideoDeck):
         import shell_inside as IN
         super().paint(tone)
         IN.dress(self.view.stack, "motion", "PF-VID", self.fc.mode or "mouse")
+
+
+class CinemaDeck(VideoDeck):
+    """CINEMATICS (3D Design), con la misma forma; su visor va por debajo de los grupos."""
+    env, rest = "cinematics", "Lo demás de Cinematics"
+    icons = {"select": "elegir_2d", "move": "mover_3d", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
+             "format": "formato", "more": "mas"}
+    words = ()
+    overflow = ("env", "lights", "format", "preview", "move")
+
+    def title(self, key: str) -> str:
+        return self.view.page_title(key)
+
+    def paint(self, tone: str) -> None:
+        import shell_inside as IN
+        super().paint(tone)
+        IN.dress(self.view.stack, "cinematics", "PF-3D", self.fc.mode or "mouse")

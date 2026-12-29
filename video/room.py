@@ -23,10 +23,10 @@ GAP, TOP = SF.EDGE_GAP, 76
 FULL = "⚠  No se puede guardar {}: comprueba el espacio del disco."
 
 
-def _tone(b) -> None:
-    b._color = TONE
+def _tone(b, tone: str = TONE) -> None:
+    b._color = tone
     if hasattr(b, "_ink"):
-        b._ink = B.ink_of(TONE)
+        b._ink = B.ink_of(tone)
 
 
 def _step_icon(way: int) -> QPixmap:
@@ -121,6 +121,7 @@ class Room(QWidget):
     mc = None                             # los mandos del marco (`video_frame.VideoDeck`), cuando los pone el programa
     marco_flota = False
     gone = False
+    TONE = TONE                           # el color del módulo (CINEMATICS pone el suyo)
     PARTS: tuple = ()
     starters: list = []                   # los otros botones del inicio
     SAMPLES: dict = {}
@@ -131,13 +132,12 @@ class Room(QWidget):
         """¿Hay algo que ver?"""
         raise NotImplementedError
 
-    @staticmethod
-    def tone() -> str:
-        return TONE
+    def tone(self) -> str:
+        return self.TONE
 
     def _css(self) -> str:
         text = T.ui_css(T.UI_TEXT)
-        return FT.css(TONE) + f"""
+        return FT.css(self.TONE) + f"""
 QWidget#videoView {{ background: {T.BG}; }}
 QLabel {{ {text} color: {T.TEXT_STRONG}; font-size: 15px; background: transparent; }}
 QLabel#vSoft {{ color: {T.TEXT_SOFT}; font-size: 14px; }}
@@ -147,9 +147,9 @@ QWidget#mcPanel QLabel#vSec {{ {T.ui_css(T.UI_TITLE)} color: {T.TEXT_SOFT}; padd
 QWidget#mcPanel QComboBox {{ min-height: 32px; border: 1px solid {T.SURFACE_3}; border-radius: 9px; background: {T.SURFACE_3}; padding: 0 10px; color: {T.TEXT_STRONG}; }}
 QComboBox QAbstractItemView {{ background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; selection-background-color: {T.SURFACE_4}; }}
 QPlainTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 6px; }}
-QPlainTextEdit:focus {{ border-color: {TONE}; }}
+QPlainTextEdit:focus {{ border-color: {self.TONE}; }}
 QSlider::groove:horizontal {{ height: 4px; background: {T.EDGE}; border-radius: 2px; }}
-QSlider::sub-page:horizontal {{ background: {TONE}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {self.TONE}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.WHITE}; }}
 QSlider:focus {{ border: 1px solid {T.EDGE_HOVER}; border-radius: 6px; }}
 QMenu {{ {text} font-size: 14px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE_HOVER}; }}
@@ -205,7 +205,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 h.addWidget(SF._line(True, 30))
                 continue
             b = self.bt[s[0]] = FT.Task(s[1], "", None, s[2], samples=[(s[1], x) for x in self.SAMPLES.get(s[0], ())])
-            _tone(b)
+            _tone(b, self.TONE)
             b.setAccessibleName(s[1])
             b.clicked.connect(lambda _=False, k=s[0]: self.press(k))
             h.addWidget(b)
@@ -218,7 +218,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.picks = {}
             for k, word, _t in self.PARTS:
                 b = self.picks[k] = B.WordButton(word)
-                _tone(b)
+                _tone(b, self.TONE)
                 b.clicked.connect(lambda _=False, k=k: self.set_part(k))
                 h.addWidget(b)
         self.notice = SF.Group(self, "Aviso")
@@ -253,7 +253,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         a, b, c = QLabel(title), QLabel(text), B.WordButton(word)
         a.setStyleSheet(f"{T.ui_css(T.UI_TITLE)} font-size: 26px; font-weight: 600;")
         b.setObjectName("vSoft")
-        _tone(c)
+        _tone(c, self.TONE)
         c.set_on(True)
         c.clicked.connect(lambda _=False: go())
         for w in (a, b, c):
@@ -314,7 +314,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _frame_button(self, fn, *a, **k) -> B.FrameButton:
         b = B.FrameButton(*a, **k)
-        _tone(b)
+        _tone(b, self.TONE)
         b.clicked.connect(lambda _=False: fn())
         return b
 
@@ -504,7 +504,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._job_state(False)
         if e.state == "done":
             import export_visible as EV
-            if not os.path.isdir(e.path):              # una carpeta de imágenes no es una pieza de Library
+            if not os.path.isdir(e.path) and getattr(e, "noted", False) is not True:      # una carpeta de imágenes no es una pieza de Library
                 EV.note_exports([e.path], derived_from=self.job_from or None, module=self.MODULE)
             self.say(f"✓  Guardado: {os.path.basename(e.path)}", "Abrir la carpeta", lambda: self._show(e.path if os.path.isdir(e.path) else os.path.dirname(e.path)))
         elif e.state == "failed":

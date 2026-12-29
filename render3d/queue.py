@@ -139,17 +139,20 @@ KINDS = {"image": _image, "turntable": _motion, "path": _motion}
 
 
 class Queue:
+    """La de RENDER. CINEMATICS (`cinematics.film`) hereda de ella y solo dice dónde se guarda (`home`), qué sabe hacer (`kinds`) y cómo se abre lo suyo."""
+    home, kinds = "render", KINDS
+
     def __init__(self, cfg: str, on_update=None):
         from render3d import gl as RG
         self.cfg, self.on_update = cfg, on_update
         self.surface = RG.offscreen_surface()
-        self.jobs = JobQueue(1, "render")
+        self.jobs = JobQueue(1, self.home)
         self._lock = threading.Lock()
         self._closing = False
 
     # --- en disco
     def _folder(self) -> str:
-        return os.path.join(self.cfg, "render", "cola")
+        return os.path.join(self.cfg, self.home, "cola")
 
     def _write(self, d: dict) -> None:
         os.makedirs(self._folder(), exist_ok=True)
@@ -200,7 +203,7 @@ class Queue:
 
     # --- trabajos
     def add(self, doc: dict, tasks: list[dict]) -> Job:
-        d = {"id": f"render_{time.strftime('%Y%m%d_%H%M%S')}_{SC.new_id()[:6]}", "created": time.time(), "status": "open",
+        d = {"id": f"{self.home}_{time.strftime('%Y%m%d_%H%M%S')}_{SC.new_id()[:6]}", "created": time.time(), "status": "open",
              "doc": copy.deepcopy(doc), "tasks": [copy.deepcopy(t) for t in tasks]}
         self._write(d)
         self._clean()
@@ -222,7 +225,7 @@ class Queue:
             self.discard(d["id"])
 
     def _submit(self, d: dict) -> Job:
-        job = Job("render", d["id"], self.on_update)
+        job = Job(self.home, d["id"], self.on_update)
         job.data.update(d=d, files=[t["path"] for t in d["tasks"] if t["done"]], preview=None, index=0)
         return self.jobs.submit(job, self._work, self._final)
 
@@ -233,12 +236,16 @@ class Queue:
         d["status"] = {DONE: "done", FAILED: "failed", CANCELLED: "cancelled"}.get(job.status, "open")
         self._write(d)
 
+    def _open(self, d: dict) -> tuple[dict, SD.Blobs]:
+        """El documento de un trabajo y dónde está su geometría."""
+        doc = SD.normalize(d["doc"])
+        return doc, SD.STORE.blobs(self.cfg, doc["id"])
+
     def _work(self, job: Job) -> list[str]:
         """En el hilo de la cola: su propio contexto de OpenGL, que se suelta al acabar."""
         from render3d.pbr import SceneOffscreen
         d, tasks = job.data["d"], job.data["d"]["tasks"]
-        doc = SD.normalize(d["doc"])
-        blobs = SD.STORE.blobs(self.cfg, doc["id"])
+        doc, blobs = self._open(d)
         sc, notes = SD.resolve(doc, blobs)
         for n in notes:
             job.warn(n)
@@ -278,7 +285,7 @@ class Queue:
                 t0 = time.time()
                 try:
                     os.makedirs(t["folder"], exist_ok=True)
-                    t["path"] = KINDS[t["kind"]](Run(off, dressed(t.get("finish")), t, check, progress, preview))
+                    t["path"] = self.kinds[t["kind"]](Run(off, dressed(t.get("finish")), t, check, progress, preview))
                 except Cancelled:
                     raise
                 except Exception as e:                         # una salida que falla no para las demás

@@ -3464,8 +3464,7 @@ class Shell(QMainWindow):
         self.s = QSettings(APP, APP)
         import video_shell as VS         # VIDEO: apagado de fábrica; apagado, ninguna lista lo nombra
         VS.start(self.s)
-        if VS.on():
-            self.LAZY_VIEWS = (*self.LAZY_VIEWS, *VS.ENVS)
+        self.LAZY_VIEWS = (*self.LAZY_VIEWS, *VS.live())
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -3772,6 +3771,7 @@ class Shell(QMainWindow):
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
     video = property(lambda self: self.view("video"), lambda self, v: self._set_view("video", v))   # solo encendido (video_shell)
     motion = property(lambda self: self.view("motion"), lambda self, v: self._set_view("motion", v))
+    cinematics = property(lambda self: self.view("cinematics"), lambda self, v: self._set_view("cinematics", v))      # solo encendido (cinematics_shell)
 
     def _set_view(self, env: str, v) -> None:
         self.__dict__.setdefault("_made_views", {})[env] = v
@@ -3951,7 +3951,7 @@ class Shell(QMainWindow):
         elif env == ENV_SCULPT:
             import sculpt_view  # «Estudio de escultura» (SCULPT A)
             v = sculpt_view.SculptView(CFG_DIR, shell=self)
-        elif env in ("video", "motion"):
+        elif env in ("video", "motion", "cinematics"):
             import video_shell as VS
             return VS.build(CFG_DIR, self.stack, env)
         else:
@@ -4290,7 +4290,7 @@ class Shell(QMainWindow):
         self.events.open_review(min(i + 1, len(photos) - 1) if use else i)
 
     def closeEvent(self, e):
-        for env in ("video", "motion"):
+        for env in ("video", "motion", "cinematics"):
             if (v := self.made(env)) is not None and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
                 e.ignore()
                 return

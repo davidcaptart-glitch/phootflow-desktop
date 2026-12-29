@@ -144,7 +144,7 @@ def wanted(settings) -> bool:
 def environments() -> dict[str, dict]:
     import derechos as D
     import video_shell as VS
-    return {**D.ENTORNOS_APP, **VS.ENVIRONMENTS} if VS.on() else D.ENTORNOS_APP
+    return VS.environments(D.ENTORNOS_APP)
 
 
 def home_of(module: str) -> str:
@@ -703,6 +703,7 @@ class Frame(QObject):
         self._home_logos()
         import shell_inside_old as OLD
         OLD.menus(self.shell, on)
+        OLD.again()
 
     def _build(self) -> None:
         s = self.shell
@@ -817,6 +818,9 @@ class Frame(QObject):
             works.opener = lambda: self.open_pop("name")
         B.skin(host.strip, True, "hsTitle")
         B.skin(host.collab_panel, True, "cbTitle")
+        import shell_inside_old as OLD
+        for w in (host.strip, host.collab_panel):
+            OLD.wear(w)
         self._heard = [host.bar.btn.toggled, host.bar.shortcuts.toggled, host.bar.collab.btn.toggled, host.seenReady]
         for sig in self._heard:
             sig.connect(self._soon_any)
@@ -855,6 +859,9 @@ class Frame(QObject):
                 B.skin(keys.panel, False)
         if works is not None:
             works.opener = None
+        import shell_inside_old as OLD
+        for w in (host.strip, host.collab_panel):
+            OLD.take_off(w)
         B.skin(host.strip, False)
         B.skin(host.collab_panel, False)
 
@@ -1194,6 +1201,8 @@ class Frame(QObject):
                 g.setFixedHeight(self.d["group"])
             for w in self.words():
                 w.set_mode(eff)
+            import shell_inside_old as OLD
+            OLD.again()                                   # Ajustes, Inicio, Library…: con las medidas del dedo o del lápiz
         self._follow_space()
         self._follow_env()
         self._borrow()

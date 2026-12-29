@@ -936,7 +936,7 @@ class Catalog:
         for r in self._private():
             out |= self._folder_assets(r)
         import video_shell as VS
-        for env in () if VS.on() else VS.ENVS:               # con VIDEO apagado, lo suyo no se ve aunque ya estuviera apuntado
+        for env in VS.asleep():                              # de un módulo apagado (VIDEO, CINEMATICS), lo suyo no se ve aunque ya estuviera apuntado
             out |= self._folder_assets(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(self.path))), env, "proyectos"))
         return out
 

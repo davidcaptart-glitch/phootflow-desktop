@@ -1,0 +1,47 @@
+{
+ "id": "cinematics-anuncio-de-producto",
+ "schema": 1,
+ "title": "Rueda tu producto en 3D",
+ "summary": "De una escena de Render a un vídeo corto con varios planos de cámara.",
+ "body_md": "## Antes de empezar\nNecesitas algo en 3D: una escena de Render, una pieza de Forms, una figura de Sculpt, una prenda de Fashion o un archivo GLB, OBJ, STL, PLY o 3MF.\n\n## 1. Tráelo\nEn Cinematics, pulsa **Una escena de Render** y elige la tuya. Llega con sus luces, y cada cámara que tenía es ya un plano. Con lo demás\ntienes un primer plano hecho.\n\nTodo sigue enlazado: si cambias el original, Cinematics te avisa y tú decides cuándo actualizarlo.\n\n## 2. Mueve la cámara\nPulsa **Cámara** y elige cómo se mueve: **Quieta**, **Acercar**, **De lado**, **Rodear** o **Seguir**. En la escena ves por dónde pasa, y en el\nrecuadro de abajo, lo que ve. Espacio lo reproduce.\n\n**Objetivo** cambia cuánto entra en la imagen, **Duración** lo que dura el plano y **Desenfoque del fondo** deja nítido solo lo que tú digas.\n\n## 3. A tu manera\nElige **Por la cámara** (C) y mueve la vista como siempre: la cámara se queda como la dejas. Lleva el cursor a otra hora, muévela otra vez y\nva de un sitio al otro. Cada sitio es un rombo en la línea de tiempo: se arrastra para que llegue antes o después, y Supr lo quita.\n\n## 4. Más planos\nDesde fuera, busca un buen sitio y pulsa **Planos** y **Plano nuevo desde lo que se ve** (N). Arrastra los planos en la línea de tiempo para\ncambiar el orden, o su borde para que duren más.\n\n## 5. La luz\n**Luces** enciende, apaga y cambia la fuerza y el color de cada una. **Entorno** cambia el fondo.\n\n## 6. Míralo y guárdalo\n**Vista previa** lo enseña entero por la cámara. Con **Exportar** eliges **Borrador**, para verlo pronto, o **Normal**, y te dice cuánto tardará.\nPuedes seguir trabajando mientras se hace. Si cierras a medias, al volver te ofrece seguir donde estaba.\n\n## Consejo\nUn movimiento lento y corto queda mejor que uno grande. Entre tres y cinco segundos por plano suele bastar.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Un MP4 con tus planos, y el rodaje guardado para cambiarlo cuando quieras.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "cinematics",
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "cinematics.bring.scene",
+  "cinematics.camera.around",
+  "cinematics.camera.in",
+  "cinematics.shot.add",
+  "cinematics.view.through",
+  "cinematics.camera.key",
+  "cinematics.panel.lights",
+  "cinematics.file.export"
+ ],
+ "techniques": [
+  "cámara",
+  "animación 3D",
+  "vídeo de producto"
+ ],
+ "programs": [
+  "Blender",
+  "Cinema 4D",
+  "KeyShot"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

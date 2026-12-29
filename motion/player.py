@@ -13,8 +13,10 @@ import qt_threads as QTH
 class Player(QObject):
     moved, state = Signal(object), Signal(bool)
 
-    def __init__(self, doc, parent=None):
+    def __init__(self, doc, parent=None, model=M):
+        """`model` = de quién son los tiempos (CINEMATICS trae el suyo)."""
         super().__init__(parent)
+        self.M = model
         self.doc, self.t, self.playing = doc, F(0), False
         self._from, self._till = F(0), F(0)
         self.clock, self.timer = QElapsedTimer(), QTimer(self)
@@ -23,10 +25,10 @@ class Player(QObject):
 
     def last(self) -> F:
         """El instante de la última imagen."""
-        return max(F(0), M.duration(self.doc()) - M.frame_dur(self.doc()))
+        return max(F(0), self.M.duration(self.doc()) - self.M.frame_dur(self.doc()))
 
     def seek(self, t) -> None:
-        self.t = min(max(F(0), M.snap(self.doc(), t)), self.last())
+        self.t = min(max(F(0), self.M.snap(self.doc(), t)), self.last())
         if self.playing:
             self._from = self.t
             self.clock.restart()
@@ -37,9 +39,9 @@ class Player(QObject):
         self.stop()
         end = self.last()
         self.seek(start if start is not None else 0 if self.t >= end else self.t)
-        self._from, self._till, self.playing = self.t, end if till is None else min(end, M.snap(self.doc(), till)), True
+        self._from, self._till, self.playing = self.t, end if till is None else min(end, self.M.snap(self.doc(), till)), True
         self.clock.start()
-        self.timer.start(max(4, int(500 * M.frame_dur(self.doc()))))
+        self.timer.start(max(4, int(500 * self.M.frame_dur(self.doc()))))
         self.state.emit(True)
 
     def toggle(self) -> None:
@@ -52,7 +54,7 @@ class Player(QObject):
             self.state.emit(False)
 
     def _tick(self) -> None:
-        one = M.frame_dur(self.doc())
+        one = self.M.frame_dur(self.doc())
         t = min(self._till, self._from + (F(self.clock.elapsed(), 1000) // one) * one)
         if t != self.t:
             self.t = t

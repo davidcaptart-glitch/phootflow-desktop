@@ -4,12 +4,17 @@ Encendido (QSettings `video/encendido` o la variable `PHOOTFLOW_VIDEO`; se mira 
 «Video»: sale en la barra, en las vistas divididas y en los atajos, y `shell.video` es su vista. Apagado, el programa es el de siempre: ninguna
 lista lo nombra y nada de `video/` se carga.
 
+CINEMATICS (`cinematics_shell`) tiene su propio interruptor y entra por la misma puerta: quien pregunta aquí (`has`, `live`, `rail`, `palette`, `build`)
+recibe también lo suyo.
+
 La licencia aún no lo conoce (`derechos.ENVIRONMENTS`): mientras, quien enciende el interruptor lo abre. Al ponerlo a la venta, se da de alta
 allí y se quitan de aquí `has` en la puerta y `ENVIRONMENTS`."""
 from __future__ import annotations
 
 import os
 import sys
+
+import cinematics_shell as CS
 
 KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"       # los mismos de `video.view` (aquí, sin cargarla)
 ENV, CODE = "video", "PF-VID"
@@ -37,49 +42,71 @@ def on() -> bool:
 
 
 def has(target: str) -> bool:
-    """¿Es VIDEO o MOTION, y están encendidos?"""
-    return _on and target in ENVS
+    """¿Es uno de los módulos con interruptor (VIDEO, MOTION, CINEMATICS), y está encendido?"""
+    return target in live()
+
+
+def live() -> tuple:
+    """Los módulos con interruptor que están encendidos."""
+    return (*(ENVS if _on else ()), *CS.live())
+
+
+def asleep() -> tuple:
+    """Los que están apagados: nada suyo se enseña."""
+    return tuple(e for e in (*ENVS, *CS.ENVS) if e not in live())
+
+
+def environments(base: dict) -> dict:
+    """Los entornos del programa, con lo que esté encendido."""
+    return CS.environments({**base, **ENVIRONMENTS} if _on else base)
 
 
 def start(settings) -> None:
     """Al crear la ventana, antes de montar la barra."""
     turn(wanted(settings))
+    CS.start(settings)
 
 
 def turn(yes: bool) -> None:
     global _on
-    import importlib
     _on = bool(yes)
+    put(_on, ENVS, TABLES, ("VideoAdapter", "MotionAdapter"))
+
+
+def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple) -> None:
+    """Mete unos módulos en las listas y tablas del programa, o los saca."""
+    import importlib
     for mod, name in LISTS:
         if not yes and mod not in sys.modules:
             continue
         m = importlib.import_module(mod)
         old = getattr(m, name)
-        new, mine = tuple(x for x in old if x not in ENVS), ENVS
+        new, mine = tuple(x for x in old if x not in envs), envs
         if yes:                                                   # «library», si está, sigue la última
             new = new[:-1] + (*mine, new[-1]) if new[-1] == "library" else (*new, *mine)
         if new != old:
             setattr(m, name, new)
-    for mod, name, rows in TABLES:
+    for mod, name, rows in tables:
         if yes or mod in sys.modules:
             d = getattr(importlib.import_module(mod), name)
             d.update(rows) if yes else [d.pop(k, None) for k in rows]
     if yes or "library.modules" in sys.modules:
         LM = importlib.import_module("library.modules")
-        LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c not in (LM.VideoAdapter, LM.MotionAdapter)) + ((LM.VideoAdapter, LM.MotionAdapter) if yes else ())
+        mine = tuple(getattr(LM, a) for a in adapters)
+        LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c not in mine) + (mine if yes else ())
     if "actions.registry" in sys.modules:
         sys.modules["actions.registry"].optional()
 
 
 def rail() -> list[tuple]:
-    return list(RAIL) if _on else []
+    return [*(RAIL if _on else ()), *CS.rail()]
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
     if not _on:
-        return []
-    return [("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
+        return CS.palette(shell)
+    return [*CS.palette(shell), ("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
             ("play", "Ir a Motion", "modulo motion animar animacion rotulo titulo logo movimiento", lambda: shell.switch("motion")),
             ("play", "Hacer un vídeo con esta sesión…", "video montar sesion fotos reel resumen", lambda: from_session(shell))]
 
@@ -95,6 +122,10 @@ def from_session(shell) -> bool:
 
 
 def build(cfg: str, stack, env: str = ENV):
+    if env in CS.ENVS:
+        v = CS.build(cfg)
+        stack.addWidget(v)
+        return v
     if env == ENV:
         from video.view import VideoView as View
     else:

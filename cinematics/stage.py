@@ -1,0 +1,326 @@
+"""El visor de CINEMATICS: el de los demás módulos 3D (`render3d.viewer`) con lo del rodaje encima: por dónde va la cámara, desde dónde mira ahora y un
+recuadro con lo que ve. Con `through`, se mira por ella: moverse mueve el plano.
+
+La ventana lo pone a todo lo ancho, por debajo de los grupos; `free` es el hueco que queda a la vista entre ellos."""
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
+
+import cinematics.camera as C
+import cinematics.model as M
+import theme as T
+from motion.timeline import clock
+from render3d import gizmo as GZ
+from render3d import gl as RG
+from render3d import scene as SC
+from render3d import shots as SH
+from render3d.viewer import SceneViewer
+
+INSET = (.24, 250, 400)                       # cuánto del hueco ocupa el recuadro de la cámara, y entre qué anchos
+DOT = 8.0
+
+
+class Stage(SceneViewer):
+    released = Signal()                       # se ha soltado el ratón
+    left_turns = True
+    cad = True
+
+    def __init__(self, view, tone: str):
+        self.view, self.tone, self.through, self.free = view, tone, False, QRect()
+        self._path, self._path_of = None, None
+        super().__init__(view)
+        self.set_option("grid", False)
+        self.set_option("edges", False)
+        self.setMinimumSize(80, 60)
+        self.setAccessibleName("La escena en 3D")
+
+    # ------------------------------------------------------------- lo que se mira
+    def upright(self) -> bool:
+        return True                           # en un rodaje el suelo no se inclina solo
+
+    def look_through(self, on: bool) -> None:
+        self.through = on
+        if on:
+            self._back = self.layout3d.cams[self.layout3d.main].state()
+            self.show_shot()
+        else:
+            self.set_shot(None)
+            if getattr(self, "_back", None):
+                self.layout3d.cams[self.layout3d.main].restore(self._back)
+                self._back = None
+            self.update()
+
+    def show_shot(self) -> None:
+        """La cámara del plano en este instante."""
+        s = self.view.now()
+        if self.through and s is not None:
+            self.set_shot(s)
+        self.update()
+
+    def outside(self) -> dict:
+        """Desde dónde se mira la escena, sin contar la cámara del plano."""
+        return self._back if self.through and getattr(self, "_back", None) else self.layout3d.cams[self.layout3d.main].state()
+
+    def view_now(self) -> dict:
+        """Lo que se ve ahora, para hacer de ello un plano."""
+        return self.shot_view() if self.through else {**self.layout3d.cams[self.layout3d.main].state(), "ortho": False, "view": "persp"}
+
+    def picture(self) -> QRectF:
+        """Dónde está el encuadre (o el recuadro de la cámara), en px del visor."""
+        w, h = self.view.shape()
+        if self.through or self.view.sc is None:
+            return QRectF(*SH.frame_rect(max(1, self.width()), max(1, self.height()), (w, h), clear=self.clear))
+        return self.inset() or QRectF(self.free)
+
+    def inset(self) -> QRectF | None:
+        """El recuadro «Lo que ve la cámara», abajo a la derecha del hueco."""
+        if self.through or self.free.isNull() or not self.view.doc["shots"]:
+            return None
+        w, h = self.view.shape()
+        part, lo, hi = INSET
+        iw = min(hi, max(lo, self.free.width() * part))
+        ih = iw * h / w
+        top = min(self.free.height() * .42, 260)
+        if ih > top:
+            iw, ih = top * w / h, top
+        if self.free.width() < iw + 160 or self.free.height() < ih + 90:
+            return None
+        return QRectF(self.free.right() - iw - 2, self.free.bottom() - ih - 8, iw, ih)
+
+    def _fit_views(self, only: int | None = None) -> None:
+        """Todo lo que importa en el hueco que queda libre: la escena y por dónde pasa la cámara de este plano."""
+        way = None if self.through else self.route()
+        if way is None or self.free.isNull():
+            return super()._fit_views(only)
+        lo, hi = self.bbox()
+        a, b = np.minimum(lo, way.min(axis=0)), np.maximum(hi, way.max(axis=0))
+        cam, (w, h) = self.layout3d.cams[self.layout3d.main], (self.width(), self.height())
+        r = QRectF(self.free).adjusted(20, 40, -20, -20)
+        cam.fit((a, b), max(1, r.width()) / max(1, r.height()))
+        cam.dist *= h / max(1, r.height())                        # `fit` cuenta con toda la altura; el hueco es menor
+        cam.radius = max(cam.radius, float(np.linalg.norm(hi - lo) / 2))
+        cam.pan(r.center().x() - w / 2, r.center().y() - h / 2, h)
+
+    # ------------------------------------------------------------- elegir: siempre lo de arriba del todo
+    def select(self, nodes=(), faces=()) -> None:
+        up, out = {n["id"]: n["parent"] for n in (self.sc or {"nodes": []})["nodes"]}, []
+        for i in nodes:
+            while up.get(i):
+                i = up[i]
+            if i not in out and SC.node(self.sc, i) is not None and SC.node(self.sc, i).get("role") != "backdrop":
+                out.append(i)
+        super().select(out, ())
+
+    def _sync(self) -> None:
+        dirty = self._sel_dirty
+        super()._sync()
+        if dirty and self.sc and self.nodes:
+            self.r.select(SC.children(self.sc, self.nodes), ())
+
+    # ------------------------------------------------------------- pintar
+    def _panes(self, w: int, h: int) -> list:
+        out = super()._panes(w, h)
+        q, s = self.inset(), self.view.now()
+        if q is not None and s is not None:
+            k = w / max(1, self.width())
+            out.append((SH.camera(s), tuple(round(v * k) for v in (q.x(), q.y(), q.width(), q.height())), self._own(s)))
+        return out
+
+    @staticmethod
+    def _own(s: dict) -> dict:
+        return {"exposure": s["exposure"], "tone": s["tone"] if s["tone"] == "filmic" else "neutral"}
+
+    def frame_image(self, s: dict, w: int, h: int) -> QImage:
+        """Una toma como imagen, tal como se ve en el visor (sin las muestras de RENDER)."""
+        if not self.r.ok or self.sc is None:
+            return QImage()
+        self.makeCurrent()
+        try:
+            self._sync()
+            held, self.r.selected = self.r.selected, set()
+            try:
+                return RG.render_to_image(lambda fbo: self.r.draw([(SH.camera(s), (0, 0, w, h), self._own(s))], w, h, fbo), w, h)
+            finally:
+                self.r.selected = held
+        finally:
+            self.doneCurrent()
+
+    def route(self):
+        """El recorrido del plano de ahora; se recalcula solo si cambia."""
+        got = self.view.here()
+        if got is None or self.sc is None:
+            return None
+        key = (got[0], self.view.serial)
+        if self._path is None or self._path_of is None or self._path_of[0] is not key[0] or self._path_of[1] != key[1]:
+            self._path, self._path_of = C.path(self.view.doc, got[0], self.sc), key
+        return self._path
+
+    def marks(self) -> list[tuple]:
+        """[(punto de cámara, px)] de los que se ven."""
+        got = self.view.here()
+        if got is None or self.through:
+            return []
+        s = got[0]
+        eyes = [SH.camera(C.as_shot(self.view.doc, s, k)).eye() for k in s["keys"]]
+        q, ok = GZ.project(self.layout3d.cams[self.layout3d.main], self.width(), self.height(), eyes)
+        return [(k, QPointF(*map(float, at))) for k, at, o in zip(s["keys"], q, ok) if o]
+
+    def paint_under(self, p: QPainter) -> None:
+        if self.through or self.view.here() is None:
+            return
+        cam, w, h = self.layout3d.cams[self.layout3d.main], self.width(), self.height()
+        p.setRenderHint(QPainter.Antialiasing)
+        tone = QColor(self.tone)
+        way = self.route()
+        if way is not None and len(way) > 1:
+            q, ok = GZ.project(cam, w, h, way)
+            line = QPainterPath()
+            for i in range(len(q)):
+                at = QPointF(*map(float, q[i]))
+                line.lineTo(at) if ok[i] and i and ok[i - 1] else line.moveTo(at)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(0, 0, 0, 120), 4.4, Qt.DashLine, Qt.RoundCap))
+            p.drawPath(line)
+            p.setPen(QPen(tone, 2.4, Qt.DashLine, Qt.RoundCap))
+            p.drawPath(line)
+        self._pyramid(p, cam, w, h, tone)
+        self._cameras(p)
+
+    def _pyramid(self, p, cam, w, h, tone) -> None:
+        """Desde dónde mira ahora la cámara y cuánto coge."""
+        s = self.view.now()
+        c = SH.camera(s)
+        far = min(c.dist * .55, self._size() * .5)
+        a, up = c.axes(), far * np.tan(np.radians(c.fov) / 2)
+        side = up * s["size"][0] / s["size"][1]
+        mid = c.eye() - a[2] * far
+        pts = [c.eye()] + [mid + a[0] * side * x + a[1] * up * y for x, y in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+        q, ok = GZ.project(cam, w, h, pts)
+        if not ok.all():
+            return
+        e, *corners = [QPointF(*map(float, v)) for v in q]
+        fill = QColor(tone)
+        fill.setAlpha(34)
+        p.setPen(QPen(tone, 1.6))
+        p.setBrush(fill)
+        p.drawPolygon(corners)
+        for v in corners:
+            p.drawLine(e, v)
+
+    def _size(self) -> float:
+        lo, hi = self.bbox()
+        return max(1.0, float(np.linalg.norm(hi - lo)))
+
+    def _cameras(self, p) -> None:
+        got, on = self.view.marks_state()
+        p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+        for (k, at), text in zip(self.marks(), got):
+            mine = k["id"] == on
+            self._body(p, SH.camera(C.as_shot(self.view.doc, self.view.shot(), k)), self.tone if mine else "#AEB6C8")
+            tw = p.fontMetrics().horizontalAdvance(text) + 14
+            r = QRectF(at.x() - tw / 2, at.y() + 26, tw, 21)
+            back = QColor(T.SURFACE)
+            back.setAlpha(232)
+            p.setPen(QPen(QColor(self.tone if mine else T.EDGE_HOVER), 1.4 if mine else 1))
+            p.setBrush(back)
+            p.drawRoundedRect(r, 6, 6)
+            p.setPen(QColor(T.TEXT_STRONG))
+            p.drawText(r, Qt.AlignCenter, text)
+
+    def _body(self, p, c, color: str) -> None:
+        """Una cámara: una caja que mira hacia donde mira ella, siempre del mismo tamaño en pantalla."""
+        cam, w, h = self.layout3d.cams[self.layout3d.main], self.width(), self.height()
+        a, k = c.axes(), GZ.mm_per_px(cam, h, c.eye())
+        side = np.array([13., 10., 19.]) * k
+        pts = {(x, y, z): c.eye() + a.T @ (side * (x, y, z)) for x in (-1, 1) for y in (-1, 1) for z in (0, 2)}
+        q, ok = GZ.project(cam, w, h, list(pts.values()))
+        if not ok.all():
+            return
+        at = dict(zip(pts, (QPointF(*map(float, v)) for v in q)))
+        faces = []
+        for i, lo, hi in ((0, -1, 1), (1, -1, 1), (2, 0, 2)):
+            u, v = [j for j in range(3) if j != i]
+            for s in (lo, hi):
+                ring = []
+                for m, n in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    c3 = [0, 0, 0]
+                    c3[i], c3[u], c3[v] = s, (0, 2)[m] if u == 2 else (-1, 1)[m], (0, 2)[n] if v == 2 else (-1, 1)[n]
+                    ring.append(tuple(c3))
+                n3 = a[i] * (1 if s == hi else -1)
+                look = cam.eye() - np.mean([pts[r] for r in ring], axis=0)
+                if n3 @ look > 0:                                 # solo las caras que se ven
+                    faces.append((i, s, ring))
+        for i, s, ring in faces:
+            p.setPen(QPen(QColor(T.CHROME), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(QColor(color).darker({0: 150, 1: 115, 2: 100 if s == 0 else 175}[i]))
+            p.drawPolygon([at[r] for r in ring])
+            if i == 2 and s == 0:                                 # el objetivo
+                m = sum((at[r] for r in ring), QPointF()) / 4
+                p.setBrush(QColor(T.CHROME))
+                p.drawEllipse(m, 4.2, 4.2)
+
+    def paint_over(self, p: QPainter) -> None:
+        r = self.inset()
+        if r is None:
+            return
+        p.setRenderHint(QPainter.Antialiasing)
+        for dark, ink in ((1, QColor(0, 0, 0, 40)), (0, QColor(255, 255, 255, 90))):      # se ven sobre claro y sobre oscuro
+            p.setPen(QPen(ink, 1))
+            for a, b, c, d in SH.thirds(r.x(), r.y(), r.width(), r.height()):
+                p.drawLine(QPointF(a + dark, b + dark), QPointF(c + dark, d + dark))
+        p.setPen(QPen(QColor(self.tone), 2))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), 4, 4)
+        text = "Lo que ve la cámara"
+        p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
+        tw = p.fontMetrics().horizontalAdvance(text) + 18
+        q = QRectF(r.x() + 8, r.y() + 8, tw, 24)
+        back = QColor(T.SURFACE)
+        back.setAlpha(232)
+        p.setPen(Qt.NoPen)
+        p.setBrush(back)
+        p.drawRoundedRect(q, 7, 7)
+        p.setPen(QColor(T.TEXT_STRONG))
+        p.drawText(q, Qt.AlignCenter, text)
+
+    def thumb(self, s: dict, w: int, h: int) -> QPixmap | None:
+        k = self.devicePixelRatioF()
+        im = self.frame_image(s, max(16, round(w * k)), max(9, round(h * k)))
+        if im.isNull():
+            return None
+        pm = QPixmap.fromImage(im)
+        pm.setDevicePixelRatio(k)
+        return pm
+
+    # ------------------------------------------------------------- ratón
+    def mousePressEvent(self, e) -> None:
+        at = e.position()
+        if e.button() == Qt.LeftButton and self.tool == "select":
+            r = self.inset()
+            if r is not None and r.contains(at):
+                self.view.set_through(True)
+                return
+            near = min(((abs(q.x() - at.x()) + abs(q.y() - at.y()), k) for k, q in self.marks()), key=lambda v: v[0], default=None)
+            if near and near[0] < DOT * 2:
+                self.view.go_key(near[1]["id"])
+                return
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        super().mouseReleaseEvent(e)
+        self.released.emit()
+
+    def cancel_drag(self) -> bool:
+        if self._live:
+            self._end_drag()
+            self.update()
+            return True
+        return False
+
+
+def when(doc: dict, s: dict, k: dict) -> str:
+    """La hora de un punto en el proyecto, corta: «0:04»."""
+    t = clock(M.start(doc, s["id"]) + k["t"])
+    return t[:-2] if t.endswith(",0") else t
