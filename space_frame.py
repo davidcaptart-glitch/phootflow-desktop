@@ -34,6 +34,25 @@ def _celebration(v, key: str) -> str:
     return str(n) if n else ""
 
 
+# el dibujo de cada apartado (`assets/interfaz/barra/`): el de su espacio, si dice otra cosa; si no, el de todos
+ICONS = {
+    "panel": "panel", "more": "mas", "photos": "fotos", "gallery": "galeria", "galleries": "galeria", "delivery": "entrega", "deliver": "entrega", "handover": "entrega",
+    "privacy": "privacidad", "event": "evento", "events": "evento", "selection": "aprobar", "design": "diseno", "designs": "diseno", "export": "exportar",
+    "identity": "identidad", "logos": "logotipos", "colors": "color", "type": "tipografia", "assets": "recursos", "guidelines": "manual", "applications": "aplicaciones",
+    "mockups": "maqueta", "consistency": "revisar_hoja", "portal": "portal", "timeline": "cronologia", "people": "personas", "groups": "grupos", "album": "album",
+    "job": "trabajo", "prep": "opciones", "white": "tinta_blanca", "gang_sheet": "planchas", "cut": "tecnicas_corte", "preflight": "revisar_hoja",
+    "piece": "pieza_grabada", "image": "imagen", "material": "materiales", "operations": "operaciones", "preview": "vista_previa", "laser": "laser", "nesting": "planchas",
+    "improve": "mejorar", "measures": "cinta_metrica", "poses": "posturas", "face": "cara", "model": "modelo_3d", "paint": "pincel", "sheet": "hoja_personaje",
+    "stones": "piedra", "check": "revisar_pieza", "cost": "peso", "cull": "descartar", "plan": "trabajo", "retouch": "corrector", "light": "luz",
+    "assistant": "sugerencias", "profiles": "retrato", "pieces": "piezas", "review": "revisar_pieza", "save": "ahorrar", "tray": "bandeja", "result": "impreso",
+    "products": "productos", "cutout": "recortar_fondo", "scene": "escena", "shop": "tienda", "categories": "categorias", "virtual_light": "luz", "variants": "versiones",
+    "viewer_3d": "modelo_3d", "view3d": "modelo_3d", "look3d": "modelo_3d", "catalogs": "manual", "property": "casa", "hdr": "hdr", "perspective": "perspectiva",
+    "lighting": "luz", "plans": "planos", "marketing": "folleto", "video": "vista_previa", "project": "trabajo", "vehicle": "vehiculo", "production": "taller",
+    "real_photo": "camara", "club": "escudo", "teams": "grupos", "athletes": "dorsal", "classify": "clasificar", "finder": "buscar", "sales": "precio",
+    "body_mapping": "cuerpo", "styles": "estilos",
+    "jewelry.design": "anillo", "jewelry.photos": "camara", "illustration.panel": "personas"}
+
+
 VALUES = {"celebration": _celebration}        # espacio → el valor real de cada apartado, si su lámina lo enseña
 
 
@@ -48,6 +67,7 @@ class SpaceDeck(FT.Deck):
         self.specs = tuple((k, self.name(k), self.name(k), (), None) for k in main) + (None, ("panel", self.name("panel"), tr("El resumen y lo siguiente"), (), None),
                                                                                        ("more", tr("Más"), tr("Lo demás del espacio"), (), None))
         self.overflow = tuple(reversed(main))
+        self.icons = {k: ICONS.get(f"{self.sid}.{k}") or ICONS.get(k, "apartado") for k in (*main, "panel", "more")}
         self._menu_on = False
         super().__init__(fc, view)
 
@@ -92,6 +112,10 @@ class SpaceDeck(FT.Deck):
         if fn is not None:
             return fn(self.view, key)
         return tr("Hecho") if self.fr.route is not None and key in self.fr.route.done else ""
+
+    def short(self, key: str, value: str) -> str:
+        """Junto al dibujo, las cifras y los avisos; lo demás, en la ayuda."""
+        return value if any(c.isdigit() for c in value) else ""
 
     def is_on(self, key: str) -> bool:
         cur = self.fr.current()

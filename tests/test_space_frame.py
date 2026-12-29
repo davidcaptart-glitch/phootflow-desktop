@@ -37,6 +37,11 @@ class Spaces(FrameCase):
                 self.on()
                 pump(12)
                 d, fr = v.mc, v.frame
+                import shell_buttons as B
+                self.assertEqual(set(d.icons), set(d.bt))                                # D-512: cada apartado, con su dibujo
+                self.assertNotIn("apartado", d.icons.values())
+                self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
+                self.assertFalse([k for k, x in d.bt.items() if x.isVisible() and x.width() < x.sizeHint().width()])
                 open_ = [k for k in fr.keys() if not fr.is_locked(k)]
                 self.assertTrue(d.bar.isVisible() and fr.nav.isHidden() and (fr.route is None or fr.route.isHidden()))
                 self.assertEqual({k for k in d.bt if k != "more"}, set(open_))           # ninguno se pierde
