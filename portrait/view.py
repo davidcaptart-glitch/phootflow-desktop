@@ -30,7 +30,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPixmap, QShor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
-                               QPushButton, QSplitter, QTableWidget, QTableWidgetItem,
+                               QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 import flow_history as FH
@@ -227,28 +227,40 @@ class _RetouchThread(QThread):
                                                    cancel=lambda: self._cancel)
 
 
+def _faces_model(cfg: str) -> str:
+    """Prepara el modelo que lee la cara (lo baja si falta, 4 MB). Devuelve por qué no se puede, o ""."""
+    import eyes
+    import engine as E
+    if os.path.isfile(eyes._cfg["model_path"] or "") or E.setup_eyes(os.path.join(cfg, "modelos")):
+        return ""
+    return f"falta el modelo que lee la cara y no se ha podido descargar: {E.EYES.get('error') or 'no hay conexión a internet'}"
+
+
 class _PreviewThread(QThread):
     """Antes/después de una foto con un nivel (no guarda nada)."""
 
-    def __init__(self, path: str, level: str, blemishes: bool):
+    def __init__(self, path: str, level: str, blemishes: bool, cfg: str):
         super().__init__()
+        self.cfg = cfg
         self.path, self.level, self.blemishes = path, level, blemishes
         self.result = None
         self.error = ""
 
     def run(self):
+        why = _faces_model(self.cfg)
         try:
             self.result = RTC.preview(self.path, self.level, 900, self.blemishes)
         except Exception as e:
-            self.error = claro(e)
+            self.error = why or claro(e)
 
 
 class _Job(QThread):
     """Un trabajo de Luz, color y fondo en segundo plano: `fn(progress, cancel)` → resultado."""
     progress = Signal(int, int)
 
-    def __init__(self, fn, tag: str = ""):
+    def __init__(self, fn, tag: str, cfg: str):
         super().__init__()
+        self.cfg = cfg
         self.fn, self.tag = fn, tag
         self.result = None
         self.error = ""
@@ -258,10 +270,11 @@ class _Job(QThread):
         self._cancel = True
 
     def run(self):
+        why = _faces_model(self.cfg)
         try:
             self.result = self.fn(lambda a, b: self.progress.emit(a, b), lambda: self._cancel)
         except Exception as e:  # se enseña en la vista; nada queda a medias en disco
-            self.error = claro(e)
+            self.error = why or claro(e)
 
 
 class SchemeDiagram(QWidget):
@@ -271,40 +284,46 @@ class SchemeDiagram(QWidget):
         super().__init__()
         self.lights: list[dict] = []
         self.setMinimumSize(220, 200)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_lights(self, lights: list[dict]) -> None:
         self.lights = LT.scheme_points(lights)
         self.update()
 
     def paintEvent(self, _e):
-        from PySide6.QtCore import QPointF
+        from PySide6.QtCore import QPointF, QRectF
         from PySide6.QtGui import QPainter, QPen
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        side = min(w, h) * 0.42
-        cx, cy = w / 2, min(h / 2 - 6, h - 1.05 * side - 32)      # «cámara», debajo de la cámara, entera
+        side = min(w, h, 460) * 0.4
+        cx, cy = w / 2, min(h / 2, h - 1.05 * side - 34)          # «cámara», debajo de la cámara, entera
+        put = lambda at_, dy, t: p.drawText(QRectF(at_.x() - 90, at_.y() + dy, 180, 20), Qt.AlignCenter, t)  # noqa: E731
         at = lambda x, y: QPointF(cx + x * side, cy + y * side)  # noqa: E731
         p.setPen(QPen(QColor(theme.LINE), 1))
         p.setBrush(QColor(theme.SURFACE_3))
         p.drawEllipse(at(0, 0), 14, 14)                       # sujeto
         p.setPen(QColor(theme.MUTED))
-        p.drawText(at(0, 0) + QPointF(-20, 30), "sujeto")
+        put(at(0, 0), -38, "sujeto")                          # encima: las luces suelen venir de abajo, de la cámara
         cam = at(0, 1.05)
         p.setBrush(QColor(theme.SURFACE_2))
         p.drawRect(int(cam.x() - 12), int(cam.y() - 8), 24, 16)   # cámara
-        p.drawText(cam + QPointF(-22, 24), "cámara")
+        put(cam, 10, "cámara")
         for lt in self.lights:
             pt = at(lt["x"], lt["y"])
             col = QColor(OLD.tone(self) if lt["role"] == "key" else theme.TEXT)
             p.setPen(QPen(col, 1, Qt.DashLine))
-            p.drawLine(pt, at(0, 0))
+            way = at(0, 0) - pt
+            far = max(1.0, (way.x() ** 2 + way.y() ** 2) ** .5)
+            p.drawLine(pt, at(0, 0) - way * (15 / far))
             p.setPen(QPen(col, 1))
             p.setBrush(col)
             r = 5 + 5 * min(1.0, lt["power"])
             p.drawEllipse(pt, r, r)
             p.setPen(QColor(theme.TEXT))
-            p.drawText(pt + QPointF(10, -6), RM.LIGHT_ROLES.get(lt["role"], lt["role"]))
+            name = RM.LIGHT_ROLES.get(lt["role"], lt["role"])           # hacia fuera: dos luces juntas no se tapan el nombre
+            left = pt.x() < cx - 4
+            p.drawText(QRectF(pt.x() - 134 if left else pt.x() + 14, pt.y() - 10, 120, 20), Qt.AlignVCenter | (Qt.AlignRight if left else Qt.AlignLeft), name)
         if not self.lights:
             p.setPen(QColor(theme.FAINT))
             p.drawText(self.rect().adjusted(8, 8, -8, -8), Qt.AlignTop | Qt.AlignLeft,
@@ -1920,7 +1939,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_list.setViewMode(QListWidget.IconMode)
         self.r_list.setUniformItemSizes(True)
         self.r_list.setIconSize(QSize(110, 110))
-        self.r_list.setGridSize(QSize(134, 160))
+        self.r_list.setGridSize(QSize(152, 172))
         self.r_list.setResizeMode(QListWidget.Adjust)
         self.r_list.setMovement(QListWidget.Static)
         self.r_list.setWordWrap(True)
@@ -2106,7 +2125,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if r is None or self._prev_thread is not None or not self._ai_ok():
             return
         self.r_note.setText("Calculando el antes y el después…")
-        th = _PreviewThread(r["path"], self._level(), self.r_blem.isChecked())
+        th = _PreviewThread(r["path"], self._level(), self.r_blem.isChecked(), self.cfg)
         self._prev_thread = th
         th.finished.connect(lambda: self._preview_done(th))
         th.start()
@@ -2162,12 +2181,12 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.l_list.setViewMode(QListWidget.IconMode)
         self.l_list.setUniformItemSizes(True)
         self.l_list.setIconSize(QSize(110, 110))
-        self.l_list.setGridSize(QSize(134, 160))
+        self.l_list.setGridSize(QSize(152, 172))
         self.l_list.setResizeMode(QListWidget.Adjust)
         self.l_list.setMovement(QListWidget.Static)
         self.l_list.setWordWrap(True)
         self.l_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.l_list.setMinimumHeight(LIST_MIN - 60)
+        self.l_list.setMinimumHeight(LIST_MIN)
         self.l_list.currentRowChanged.connect(lambda _: self._light_current_changed())
         top.add(self.l_list, 1)
         imgs = QHBoxLayout()
@@ -2185,8 +2204,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         info.add(_label("LECTURA DE LA LUZ", "blockTitle"))
         info.add(self.l_report)
         info.add(_label("ESQUEMA PLANIFICADO", "blockTitle"))
-        self.l_diagram = info.add(SchemeDiagram())
-        info.lay.addStretch(1)
+        self.l_diagram = info.add(SchemeDiagram(), 1)
 
         lc, cc, bc = page.row("Luz", "Color de piel", "Fondo")
         self.l_amount = QComboBox()
@@ -2296,7 +2314,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if self._job is not None:
             self._info("Aún se está trabajando con lo anterior: espera a que termine.")
             return False
-        th = _Job(fn, tag)
+        th = _Job(fn, tag, self.cfg)
         self._job = th
         dlg = None
         if wait:

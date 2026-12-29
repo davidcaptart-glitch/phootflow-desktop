@@ -60,7 +60,7 @@ class DeliveryMixin:
         self.d_grid.setObjectName("list")
         self.d_grid.setViewMode(QListWidget.IconMode)
         self.d_grid.setIconSize(QSize(120, 120))
-        self.d_grid.setGridSize(QSize(150, 172))
+        self.d_grid.setGridSize(QSize(158, 194))
         self.d_grid.setResizeMode(QListWidget.Adjust)
         self.d_grid.setMovement(QListWidget.Static)
         self.d_grid.setWordWrap(True)
