@@ -3,19 +3,25 @@ from __future__ import annotations
 
 import math
 
-from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeWire,
-                                BRepBuilderAPI_Transform)
+from OCP.BRep import BRep_Builder
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeWire,
+                                BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform)
 from OCP.BRepLib import BRepLib
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.Geom import Geom_CylindricalSurface
+from OCP.Geom import Geom_ConicalSurface, Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
 from OCP.GeomAPI import GeomAPI_Interpolate
-from OCP.TopoDS import TopoDS
-from OCP.collections import HArray1_gp_Pnt
+from OCP.Geom2dAPI import Geom2dAPI_Interpolate
+from OCP.TopAbs import TopAbs_ShapeEnum
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Wire
+from OCP.collections import HArray1_double, HArray1_gp_Pnt, HArray1_gp_Pnt2d
 
 from . import occt_ops as O
+
+TOL = 1e-6
 
 
 def plane_frame(st: O.State, pl, offset: float) -> O.Frame:
@@ -127,13 +133,20 @@ def _wheel(st: O.State, s: dict, fr: O.Frame) -> O.Body:
 
 
 def _bevel(st: O.State, s: dict, fr: O.Frame) -> O.Body:
-    """El cono de dientes, recortado con la forma de la pieza: su cono de atrás, el de delante y lo que sobra por detrás."""
-    fid, blank, A, first = s["id"], s["blank"], s["apex"], []
-    far, near = A * 1.05, blank[-1][1]
-    near = min(near, blank[-3][1]) * 0.9
-    body = _lofted(st, fid, [wire(lambda p: fr.pt((p[0] * h, p[1] * h), A - h), s["outline"], [] if j else first)  # noqa: B023
-                             for j, h in enumerate((far, near))], first, True)
-    pts = [fr.pt((q, 0.0), A - h) for q, h in blank]
+    """El cono de dientes entre su cono de atrás y el de delante."""
+    form = _bevel_form(st, s, fr)
+    try:
+        return _bevel_faces(s, fr, form)
+    except (ValueError, RuntimeError):                         # con alguna medida rara no se cierra: recortando sale siempre, pero tarda el triple
+        return _bevel_cut(st, s, fr, form)
+
+
+def _bevel_form(st: O.State, s: dict, fr: O.Frame) -> O.Body:
+    """La forma de la pieza sin dientes: sus dos conos, sus tapas y lo que sobra por detrás."""
+    fid, A = s["id"], s["apex"]
+    x, y = s["outline"][0]["p"][0]                             # la costura, por donde empieza el primer diente: así casa con la de los conos
+    x, y = x / math.hypot(x, y), y / math.hypot(x, y)
+    pts = [fr.pt((q * x, q * y), A - h) for q, h in s["blank"]]
     made, mk = [], BRepBuilderAPI_MakeWire()
     n = len(pts)
     names = ["start"] + (["hub"] if n == 7 else []) + ["back", "crest", "front", "end", "axis"]
@@ -144,6 +157,107 @@ def _bevel(st: O.State, s: dict, fr: O.Frame) -> O.Body:
     form = O._swept(fid, turn, made, st.kin, {}, True)
     for f, ns in form.faces():
         form.tag(f, [f"{fid}/{x.rsplit('/', 1)[1]}" if x.endswith(("/start", "/end")) else x for x in ns])
+    return form
+
+
+def _toothed_cone(s: dict, fr: O.Frame, inner: tuple, outer: tuple):
+    """La cara dentada de atrás o de delante: el cono que pasa por `inner` y `outer` ([al eje, al vértice]), del redondel de dentro al contorno de los dientes.
+    Devuelve la cara, el contorno y sus aristas. El contorno viene a distancia 1 del vértice y sube en línea recta hasta el cono."""
+    (q1, h1), (q2, h2), A = inner, outer, s["apex"]
+    a, b = h1 - h2, q2 - q1
+    c, w0 = a * q1 + b * h1, math.atan2(*reversed(s["outline"][0]["p"][0]))
+    slope, long = math.atan2(b, a), math.hypot(a, b)
+    axis = O.gp_Ax3(fr.pt((0, 0), A - h1), O.gp_Dir(*fr.n), O.gp_Dir(*(math.cos(w0) * x + math.sin(w0) * y for x, y in zip(fr.x, fr.y))))
+    cone, B, face = Geom_ConicalSurface(axis, slope, q1), BRep_Builder(), TopoDS_Face()
+    B.MakeFace(face, cone, TOL)
+    vs, edges, mk, turn = [], [], BRepBuilderAPI_MakeWire(), 0.0
+    for e in s["outline"]:
+        ps, flat, at, far = [], [], [], 0.0
+        for i, (x, y) in enumerate(e["p"]):
+            q = math.hypot(x, y)
+            h = c / (a * q + b)
+            w = math.atan2(y, x) - w0
+            turn = w + 2 * math.pi * round((turn - w) / (2 * math.pi))
+            far += math.dist(e["p"][i], e["p"][i - 1]) if i else 0.0
+            ps.append(fr.pt((x * h, y * h), A - h))
+            flat.append((turn, (q * h - q1) * long / b))
+            at.append(far)
+        if e["kind"] == "arc":                                 # punta y fondo: siempre a la misma distancia del eje
+            curve = GC_MakeArcOfCircle(*ps).Value()
+            under = Geom2d_Line(O.gp_Pnt2d(flat[0][0] - curve.FirstParameter(), flat[0][1]), O.gp_Dir2d(1, 0))
+        else:                                                  # los mismos parámetros en los dos conos: lo de en medio va recto al vértice
+            t = HArray1_double(1, len(at))
+            for i, x in enumerate(at, 1):
+                t.SetValue(i, x)
+            curve, under = _through(GeomAPI_Interpolate, HArray1_gp_Pnt, ps, t), _through(Geom2dAPI_Interpolate, HArray1_gp_Pnt2d, [O.gp_Pnt2d(*x) for x in flat], t)
+        ed = BRepBuilderAPI_MakeEdge(curve, *(O._vertex(vs, _At(p), O._xyz(p)) for p in (ps[0], ps[-1])))
+        if not ed.IsDone():
+            raise ValueError("OCCT no ha podido trazar el diente")
+        B.UpdateEdge(ed.Edge(), under, face, TOL)
+        mk.Add(ed.Edge())
+        edges.append((e["name"], ed.Edge()))
+    ring = BRepBuilderAPI_MakeEdge(O.gp_Circ(O.gp_Ax2(axis.Location(), axis.Direction(), axis.XDirection()), q1)).Edge()
+    B.UpdateEdge(ring, Geom2d_Line(O.gp_Pnt2d(0, 0), O.gp_Dir2d(1, 0)), face, TOL)
+    low, high = TopExp.FirstVertex_s(ring), TopExp.FirstVertex_s(edges[0][1])
+    seam = BRepBuilderAPI_MakeEdge(low, high).Edge()
+    up = lambda u: Geom2d_Line(O.gp_Pnt2d(u, 0), O.gp_Dir2d(0, 1))  # noqa: E731
+    B.UpdateEdge(seam, up(2 * math.pi), up(0), face, TOL)
+    w = TopoDS_Wire()
+    B.MakeWire(w)
+    for e in (ring, seam, *(e.Reversed() for _n, e in reversed(edges)), seam.Reversed()):
+        B.Add(w, e)
+    B.Add(face, w)
+    BRepLib.SameParameter_s(face, 1e-7, True)
+    return face, mk.Wire(), edges
+
+
+def _through(tool, kind, ps: list, at):
+    arr = kind(1, len(ps))
+    for i, p in enumerate(ps, 1):
+        arr.SetValue(i, p)
+    go = tool(arr, at, False, 1e-9)
+    go.Perform()
+    if not go.IsDone():
+        raise ValueError("OCCT no ha podido trazar el diente")
+    return go.Curve()
+
+
+def _bevel_faces(s: dict, fr: O.Frame, form: O.Body) -> O.Body:
+    """Cara a cara, sin recortar nada: cada diente va recto al vértice, así que se sabe por dónde corta a los conos de atrás y de delante."""
+    fid, blank = s["id"], s["blank"]
+    back, w1, made = _toothed_cone(s, fr, blank[-5], blank[-4])
+    front, w2, _m = _toothed_cone(s, fr, blank[-2], blank[-3])
+    mk = BRepOffsetAPI_ThruSections(False, True, 1e-6)
+    mk.CheckCompatibility(False)
+    mk.AddWire(w1)
+    mk.AddWire(w2)
+    mk.Build()
+    if not mk.IsDone():
+        raise ValueError("OCCT no ha podido hacer los dientes")
+    faces = [([f"{fid}/side/{n}"], mk.GeneratedFace(e)) for n, e in made] + [([f"{fid}/side/back"], back), ([f"{fid}/side/front"], front)]
+    faces += [(ns, f) for f, ns in form.faces() if {f"{fid}/start", f"{fid}/end", f"{fid}/side/hub"} & set(ns)]
+    sew = BRepBuilderAPI_Sewing(1e-4)
+    for _n, f in faces:
+        sew.Add(f)
+    sew.Perform()
+    shells = O.subshapes(sew.SewedShape(), TopAbs_ShapeEnum.TopAbs_SHELL)
+    if len(shells) != 1 or sew.NbFreeEdges() or sew.NbMultipleEdges():
+        raise ValueError("Los dientes no se cierran")
+    b = O.Body(BRepBuilderAPI_MakeSolid(TopoDS.Shell(shells[0])).Solid())
+    for ns, f in faces:
+        b.tag(sew.Modified(f) if sew.IsModified(f) else f, ns)
+    if not b.ok():
+        raise ValueError("Los dientes no se cierran")
+    return O._turned(b) if b.volume() < 0 else b
+
+
+def _bevel_cut(st: O.State, s: dict, fr: O.Frame, form: O.Body) -> O.Body:
+    """Los dientes, más largos por los dos lados, recortados con la forma de la pieza."""
+    fid, blank, A, first = s["id"], s["blank"], s["apex"], []
+    far, near = A * 1.05, blank[-1][1]
+    near = min(near, blank[-3][1]) * 0.9
+    body = _lofted(st, fid, [wire(lambda p: fr.pt((p[0] * h, p[1] * h), A - h), s["outline"], [] if j else first)  # noqa: B023
+                             for j, h in enumerate((far, near))], first, True)
     cut = O.BRepAlgoAPI_Common()                               # los conos cortan cada flanco por separado: repartido entre los núcleos tarda mucho menos
     a, c = O.List_TopoDS_Shape(), O.List_TopoDS_Shape()
     a.Append(body.shape)
