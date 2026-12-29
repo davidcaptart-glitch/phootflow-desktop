@@ -509,7 +509,6 @@ MORE = {("illustration", "model"): (("Modelo 3D, la luz", "Elegir de dónde vien
         ("brand", "mockups"): (("Mockups, una pieza", "Cambiar el objeto, el logotipo y los colores", lambda v: (v.mockups.open_piece(v.mockups.items[1]["id"]), _painted(v))),
                                ("Mockups, la lámina", "Varias piezas juntas para enseñarlas", lambda v: (v.mockups.setCurrentIndex(0), v.mockups.open_sheet())),
                                ("Mockups, comparar", "Las maquetas de antes y las de ahora", _brand_compare))}
-MORE.update(TATTOO)
 PAGE = {("illustration", "model"): _body("pose"), ("signage", "look3d"): _sign_3d, ("signage", "production"): _sub("production"), ("signage", "vehicle"): lambda v: v.show_section("vehicle"),
         ("tattoo", "body_mapping"): _tattoo_3d, **{("jewelry", k): _ring_ready for k in ("design", "stones", "check", "cost")}, ("jewelry", "photos"): _ring_sheets, ("jewelry", "deliver"): _ring_sheets,
         ("brand", "mockups"): _painted, ("brand", "consistency"): _brand_check, ("dtf", "designs"): _dtf_design(0), ("dtf", "prep"): _dtf_design(2), ("dtf", "white"): _dtf_design(0), ("dtf", "cut"): _dtf_cut,
