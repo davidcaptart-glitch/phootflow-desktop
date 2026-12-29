@@ -2075,5 +2075,115 @@ def housetag(wall, roof, window, w=300, h=280) -> dict:
                        fill(_rr(122, 190, 56, 90, 6), roof), fill(_rr(66, 176, 38, 44, 4), window), fill(_rr(196, 176, 38, 44, 4), window)])
 
 
+def gumball(balls, glass, body, dark, metal, w=700, h=1100) -> dict:
+    """Una máquina de bolas de chicle."""
+    r = np.random.default_rng(5)
+    out = [fill(_rr(300, 760, 100, 260, 10), dark), fill(_rr(170, 1010, 360, 80, 30), body), fill(circle(350, 330, 300), glass)]
+    pts = []
+    for y in range(0, 7):
+        for x in range(0, 9):
+            px, py = 350 + (x - 4) * 66 + (33 if y % 2 else 0), 590 - y * 57
+            if math.hypot(px - 350, py - 330) < 262 and (y < 5 or r.random() < .55):
+                pts.append((px, py))
+    for i, (x, y) in enumerate(pts):
+        out += [fill(circle(x, y, 33), balls[int(r.integers(len(balls)))]), fill(circle(x - 11, y - 12, 8), "#FFFFFFB0")]
+    out += [line(smooth([(120, 330), (140, 220), (210, 130)], False), "#FFFFFFA0", 18), fill(_rr(240, 0, 220, 50, 22), body)]
+    out += [fill(poly([(150, 590), (550, 590), (600, 800), (100, 800)]), body), fill(circle(350, 684, 56), metal), fill(_rr(338, 636, 24, 96, 10), dark), fill(_rr(286, 760, 128, 70, 14), dark)]
+    return _vec(w, h, out)
+
+
+def bike(frame, wheel, metal, seat, w=1000, h=640) -> dict:
+    """Una bici de paseo, de lado."""
+    a, b, c, s, d = (210, 420), (790, 420), (450, 420), (380, 190), (700, 180)
+    out = []
+    for x, y in (a, b):
+        out += [line(poly([(x, y), (x + 186 * math.cos(q), y + 186 * math.sin(q))], False), metal, 4) for q in np.linspace(0, 2 * math.pi, 14, endpoint=False)]
+        out += [line(circle(x, y, 194), wheel, 20), fill(circle(x, y, 18), wheel)]
+    out += [line(poly(p, False), frame, 22) for p in ((a, s, c, a), (s, d), (c, d), ((676, 90), b))]
+    out += [line(poly([s, (362, 130)], False), metal, 16), fill(smooth([(290, 112), (360, 104), (440, 118), (420, 140), (320, 142)]), seat)]
+    out += [line(smooth([(676, 96), (700, 60), (770, 56), (800, 96)], False), wheel, 18), line(circle(450, 420, 54), metal, 14), line(poly([(450, 420), (500, 500)], False), wheel, 14), fill(_rr(470, 494, 70, 18, 6), wheel)]
+    out += [line(poly([(450, 366), (210, 402)], False), metal, 6), line(poly([(450, 474), (210, 438)], False), metal, 6)]
+    return _vec(w, h, out)
+
+
+def flower(petal, center, stem, n=8, long=1.0, tip=.5, rings=1, w=400, h=640) -> dict:
+    """Una flor inventada: `n` pétalos, más o menos largos y en punta, en una o varias coronas."""
+    out = [line(smooth([(200, 210), (208, 400), (196, 640)], False), stem, 13)]
+    for s in (-1, 1):
+        y = 470 + s * 34
+        out.append(fill(smooth([(202, y + 40), (200 + s * 60, y - 20), (200 + s * 130, y - 44), (200 + s * 90, y + 26)]), stem))
+    for k in range(rings):
+        L, W = 170 * long * (1 - .3 * k), 170 * long * (1 - .3 * k) * math.sin(math.pi / n) * 1.15
+        for i in range(n):
+            q = 2 * math.pi * (i + .5 * (k % 2)) / n - math.pi / 2
+            f = lambda u, v: (200 + u * math.cos(q) - v * math.sin(q), 210 + u * math.sin(q) + v * math.cos(q))
+            out.append(fill(smooth([f(18, 0), f(L * (.35 + .3 * (1 - tip)), W * .55), f(L * .85, W * .8 * (1 - tip)), f(L, 0), f(L * .85, -W * .8 * (1 - tip)), f(L * (.35 + .3 * (1 - tip)), -W * .55)]), petal[(i + k) % len(petal)]))
+    return _vec(w, h, out + [fill(circle(200, 210, 40 * max(.7, long)), center)])
+
+
+def quotes(color, w=600, h=420) -> dict:
+    """Unas comillas grandes."""
+    q = lambda x: f"M{x} 420L{x} 210C{x} 80 {x + 70} 10 {x + 200} 0L{x + 226} 70C{x + 160} 92 {x + 128} 130 {x + 124} 190L{x + 250} 190L{x + 250} 420Z"
+    return _vec(w, h, [fill(q(20), color), fill(q(330), color)])
+
+
+def arrow(color, turn=0, w=400, h=400) -> dict:
+    """Una flecha de señal; `turn` en grados desde la derecha."""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    p = [(-170, -38), (40, -38), (-46, -124), (48, -124), (172, 0), (48, 124), (-46, 124), (40, 38), (-170, 38)]
+    return _vec(w, h, [fill(poly([(200 + x * c - y * s, 200 + x * s + y * c) for x, y in p]), color)])
+
+
+def clockface(rim, face, tick, hand, hour=5, minute=10, w=800) -> dict:
+    """Un reloj de pared con la hora que se diga."""
+    c = w / 2
+    out = [fill(circle(c, c, c), rim), fill(circle(c, c, c * .88), face)]
+    for i in range(12):
+        q, k = math.pi * i / 6, .66 if i % 3 == 0 else .74
+        out.append(line(poly([(c + c * k * math.cos(q), c + c * k * math.sin(q)), (c + c * .80 * math.cos(q), c + c * .80 * math.sin(q))], False), tick, 26 if i % 3 == 0 else 14))
+    for q, k, g in (((hour + minute / 60) * 30, .42, 34), (minute * 6, .62, 22)):
+        q = math.radians(q - 90)
+        out.append(line(poly([(c - .1 * c * math.cos(q), c - .1 * c * math.sin(q)), (c + k * c * math.cos(q), c + k * c * math.sin(q))], False), hand, g))
+    return _vec(w, w, out + [fill(circle(c, c, 34), hand)])
+
+
+def cone(body, band, base, w=520, h=640) -> dict:
+    """Un cono de obra."""
+    f = lambda t: (260 - 34 - 146 * t, 260 + 34 + 146 * t, 30 + 540 * t)
+    q = lambda a, b: poly([(f(a)[0], f(a)[2]), (f(a)[1], f(a)[2]), (f(b)[1], f(b)[2]), (f(b)[0], f(b)[2])])
+    return _vec(w, h, [fill(_rr(10, 560, 500, 70, 18), base), fill(q(0, 1), body), fill(q(.26, .46), band), fill(q(.66, .86), band)])
+
+
+def barrier(a, b, leg, w=1080, h=420) -> dict:
+    """Una valla de obra a franjas."""
+    out = [fill(_rr(x, 0, 36, h, 8), leg) for x in (150, 894)]
+    for y in (40, 220):
+        out.append(fill(_rr(20, y, w - 40, 120, 8), a))
+        for x in range(60, w - 120, 180):
+            out.append(fill(poly([(x + 60, y), (x + 140, y), (x + 80, y + 120), (x, y + 120)]), b))
+    return _vec(w, h, out)
+
+
+def aboard(frame, slate, dark, chalk, w=900, h=1240) -> dict:
+    """Una pizarra de acera, de las de dos hojas; el centro queda libre."""
+    out = [fill(poly([(150, 60), (820, 60), (900, h - 40), (840, h - 40)]), dark), fill(_rr(30, 0, 800, h - 130, 26), frame), fill(_rr(74, 48, 712, h - 250, 10), slate)]
+    out += [fill(_rr(x, h - 150, 64, 150, 8), frame) for x in (50, 746)]
+    return _vec(w, h, out + [fill(_rr(330, h - 196, 90, 20, 8), chalk), fill(_rr(440, h - 200, 60, 24, 8), "#F2C14E")])
+
+
+def hazard(a, b, w=1080, h=120, n=9) -> dict:
+    """Una franja de aviso a rayas inclinadas."""
+    s = w / n
+    return _vec(w, h, [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), a)] + [fill(poly([(max(0, i * s), 0) if i >= 0 else (0, 0), (min(w, i * s + s / 2), 0), (min(w, max(0, i * s + s / 2 - h * .8)), h), (max(0, i * s - h * .8), h)]), b) for i in range(n + 1) if i * s < w])
+
+
+def trip(sign, ink, w=900, h=800) -> dict:
+    """Señal de ojo con el escalón: triángulo y alguien que tropieza."""
+    out = [fill(smooth([(450, 10), (470, 30), (886, 740), (870, 790), (30, 790), (14, 740), (430, 30)], k=30), ink), fill(poly([(450, 84), (816, 736), (84, 736)]), sign)]
+    out += [fill(poly([(190, 700), (400, 700), (400, 640), (700, 640), (700, 700), (716, 700), (716, 716), (190, 716)]), ink), fill(circle(560, 330, 44), ink)]
+    out += [line(poly(p, False), ink, g) for p, g in (([(520, 390), (424, 500)], 62), ([(424, 510), (478, 580), (440, 640)], 34), ([(414, 510), (340, 570), (270, 566)], 34), ([(516, 392), (596, 440), (640, 400)], 26), ([(500, 396), (430, 380), (390, 420)], 26))]
+    return _vec(w, h, out)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
