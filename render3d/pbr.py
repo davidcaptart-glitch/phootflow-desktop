@@ -26,6 +26,7 @@ from render3d import edges as ED
 from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
+from render3d import gobo as GO
 from render3d import scene as SC
 from render3d import strokes as ST
 from render3d import uv as UV
@@ -41,6 +42,7 @@ MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
 GL_CULL_FACE, GL_FRONT, GL_BACK, GL_CW, GL_CCW = 0x0B44, 0x0404, 0x0405, 0x0900, 0x0901
 MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
+GOBO_UNIT = 9
 SHADOW_UNIT, ENV_UNIT, NEAR_UNIT = 5, 6, 8      # la foto del entorno ocupa la 6 y la 7
 MAX_NEAR = 64                     # piedras que ven lo que tienen alrededor (`SceneRenderer.look_around`)
 SELECT = "#EB0573"                # el magenta de la interfaz
@@ -112,6 +114,9 @@ uniform int uCount;
 uniform int uLSlot[NL];          // su cuadro en el mapa de sombras (-1 = no tiene)
 uniform int uLGobo[NL];          // sombra proyectada (`glsl.GOBOS`); en negativo, sin sombra propia
 uniform float uLGoboS[NL];
+uniform vec4 uLGoboP[NL];        // si es una imagen: cómo va puesta (`gobo.placement`)
+uniform sampler2D uTGobo;        // esas imágenes, una debajo de otra
+uniform float uGoboN;            // cuántas
 uniform mat4 uLVP[5];
 uniform float uSBias[5];
 uniform float uTiles;            // cuadros por lado del mapa
@@ -162,7 +167,14 @@ float shadowF(vec4 lp, int slot, float nl) {
 float goboF(int i, vec4 lp) {
     uGobo = abs(uLGobo[i]);
     if (uGobo == 0 || uGobo == 9 || lp.w <= 0.0) return 1.0;
-    float l = goboLit(lp.xy / lp.w * 1.6), k = mix(1.0, l, uLGoboS[i]);
+    float l;
+    if (uGobo == 7) {
+        vec2 q = lp.xy / lp.w * 1.6; vec4 g = uLGoboP[i];
+        vec2 st = clamp(vec2(g.x * q.x + g.y * q.y, g.y * q.x - g.x * q.y) * 0.5 + 0.5, 0.002, 0.998);
+        l = textureLod(uTGobo, vec2(st.x, (st.y + g.z) / uGoboN), 0.0).r;
+        if (g.w > 0.5) l = 1.0 - l;
+    } else l = goboLit(lp.xy / lp.w * 1.6);
+    float k = mix(1.0, l, uLGoboS[i]);
     return uGobo == 6 ? k * (1.0 + 0.9 * l * uLGoboS[i]) : k;        // el foco además concentra la luz
 }
 float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / max(3.14159265 * d * d, 1e-7); }
@@ -548,6 +560,8 @@ class SceneRenderer:
         self._sel_dirty = False
         self.sample = None
         self.gprog = None                             # el fondo degradado
+        self._cells: dict = {}
+        self.gobo_tex, self._gobo_rows, self._gobo_src = None, [], []         # las imágenes que tapan luces (`render3d.gobo`)
         self.sprog, self.strokes, self.tprog = None, None, None         # `render3d.strokes`: el programa se hace la primera vez
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
         self.around: dict = {}                        # (objeto, primitiva) → lo que ve esa piedra (`look_around`)
@@ -609,6 +623,7 @@ class SceneRenderer:
                     gt = RG.texture(img, premultiplied=False)
                     gt.setWrapMode(QOpenGLTexture.ClampToEdge if t.get("wrap") == "clamp" else QOpenGLTexture.Repeat)
                 self.textures[k] = (t, gt)
+        self._set_gobos(sc, tex)
         self._sel_dirty = True
         env = (sc or {"env": {}})["env"]
         src = tex.get(env.get("texture")) if env.get("kind") == "photo" else None
@@ -618,6 +633,38 @@ class SceneRenderer:
             self.photo = None
         if key and self.photo is None:
             self.photo = (key, EM.EnvMap(self.f, src["data"], key[1], self.eprog))
+
+    def _set_gobos(self, sc: dict | None, tex: dict) -> None:
+        """Sube las imágenes que tapan luces, si han cambiado."""
+        use = list(dict.fromkeys(li["gobo_tex"] for li in (sc or {"lights": []})["lights"] if li["gobo"] == GO.IMAGE and li.get("gobo_tex") in tex))
+        cells = []
+        for k in list(use):
+            try:
+                cells.append(self._gobo_cell(tex[k]))
+            except (OSError, ValueError):
+                use.remove(k)
+        self._gobo_rows, src = use, [id(c) for c in cells]
+        if src == self._gobo_src:
+            return
+        self._gobo_src = src
+        if self.gobo_tex is not None:
+            self.gobo_tex.destroy()
+            self.gobo_tex = None
+        if cells:
+            t = self.gobo_tex = QOpenGLTexture(QOpenGLTexture.Target2D)
+            t.setFormat(QOpenGLTexture.R8_UNorm)
+            t.setSize(GO.SIDE, GO.SIDE * len(cells))
+            t.setMipLevels(1)
+            t.allocateStorage(QOpenGLTexture.Red, QOpenGLTexture.UInt8)
+            t.setData(QOpenGLTexture.Red, QOpenGLTexture.UInt8, np.concatenate(cells).tobytes())
+            t.setMinMagFilters(QOpenGLTexture.Linear, QOpenGLTexture.Linear)
+            t.setWrapMode(QOpenGLTexture.ClampToEdge)
+
+    def _gobo_cell(self, t: dict) -> np.ndarray:
+        old = self._cells.get(id(t))
+        if old is None or old[0] is not t:
+            old = self._cells[id(t)] = (t, GO.cell(t["data"]))
+        return old[1]
 
     def _env(self, o: dict) -> dict:
         """El entorno que toca: el de la opción o el de la escena (con una foto, el de estudio queda de reserva)."""
@@ -794,7 +841,7 @@ class SceneRenderer:
         back = {n["id"] for n in self.sc["nodes"] if n.get("role") == "backdrop"} if self.sc else set()
         cast = [t for t in todo if t[0] not in back]
         if cast:
-            box, gobos = self._box(cast), list(SL.GOBOS)
+            box, gobos = self._box(cast), [*SL.GOBOS, *([GO.IMAGE] if self._gobo_rows else ())]
             use = [i for i, li in enumerate(lights) if (o["shadows"] and li["shadow"]) or li["gobo"] in gobos[1:]]
             at = (lambda i: jitter(lights[i], *sample["lights"][i])) if sample else lights.__getitem__
             slots = [(i, *self._shadow_matrix(at(i), *box)) for i in sorted(use, key=lambda i: not lights[i]["gobo"])[:MAX_SHADOWS]]
@@ -974,13 +1021,18 @@ class SceneRenderer:
             p.setUniformValue(f"uLVP[{k}]", RG.qmat(lvp))
             p.setUniformValue1f(f"uSBias[{k}]", bias)
         p.setUniformValue("uFloor", self._floor(lights, e, photo))
-        gobos = list(SL.GOBOS)
+        gobos = [*SL.GOBOS, GO.IMAGE]
+        rows = self._gobo_rows
+        p.setUniformValue1f("uGoboN", float(max(len(rows), 1)))
         for i, li in enumerate(lights):
+            own = li["gobo"] == GO.IMAGE and li.get("gobo_tex") in rows
+            if own:
+                p.setUniformValue(f"uLGoboP[{i}]", QVector4D(*GO.placement(li, rows.index(li["gobo_tex"]))))
             d = np.asarray(li["dir"], float)
             d = d / np.linalg.norm(d)
             kind = SC.LIGHT_TYPES.index(li["type"])
             rad = math.sqrt(li["size"][0] * li["size"][1] / math.pi) if li["type"] == "area" else 0.0
-            g = gobos.index(li["gobo"]) if li["gobo"] in gobos else 0
+            g = gobos.index(li["gobo"]) if li["gobo"] in gobos and (own or li["gobo"] != GO.IMAGE) else 0
             p.setUniformValue1i(f"uLSlot[{i}]", at.get(i, -1))
             p.setUniformValue1i(f"uLGobo[{i}]", g if o["shadows"] and li["shadow"] else -g or -9)
             p.setUniformValue1f(f"uLGoboS[{i}]", float(li["gobo_strength"]))
@@ -993,8 +1045,13 @@ class SceneRenderer:
                 p.setUniformValue(f"uLRY[{i}]", QVector3D(*map(float, y * 2 / li["size"][1])))
             p.setUniformValue(f"uLPar[{i}]", QVector4D(float(li["range"]), math.cos(math.radians(li["inner"])),
                                                        math.cos(math.radians(li["outer"])), rad))
-        for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT), ("uNear", NEAR_UNIT)):
+        for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT), ("uNear", NEAR_UNIT), ("uTGobo", GOBO_UNIT)):
             p.setUniformValue1i(k, unit)
+        f.glActiveTexture(RG.GL_TEXTURE0 + GOBO_UNIT)
+        if self.gobo_tex is not None:
+            self.gobo_tex.bind()
+        else:
+            f.glBindTexture(RG.GL_TEXTURE_2D, 0)
         f.glActiveTexture(RG.GL_TEXTURE0 + SHADOW_UNIT)
         f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if slots else 0)
         if o["edges"] or mode == "hidden":
@@ -1149,7 +1206,7 @@ class SceneRenderer:
         for nid, m, it, _mat in todo:
             if it[key] is None:
                 own = it["prim"].get("lines")                  # un sólido de FORMS trae sus aristas: su alambre no es la malla
-                it[key] = self._lines((it["prim"]["drawn"] if "drawn" in it["prim"] else ED.feature_edges(it["prim"])) if key == "edge" else ED.all_edges(it["prim"]) if own is None else own)
+                it[key] = self._lines(ED.feature_edges(it["prim"]) if key == "edge" else ED.all_edges(it["prim"]) if own is None else own)
             if not it[key]["n"]:
                 continue
             p.setUniformValue("uMVP", RG.qmat(vp @ m))

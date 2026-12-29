@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageB
 import flow_history as FH
 import qt_gc as GCQ
 import settings_link as SL
+from render3d import gobo as GO
 from render3d import hdr as HDR
 from render3d import lights as LT
 from render3d import link as LNK
@@ -768,8 +769,43 @@ class RenderView(QWidget):
                 li[k] = v
         li.update(SC.light(**li))
         names = {"on": "encendida", "ev": "potencia", "kelvin": "color", "soft": "suavidad", "dist": "distancia", "outer": "cono",
-                 "gobo": "sombra de", "shadow": "sombra"}
+                 "gobo": "sombra de", "gobo_strength": "fuerza de la sombra", "gobo_size": "tamaño de la sombra", "gobo_turn": "giro de la sombra",
+                 "gobo_invert": "sombra al revés", "shadow": "sombra"}
         self.commit(tr("Luz: ") + tr(names.get(key, key)), key=f"light{li['id']}{key}")
+
+    def pick_gobo(self, key: str) -> None:
+        """«Sombra de»: una de las preparadas, o una imagen propia."""
+        li = self.light()
+        if li is None:
+            return
+        if key == GO.IMAGE and li.get("gobo_tex") not in self.doc["textures"]:
+            if not self.gobo_dialog():
+                self.ui.light_values()
+            return
+        self.edit_light("gobo", gobo=key)
+
+    def gobo_dialog(self) -> bool:
+        """La imagen que hace de sombra. Si la luz elegida no la puede proyectar, se añade un foco que sí."""
+        got = self._open_paths(tr("Imagen que hace de sombra"), "Imágenes (" + " ".join(f"*.{e}" for e in GO.EXTS) + ")")[:1]
+        return bool(got) and self.set_gobo(got[0])
+
+    def set_gobo(self, path: str) -> bool:
+        li = self.light()
+        new = li is None or li["type"] not in ("sun", "spot")
+        i = LT.add(self.doc, self.sc, "spot") if new else li["id"]
+        li = next(x for x in self.doc["lights"] if x["id"] == i)
+        try:
+            GO.set_image(self.doc, self.blobs, li, path)
+        except (OSError, ValueError) as e:
+            if new:
+                self.doc["lights"].remove(li)
+            self._warn(claro(e))
+            return False
+        self.item = ("light", i)
+        self.viewer.light = i
+        self.commit(tr("Sombra de tu imagen"))
+        self.selected.emit()
+        return True
 
     def aim_light(self) -> None:
         li = self.light()

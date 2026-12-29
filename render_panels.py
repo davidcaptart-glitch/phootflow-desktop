@@ -532,7 +532,7 @@ class Ui(QObject):
     def _fill_add(self, m: QMenu) -> None:
         from actions import bind as AB
         m.clear()
-        for a in ("file.import", "file.garment", "file.vehicle", "file.piece", "file.figure", None, "scene.area", "scene.sun", "scene.spot", "scene.point", "scene.hdri", None,
+        for a in ("file.import", "file.garment", "file.vehicle", "file.piece", "file.figure", None, "scene.area", "scene.sun", "scene.spot", "scene.point", "scene.gobo", "scene.hdri", None,
                   "scene.backdrop", "scene.gradient", "scene.camera"):
             self.entry(m, "render." + a, AB) if a else m.addSeparator()
 
@@ -998,8 +998,24 @@ class Ui(QObject):
         self.l_cone = Num("Cono", 2, 85, lambda x: v.edit_light("outer", outer=x, inner=x * 0.7), 2, 0, "°")
         for n in (self.l_ev, self.l_k, self.l_soft, self.l_dist, self.l_cone):
             g.addWidget(n)
-        self.l_gobo = Pick("Sombra de", list(glsl.GOBOS.items()), lambda k: v.edit_light("gobo", gobo=k), "Lo que hay delante de la luz")
+        self.l_gobo = Pick("Sombra de", [*glsl.GOBOS.items(), ("image", "Tu imagen…")], v.pick_gobo, "Lo que hay delante de la luz")
         g.addWidget(self.l_gobo)
+        self.l_gobo_k = Num("Fuerza", 0, 100, lambda x: v.edit_light("gobo_strength", gobo_strength=x / 100), 5, 0, " %", tip="Lo oscura que es esa sombra")
+        g.addWidget(self.l_gobo_k)
+        self.l_img = QWidget()
+        gi = QVBoxLayout(self.l_img)
+        gi.setContentsMargins(0, 0, 0, 0)
+        gi.setSpacing(7)
+        self.l_img_name = label("", "rdHint")
+        gi.addWidget(self.l_img_name)
+        self.l_img_size = Num("Tamaño", 5, 1000, lambda x: v.edit_light("gobo_size", gobo_size=x / 100), 10, 0, " %", log=True)
+        self.l_img_turn = Num("Giro", -180, 180, lambda x: v.edit_light("gobo_turn", gobo_turn=x), 5, 0, "°")
+        gi.addWidget(self.l_img_size)
+        gi.addWidget(self.l_img_turn)
+        self.l_img_inv = check("Al revés: el dibujo es luz", lambda on: v.edit_light("gobo_invert", gobo_invert=on), "Cambia sombra por luz: tu logotipo iluminado sobre la pared")
+        gi.addWidget(self.l_img_inv)
+        gi.addWidget(flow(button("Cambiar la imagen…", v.gobo_dialog, "PNG, JPG, TIFF, WebP o SVG. Se copia en la escena; la tuya no se toca")))
+        g.addWidget(self.l_img)
         self.l_sh = check("Hace sombra", lambda on: v.edit_light("shadow", shadow=on))
         g.addWidget(self.l_sh)
         self.l_solo = QPushButton(tr("Ver solo esta luz"))
@@ -1378,6 +1394,16 @@ class Ui(QObject):
             self.l_cone.set(li["outer"])
             self.l_gobo.setVisible(li["type"] in ("sun", "spot"))
             self.l_gobo.set(li["gobo"])
+            self.l_gobo_k.setVisible(li["type"] in ("sun", "spot") and bool(li["gobo"]))
+            self.l_gobo_k.set(li["gobo_strength"] * 100)
+            own = li["gobo"] == "image" and li["type"] in ("sun", "spot")
+            self.l_img.setVisible(own)
+            if own:
+                t = v.doc["textures"].get(li.get("gobo_tex"))
+                self.l_img_name.setText(f"«{t['name']}»" if t else tr("Falta la imagen: vuelve a elegirla"))
+                self.l_img_size.set(li["gobo_size"] * 100)
+                self.l_img_turn.set((li["gobo_turn"] + 180) % 360 - 180)
+                put(self.l_img_inv, li["gobo_invert"])
         if self.viewer.sc is v.sc:
             put(self.l_solo, False)
         e = v.doc["env"]

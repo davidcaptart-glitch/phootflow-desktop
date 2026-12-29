@@ -133,6 +133,10 @@ def light(type: str = "sun", **kw) -> dict:
     li["ev"], li["kelvin"] = min(20.0, max(-20.0, _num(li["ev"], 0.0))), max(0.0, _num(li["kelvin"], 0.0))
     li["radius"], li["angle"] = max(0.0, _num(li["radius"], 20.0)), min(90.0, max(0.0, _num(li["angle"], 0.53)))
     li["gobo"], li["gobo_strength"] = str(li["gobo"] or ""), min(1.0, max(0.0, _num(li["gobo_strength"], 0.75)))
+    if li["gobo"] == "image" or li.get("gobo_tex"):                    # la sombra de una imagen propia (`render3d.gobo`)
+        li["gobo_size"] = min(10.0, max(0.05, _num(li.get("gobo_size"), 1.0)))
+        li["gobo_turn"] = _num(li.get("gobo_turn"), 0.0) % 360.0
+        li["gobo_tex"], li["gobo_invert"] = str(li.get("gobo_tex") or ""), bool(li.get("gobo_invert"))
     if np.linalg.norm(li["dir"]) < 1e-9:
         li["dir"] = [0.0, -1.0, 0.0]
     li["size"] = [max(1.0, s) for s in _vec(li["size"], LIGHT["size"], 2)]

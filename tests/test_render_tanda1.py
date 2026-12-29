@@ -2,9 +2,11 @@
 import math
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
@@ -13,6 +15,7 @@ import tests._qt_env  # noqa: F401,E402
 
 import export_formats as EF  # noqa: E402
 import render_panels as RP  # noqa: E402
+from render3d import gobo as GO  # noqa: E402
 from render3d import lights as LT  # noqa: E402
 from render3d import pbr  # noqa: E402
 from render3d import scene as SC  # noqa: E402
@@ -137,8 +140,137 @@ class Brillo(unittest.TestCase):
             np.testing.assert_allclose([x - 100, 100 - y], np.array(hit["point"][:2]) * k, atol=4)
 
 
+def letter(path: str, alpha=True) -> str:
+    """Una «F» en la mitad izquierda: ni simétrica ni igual del revés."""
+    a = np.zeros((200, 200, 4), np.uint8)
+    a[..., :3] = 255
+    a[..., 3] = 0 if alpha else 255
+    for y, x in ((slice(20, 180), slice(20, 60)), (slice(20, 60), slice(20, 170)), (slice(90, 120), slice(20, 130))):
+        a[y, x] = (250, 250, 250, 255) if alpha else (20, 20, 20, 255)              # con transparencias da igual de qué color sea
+    Image.fromarray(a).save(path)
+    return path
+
+
+class Imagen(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dir = t.name
+
+    def test_what_lets_the_light_through(self):
+        for alpha in (True, False):
+            a = GO.read(letter(os.path.join(self.dir, "f.png"), alpha))
+            self.assertEqual((a[100, 40], a[150, 150]), (0, 255))
+        svg = os.path.join(self.dir, "f.svg")
+        with open(svg, "w", encoding="utf-8") as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="20" height="20" fill="#fff"/></svg>')
+        a = GO.read(svg)
+        self.assertEqual((a.shape, a[200, 100], a[200, 900]), ((512, 1024), 0, 255))
+
+    def test_what_cannot_be_used_says_why(self):
+        p = os.path.join(self.dir, "liso.png")
+        Image.new("RGB", (50, 50), "#777777").save(p)
+        with self.assertRaisesRegex(ValueError, "toda igual"):
+            GO.read(p)
+        with open(p, "wb") as f:
+            f.write(b"nada")
+        with self.assertRaisesRegex(ValueError, "No se puede leer"):
+            GO.read(p)
+
+    def test_it_goes_with_the_scene_and_leaves_when_unused(self):
+        blobs, d = SD.Blobs(os.path.join(self.dir, "escena")), SD.new_doc("x")
+        self.assertNotIn("gobo_tex", SC.light("spot", gobo="window"))                # las de siempre se escriben igual
+        d["lights"] = [SC.light("spot"), SC.light("sun")]
+        src = letter(os.path.join(self.dir, "logo.png"))
+        GO.set_image(d, blobs, d["lights"][0], src)
+        GO.set_image(d, blobs, d["lights"][0], src)
+        os.remove(src)
+        self.assertEqual([t["name"] for t in d["textures"].values()], ["logo"])
+        d = SD.normalize(d)
+        sc, warn = SD.resolve(d, SD.Blobs(os.path.join(self.dir, "escena")))
+        self.assertEqual((warn, len(sc["textures"])), ([], 1))
+        d["lights"].pop(0)
+        GO.prune(d)
+        self.assertEqual(d["textures"], {})
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
+    def test_the_shadow_reads_the_right_way(self):
+        blobs, d = SD.Blobs(self.dir), SD.new_doc("x")
+        sc = SC.new_scene()
+        card(sc, "#FFFFFF", 200)
+        SD.add_scene(d, sc, blobs)
+        d["env"] = SC.environment({"strength": 0.0})
+        li = SC.light("sun", dir=[0, 0, -1], intensity=3, angle=0, gobo_strength=1.0)
+        d["lights"] = [li]
+        GO.set_image(d, blobs, li, letter(os.path.join(self.dir, "f.png")))
+
+        def lit(**kw):
+            li.update(kw)
+            sc = SD.resolve(d, blobs)[0]
+            return img(sc, shot(sc, half=100, auto=False))[..., 0] > 100
+        a = lit()
+        ys, xs = np.nonzero(~a)
+        x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+        self.assertGreater(x1 - x0, 60)
+        at = lambda u, v: bool(a[int(y0 + (y1 - y0) * v), int(x0 + (x1 - x0) * u)])     # noqa: E731
+        self.assertEqual([at(0.1, 0.9), at(0.9, 0.1), at(0.9, 0.9), at(0.6, 0.55)], [False, False, True, False])      # una F, derecha
+        self.assertGreater((~lit(gobo_size=1.5)).sum(), (~a).sum() * 1.8)
+        inv = lit(gobo_size=1.0, gobo_invert=True)
+        self.assertLess((inv == a).mean(), 0.06)
+        turned = lit(gobo_invert=False, gobo_turn=90.0)
+        self.assertGreater((turned != a).mean(), 0.05)
+        self.assertGreater(lit(gobo_tex="no está").mean(), 0.99)                      # si falta, no tapa nada
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
+    def test_two_lights_with_two_images(self):
+        blobs, d = SD.Blobs(self.dir), SD.new_doc("x")
+        sc = SC.new_scene()
+        card(sc, "#FFFFFF", 200)
+        SD.add_scene(d, sc, blobs)
+        d["env"] = SC.environment({"strength": 0.0})
+        half = os.path.join(self.dir, "m.png")
+        Image.fromarray(np.uint8(np.r_[np.zeros((50, 100)), np.full((50, 100), 255)])).save(half)
+        out = []
+        for order in ((0, 1), (1, 0)):
+            d["lights"] = [SC.light("sun", dir=[0, 0, -1], intensity=2, angle=0, gobo_strength=1.0, color=c) for c in ("#FF0000", "#0000FF")]
+            for k, p in zip(order, (letter(os.path.join(self.dir, "f.png")), half)):
+                GO.set_image(d, blobs, d["lights"][k], p)
+            sc = SD.resolve(d, blobs)[0]
+            out.append(img(sc, shot(sc, half=100, auto=False)))
+        np.testing.assert_allclose(out[0][..., 0], out[1][..., 2], atol=25)
+        self.assertGreater(np.abs(out[0][..., 0] - out[0][..., 2]).max(), 100)
+
+
 @unittest.skipUnless(OFF.ok, "sin OpenGL 3.3")
 class Ventana(Base):
+    def test_your_image_as_a_shadow(self):
+        v = self.load()
+        v.ui.show_tab("light")
+        logo = letter(os.path.join(self.cfg, "..", "logo.png"))
+        v._open_paths = lambda *_a: [logo]
+        area = next(li for li in v.doc["lights"] if li["type"] == "area")
+        v.select("light", area["id"])
+        n = len(v.doc["lights"])
+        v.gobo_dialog()
+        self.assertEqual((len(v.doc["lights"]), v.light()["type"], v.light()["gobo"]), (n + 1, "spot", "image"))
+        self.assertFalse(v.ui.l_img.isHidden())
+        self.assertIn("logo", v.ui.l_img_name.text())
+        v.pick_gobo("window")
+        self.assertTrue(v.ui.l_img.isHidden())
+        v._open_paths = lambda *_a: self.fail("ya la tiene")
+        v.pick_gobo("image")
+        self.assertEqual(v.light()["gobo"], "image")
+        v.edit_light("gobo_size", gobo_size=0.5)
+        v.save_now()
+        w = self.make()
+        self.assertTrue(w.open_id(v.doc["id"]))
+        self.assertEqual(w.doc["lights"][-1]["gobo_size"], 0.5)
+        self.assertEqual(len(w.sc["textures"]), 1)
+        v._open_paths = lambda *_a: []                                                # se arrepiente: nada cambia
+        steps = len(v.hist.undo_stack)
+        v.gobo_dialog()
+        self.assertEqual(len(v.hist.undo_stack), steps)
+
     def test_touch_drag_and_undo(self):
         v = self.load()
         v.look_through(False)
