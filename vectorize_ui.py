@@ -150,9 +150,11 @@ class CompareView(QWidget):
                 p.setClipRect(QRectF(sx, r.top(), r.right() - sx, r.height()))
                 p.drawPixmap(r, self.b, QRectF(self.b.rect()))
                 p.restore()
-            p.setPen(QPen(QColor(T.ACCENT), 2))
+            import shell_inside_old as OLD
+            tone = QColor(OLD.tone(self))
+            p.setPen(QPen(tone, 2))
             p.drawLine(QPointF(sx, r.top()), QPointF(sx, r.bottom()))
-            p.setBrush(QColor(T.ACCENT))
+            p.setBrush(tone)
             p.drawEllipse(QPointF(sx, r.center().y()), 7, 7)
             self._label(p, QPointF(full.left() + 16, full.top() + 16), "Original")
             self._label(p, QPointF(full.right() - 70, full.top() + 16), "Vector")
@@ -318,11 +320,13 @@ class ConvertToVectorDialog(QDialog):
         right.addWidget(foot)
         root.addLayout(right, 1)
         self._set_ready(False)
+        import shell_inside_old as OLD
+        OLD.wear(self)
         self.convert()
 
     # ------------------------------------------------------------- panel izquierdo
     def _left_panel(self, profile: str) -> QWidget:
-        w = QFrame()
+        w = self.left = QFrame()
         w.setFixedWidth(300)
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
@@ -379,6 +383,10 @@ class ConvertToVectorDialog(QDialog):
         v.addWidget(self.grads)
         self._profile_changed(start=False)
         return w
+
+    def retone(self, _tone: str) -> None:
+        import shell_inside_old as OLD
+        self.left.setFixedWidth(OLD.wide(self, 300, 372, 400))
 
     @staticmethod
     def _row(text: str, wid: QWidget) -> QHBoxLayout:
