@@ -40,14 +40,14 @@ QFrame#ibSide {{ border-left: 1px solid {T.LINE}; }}
 QFrame#ibBulk {{ background: {T.SURFACE_3}; border: 1px solid {T.EDGE}; border-radius: 9px; }}
 QFrame#ibNote {{ background: rgba(232,176,74,26); border: 1px solid rgba(232,176,74,90); border-radius: 9px; }}
 QLabel#ibQuote {{ color: {T.TEXT_STRONG}; font-size: 13px; }}
-QLabel#ibFile {{ color: {T.WHITE}; font-size: 12.5px; font-weight: 600; }}
+QLabel#ibFile {{ color: {T.lit()}; font-size: 12.5px; font-weight: 600; }}
 QLabel#ibWarn {{ color: {T.WARN}; font-size: 11.5px; }}
 QPushButton#ibChip {{ min-height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid {T.EDGE};
     background: transparent; color: {T.TEXT_SOFT}; font-size: 11.5px; }}
-QPushButton#ibChip:checked {{ border-color: {T.ACCENT}; color: {T.WHITE}; background: {T.SURFACE_3}; }}
+QPushButton#ibChip:checked {{ border-color: {T.ACCENT}; color: {T.lit()}; background: {T.SURFACE_3}; }}
 QPushButton#ibTab {{ border: 0; border-bottom: 2px solid transparent; padding: 6px 4px; color: {T.TEXT_SOFT};
     font-size: 13px; font-weight: 600; background: transparent; }}
-QPushButton#ibTab:checked {{ color: {T.WHITE}; border-bottom-color: {T.ACCENT}; }}
+QPushButton#ibTab:checked {{ color: {T.lit()}; border-bottom-color: {T.ACCENT}; }}
 """
 
 

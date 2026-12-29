@@ -39,24 +39,24 @@ QSS = f"""
 QFrame#hsBar {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
 QPushButton#hsBtn {{ height: 24px; min-height: 24px; padding: 0 10px; border-radius: 7px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#hsBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
-QPushButton#hsBtn:checked {{ border-color: {T.ACCENT}; background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QPushButton#hsBtn:hover {{ color: {T.lit()}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#hsBtn:checked {{ border-color: {T.ACCENT}; background: {T.SURFACE_3}; color: {T.lit()}; }}
 QLabel#hsSum {{ color: {T.MUTED}; font-size: 12px; }}
 QFrame#hsStrip {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 12px; }}
 QLabel#hsTitle {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 600; }}
 QPushButton#hsChip {{ height: 26px; min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#hsChip:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
-QPushButton#hsChip:checked {{ border-color: {T.ACCENT}; color: {T.WHITE}; background: {T.SURFACE_3}; }}
+QPushButton#hsChip:hover {{ color: {T.lit()}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#hsChip:checked {{ border-color: {T.ACCENT}; color: {T.lit()}; background: {T.SURFACE_3}; }}
 QFrame#hsSeg {{ border: 1px solid {T.EDGE}; border-radius: 8px; background: transparent; }}
 QFrame#hsSeg QPushButton {{ height: 24px; min-height: 24px; padding: 0 10px; border: 0; border-radius: 6px;
     background: transparent; color: {T.MUTED}; font-size: 11.5px; }}
-QFrame#hsSeg QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QFrame#hsSeg QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.lit()}; }}
 QPushButton#hsAct {{ height: 26px; min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#hsAct:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#hsAct:hover {{ color: {T.lit()}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#hsClose {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 15px; padding: 0 4px; }}
-QPushButton#hsClose:hover {{ color: {T.WHITE}; }}
+QPushButton#hsClose:hover {{ color: {T.lit()}; }}
 QScrollArea#hsScroll, QWidget#hsRow {{ background: transparent; border: 0; }}
 QLabel#hsCardName {{ color: {T.TEXT_SOFT}; font-size: 11.5px; }}
 QLabel#hsCardName[current="true"] {{ color: {T.TEXT_STRONG}; }}
@@ -66,7 +66,7 @@ QFrame#hsGroupCol {{ border: 0; border-left: 1px solid {T.EDGE}; background: tra
 QFrame#hsCard, QFrame#hsCard QLabel {{ background: transparent; }}
 QLabel#hsEmpty {{ color: {T.MUTED}; font-size: 12.5px; }}
 QPushButton#hsLink {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 11.5px; padding: 0; }}
-QPushButton#hsLink:hover {{ color: {T.WHITE}; }}
+QPushButton#hsLink:hover {{ color: {T.lit()}; }}
 """
 
 

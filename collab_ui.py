@@ -35,7 +35,7 @@ QFrame#cbPanel {{ background: #0B0E15; border: 1px solid {T.EDGE}; border-radius
 QFrame#cbPanel[docked="true"] {{ border: 0; border-left: 1px solid {T.LINE}; border-radius: 0; }}
 QFrame#cbHead {{ border: 0; border-bottom: 1px solid {T.LINE}; background: transparent; }}
 QLabel {{ background: transparent; color: {T.TEXT}; }}
-QLabel#cbTitle {{ color: {T.WHITE}; font-size: 13.5px; font-weight: 700; }}
+QLabel#cbTitle {{ color: {T.lit()}; font-size: 13.5px; font-weight: 700; }}
 QLabel#cbSec {{ color: {T.MUTED}; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; }}
 QLabel#cbText {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QLabel#cbK {{ color: {T.MUTED}; font-size: 11px; }}
@@ -45,11 +45,11 @@ QFrame#cbRow {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-ra
 QFrame#cbRow[new="true"] {{ border-color: rgba(245,13,138,102); }}
 QPushButton#cbLink {{ border: 0; background: transparent; color: {T.ACCENT_HOVER}; font-size: 11.5px;
     font-weight: 600; padding: 0; }}
-QPushButton#cbLink:hover {{ color: {T.WHITE}; }}
+QPushButton#cbLink:hover {{ color: {T.lit()}; }}
 QPushButton#cbX {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 13px; padding: 0 4px; }}
-QPushButton#cbX:hover {{ color: {T.WHITE}; }}
+QPushButton#cbX:hover {{ color: {T.lit()}; }}
 QLineEdit {{ height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid #34405A; background: {T.SURFACE};
-    color: {T.WHITE}; font-size: 12px; }}
+    color: {T.lit()}; font-size: 12px; }}
 QScrollArea {{ background: transparent; border: 0; }}
 QWidget#cbBody {{ background: transparent; }}
 """
@@ -57,8 +57,8 @@ QWidget#cbBody {{ background: transparent; }}
 BTN_QSS = f"""
 QPushButton#cbBtn {{ height: 24px; min-height: 24px; padding: 0 10px; border-radius: 7px; border: 1px solid {T.EDGE};
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
-QPushButton#cbBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
-QPushButton#cbBtn:checked {{ border-color: {T.ACCENT}; background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QPushButton#cbBtn:hover {{ color: {T.lit()}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#cbBtn:checked {{ border-color: {T.ACCENT}; background: {T.SURFACE_3}; color: {T.lit()}; }}
 QPushButton#cbBtn[off="true"] {{ color: {T.FAINT}; }}
 QLabel#cbBadge {{ background: {T.ACCENT_FILL}; color: {T.WHITE}; border-radius: 8px; font-size: 10.5px; font-weight: 700;
     padding: 0 5px; min-width: 6px; }}

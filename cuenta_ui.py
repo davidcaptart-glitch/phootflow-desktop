@@ -43,7 +43,7 @@ QLabel#cuAvatar {{ color: {T.WHITE}; font-size: 18px; font-weight: 700; border-r
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 QPushButton#cuBtn {{ min-height: 32px; border: 1px solid {T.EDGE}; border-radius: 8px; background: transparent;
     color: {T.TEXT_SOFT}; font-size: 12.5px; font-weight: 600; padding: 0 14px; }}
-QPushButton#cuBtn:hover, QPushButton#cuBtn:focus {{ border-color: {T.EDGE_HOVER}; color: {T.WHITE}; }}
+QPushButton#cuBtn:hover, QPushButton#cuBtn:focus {{ border-color: {T.EDGE_HOVER}; color: {T.lit()}; }}
 QPushButton#cuMain {{ min-height: 34px; border: 0; border-radius: 8px; color: {T.WHITE}; font-size: 13px;
     font-weight: 600; padding: 0 18px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
@@ -51,7 +51,7 @@ QPushButton#cuMain:focus {{ border: 2px solid {T.WHITE}; padding: 0 16px; }}
 QPushButton#cuMain:disabled {{ background: {T.SURFACE_3}; color: {T.MUTED}; }}
 QPushButton#cuLink {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 12.5px;
     text-decoration: underline; padding: 0 2px; }}
-QPushButton#cuLink:hover, QPushButton#cuLink:focus {{ color: {T.WHITE}; }}
+QPushButton#cuLink:hover, QPushButton#cuLink:focus {{ color: {T.lit()}; }}
 QDialog#cuWait {{ background: {T.SURFACE}; }}
 """
 

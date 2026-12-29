@@ -433,7 +433,7 @@ def paint_thumb(p, rect, env: str, minutes: int = 0, progress: float = 0.0, seen
         p.drawText(pr, Qt.AlignCenter, text)
         x -= w + 4
     if minutes:
-        pill(f"{minutes} min", "#0B0D14", T.TEXT_STRONG)
+        pill(f"{minutes} min", "#0B0D14", T.WHITE)
     if seen:
         pill("✓ Hecho", T.OK, "#FFFFFF")
     d = 54 if big else 38

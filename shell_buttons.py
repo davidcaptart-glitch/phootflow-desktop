@@ -200,7 +200,8 @@ def task_icon(name: str, size: int, color: str, state: str = "") -> QPixmap:
             svg = f.read()
         faces = ("#EEF0F6", "#A9B0C2", "#6B738A", "#0B0E17", "#FF883C", "#3ED598", "#FF6B6B")
         if state == "on":
-            now = (INK, _mix(INK, color, .34), _mix(INK, color, .55), color) + (_over(color),) * 3
+            ink = on_fill(color)
+            now = (ink, _mix(ink, color, .34), _mix(ink, color, .55), color) + (_over(color),) * 3
         elif state == "off":
             now = tuple(_mix(T.SURFACE, T.MUTED, q) for q in (.8, .55, .38)) + (T.SURFACE,) + (_mix(T.SURFACE, T.MUTED, .95),) * 3
         else:
@@ -601,11 +602,11 @@ class WordButton(QAbstractButton):
         fw, fv = self._fonts()
         dark = on and not self.primary
         if self.decision:                                # el signo siempre: verde y rojo no los distingue todo el mundo
-            mark = sign("aprobar" if self.decision == "yes" else "cerrar", 16, INK if dark else self._ink if ok else T.MUTED)
+            mark = sign("aprobar" if self.decision == "yes" else "cerrar", 16, on_fill(self._color) if dark else self._ink if ok else T.MUTED)
             p.drawPixmap(QPointF(x, (self.height() - 16) / 2), mark)
             x += 21
         room = r.right() - x - 6
-        p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else self._ink if (self.decision or self.here) and ok else T.TEXT_STRONG if ok else T.MUTED))
+        p.setPen(QColor(on_fill(self._color) if dark else T.WHITE if self.primary and ok else self._ink if (self.decision or self.here) and ok else T.TEXT_STRONG if ok else T.MUTED))
         p.setFont(fw)
         mw, mv = QFontMetricsF(fw), QFontMetricsF(fv)
         word = mw.elidedText(self._word, Qt.ElideRight, room)
@@ -613,7 +614,7 @@ class WordButton(QAbstractButton):
             top = (self.height() - mw.capHeight() - 7 - mv.capHeight()) / 2
             p.drawText(QPointF(x, top + mw.capHeight()), word)
             p.setFont(fv)
-            p.setPen(QColor(INK if dark else T.WHITE if self.primary and ok else self._ink if ok else T.MUTED))
+            p.setPen(QColor(on_fill(self._color) if dark else T.WHITE if self.primary and ok else self._ink if ok else T.MUTED))
             p.drawText(QPointF(x, top + mw.capHeight() + 7 + mv.capHeight()), mv.elidedText(self._shown, Qt.ElideRight, room))
         else:
             if self.primary:
@@ -635,10 +636,10 @@ class WordButton(QAbstractButton):
         p.drawPixmap(QPointF(x, top), task_icon(self.icon_name, size, self._color, "on" if on else "" if ok else "off"))
         p.setFont(fv)
         if value:
-            p.setPen(QColor(INK if on else self._ink if ok else T.MUTED))
+            p.setPen(QColor(on_fill(self._color) if on else self._ink if ok else T.MUTED))
             p.drawText(QPointF(x + size + 6, top + (size + mv.capHeight()) / 2), value)
         p.setFont(fw)
-        p.setPen(QColor(INK if on else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
+        p.setPen(QColor(on_fill(self._color) if on else self._ink if self.decision and ok else T.TEXT_STRONG if ok else T.MUTED))
         word = mw.elidedText(self._word, Qt.ElideRight, room)
         p.drawText(QPointF(r.center().x() - mw.horizontalAdvance(word) / 2, top + size + gap + mw.capHeight()), word)
 
@@ -678,7 +679,7 @@ class ToolButton(WordButton):
             f = T.ui_font(T.UI_TEXT, 14, 500)
             p.drawPixmap(QPointF(r.center().x() - 12, 5), task_icon(self.icon_name, 24, self._color, "off" if not ok else "on" if on else ""))
             p.setFont(f)
-            p.setPen(QColor(INK if on else T.TEXT_STRONG if ok else T.MUTED))
+            p.setPen(QColor(on_fill(self._color) if on else T.TEXT_STRONG if ok else T.MUTED))
             p.drawText(QPointF(r.center().x() - QFontMetricsF(f).horizontalAdvance(self._word) / 2, self.height() - 7), self._word)
             return
         slim = self._mode == "pick_slim"
@@ -689,10 +690,10 @@ class ToolButton(WordButton):
         x += icon + (6 if slim else 8)
         side = QRectF(x, 0, r.right() - x - pad + 1, self.height())
         p.setFont(a)
-        p.setPen(QColor(INK if on else T.TEXT_STRONG if ok else T.MUTED))
+        p.setPen(QColor(on_fill(self._color) if on else T.TEXT_STRONG if ok else T.MUTED))
         p.drawText(side, Qt.AlignVCenter | Qt.AlignLeft, self._word)
         if self.hint and not slim:
             p.setFont(b)
-            p.setPen(QColor(INK if on else T.TEXT_SOFT if ok else T.MUTED))
+            p.setPen(QColor(on_fill(self._color) if on else T.TEXT_SOFT if ok else T.MUTED))
             p.drawText(side, Qt.AlignVCenter | Qt.AlignRight, self.hint)
 

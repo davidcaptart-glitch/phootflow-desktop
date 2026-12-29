@@ -40,13 +40,13 @@ QSS = f"""
 QFrame#rvList {{ border-right: 1px solid {T.LINE}; }}
 QPushButton#rvRow {{ border: 1px solid transparent; border-radius: 9px; padding: 8px 10px; text-align: left;
     background: transparent; color: {T.TEXT}; }}
-QPushButton#rvRow:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE}; color: {T.WHITE}; }}
-QPushButton#rvRow:hover {{ color: {T.WHITE}; }}
+QPushButton#rvRow:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE}; color: {T.lit()}; }}
+QPushButton#rvRow:hover {{ color: {T.lit()}; }}
 QFrame#rvBox {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#rvWarn {{ background: rgba(232,176,74,26); border: 1px solid rgba(232,176,74,90); border-radius: 9px; }}
 QPushButton#rvItem {{ border: 1px solid {T.LINE}; border-radius: 8px; padding: 7px 10px; text-align: left;
     background: {T.SURFACE_2}; color: {T.TEXT}; }}
-QPushButton#rvItem:hover {{ border-color: {T.EDGE_HOVER}; color: {T.WHITE}; }}
+QPushButton#rvItem:hover {{ border-color: {T.EDGE_HOVER}; color: {T.lit()}; }}
 QLabel#rvImg {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 8px; color: {T.MUTED}; }}
 """
 

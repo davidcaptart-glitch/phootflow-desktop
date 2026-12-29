@@ -33,13 +33,13 @@ QFrame#ptCol {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-ra
 QFrame#ptSide {{ border-left: 1px solid {T.LINE}; }}
 QFrame#ptNote {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ptThumb {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 8px; }}
-QLabel#ptName {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#ptName {{ color: {T.lit()}; font-size: 14px; font-weight: 700; }}
 QLabel#ptSee {{ color: {T.OK}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#ptNot {{ color: {T.WARN}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#ptRow {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QPushButton#ptOpen {{ border: 0; background: transparent; color: {T.TEXT_STRONG}; font-size: 12.5px; padding: 1px 0;
     text-align: left; }}
-QPushButton#ptOpen:hover {{ color: {T.WHITE}; }}
+QPushButton#ptOpen:hover {{ color: {T.lit()}; }}
 QLabel#ptN {{ color: {T.TEXT_SOFT}; font-size: 12px; font-weight: 600; }}
 QPushButton#ccLink {{ border: 0; background: transparent; color: {T.ACCENT_HOVER}; font-size: 12px; font-weight: 600;
     padding: 0; text-align: left; }}

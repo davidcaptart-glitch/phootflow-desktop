@@ -446,7 +446,7 @@ class LibraryDeck(FT.Deck):
                 self.panel.title.setText(self.title("file"))
             mod = self.about(v.panel.aid)[0] if v.panel.aid else ""
             c = self.fc.color(mod) if mod else T.TEXT_STRONG
-            v.panel.b_open.setStyleSheet(f"QPushButton {{ background: {c}; border-color: {c}; color: {B.INK}; font-weight: 600; }}"
+            v.panel.b_open.setStyleSheet(f"QPushButton {{ background: {c}; border-color: {c}; color: {B.on_fill(c)}; font-weight: 600; }}"
                                          f"QPushButton:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFACE_3}; color: {T.MUTED}; }}")
         super().sync()
 
@@ -457,7 +457,7 @@ QWidget#mcPanel QLabel#mcSoft {{ color: {T.TEXT_SOFT}; font-size: 13px; }}
 QWidget#mcPanel QLabel#cardTitle {{ {T.ui_css(T.UI_TITLE)} font-size: 13px; font-weight: 600; letter-spacing: 0; color: {T.TEXT_SOFT}; }}
 QWidget#mcPanel QPushButton {{ padding: 0 7px; }}
 QWidget#mcPanel QPushButton#flat {{ background: transparent; border-color: transparent; }}
-QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.INK}; font-weight: 600; }}
+QWidget#mcPanel QPushButton#primary {{ background: {tone}; border-color: {tone}; color: {B.on_fill(tone)}; font-weight: 600; }}
 """)
 
     def drop(self) -> None:

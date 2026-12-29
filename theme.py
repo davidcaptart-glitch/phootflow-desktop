@@ -88,6 +88,11 @@ def either(night: str, day: str) -> str:
     return night if THEME["id"] == NIGHT else globals()[day]
 
 
+def lit() -> str:
+    """El texto más claro sobre un fondo del programa: blanco de noche; de día, el oscuro. Sobre un color lleno, `WHITE`."""
+    return either("#FFFFFF", "TEXT_STRONG")
+
+
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
 GRADIENTS = {
     "temp": "stop:0 #3b6fd8, stop:0.5 #9a9a9a, stop:1 #e0b232",

@@ -52,7 +52,7 @@ class Task(B.WordButton):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(B.INK if self.is_on() else T.TEXT_SOFT), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(B.on_fill(self._color) if self.is_on() else T.TEXT_SOFT), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         x, y = self.width() - 17, self.height() / 2 - 2
         p.drawPolyline([QPointF(x - 4, y), QPointF(x, y + 4), QPointF(x + 4, y)])
         p.end()

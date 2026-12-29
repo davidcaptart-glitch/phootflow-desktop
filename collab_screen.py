@@ -41,15 +41,15 @@ QLabel#ccCount[soft="true"] {{ background: {T.SURFACE_3}; color: {T.TEXT_SOFT}; 
 QLabel#ccUnv {{ color: {T.WARN}; font-size: 11px; }}
 QPushButton#ccLink {{ border: 0; background: transparent; color: {T.ACCENT_HOVER}; font-size: 12px; font-weight: 600;
     padding: 0; text-align: left; }}
-QPushButton#ccLink:hover {{ color: {T.WHITE}; }}
+QPushButton#ccLink:hover {{ color: {T.lit()}; }}
 QPushButton#ccNavN {{ border: 0; border-radius: 8px; padding: 7px 10px; text-align: left; color: {T.TEXT_SOFT}; }}
 QPushButton#ccNavN:checked {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
-QPushButton#ccNavN:hover {{ color: {T.WHITE}; }}
+QPushButton#ccNavN:hover {{ color: {T.lit()}; }}
 QScrollArea {{ background: transparent; border: 0; }}
 QWidget#ccBody {{ background: transparent; }}
 QPushButton#ibChip {{ min-height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid {T.EDGE};
     background: transparent; color: {T.TEXT_SOFT}; font-size: 11.5px; }}
-QPushButton#ibChip:checked {{ border-color: {T.ACCENT}; color: {T.WHITE}; background: {T.SURFACE_3}; }}
+QPushButton#ibChip:checked {{ border-color: {T.ACCENT}; color: {T.lit()}; background: {T.SURFACE_3}; }}
 """
 
 

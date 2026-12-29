@@ -42,7 +42,7 @@ QFrame#scRow:focus {{ border-color: {T.ACCENT}; }}
 QFrame#scRow[moving="true"] {{ background: {T.SURFACE_3}; border-color: {T.ACCENT}; }}
 QFrame#scRow[locked="true"] QLabel#scName {{ color: {T.MUTED}; }}
 QToolButton#scMore {{ background: transparent; border: 0; border-radius: 6px; color: {T.TEXT}; font-size: 13pt; }}
-QToolButton#scMore:hover, QToolButton#scMore:focus {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QToolButton#scMore:hover, QToolButton#scMore:focus {{ background: {T.SURFACE_3}; color: {T.lit()}; }}
 QPushButton#scAdd, QPushButton#scBack {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 8px; color: {T.TEXT_STRONG};
     padding: 0 12px; min-height: 40px; text-align: left; font-weight: 600; }}
 QPushButton#scAdd {{ border-style: dashed; border-color: {T.EDGE_HOVER}; }}

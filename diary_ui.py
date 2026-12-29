@@ -44,7 +44,7 @@ QLabel#dyNew {{ color: {T.ACCENT_HOVER}; font-size: 9.5pt; }}
 QLabel#dyWarn {{ color: {T.WARN}; font-size: 9.5pt; }}
 QFrame#dyFirst {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#dyBtn {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_SOFT}; min-height: 32px; padding: 0 14px; }}
-QPushButton#dyBtn:hover, QPushButton#dyBtn:focus {{ border-color: {T.ACCENT}; color: {T.WHITE}; }}
+QPushButton#dyBtn:hover, QPushButton#dyBtn:focus {{ border-color: {T.ACCENT}; color: {T.lit()}; }}
 QPushButton#dyBtn::menu-indicator {{ image: none; }}
 """
 
