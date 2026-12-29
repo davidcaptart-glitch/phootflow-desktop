@@ -26,7 +26,6 @@ peor momento. Un film de 58 × 300 cm con diseños normales: de 28 a 56 s (medid
 
 ## Lo que falta
 
-- La miniatura de la tira de un diseño muy grande sale con un icono; en la página se ve bien.
 - Las decisiones de la fase 8 de `dtf_production_auditoria.md`.
 
 ## Lo que solo se sabrá con un taller de verdad

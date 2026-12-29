@@ -160,9 +160,10 @@ class WhitePage(VK.Page):
             w.valueChanged.connect(lambda x, k=key: self._set(**{k: x}))
             self.fields[key] = w
             form.addRow(text, w)
-        self.knock = QCheckBox("Sin tinta donde el diseño es del color de la prenda")
+        self.knock = QCheckBox("Sin tinta en el color de la prenda")
+        self.knock.setToolTip("Donde el diseño es del color de la prenda no se imprime: se ve la tela")
         self.knock.toggled.connect(lambda on: self._set(knockout=bool(on)))
-        form.addRow("", self.knock)
+        form.addRow(self.knock)
         sv.addLayout(form)
         br = UI.FlowLayout()
         self.brush = QComboBox()

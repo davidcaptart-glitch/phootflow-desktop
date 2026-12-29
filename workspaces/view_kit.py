@@ -33,7 +33,7 @@ Distribución aprobada de cada espacio (docs/estilo_comun.md §6), opcional; pie
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QFormLayout, QFrame, QHBoxLayout, QLabel, QLayout, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
@@ -309,6 +309,7 @@ class Page(QScrollArea):
         self._cards.setSpacing(16)
         self.lay.addLayout(self._cards)
         self.lay.addStretch(1)
+        self._rows: list[QHBoxLayout] = []
         self.setWidget(body)
         self._primary: QPushButton | None = None
 
@@ -338,7 +339,32 @@ class Page(QScrollArea):
             h.addWidget(c, stretches[i] if i < len(stretches) else 1)
             out.append(c)
         self._cards.addLayout(h)
+        self._rows.append(h)
         return out
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._stack_rows()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._stack_rows()
+
+    def eventFilter(self, o, e):     # noqa: N802
+        out = super().eventFilter(o, e)
+        if o is self.widget() and e.type() == QEvent.LayoutRequest:      # lo de dentro ha crecido (un desplegable relleno)
+            self._stack_rows()
+        return out
+
+    def _stack_rows(self) -> None:
+        """Las tarjetas que no caben lado a lado pasan una debajo de otra, en vez de dejar la página más ancha que la ventana."""
+        m = self.lay.contentsMargins()
+        room = self.viewport().width() - m.left() - m.right()
+        for h in self._rows:
+            need = [h.itemAt(i).minimumSize().width() for i in range(h.count()) if not h.itemAt(i).isEmpty()]
+            way = QHBoxLayout.TopToBottom if sum(need) + h.spacing() * max(0, len(need) - 1) > room else QHBoxLayout.LeftToRight
+            if h.direction() != way:
+                h.setDirection(way)
 
     def add(self, w, stretch: int = 0):
         """Algo suelto entre las tarjetas (una nota, una fila de botones)."""

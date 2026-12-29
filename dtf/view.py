@@ -75,7 +75,8 @@ def _when(t: float) -> str:
     return time.strftime("%d/%m/%Y %H:%M", time.localtime(t))
 
 
-def _thumb(path: str, kind: str, size: int = 56):
+def _thumb(path: str, kind: str, size: int = 56) -> QPixmap | None:
+    """La imagen en pequeño; None si Qt no puede leerla de una vez (un dibujo, o una imagen enorme)."""
     if kind in ("image", "photo") and os.path.isfile(path):
         r = QImageReader(path)
         r.setAutoTransform(True)
@@ -85,7 +86,7 @@ def _thumb(path: str, kind: str, size: int = 56):
         img = r.read()
         if not img.isNull():
             return QPixmap.fromImage(img)
-    return I.icon("vector" if kind == "vector" else "graphics", size).pixmap(size, size)
+    return None
 
 
 class DtfView(QWidget):
@@ -115,7 +116,8 @@ class DtfView(QWidget):
         self.strip.opened.connect(lambda _d: self.open_design())
         self.strip.menuAsked.connect(self._design_menu)
         self.props = self.frame.props(width=300)
-        self._pics: dict[tuple, QPixmap] = {}
+        self._pics: dict[tuple, QPixmap | None] = {}
+        self._waiting: set[str] = set()      # diseños de la tira cuya miniatura se está preparando
         self.frame.add_page("panel", "Panel", "star", self._dashboard_page())
         self.frame.add_page("job", "Trabajo", "info", self._job_page())
         self.frame.add_page("designs", "Diseños", "image", self._designs_page())
@@ -137,6 +139,7 @@ class DtfView(QWidget):
                                      ("status", "Estado")])
         self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
         self.sheets.bridge.thumb.connect(lambda *_: self._show_big())
+        self.sheets.bridge.thumb.connect(lambda k, *_: self._thumb_done(k))
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -246,6 +249,8 @@ class DtfView(QWidget):
             self.status.addItem(lab, s)
         self.status.activated.connect(lambda _: self._set_status(self.status.currentData()))
         self.profile = QComboBox()
+        self.profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)     # un nombre largo no ensancha la página
+        self.profile.setMinimumContentsLength(14)
         self.profile.setToolTip("Perfil de producción (el mismo almacén que los perfiles de fabricante de FLOW). "
                                 "El «Genérico» no es la especificación de nadie.")
         self.profile.activated.connect(lambda _: self._pick_profile(self.profile.currentData()))
@@ -286,6 +291,7 @@ class DtfView(QWidget):
         self.j_log = QListWidget()
         self.j_log.setObjectName("list")
         self.j_log.setMinimumHeight(160)
+        self.j_log.setMinimumWidth(250)          # la fecha y lo que pasó se leen; si no cabe al lado, va debajo
         hist.add(self.j_log, 1)
         hist.add(_label("ARCHIVOS EXPORTADOS", "blockTitle"))
         self.j_exports = QListWidget()
@@ -1144,7 +1150,7 @@ class DtfView(QWidget):
                     size = f"{coma(d['size_mm'][0]):g} × {coma(d['size_mm'][1]):g} mm" if d["size_mm"] else "sin tamaño"
                     warn = {"modified": "  · cambiado", "missing": "  · no se encuentra"}.get(lk[d["id"]], "")
                     items.append((d["id"], d["name"], f"{size} · ×{d['qty']}" + (" · espejo" if d["mirror"] else "")
-                                  + warn, self._pic(rec), bool(warn) or not d["size_mm"]))
+                                  + warn, self._pic(rec, d), bool(warn) or not d["size_mm"]))
                 self.d_empty.setText("" if self.doc["designs"] else
                                      "Añade los archivos de este trabajo. Se enlazan por referencia: el original no "
                                      "se copia ni se modifica.")
@@ -1157,8 +1163,9 @@ class DtfView(QWidget):
         self._show_big()
         self.side_timer.start()
 
-    def _pic(self, rec: dict) -> QPixmap:
-        """La imagen de la tira; cada archivo se lee una vez mientras no cambie."""
+    def _pic(self, rec: dict, d: dict) -> QPixmap:
+        """La imagen de la tira; cada archivo se lee una vez mientras no cambie. Un dibujo o una imagen enorme usan la
+        miniatura que se prepara aparte; hasta que está, su icono."""
         try:
             key = (rec["path"], os.stat(rec["path"]).st_mtime_ns)
         except OSError:
@@ -1166,8 +1173,21 @@ class DtfView(QWidget):
         if key not in self._pics:
             if len(self._pics) > 300:
                 self._pics.clear()
-            self._pics[key] = QPixmap(_thumb(rec["path"], rec["kind"], 160))
-        return self._pics[key]
+            self._pics[key] = _thumb(rec["path"], rec["kind"], 160)
+        if self._pics[key] is not None:
+            return self._pics[key]
+        if os.path.isfile(rec["path"]):
+            self.sheets._request(d)
+            pm = self.sheets._pixmap(d, 0)
+            if pm is not None:
+                return pm
+            self._waiting.add(d["id"])
+        return I.icon("vector" if rec["kind"] == "vector" else "graphics", 160).pixmap(160, 160)
+
+    def _thumb_done(self, key: str) -> None:
+        if key.split(":", 1)[0] in self._waiting:
+            self._waiting.discard(key.split(":", 1)[0])
+            self._refresh_designs(props=False)
 
     def _load_design_props(self, form: bool = True) -> None:
         d = self._cur_design()
