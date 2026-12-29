@@ -1581,6 +1581,13 @@ def _place(W, H, bw, bh, lay):
 
 def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
     """Capa de texto RGBA float (H, W, 4) y su caja (x0, y0, x1, y1) en píxeles."""
+    r = text_patch(shape, lay)
+    return None if r is None else (_embed(r[0], r[1], r[2], 0, 0, *shape[:2]), r[3])
+
+
+def text_patch(shape, lay: dict):
+    """Lo mismo, pintando solo el trozo del texto: (RGBA float, x, y del trozo, caja) o None. En una imagen grande son
+    centésimas en vez de un segundo por texto."""
     from PIL import Image, ImageDraw, ImageFilter
     text = str(lay.get("text", "")).strip("\n")
     if not text.strip():
@@ -1588,7 +1595,7 @@ def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
     if lay.get("runs") or (lay.get("on_path") or {}).get("bend"):   # con formato o en trazado (D4, edits_text)
         import edits_text as ET
         if ET.wants(lay):
-            return ET.text_rgba(shape, lay)
+            return ET.text_patch(shape, lay)
     H, W = shape[:2]
     px = max(6, int(round(float(lay.get("size", 3.0)) / 100.0 * H)))
     font = _font(lay.get("font", "Arial"), px)
@@ -1597,6 +1604,11 @@ def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
     bw, bh = r - l, b - t
     x, y = _place(W, H, bw, bh, lay)
     col = tuple(int(v * 255) for v in _hex(lay.get("color", "#ffffff")))
+    box, m = (x, y, x + bw, y + bh), int(px * 0.6) + 8                 # con sitio para la sombra y su desenfoque
+    x0, y0, x1, y1 = (int(v) for v in (max(0, x - m), max(0, y - m), min(W, x + bw + m), min(H, y + bh + m)))
+    if x1 <= x0 or y1 <= y0:                                              # entero fuera de la foto
+        return np.zeros((1, 1, 4), np.float32), 0, 0, box
+    W, H, x, y = x1 - x0, y1 - y0, x - x0, y - y0
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     if lay.get("shadow", True):
         sh = Image.new("L", (W, H), 0)
@@ -1607,7 +1619,7 @@ def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
     txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(txt).multiline_text((x - l, y - t), text, font=font, fill=col + (255,), spacing=int(px * 0.2))
     layer = Image.alpha_composite(layer, txt)
-    return np.asarray(layer, np.float32) / 255.0, (x, y, x + bw, y + bh)
+    return np.asarray(layer, np.float32) / 255.0, x0, y0, box
 
 
 _CUT_CACHE: dict = {}
@@ -1895,6 +1907,22 @@ logo_rgba = image_rgba
 
 def overlay_rgba(shape, lay: dict):
     return text_rgba(shape, lay) if lay["kind"] == "text" else image_rgba(shape, lay)
+
+
+def overlay_patch(shape, lay: dict):
+    """(RGBA float del trozo, x, y) de un texto o un logo, o None."""
+    r = text_patch(shape, lay) if lay["kind"] == "text" else image_patch(shape, lay)
+    return None if r is None else r[:3]
+
+
+def ink_box(shape, lay: dict):
+    """Caja (x0, y0, x1, y1) de lo que se ve de un texto o un logo, en píxeles, o None."""
+    r = overlay_patch(shape, lay)
+    if r is None:
+        return None
+    on, x, y = r[0][..., 3] > 0.02, r[1], r[2]
+    ys, xs = np.flatnonzero(on.any(1)), np.flatnonzero(on.any(0))
+    return (int(xs[0]) + x, int(ys[0]) + y, int(xs[-1]) + 1 + x, int(ys[-1]) + 1 + y) if len(xs) else None
 
 
 def import_image(folder: str, src: str) -> str:
@@ -2221,10 +2249,20 @@ def apply_image_group(img: np.ndarray, base: dict, clipped: list, frame, key: st
     """Capa de imagen o pintura `base` con las capas recortadas a ella (`clipped`, de abajo arriba) y sus efectos,
     compuesta sobre `img`. Solo se trabaja en la caja de la capa (más lo que se salgan los efectos).
     Devuelve (imagen, (alfa del trozo, trozo) | None si no hay nada)."""
+    new, a, sl = image_group_patch(img, base, clipped, frame, key, below_a)
+    if new is None:
+        return img, None
+    out = img.copy()
+    out[sl] = new
+    return out, (a, sl)
+
+
+def image_group_patch(img: np.ndarray, base: dict, clipped: list, frame, key: str = "", below_a=None):
+    """Lo de `apply_image_group` sin copiar la imagen entera: (trozo ya compuesto, su alfa, dónde va) o tres None. `img` no cambia."""
     import edits_adjust as A
     pb = layer_patch(img.shape, base, frame)
     if pb is None:
-        return img, None
+        return None, None, None
     rgba, x0, y0, _ = pb
     H, W = img.shape[:2]
     side = max(H, W)
@@ -2273,11 +2311,10 @@ def apply_image_group(img: np.ndarray, base: dict, clipped: list, frame, key: st
     top = rgb
     if base.get("blend", "normal") != "normal":
         top = blend_over(sub, rgb, base["blend"], None if below_a is None else below_a[sl])
-    out = img.copy()
-    out[sl] = sub * (1 - a[..., None]) + top * a[..., None]
+    new = (sub * (1 - a[..., None]) + top * a[..., None]).astype(img.dtype, copy=False)
     if "shadow" in fx or "glow" in fx:  # la sombra y el resplandor también tapan lo transparente
         a = np.maximum(a, np.clip(np.abs(sub - img[sl]).max(-1) * 4, 0, 1))
-    return out, (a.astype(np.float32), sl)
+    return new, a.astype(np.float32), sl
 
 
 # ------------------------------------------------------------------ rayos de luz
@@ -2422,6 +2459,7 @@ class Compositor:
         self.stack: list = []  # [(firma acumulada, imagen, alfa)], de la menos a la más usada
         self.focus = None      # id de la capa que se está editando: se guarda siempre lo que entra en ella
         self._pin = None
+        self.tick = None       # se llama antes de cada capa: progreso, o una excepción para dejarlo a medias
         self._over = False     # lienzo transparente: los colores se mezclan contando el alfa de debajo
 
     def pixel_stage(self, base: np.ndarray, layers: list, key: str = "", upto: int | None = None, box=None):
@@ -2499,6 +2537,10 @@ class Compositor:
                     if k > 0:
                         self._pin = steps[k - 1][1]
                     break
+        # una caché que solo guarda las últimas no necesita las de más abajo: ni se guardan ni se copian
+        live = [s for k, s in enumerate(steps) if k == 0 or s[1] != steps[k - 1][1]]
+        keep = {s[1] for s in live[-self.LIMIT:]} | {self._pin} if self.LIMIT > 0 else set()
+        own = False              # ¿`img` y `alpha` son de esta vuelta? Entonces se pinta encima, sin copiar la imagen entera por capa
         i = start
         while i < len(nodes):
             node = nodes[i]
@@ -2511,8 +2553,9 @@ class Compositor:
                 below, below_a = img, alpha
                 res, res_a, _ = self._run(kids, img, alpha, sig, frame, key)
                 img, alpha = _mix_group(below, below_a, res, res_a, grp, key, self._over)
-                sig = gsig
-                self._push(sig, img, alpha)
+                sig, own = gsig, False
+                if sig in keep:
+                    self._push(sig, img, alpha)
                 continue
             lay = node
             j = i + 1
@@ -2524,20 +2567,26 @@ class Compositor:
             if not _layer_active(lay):
                 continue  # una base oculta oculta también lo recortado a ella
             sig = _sig(sig, [g for g in group if _layer_active(g)])
+            if self.tick:
+                self.tick(lay)
             if lay["kind"] in CLIP_BASES:
-                was = img
-                img, pa = apply_image_group(img, lay, group[1:], frame, key, alpha)
-                if pa is not None and alpha is not None:  # la capa tapa lo transparente
-                    a, sl = pa
-                    if self._over:
-                        img[sl] = _over(was[sl], alpha[sl], img[sl], a)
-                    alpha = alpha.copy()
-                    alpha[sl] = alpha[sl] + a * (1 - alpha[sl])
+                new, a, sl = image_group_patch(img, lay, group[1:], frame, key, alpha)
+                if new is not None:
+                    if alpha is not None and self._over:
+                        new = _over(img[sl], alpha[sl], new, a)
+                    if not own:
+                        img, alpha, own = img.copy(), None if alpha is None else alpha.copy(), True
+                    img[sl] = new
+                    if alpha is not None:  # la capa tapa lo transparente
+                        alpha[sl] = alpha[sl] + a * (1 - alpha[sl])
             else:
+                own = False
                 img, a = apply_pixel_layer(img, lay, key, frame)
                 if a is not None:
                     alpha = a if alpha is None else alpha * a
-            self._push(sig, img, alpha)
+            if sig in keep:
+                self._push(sig, img, alpha)
+                own = False
         return img, alpha, sig
 
     def render(self, base: np.ndarray, doc: dict, box, key: str = ""):
@@ -2618,31 +2667,38 @@ def finish(img, alpha, doc: dict, box):
     img = apply_crop(img, box)
     if alpha is not None:
         alpha = apply_crop(alpha, box)
+    empty, own = is_empty(doc.get("layers", [])), False
     for lay in doc.get("layers", []):
         if lay["kind"] not in OVERLAY or not _layer_active(lay):
             continue
-        r = overlay_rgba(img.shape, lay)
+        r = overlay_patch(img.shape, lay)
         if r is None:
             continue
-        rgba = r[0]
+        rgba, x, y = r
+        sl = slice(y, y + rgba.shape[0]), slice(x, x + rgba.shape[1])
+        if not own:
+            img, alpha, own = img.copy(), None if alpha is None else alpha.copy(), True
+        below, ba = img[sl], None if alpha is None else alpha[sl]
         a = rgba[..., 3:4] * float(lay.get("opacity", 100)) / 100.0
         top = rgba[..., :3]
         if lay.get("blend", "normal") != "normal":
-            top = blend_over(img, top, lay["blend"], alpha if is_empty(doc["layers"]) else None)
-        out = img * (1 - a) + top * a
-        if alpha is not None and is_empty(doc["layers"]):
-            img = _over(img, alpha, out, a[..., 0])
-            alpha = alpha + a[..., 0] * (1 - alpha)
-            continue
-        img = out
-        if alpha is not None:
-            alpha = np.maximum(alpha, a[..., 0])
+            top = blend_over(below, top, lay["blend"], ba if empty else None)
+        out = below * (1 - a) + top * a
+        if ba is not None and empty:
+            out, ba = _over(below, ba, out, a[..., 0]), ba + a[..., 0] * (1 - ba)
+        elif ba is not None:
+            ba = np.maximum(ba, a[..., 0])
+        img[sl] = out
+        if ba is not None:
+            alpha[sl] = ba
     return np.clip(img, 0, 1).astype(np.float32), alpha
 
 
-def compose(base: np.ndarray, doc: dict, box, key: str = ""):
-    """Composición completa sin caché: (sRGB 0..1 recortada, alfa | None)."""
-    return Compositor(limit=0).render(base, doc, box, key)
+def compose(base: np.ndarray, doc: dict, box, key: str = "", tick=None):
+    """Composición completa sin caché: (sRGB 0..1 recortada, alfa | None). `tick(capa)`, antes de cada una."""
+    c = Compositor(limit=0)
+    c.tick = tick
+    return c.render(base, doc, box, key)
 
 
 def layer_input(comp: Compositor, base: np.ndarray, doc: dict, layer: dict, key: str = "", box=None) -> np.ndarray:

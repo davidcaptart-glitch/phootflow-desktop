@@ -49,7 +49,17 @@ class _Maker:
         im = EE.load_original(canvas)
         self.H, self.W = im.shape[:2]
         self.k = 0
+        self.tell(None, 1)
         self.els: list = []
+
+    def tell(self, progress, total: int):
+        self.progress, self.total, self.done = progress, max(1, total), 0
+
+    def step(self, name: str):
+        self.check()
+        self.done += 1
+        if self.progress:
+            self.progress(min(self.done, self.total), self.total, name)
 
     def check(self):
         if self.cancelled and self.cancelled():
@@ -98,6 +108,7 @@ class _Maker:
 
     def layer(self, lay: dict, clipped: list, group=None, hidden=False):
         """Una capa de imagen con lo recortado a ella."""
+        self.step(lay["name"])
         hid = hidden or not lay.get("visible", True)
         plain = dict(lay, opacity=100, visible=True, blend="normal", parent=None)
         if _simple(lay) and not clipped:
@@ -195,8 +206,7 @@ def _ink(a):
 
 def _text_el(lay: dict, W: int, H: int, fit: bool = True) -> dict | None:
     """El texto de EDITS como elemento, con la tinta en el mismo sitio. None si `fit` y no ocupa lo mismo."""
-    r = EE.overlay_rgba((H, W), dict(lay, visible=True, opacity=100))
-    box = _ink(r[0][..., 3]) if r else None
+    box = EE.ink_box((H, W), dict(lay, visible=True, opacity=100))
     if box is None:
         return None
     size = float(lay["size"]) / 100 * H
@@ -266,8 +276,7 @@ def import_psd(path: str, designs: str, progress=None, cancelled=None) -> tuple[
             for n, where in enumerate(e.where or [""]):
                 rep._add(e.kind, e.what, e.how.replace("EDITS", "GRAPHICS"), e.count - len(e.where or [""]) + 1 if not n else 1, where)
         name = os.path.splitext(os.path.basename(path))[0]
-        from interchange.psd_read import open_psd
-        dpi = open_psd(path).dpi
+        dpi = got.dpi
         d = G.new_design(10, 10, "px", name)
         out = os.path.join(designs, "psd", d["id"])
         os.makedirs(out)
@@ -295,11 +304,12 @@ def import_psd(path: str, designs: str, progress=None, cancelled=None) -> tuple[
         elif not empty:
             m.image(back, "Fondo", locked=True)
             rep.kept("Fondo")
+        texts = [l for l in doc["layers"] if l["kind"] == "text"]
+        m.tell(progress, sum(1 + (len(n[1]) if isinstance(n, tuple) else 0) for n in tree[cut:]) + len(texts))
         m.run(tree[cut:])
-        for l in doc["layers"]:
-            if l["kind"] == "text":
-                m.check()
-                m.text(l)
+        for l in texts:
+            m.step(l["name"])
+            m.text(l)
         k = G.PRINT_DPI / dpi if dpi >= PRINT_FROM else 1.0
         d.update(w=round(m.W * k, 2), h=round(m.H * k, 2), bg="#FFFFFF00" if empty else "#FFFFFF")
         if k != 1.0 or dpi >= PRINT_FROM:

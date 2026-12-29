@@ -94,5 +94,71 @@ class ManyImageLayers(unittest.TestCase):
             EE.CUT_CACHE_MB = old
 
 
+class Enteras(unittest.TestCase):
+    """Un PSD con cientos de capas: por capa solo se pinta su trozo, y nadie toca la imagen de otro."""
+
+    def layers(self, n):
+        return [EE.new_layer("rays", x=.2 + i / 50, y=.2) if i == 7 else
+                EE.new_layer("adjust", adj="curves") if i == 9 else EE.new_layer("image", path=self.p, width=20.0, x=i / 40, y=i / 40, anchor="lt",
+                                                                                opacity=60, blend="multiply" if i % 3 else "normal") for i in range(n)]
+
+    def setUp(self):
+        import cv2
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.p = os.path.join(d.name, "capa.png")
+        rng = np.random.default_rng(3)
+        cv2.imwrite(self.p, rng.integers(0, 255, (30, 40, 4), np.uint8))
+        self.base = rng.random((120, 160, 3), np.float32)
+
+    def test_same_picture_with_and_without_memory(self):
+        for empty in (False, True):
+            lays = ([EE.new_layer("background", mode="empty")] if empty else []) + self.layers(25)
+            doc, was = {"layers": lays}, self.base.copy()
+            c = EE.Compositor()
+            box = [0.0, 0.0, 1.0, 1.0]
+            one = EE.compose(self.base, doc, box, "k")
+            two = c.render(self.base, doc, box, "k")
+            kept = [(s, i.copy()) for s, i, _a in c.stack]
+            lays[-1]["opacity"] = 20                                      # retomar desde lo guardado no lo estropea
+            three = c.render(self.base, doc, box, "k")
+            for a, b in ((one, two), (three, EE.compose(self.base, doc, box, "k"))):
+                np.testing.assert_array_equal(a[0], b[0])
+                np.testing.assert_array_equal(a[1], b[1]) if empty else self.assertIsNone(a[1])
+            now = {s: i for s, i, _a in c.stack}
+            for s, i in kept:
+                if s in now:
+                    np.testing.assert_array_equal(i, now[s])
+            np.testing.assert_array_equal(self.base, was)
+
+    def test_it_can_be_left_halfway(self):
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def tick(lay):
+            seen.append(lay["id"])
+            if len(seen) == 5:
+                raise Stop
+        with self.assertRaises(Stop):
+            EE.compose(self.base, {"layers": self.layers(20)}, [0.0, 0.0, 1.0, 1.0], "k", tick)
+        self.assertEqual(len(seen), 5)
+
+    def test_a_text_paints_only_its_piece(self):
+        import tests._qt_env  # noqa: F401 — los textos con formato los pinta Qt
+        from PySide6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+        for kw in ({}, {"runs": [{"t": "Ho", "b": True}, {"t": "la"}]}, {"on_path": {"bend": 40}}):
+            lay = EE.new_layer("text", text="Hola", size=2.0, x=.5, y=.5, anchor="lt", **kw)
+            patch, x, y, _box = EE.text_patch((4000, 6000), lay)
+            self.assertLess(patch.shape[0] * patch.shape[1], 400 * 600)
+            whole = EE.text_rgba((4000, 6000), lay)[0]
+            on = whole[..., 3] > 0.02
+            ys, xs = np.flatnonzero(on.any(1)), np.flatnonzero(on.any(0))
+            self.assertEqual(EE.ink_box((4000, 6000), lay), (xs[0], ys[0], xs[-1] + 1, ys[-1] + 1))
+
+
 if __name__ == "__main__":
     unittest.main()

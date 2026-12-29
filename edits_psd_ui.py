@@ -73,7 +73,7 @@ class Task(QObject):
             self.end.emit(r, e)
 
     def _step(self, k, n, name):
-        self.dlg.setMaximum(max(1, n))
+        self.dlg.setMaximum(n)                        # 0 = no se sabe cuánto falta (leyendo el archivo)
         self.dlg.setValue(min(k, n))
         self.dlg.setLabelText(f"{self.title}\n{name}")
 

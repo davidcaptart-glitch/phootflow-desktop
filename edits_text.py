@@ -102,8 +102,8 @@ def _path_qpath(lay: dict, px: float):
     return VTP.qpath(n)
 
 
-def text_rgba(shape, lay: dict):
-    """Como `edits_engine.text_rgba`: RGBA float (H, W, 4) y la caja (x0, y0, x1, y1) en píxeles."""
+def text_patch(shape, lay: dict):
+    """Como `edits_engine.text_patch`: RGBA float del trozo, su x, y, y la caja (x0, y0, x1, y1) en píxeles."""
     import cv2
     from PySide6.QtGui import QImage, QPainter, QTransform
     import edits_engine as EE
@@ -136,8 +136,14 @@ def text_rgba(shape, lay: dict):
     th, tw = tile.shape[:2]
     bw, bh = tw - 2 * pad, th - 2 * pad
     x, y = EE._place(W, H, bw, bh, lay)
+    box, ox, oy = (x, y, x + bw, y + bh), x - pad, y - pad
+    dx, dy = (int(round(px * 0.04)), int(round(px * 0.05))) if lay.get("shadow", True) else (0, 0)
+    X, Y = max(0, ox), max(0, oy)                          # solo el trozo del texto y su sombra, no la foto entera
+    X1, Y1 = min(W, ox + tw + dx), min(H, oy + th + dy)
+    if X1 <= X or Y1 <= Y:
+        return np.zeros((1, 1, 4), np.float32), 0, 0, box
+    W, H, ox, oy = X1 - X, Y1 - Y, ox - X, oy - Y
     out = np.zeros((H, W, 4), np.float32)
-    ox, oy = x - pad, y - pad
 
     def put(src, dx=0, dy=0):
         x0, y0 = ox + dx, oy + dy
@@ -151,7 +157,7 @@ def text_rgba(shape, lay: dict):
 
     if lay.get("shadow", True):
         sh = cv2.GaussianBlur(tile[..., 3], (0, 0), max(1.0, px * 0.08)) * SHADOW
-        got = put(sh, int(round(px * 0.04)), int(round(px * 0.05)))
+        got = put(sh, dx, dy)
         if got:
             (sy, sx), s = got
             out[sy, sx, 3] = s
@@ -163,4 +169,4 @@ def text_rgba(shape, lay: dict):
         out[sy, sx, 3:4] = a_t + out[sy, sx, 3:4] * (1 - a_t)
         nz = out[sy, sx, 3:4] > 1e-6
         out[sy, sx, :3] = np.where(nz, out[sy, sx, :3] / np.maximum(out[sy, sx, 3:4], 1e-6), 0)
-    return out, (x, y, x + bw, y + bh)
+    return out, X, Y, box

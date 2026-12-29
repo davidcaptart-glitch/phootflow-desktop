@@ -280,7 +280,7 @@ class Open(Base):
         n = []
         with self.assertRaises(EP.Cancelled):
             EP.import_psd(path, self.d, lambda k, t, name: n.append((k, t)), lambda: len(n) >= 3)
-        self.assertEqual(n[-1], (3, 5))
+        self.assertEqual(n, [(0, 0), (1, 5), (2, 5)])            # el primero, mientras se lee el archivo
         self.assertEqual(os.listdir(os.path.join(EE.edits_dir(self.d), "capas")), [])
 
     def test_big_layers_keep_their_size(self):

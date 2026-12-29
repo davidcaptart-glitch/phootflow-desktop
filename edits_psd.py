@@ -330,12 +330,7 @@ class _Builder:
 
     def ink(self, lay):
         """Caja de la tinta del texto en píxeles del lienzo."""
-        r = EE.text_rgba((self.psd.h, self.psd.w), lay)
-        if r is None:
-            return None
-        a = r[0][..., 3] > 0.02
-        ys, xs = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
-        return (int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1) if len(xs) else None
+        return EE.ink_box((self.psd.h, self.psd.w), lay)
 
     # ---- grupos
     def _group(self, n: Node, parent):
@@ -451,9 +446,14 @@ class _Builder:
 def import_psd(path: str, folder: str, progress=None, cancelled=None) -> tuple[str, dict, Report]:
     """Abre un PSD o PSB como un lienzo nuevo de EDITS en `folder`. Devuelve (ruta del lienzo, documento ya guardado,
     informe). `UnsafeFile` si no se puede abrir; `Cancelled` si se cancela (no queda nada a medias)."""
+    if progress:
+        progress(0, 0, "Leyendo el archivo")
     psd = open_psd(path)
+    if cancelled and cancelled():
+        raise Cancelled
     name = os.path.splitext(os.path.basename(path))[0]
     rep = Report(path, "PSB" if psd.big else "PSD")
+    rep.dpi = psd.dpi
     b = _Builder(psd, folder, name, rep, progress, cancelled)
     canvas = ""
     try:
@@ -471,7 +471,15 @@ def import_psd(path: str, folder: str, progress=None, cancelled=None) -> tuple[s
             raise OSError("no se ha podido crear el lienzo")
         with open(canvas, "wb") as f:
             f.write(data.tobytes())
-        d = likeness(canvas, doc)
+        n, k = sum(l["kind"] == "image" for l in doc["layers"]) or 1, [0]
+
+        def tick(_lay):
+            k[0] += 1
+            if cancelled and cancelled():
+                raise Cancelled
+            if progress:
+                progress(min(k[0], n), n, "Comparándolo con cómo lo guardó Photoshop")
+        d = likeness(canvas, doc, tick=tick)
         if d is not None:
             rep.note(f"Comparado con la imagen que guardó Photoshop en el archivo: diferencia media de {d:.1f} sobre 255"
                      .replace(".", ",") + (", así que hay algo que se ve distinto." if d > ALIKE else "."))
@@ -497,13 +505,13 @@ def _canvas_path(folder: str, name: str) -> str:
     return p
 
 
-def likeness(canvas: str, doc: dict, side: int = 1024) -> float | None:
+def likeness(canvas: str, doc: dict, side: int = 1024, tick=None) -> float | None:
     """Diferencia media (0–255) entre lo que pinta EDITS y la imagen acoplada que traía el PSD, las dos sobre blanco."""
     m = next((l for l in doc["layers"] if l.get("name") == MERGED), None)
     if m is None:
         return None
     base = EE.load_original(canvas, side)
-    img, alpha = EE.compose(base, doc, [0.0, 0.0, 1.0, 1.0], canvas + "#psd")
+    img, alpha = EE.compose(base, doc, [0.0, 0.0, 1.0, 1.0], canvas + "#psd", tick)
     if alpha is not None:
         img = img * alpha[..., None] + (1 - alpha[..., None])
     ref = EE.load_original(m["path"])
