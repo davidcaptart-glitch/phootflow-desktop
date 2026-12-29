@@ -82,6 +82,9 @@ def check_target(env: str, ws: str | None = None, ent=None) -> None:
         if ws is not None:
             raise ViewError(f"«{env}» no lleva espacio.")
         return                              # sin puerta: lo que se abre desde ahí pasa por la del Shell
+    import video_shell as VS
+    if ws is None and VS.has(env):          # VIDEO, con su interruptor: la licencia aún no lo conoce
+        return
     if env not in D.APP_ENVIRONMENTS:
         raise ViewError(f"No existe el entorno «{env}».")
     if ws is not None:

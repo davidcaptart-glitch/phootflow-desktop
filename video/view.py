@@ -135,6 +135,9 @@ def _secs(v: int) -> str:
 
 class VideoView(QWidget):
     closed = Signal()
+    renamed = Signal()                    # otro vídeo abierto, u otro nombre
+    mc = None                             # los mandos del marco (`video_frame.VideoDeck`), cuando los pone el programa
+    marco_flota = False
 
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
@@ -449,13 +452,17 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         p.addStretch(1)
 
     def _keys(self) -> None:
-        self._put_keys(self, {"S": lambda: self.press("split"), "Delete": lambda: self.press("remove"), "Backspace": lambda: self.press("remove"),
-                              "Ctrl+J": lambda: self.press("join"), "Ctrl+I": lambda: self.press("add"), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo,
-                              "Ctrl+Shift+Z": self.redo, "Ctrl+E": self.export, "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4),
-                              "Ctrl+-": lambda: self.tl.zoom(1 / 1.4), "Ctrl+0": self.tl.fit, "Esc": self._esc})
+        self.put_keys(self)
         self._play_keys(self)
         for b in self.panel.findChildren(QAbstractButton):
             b.setFocusPolicy(Qt.TabFocus)              # un clic no se queda con el Espacio
+
+    def put_keys(self, w) -> None:
+        """Las teclas de montar, en `w` y lo que lleva dentro."""
+        self._put_keys(w, {"S": lambda: self.press("split"), "Delete": lambda: self.press("remove"), "Backspace": lambda: self.press("remove"),
+                              "Ctrl+J": lambda: self.press("join"), "Ctrl+I": lambda: self.press("add"), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo,
+                              "Ctrl+Shift+Z": self.redo, "Ctrl+E": self.export, "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4),
+                              "Ctrl+-": lambda: self.tl.zoom(1 / 1.4), "Ctrl+0": self.tl.fit, "Esc": self._esc})
 
     @staticmethod
     def _put_keys(w, keys: dict) -> None:
@@ -480,10 +487,25 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
     # ------------------------------------------------------------- colocar
     def canvas(self) -> QRect:
         """Lo que queda para el vídeo: nunca debajo de un grupo."""
+        if self.mc is not None:
+            return self.mc.free
         right = self.width() - GAP - (self.panel.width() + 14 if self.panel.isVisibleTo(self) else 0)
         return QRect(GAP, TOP, right - GAP, self.line.y() - TOP - 14)
 
+    def lay_picture(self, r: QRect) -> None:
+        """El vídeo (o el inicio), en su hueco."""
+        self.start.setGeometry(r)
+        moved = self.stage.geometry() != r
+        self.stage.setGeometry(r)
+        self.stage.setVisible(M.frames(self.doc) > 0)
+        if moved:
+            self._ask()
+
     def resizeEvent(self, _e=None):
+        if self.mc is not None:
+            self.mc.place()
+            self.update()
+            return
         w, h = self.width(), self.height()
         for g in (self.left, self.right, self.low, self.bar, self.notice):
             g.layout().activate()
@@ -643,6 +665,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._notices()
         if c and self.open_page:
             self._fill(kind, c, m, i)
+        if self.mc is not None:
+            self.mc.soon.start()
 
     def _fill(self, kind, c, m, i) -> None:
         R = self.rows
@@ -722,6 +746,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _place_notice(self) -> None:
         """Arriba, entre los dos grupos, para no tapar el vídeo; si no cabe, debajo."""
+        if self.mc is not None:
+            return self.mc.place_notice()
         w, a, b = self.notice.layout().sizeHint().width(), self.left.geometry().right() + 13, self.right.x() - 12
         if b - a >= w:
             self.notice.setGeometry(max(a, min((self.width() - w) // 2, b - w)), GAP, w, 46)
@@ -777,10 +803,12 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def show_page(self, key: str) -> None:
         self.open_page = key
-        self.panel.setVisible(bool(key))
+        self.panel.setVisible(bool(key) and self.mc is None)
         if key:
             self.p_title.setText(PANELS[key])
             self.stack.setCurrentWidget(self.page[key])
+        if self.mc is not None:
+            self.mc.follow()
         self._sync()
         self.resizeEvent()
 
@@ -973,12 +1001,15 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _format_menu(self) -> None:
         m = QMenu(self)
+        self.fill_format(m)
+        b = self.bt["format"]
+        m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
+
+    def fill_format(self, m: QMenu) -> None:
         for f, name in FMT.items():
             a = m.addAction(f"{name} · {f}", lambda f=f: self.act("Formato", O.set_format, f))
             a.setCheckable(True)
             a.setChecked(f == self.doc["format"])
-        b = self.bt["format"]
-        m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
 
     def relink(self) -> None:
         for m in list(self.lost):
@@ -1019,6 +1050,7 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.show_page("")
         self._changed(first=True)
         self.tl.fit()
+        self.renamed.emit()
 
     def open_project(self, pid: str) -> None:
         if self.save():
@@ -1028,6 +1060,11 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def _name_menu(self) -> None:
         m = QMenu(self)
+        self.fill_name(m)
+        m.exec(self.b_name.mapToGlobal(self.b_name.rect().bottomLeft()))
+
+    def fill_name(self, m: QMenu) -> None:
+        """Lo del vídeo entero: su nombre, otro nuevo o los de antes."""
         m.addAction("Cambiar el nombre…", self.rename)
         m.addAction("Vídeo nuevo", lambda: self.save() and self.open_doc(M.new_project()))
         m.addAction("Hacer un vídeo de una sesión de Events…", self.session_menu)
@@ -1037,17 +1074,19 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             m.addSeparator()
             for r in old:
                 m.addAction(r["name"].replace("&", "&&"), lambda r=r: self.open_project(r["id"]))
-        m.exec(self.b_name.mapToGlobal(self.b_name.rect().bottomLeft()))
 
     def rename(self) -> None:
         name, ok = QInputDialog.getText(self, "Nombre del vídeo", "Nombre:", text=self.doc["name"])
         if ok and name.strip():
             self.act("Cambiar el nombre", lambda d: d.update(name=name.strip()))
+            self.renamed.emit()
             self.resizeEvent()
 
     # ------------------------------------------------------------- exportar
     def export(self) -> None:
         if not self.b_export.isEnabled():
+            if self.job is None:                             # el Exportar del marco siempre se puede pulsar
+                self.say("Aún no hay nada que exportar: añade fotos o vídeos.")
             return
         why = X.check(self.doc)
         if why:
@@ -1109,16 +1148,38 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.setFocus()
         super().mousePressEvent(e)
 
+    def save_now(self) -> bool:
+        """Al dejar el módulo o soltarlo: para de verse y se guarda."""
+        self.player.stop()
+        return not M.frames(self.doc) or self.save()
+
+    def may_close(self) -> bool:
+        """¿Se puede cerrar? Pregunta si se está sacando un vídeo y guarda."""
+        if self.job is not None and QMessageBox.question(self, "Vídeo", "Se está guardando un vídeo. ¿Lo cancelas y cierras?") != QMessageBox.Yes:
+            return False
+        return self.save_now()
+
     def closeEvent(self, e):
+        if self.gone:
+            e.accept()
+        elif self.may_close():
+            self.shutdown()
+            e.accept()
+        else:
+            e.ignore()
+
+    gone = False
+
+    def shutdown(self) -> None:
+        if self.gone:
+            return
+        self.gone = True
         if self.job is not None:
-            if QMessageBox.question(self, "Vídeo", "Se está guardando un vídeo. ¿Lo cancelas y cierras?") != QMessageBox.Yes:
-                e.ignore()
-                return
             self.job.cancel()
             self.job.wait(20)
-        if M.frames(self.doc) and not self.save():
-            e.ignore()
-            return
+            self.job = None
+        self.save_now()
+        self.save_soon.stop()
         self.full_screen(False)
         if self.bringing is not None:
             self.bringing.cancel()
@@ -1128,7 +1189,6 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.sounds.finish()
         self.copies.finish()
         self.closed.emit()
-        e.accept()
 
 
 def main() -> int:

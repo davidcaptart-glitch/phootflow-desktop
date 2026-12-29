@@ -895,6 +895,8 @@ def view_built(shell, env: str, view) -> None:
     """Una vista recién creada (al arrancar o al entrar la primera vez en su módulo): lo que necesita del Shell."""
     if env in ("forms", "sculpt") and hasattr(view, "docChanged"):
         view.docChanged.connect(lambda env=env: shell.tabs.set_title(env, _doc_title(shell, env)))
+    if env == "video":
+        view.renamed.connect(lambda: shell.tabs.set_title(env, _doc_title(shell, env)))
     if getattr(view, "refs", None) is not None:      # el panel de Referencias, al tablero de esta sesión
         try:
             import references_hook as RH
@@ -989,6 +991,9 @@ def _doc_title(shell, env: str) -> str:
             return "" if view.fresh else view.s.doc["name"]
         if env == "sculpt":
             return "" if view.fresh else view.model.doc["name"]
+        if env == "video":
+            import video_shell as VS
+            return VS.title(view)
         if env in ("studio", "edits"):
             cur = getattr(view, "cur", None)
             p = getattr(cur, "path", "") if cur is not None else ""

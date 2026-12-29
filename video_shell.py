@@ -1,0 +1,91 @@
+"""VIDEO dentro de PhootFlow (D-479, D-503): **apagado de fábrica**. Este es el único sitio que lo enciende.
+
+Encendido (QSettings `video/encendido` o la variable `PHOOTFLOW_VIDEO`; se mira al arrancar), VIDEO es un módulo más en su propio entorno,
+«Video»: sale en la barra, en las vistas divididas y en los atajos, y `shell.video` es su vista. Apagado, el programa es el de siempre: ninguna
+lista lo nombra y nada de `video/` se carga.
+
+La licencia aún no lo conoce (`derechos.ENVIRONMENTS`): mientras, quien enciende el interruptor lo abre. Al ponerlo a la venta, se da de alta
+allí y se quitan de aquí `has` en la puerta y `ENVIRONMENTS`."""
+from __future__ import annotations
+
+import os
+import sys
+
+KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"       # los mismos de `video.view` (aquí, sin cargarla)
+ENV, CODE = "video", "PF-VID"
+ENVIRONMENTS = {CODE: {"nombre": "Video", "modulos": (ENV,), "espacios": ()}}
+RAIL = (ENV, "Video", "video", "Montar un vídeo con tus fotos y vídeos: cortar, ordenar, textos, música y color")
+# las listas de módulos del programa: (dónde, nombre)
+LISTS = (("brand_icons", "MODULES"), ("shell_panes", "ENVS"), ("shell_panes", "CHOICES"), ("shell_open", "ENVS"), ("shell_shortcuts", "ENVS"),
+         ("shell_wiring", "ENV_ORDER"))
+_on = False
+
+
+def wanted(settings) -> bool:
+    v = os.environ.get(ENV_VAR, "").strip() or settings.value(KEY)
+    return v if isinstance(v, bool) else str(v or "").strip().lower() in ("1", "true", "si", "sí", "yes", "on")
+
+
+def on() -> bool:
+    return _on
+
+
+def has(target: str) -> bool:
+    """¿Es VIDEO y está encendido?"""
+    return _on and target == ENV
+
+
+def start(settings) -> None:
+    """Al crear la ventana, antes de montar la barra."""
+    turn(wanted(settings))
+
+
+def turn(yes: bool) -> None:
+    global _on
+    import importlib
+    _on = bool(yes)
+    for mod, name in LISTS:
+        if not yes and mod not in sys.modules:
+            continue
+        m = importlib.import_module(mod)
+        old = getattr(m, name)
+        new = tuple(x for x in old if x != ENV)
+        if yes:                                                   # «library», si está, sigue la última
+            new = new[:-1] + (ENV, new[-1]) if new[-1] == "library" else (*new, ENV)
+        if new != old:
+            setattr(m, name, new)
+
+
+def rail() -> list[tuple]:
+    return [RAIL] if _on else []
+
+
+def palette(shell) -> list[tuple]:
+    """Ctrl+K."""
+    if not _on:
+        return []
+    return [("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
+            ("play", "Hacer un vídeo con esta sesión…", "video montar sesion fotos reel resumen", lambda: from_session(shell))]
+
+
+def from_session(shell) -> bool:
+    """La sesión abierta en Events, a VIDEO: se eligen las fotos y los vídeos y sale montado. Sin sesión, solo entra en VIDEO."""
+    folder = shell.events.src.text().strip()
+    if not shell.switch(ENV):
+        return False
+    if folder and os.path.isdir(folder):
+        shell.video.make_from_session(folder)
+    return True
+
+
+def build(cfg: str, stack):
+    from video.view import VideoView
+    v = VideoView(cfg)
+    stack.addWidget(v)
+    return v
+
+
+def title(view) -> str:
+    """El nombre del vídeo abierto; nada mientras está vacío y sin nombre."""
+    import video.model as M
+    return view.doc["name"] if M.frames(view.doc) or view.doc["name"] != M.new_project()["name"] else ""

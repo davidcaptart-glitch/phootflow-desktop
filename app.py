@@ -3456,6 +3456,10 @@ class Shell(QMainWindow):
         self.setWindowIcon(QIcon(E.asset("icon.ico")))
         self.resize(1500, 920)
         self.s = QSettings(APP, APP)
+        import video_shell as VS         # VIDEO: apagado de fábrica; apagado, ninguna lista lo nombra
+        VS.start(self.s)
+        if VS.on():
+            self.LAZY_VIEWS = (*self.LAZY_VIEWS, VS.ENV)
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -3511,7 +3515,7 @@ class Shell(QMainWindow):
                                    (ENV_FORMS, "Forms", "forms", "Piezas 3D con medidas exactas, para fabricar o "
                                                                  "imprimir en 3D"),
                                    (ENV_SCULPT, "Sculpt", "sculpt", "Figuras 3D a partir de tus dibujos, con "
-                                                                    "pinceles")):
+                                                                    "pinceles"), *VS.rail()):
             b = self.rail.add_module(key, text, tip + " (Ctrl+Tab)")  # con el logo del módulo (brand_icons)
             b.clicked.connect(lambda _, k=key: self.switch(k))
             group.addButton(b)
@@ -3590,6 +3594,7 @@ class Shell(QMainWindow):
     def command_palette(self):
         """Ctrl+K: todas las acciones a mano escribiendo lo que se quiere hacer. Las de Events, Studio, Edits…
         salen del registro común (`AB.palette_entries`)."""
+        import video_shell as VS
         acts = [("events", "Ir a Events", "modulo sesiones automatico", lambda: self.switch(ENV_EVENTS)),
                 ("studio", "Ir a Studio", "modulo lightroom revelado", lambda: self.switch(ENV_STUDIO)),
                 ("edits", "Ir a Edits", "modulo retoque photoshop piel", lambda: self.switch(ENV_EDITS)),
@@ -3606,6 +3611,7 @@ class Shell(QMainWindow):
                  lambda: self.switch(ENV_FORMS)),
                 ("sculpt", "Ir a Sculpt", "modulo 3d esculpir escultura figura personaje inflar dibujo pincel zbrush blender",
                  lambda: self.switch(ENV_SCULPT)),
+                *VS.palette(self),
                 *[(w.icon, f"Ir a {w.name}", "espacio especializado " + w.keywords,
                    lambda w=w: self.switch(w.env)) for w in WS.all_workspaces()],
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
@@ -3758,6 +3764,7 @@ class Shell(QMainWindow):
     render = property(lambda self: self.view(ENV_RENDER), lambda self, v: self._set_view(ENV_RENDER, v))
     forms = property(lambda self: self.view(ENV_FORMS), lambda self, v: self._set_view(ENV_FORMS, v))
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
+    video = property(lambda self: self.view("video"), lambda self, v: self._set_view("video", v))   # solo encendido (video_shell)
 
     def _set_view(self, env: str, v) -> None:
         self.__dict__.setdefault("_made_views", {})[env] = v
@@ -3937,6 +3944,9 @@ class Shell(QMainWindow):
         elif env == ENV_SCULPT:
             import sculpt_view  # «Estudio de escultura» (SCULPT A)
             v = sculpt_view.SculptView(CFG_DIR, shell=self)
+        elif env == "video":
+            import video_shell as VS
+            return VS.build(CFG_DIR, self.stack)
         else:
             raise KeyError(env)
         self.stack.addWidget(v)
@@ -3954,8 +3964,9 @@ class Shell(QMainWindow):
     def switch(self, env: str, quiet: bool = False) -> bool:
         """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro. Es la única puerta: si la
         licencia no da ese entorno o workspace (workspaces.gate), avisa (salvo `quiet`) y devuelve False."""
+        import video_shell as VS
         ws = WS.get(env) if env.startswith("ws:") else None
-        env = env if (env in ENVS or ws is not None) else ENV_EVENTS
+        env = env if (env in ENVS or ws is not None or VS.has(env)) else ENV_EVENTS
         if not self._can_enter(ws.env if ws is not None else env, quiet):
             return False
         if env != self.env:
@@ -3979,6 +3990,8 @@ class Shell(QMainWindow):
             self.forms.save_now()
         if self.env == ENV_SCULPT and env != ENV_SCULPT:
             self.sculpt.save_now()
+        if self.env == VS.ENV and env != VS.ENV:
+            self.video.save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -4021,9 +4034,10 @@ class Shell(QMainWindow):
     def _start_env(self) -> str:
         """Al abrir: la pantalla que eligió el usuario (⚙ › Pantalla al abrir PhootFlow); si no eligió ninguna, la
         última en la que trabajó; si la licencia no la da, la primera que da."""
+        import video_shell as VS
         ent = self._entitlements()
         for cand in () if not self.remember_start else (str(self.s.value("start_env", "") or ""), str(self.s.value("env", "") or "")):
-            if cand in ENVS and WG.env_access(cand, ent).ok:
+            if cand in ENVS and WG.env_access(cand, ent).ok or VS.has(cand):
                 return cand
         return self._first_env()
 
@@ -4132,6 +4146,9 @@ class Shell(QMainWindow):
 
     def _can_enter(self, target: str, quiet: bool = False) -> bool:
         """La puerta de entornos y workspaces (workspaces.gate), con el mensaje de por qué no."""
+        import video_shell as VS
+        if VS.has(target):               # la licencia aún no lo conoce: manda su interruptor
+            return True
         acc = WG.target_access(target, self._entitlements())
         if not acc.ok and not quiet:
             ws = WS.get(target) if target.startswith("ws:") else None
@@ -4146,6 +4163,8 @@ class Shell(QMainWindow):
         pulsar: dicen por qué no)."""
         ent = self._entitlements()
         for env, b in self.env_btn.items():
+            if env not in ENVS:          # VIDEO, con su interruptor
+                continue
             acc = WG.env_access(env, ent)
             if "tip0" not in b.__dict__:
                 b.tip0, b.icon0 = b.toolTip(), b.icon()
@@ -4164,7 +4183,7 @@ class Shell(QMainWindow):
         está, pasa al primero permitido."""
         self.__dict__.pop("_ent", None)
         self.apply_rights()
-        if self.env and not WG.target_access(self.env, self._entitlements()).ok:
+        if self.env and not self._can_enter(self.env, True):
             self.switch(self._first_env(), quiet=True)
 
     def open_workspace_file(self, path: str) -> bool:
@@ -4264,6 +4283,9 @@ class Shell(QMainWindow):
         self.events.open_review(min(i + 1, len(photos) - 1) if use else i)
 
     def closeEvent(self, e):
+        if (v := self.made("video")) is not None and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
+            e.ignore()
+            return
         self.events.closeEvent(e)
         if e.isAccepted():
             self.return_views()

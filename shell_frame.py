@@ -141,13 +141,13 @@ def wanted(settings) -> bool:
 # ---------------------------------------------------------------- entornos (derechos.ENTORNOS_APP)
 def environments() -> dict[str, dict]:
     import derechos as D
-    return D.ENTORNOS_APP
+    import video_shell as VS
+    return {**D.ENTORNOS_APP, **VS.ENVIRONMENTS} if VS.on() else D.ENTORNOS_APP
 
 
 def home_of(module: str) -> str:
     """La casa de un módulo que está en varios entornos: el primero que lo trae (Edits y Flow, Photography; Vector, Graphic Design)."""
-    import derechos as D
-    return next(iter(D.entornos_de(module)), "")
+    return next((c for c, e in environments().items() if module in e["modulos"]), "")
 
 
 def modules_of(code: str, order, space: str = "") -> list[str]:
@@ -782,8 +782,8 @@ class Frame(QObject):
         """Deshacer o rehacer del módulo, el mismo de su tecla."""
         from actions import bind as AB
         self.close_pop()
-        own = getattr(FT.here(self), "undo", None)
-        if own is not None and what == "undo":
+        own = getattr(FT.here(self), what, None)
+        if own is not None:
             return own()
         AB.run(f"{self.env}.edit.{what}")
         self._soon.start()
@@ -824,7 +824,7 @@ class Frame(QObject):
         self.b_undo.setVisible(can)
         self.b_undo.setEnabled(own is None or deck.can_undo())
         self.b_redo.setVisible(can)
-        self.b_redo.setEnabled(own is None)
+        self.b_redo.setEnabled(own is None or hasattr(deck, "can_redo") and deck.can_redo())
         self.b_hist.setVisible(hist)
         self.has_left = hist or can
         self.b_hist.set_on(bar.btn.isChecked())
@@ -1484,7 +1484,7 @@ class Frame(QObject):
             _set(r, "on", code == cur and not ws)
             r.clicked.connect(lambda _=False, c=code: self._pick_env(c))
             v.addWidget(r)
-        for name in SOON:
+        for name in (n for n in SOON if n not in [e["nombre"] for e in environments().values()]):
             r = self.env_rows[name] = Row(name, hint=tr("Próximamente"), name="mcOpen")
             r.high = 40
             r.setEnabled(False)
@@ -1501,8 +1501,9 @@ class Frame(QObject):
         v.addStretch(1)
 
     def _pick_env(self, code: str) -> None:
+        import derechos as D
         import entorno_gratuito_ui as EGU
-        if not EGU.pick(self.shell, code, lambda: (self.set_environment(code), self.close_pop())):      # con el gratuito, elegir otro pregunta antes
+        if code not in D.ENTORNOS_APP or not EGU.pick(self.shell, code, lambda: (self.set_environment(code), self.close_pop())):      # con el gratuito, elegir otro pregunta antes
             self._env_picked(code)
 
     def _env_picked(self, code: str) -> None:

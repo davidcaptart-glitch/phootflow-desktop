@@ -623,6 +623,9 @@ class EventsDeck(FT.Deck):
         add("Pegar la edición  (Ctrl+V)", self.paste_edit, has and idle and self.clip() is not None)
         add("Pegarla a varias, en la revisión…", lambda: EVL.review_here(m), has and idle)
         add("Retocar en Studio", lambda: m.request_studio.emit(ph), has)
+        import video_shell as VS
+        if VS.on():
+            add("Hacer un vídeo con esta sesión…", lambda: VS.from_session(self.fc.shell), bool(m.src.text().strip()))
         add("Retocar en Edits", lambda: m.request_edits.emit(ph), has)
         if hasattr(m, "convert_to_vector"):
             add("Convertir la foto en vector…", m.convert_to_vector, has)

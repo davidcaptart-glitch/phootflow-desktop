@@ -24,7 +24,7 @@ MIN_HIT = {"mouse": 0, "pen": 36, "touch": 44}
 
 NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
          "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms",
-         "sculpt": "Sculpt"}
+         "sculpt": "Sculpt", "video": "Video"}
 
 QSS = """
 QFrame#menuStrip { background: #05070F; border-bottom: 1px solid #141927; }
@@ -172,7 +172,7 @@ class MenuStrip(QFrame):
 
 
 SESSION_MODULES = ("events", "studio", "edits")   # trabajan con las fotos de la sesión: van en sus chips
-DOC_MODULES = ("graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")  # con documento propio: pestaña aparte si tienen uno
+DOC_MODULES = ("graphics", "vector", "flow", "fashion", "render", "forms", "sculpt", "video")  # con documento propio: pestaña aparte si tienen uno
 
 
 class _Chip(QToolButton):

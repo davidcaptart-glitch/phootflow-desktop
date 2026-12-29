@@ -169,3 +169,12 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Lo que Graphics abre por su cuenta (`GL.select`, `toggle_right`, `show_pages`) abre la tarea que le toca.
 - Arreglado también con el marco apagado: «+ Añadir una página» sale con «Páginas», no siempre (`v.gl_pagebar` apuntaba a la tira de versiones).
 - Entornos: con la licencia gratuita, elegir otro pasa antes por `entorno_gratuito_ui.pick` (`Frame._pick_env`); con las demás no cambia nada.
+
+## VIDEO (trozo 10), apagado de fábrica
+
+- `video_shell.py` es el único interruptor (`video/encendido` en los ajustes o `PHOOTFLOW_VIDEO=1`; se mira al abrir el programa). Apagado, ninguna lista lo nombra y no se carga.
+- Encendido: entorno propio «Video» (código `PF-VID`, azul `#4FB0FF`), solo en la aplicación: `derechos` y el servidor aún no lo conocen, así que lo abre su interruptor y no la licencia.
+- `video_frame.VideoDeck`: las tareas de `video.view.TASKS`, el panel con las mismas páginas y la línea de tiempo encima de la barra. Nombre, Exportar y deshacer, los del marco; lo del vídeo entero (nombre, nuevo, los de antes), en Más.
+- Su panel no lleva «Fijar»: no se cierra al tocar el vídeo ni la línea de tiempo.
+- «Hacer un vídeo con esta sesión…» en Más de Events y en Ctrl+K.
+- Sin hacer: abrir un `.pfvideo` desde el Explorador o Library, la tira del Historial y su tarjeta en Inicio.

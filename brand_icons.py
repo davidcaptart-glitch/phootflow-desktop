@@ -21,13 +21,14 @@ GRADIENT = {
     "forms": ("#4F8A06", "#C8EC4E"),
     "sculpt": ("#8E1CB0", "#F08CFF"),
     "render": ("#7A4A24", "#D9A679"),
+    "video": ("#0B62B8", "#7CC8FF"),          # apagado de fábrica (`video_shell`): solo entra en MODULES encendido
 }
 
 # acento de la interfaz (bordes, selección): los tonos que ya usaban las pantallas, legibles sobre el fondo oscuro
 ACCENT = {
     "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
     "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
-    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070",
+    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070", "video": "#4FB0FF",
 }
 
 # el color por entorno (D-503): (acento, degradado oscuro, claro). Un tono por módulo dentro de la familia de su entorno; los comunes
@@ -47,6 +48,7 @@ BY_ENV = {
     "PF-3D": {"forms": ("#B3E635", "#889A06", "#A5EA37"),
               "sculpt": ("#5DD972", "#2C9302", "#3FDB78"),
               "render": ("#E3EA89", "#ADA203", "#DDEC84")},
+    "PF-VID": {"video": ("#4FB0FF", "#0B62B8", "#7CC8FF")},
 }
 
 
@@ -58,6 +60,7 @@ def tones(module: str, env: str = "") -> tuple[str, str, str]:
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
 _GLYPH = {
+    "video": '<rect x="9" y="12" width="30" height="24" rx="4"/><path d="M21 19.5v9l7.5-4.5Z" fill="#fff"/>',
     "events": '<rect x="9" y="17" width="24" height="19" rx="3"/><circle cx="17" cy="25" r="2.6"/>'
               '<path d="M33 31l-6-5-9 8"/><path d="M15 12h21a3 3 0 0 1 3 3v15"/>',
     "studio": '<path d="M9 15h30M9 24h30M9 33h30"/><g fill="#fff"><circle cx="30" cy="15" r="4"/>'
