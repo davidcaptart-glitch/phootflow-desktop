@@ -926,7 +926,7 @@ class NightlifeView(QWidget):
         s = self._cur_session()
         if s is None:
             return
-        if self._ask(f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen en su carpeta:\n{s['folder']}" + (
+        if self._ask(f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen en su carpeta:\n{PS.short(s['folder'])}" + (
                 "" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no y usa «Decir dónde está…».")) \
                 and NM.unlink_session(self.doc, s["id"]):
             self._changed("Quitar una sesión")

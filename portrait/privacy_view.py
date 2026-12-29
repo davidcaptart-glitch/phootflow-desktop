@@ -15,6 +15,7 @@ import portrait.model as RM
 import portrait.privacy as PV
 import workspaces.view_kit as VK
 from textos import claro, coma
+from workspaces import photo_sessions as PS
 
 
 def size_text(n: int) -> str:
@@ -256,7 +257,7 @@ class PrivacyMixin:
                 top.setFlags(top.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
             for i in rows:
                 it = QTreeWidgetItem([os.path.basename(i["path"]) + ("" if i["ok"] else f" · se queda: {i['why']}"),
-                                      size_text(i["size"]), os.path.dirname(i["path"])])
+                                      size_text(i["size"]), PS.short(os.path.dirname(i["path"]))])
                 it.setToolTip(2, i["path"])
                 if i["ok"]:
                     it.setFlags(it.flags() | Qt.ItemIsUserCheckable)

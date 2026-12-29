@@ -1582,7 +1582,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if s is None:
             return
         if self._confirm(f"¿Quitar «{s['label']}» de la sesión? Las fotos y lo editado siguen en su carpeta:\n"
-                         f"{s['folder']}" + ("" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no "
+                         f"{PS.short(s['folder'])}" + ("" if os.path.isdir(s["folder"]) else "\n\nSi solo la has movido de sitio, di que no "
                                              "y usa «Decir dónde está…».")) and RM.unlink_session(self.doc, s["id"]):
             self._changed("Quitar fotos")
             self._refresh_stats()
