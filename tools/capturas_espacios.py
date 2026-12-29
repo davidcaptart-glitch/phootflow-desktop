@@ -42,7 +42,7 @@ from PySide6.QtWidgets import QAbstractButton, QColorDialog, QDialog, QFileDialo
 import theme as T  # noqa: E402
 
 ENV = {"jewelry": "Style"}
-SKIP = re.compile(r"deshacer|rehacer|eliminar est|^‹|^›|carpeta|navegador|enviar|publicar|compartir en|exportar plancha|cuerpo|modelo 3d|postura", re.I)
+SKIP = re.compile(r"deshacer|rehacer|eliminar est|^‹|^›|carpeta|navegador|enviar|publicar|compartir en|exportar plancha|cuerpo|ropa interior|modelo 3d|postura|técnico", re.I)
 
 
 def pump(s: float = .15) -> None:
@@ -136,6 +136,7 @@ class Shots:
         m.popup(b.mapToGlobal(QPoint(0, b.height())))
         pump(.2)
         at.setX(max(0, min(at.x(), self.sh.width() - m.width())))
+        at.setY(max(0, min(at.y(), self.sh.height() - m.height())))
         self.save("menú " + self.name(b), "Menú desplegado", (m, at))
         m.close()
         pump(.05)
@@ -283,12 +284,13 @@ def main() -> None:
             shots.save(CE.title(v, k), CE.WHAT.get((space, k), "Página del espacio"))
             if not SMALL:
                 press(shots, v, k)
-                for name, what, fn in CE.MORE.get((space, k), ()):
-                    v.frame.go(k)
-                    shots.where = name
-                    fn(v)
-                    pump(.8)
-                    shots.save(name, what)
+            for name, what, fn in CE.MORE.get((space, k), ()):
+                v.frame.go(k)
+                shots.where = name
+                fn(v)
+                pump(.8)
+                shots.save(name, what)
+                if not SMALL and not getattr(fn, "still", False):
                     press(shots, v, k)
         path = os.path.join(dest, "indice.csv")
         old = []
