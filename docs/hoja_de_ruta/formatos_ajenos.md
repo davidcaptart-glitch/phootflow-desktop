@@ -102,17 +102,21 @@ funciones, rellenar un `report.Report` y devolver `(documento, Report)`; la vent
   | rectangle | el de idml-to-pdf | igual | 6,3 | 7,7 | igual de forma |
   | font_loading | idml-to-pdf | igual | 7,6 | 13,0 | fuentes sustituidas |
   | open_path | idml-to-pdf | igual | 9,4 | 9,9 | forma igual; **arreglado**: los trazados abiertos perdían el relleno (0f285b36) |
-  | textframe | idml-to-pdf | igual | 13,8 | 14,8 | ver abajo |
-  | basic_shapes | idml-to-pdf | igual | 21,0 | 8,1 | ver abajo |
+  | textframe | idml-to-pdf | igual | 15,4 | 15,5 | colores como dice el IDML; fuentes sustituidas |
+  | basic_shapes | idml-to-pdf | igual | 16,2 (antes 21,0) | 2,4 (antes 8,1) | ver abajo |
   | plain_text | — (no trae PDF) | — | — | — | abre |
 
   Ojo: los PDF «expected» de idml-to-pdf los pinta ese programa, no InDesign, y a veces se equivoca: en open_path el
   IDML dice trazo rojo oscuro de 4 pt y relleno naranja (como sale en FLOW); su PDF lo pinta azul y fino. Lo único
-  pintado por InDesign es 4pages. Lo que falta en FLOW, visto en las imágenes:
-  - **Mayúsculas de estilo** (`Capitalization="AllCaps"`) no se aplican: el texto sale como está escrito.
-  - **Relleno y borde de los marcos de texto** no llegan (textframe: el marco amarillo con borde marrón sale vacío).
-  - **Un grupo de formas no sale** (basic_shapes, «Grouped Shapes (united)»: el primero de los dos grupos).
-  - Los títulos de dos líneas se quedan en una (basic_shapes): falta el salto de línea forzado.
+  pintado por InDesign es 4pages (en textframe pasa igual: el IDML dice fondo cian claro y borde azul oscuro, como sale
+  en FLOW). Visto en las imágenes y **arreglado** (29/12/2026): las mayúsculas de estilo (`Capitalization="AllCaps"`,
+  también en el tramo; si solo es una parte, se escribe en mayúsculas), lo que el párrafo y los tramos tienen en común
+  (alineación, tamaño, fuente, negrita) pasa al marco y a `over` de la historia, el fondo y el borde de los marcos de
+  texto, y lo pegado dentro de un marco (el grupo de basic_shapes; sin recortar al marco, y el informe lo dice). Con
+  esto basic_shapes pasa de 21,0 a 16,2 (% > 32: de 8,1 a 2,4). Queda:
+  - Una fuente que no está instalada la sustituye Qt por cualquiera (aquí Raleway → «3ds Light», fina: la negrita no se
+    ve). Es del pintor de texto común de GRAPHICS; pasado a su sesión.
+  - Con esa fuente sustituida, la segunda línea de los títulos no cabe en el marco y queda desbordada.
   - El color de fondo de la página sale con otro tono (CMYK sin perfil, fórmula simple).
   - Sin partición de palabras ni el interlineado exacto de InDesign.
   SimpleIDML no trae PDF: de esos 32 solo se ha comprobado que abren.

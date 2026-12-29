@@ -26,7 +26,7 @@ from interchange import safe as S
 
 EXT = ".idml"
 NOT_TESTED = ("Probado con 39 IDML de proyectos libres (uno comparado con el PDF de InDesign); todavía no con "
-              "archivos exportados por Affinity. Las mayúsculas de estilo y el relleno de los marcos de texto no llegan.")
+              "archivos exportados por Affinity. Una fuente que no tengas instalada se ve con otra.")
 
 _ALIGN = {"LeftAlign": "left", "CenterAlign": "center", "RightAlign": "right", "LeftJustified": "justify",
           "CenterJustified": "justify", "RightJustified": "justify", "FullyJustified": "justify",
@@ -605,13 +605,20 @@ class _Reader:
         if skew:
             self.rep.changed("Objetos sesgados o reflejados", "sin el sesgo ni el reflejo", where=where)
         target = pb["target"]
-        if tag == "TextFrame":
-            self._text_frame(el, pb, box, rot, common, master, target, where)
-            return
-        graphic = next((g for g in el if S.local_name(g.tag) in _GRAPHICS), None)
         fill = self.colors.get(el.get("FillColor"), float(el.get("FillTint", -1) or -1), where)
         stroke = self.colors.get(el.get("StrokeColor"), float(el.get("StrokeTint", -1) or -1), where)
         sw = float(el.get("StrokeWeight", 1) or 0) * self.k * (sx + sy) / 2 if stroke else 0.0
+        if tag == "TextFrame":
+            if fill or (stroke and sw):             # el fondo y el borde del marco, detrás del texto
+                e = G.base_el("shape", *box, shape="rect", fill=fill or "#00000000", stroke=stroke or "#00000000",
+                              stroke_w=round(sw, 2))
+                e["rot"] = round(rot, 3)
+                e.update({k: v for k, v in common.items() if k != "name"})
+                target.append(e)
+                self.rep.kept("Fondo y borde de los marcos de texto", where=where)
+            self._text_frame(el, pb, box, rot, common, master, target, where)
+            return
+        graphic = next((g for g in el if S.local_name(g.tag) in _GRAPHICS), None)
         if graphic is not None:
             self._image(el, graphic, tag, subs, box, rot, common, target, where)
             return
@@ -630,6 +637,7 @@ class _Reader:
             e.update(common)
             target.append(e)
             self.rep.kept("Formas", where=where)
+            self._inside(el, pages, m, master, group, where)
             return
         # polígono, línea o curva: el trazado entero pasado a la página (con el giro dentro)
         px_subs = [{"closed": s_["closed"], "nodes": [{k_: list(_ap(pmp, n[k_])) for k_ in "pio"}
@@ -649,6 +657,14 @@ class _Reader:
         e.update(common)
         target.append(e)
         self.rep.kept("Líneas y trazados", where=where)
+        self._inside(el, pages, m, master, group, where)
+
+    def _inside(self, el, pages, m, master, group, where):
+        """Lo pegado dentro de un marco (Pegar dentro): se trae, sin recortarlo al marco."""
+        kids = [c for c in el if S.local_name(c.tag) in _FRAMES]
+        if kids:
+            self.rep.changed("Objetos pegados dentro de un marco", "sin recortar al marco", where=where)
+            self._items(el, pages, m, master, group)
 
     def _layer_hidden(self, el) -> bool:
         ly = self.layers.get(el.get("ItemLayer", ""))
@@ -779,6 +795,25 @@ class _Reader:
                 paras.append(r["para"])
         return runs, paras or [cur_para]
 
+    def _eff(self, r: dict) -> dict:
+        """Lo que vale en un tramo: estilo de párrafo, lo del párrafo, estilo de carácter y lo del tramo."""
+        eff = dict(self.styles.resolved(r["para"]))
+        eff.update({k: v for k, v in (r["props"].get("_pp") or {}).items()})
+        eff.update(self.styles.resolved(r["char"], "char") if r["char"] != _ROOT_C else {})
+        eff.update({k: v for k, v in r["props"].items() if k != "_pp"})
+        return eff
+
+    def _common(self, runs: list, base: dict) -> dict:
+        """`base` con lo que tienen igual todos los tramos con texto (tamaño, fuente, mayúsculas…): es del marco."""
+        effs = [self._eff(r) for r in runs if r["t"].strip()]
+        out = dict(base)
+        if effs:
+            for k in ("PointSize", "AppliedFont", "FontStyle", "Capitalization", "FillColor", "FillTint", "Leading"):
+                vals = {e.get(k) for e in effs}
+                if len(vals) == 1 and None not in vals:
+                    out[k] = vals.pop()
+        return out
+
     def _flow_runs(self, runs, base: dict, where: str) -> list[dict]:
         out = []
         base_size = float(base.get("PointSize", 12) or 12)
@@ -787,11 +822,11 @@ class _Reader:
         base_color = self.colors.get(base.get("FillColor", "Color/Black"), float(base.get("FillTint", -1) or -1))
         other_lead = False
         for r in runs:
-            eff = dict(self.styles.resolved(r["para"]))
-            eff.update({k: v for k, v in (r["props"].get("_pp") or {}).items()})
-            eff.update(self.styles.resolved(r["char"], "char") if r["char"] != _ROOT_C else {})
-            eff.update({k: v for k, v in r["props"].items() if k != "_pp"})
+            eff = self._eff(r)
             fr = {"t": r["t"]}
+            if eff.get("Capitalization") == "AllCaps" and base.get("Capitalization") != "AllCaps" and r["t"].strip():
+                fr["t"] = r["t"].upper()             # FLOW pone en mayúsculas el marco entero, no un tramo
+                self.rep.changed("Mayúsculas en parte del texto", "escritas en mayúsculas", where=where)
             size = float(eff.get("PointSize", base_size) or base_size)
             if abs(size - base_size) > 0.01:
                 fr["k"] = round(size / base_size, 4)
@@ -855,6 +890,7 @@ class _Reader:
             base = dict(self.styles.resolved(dom))
             if runs and runs[0]["props"].get("_pp"):
                 base.update(runs[0]["props"]["_pp"])
+            base = self._common(runs, base)
             if len(set(paras)) > 1:
                 self.rep.changed("Historias con varios estilos de párrafo",
                                  "todo en la fuente, el interlineado y la alineación del más usado; el tamaño, la "
@@ -862,12 +898,16 @@ class _Reader:
             fruns = self._flow_runs(runs, base, chain[0]["where"])
             text = "".join(r["t"] for r in fruns)
             pstyle = self.pmap.get(dom, self.pmap[_ROOT_P])
+            fonts = dict(self.used_fonts)
+            own, styled = self._para_props(base), FT.resolve_para(self.doc, pstyle)
+            self.used_fonts = fonts
+            over = {k: v for k, v in own.items() if k in FT.PARA_KEYS and k != "list" and v != styled.get(k)}
             page_frames = [f for f in chain if not f["master"]]
             master_frames = [f for f in chain if f["master"]]
             for f in master_frames:            # en las maestras: texto suelto con su formato
                 x, y, w, h = f["box"]
                 e = G.base_el("text", x, y, w, h, text=text, runs=[dict(r) for r in fruns] if len(fruns) > 1 or
-                              any(k != "t" for k in fruns[0]) else None, **self._frame_fmt(pstyle))
+                              any(k != "t" for k in fruns[0]) else None, **dict(self._frame_fmt(pstyle), **over))
                 if not e.get("runs"):
                     e.pop("runs", None)
                 e["pstyle"] = pstyle
@@ -878,12 +918,12 @@ class _Reader:
                     self.rep.changed("Texto enlazado en maestras", "cada marco con todo el texto", where="maestra")
             if page_frames:
                 st = {"id": FT._sid(), "text": text, "frames": [], "overflow": False, "fmt": {},
-                      "pstyle": pstyle, "over": {}}
+                      "pstyle": pstyle, "over": dict(over)}
                 if text and (len(fruns) > 1 or any(k != "t" for k in fruns[0])):
                     st["runs"] = fruns
                 FT.stories(doc)[st["id"]] = st
                 for f in page_frames:
-                    e = G.base_el("text", *f["box"], text="", **self._frame_fmt(pstyle))
+                    e = G.base_el("text", *f["box"], text="", **dict(self._frame_fmt(pstyle), **over))
                     e["story"] = st["id"]
                     st["frames"].append(e["id"])
                     e["rot"] = round(f["rot"], 3)

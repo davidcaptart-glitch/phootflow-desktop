@@ -35,7 +35,7 @@ def _rect_path(l, t, r, b):
             f'</PathPointArray></GeometryPathType></PathGeometry></Properties>')
 
 
-def make_idml(path, links_dir=None, extra_spread="", stories=None, doctype=False, link_uri=None):
+def make_idml(path, links_dir=None, extra_spread="", stories=None, doctype=False, link_uri=None, extra_stories=None):
     """IDML de dos páginas enfrentadas A4 (595,276 × 841,89 pt): maestra con número de página, título y texto
     enlazado en dos marcos (uno por página), un rectángulo de color, una foto enlazada y una sombra."""
     W, H = 595.276, 841.89
@@ -132,6 +132,7 @@ def make_idml(path, links_dir=None, extra_spread="", stories=None, doctype=False
                 '<CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]">'
                 '<Content><?ACE 18?></Content></CharacterStyleRange></ParagraphStyleRange></Story>',
     }
+    stories = dict(stories, **(extra_stories or {}))
     head = '<!DOCTYPE x [<!ENTITY a "aaaa">]>' if doctype else ""
     dm = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + head +
           '<Document xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" DOMVersion="18.0" '
@@ -268,6 +269,39 @@ class IdmlReadTest(unittest.TestCase):
         self.assertEqual(e["type"], "vector")
         self.assertEqual(e["paths"][0]["fill"].upper()[:7], "#C81E28")
         self.assertEqual(e["paths"][0]["stroke_w"], 0.0)
+
+    def test_caps_frame_fill_and_pasted_inside(self):
+        """Lo visto con basic_shapes y textframe (idml-to-pdf): mayúsculas y centrado del tramo y del párrafo, el fondo y
+        el borde del marco de texto, y un grupo pegado dentro de un rectángulo."""
+        story = ('<Story Self="uC"><ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Cuerpo" '
+                 'Justification="CenterAlign"><CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/'
+                 '[No character style]" PointSize="18" Capitalization="AllCaps"><Content>Formas unidas</Content>'
+                 '<Br/><Content>(segunda línea)</Content></CharacterStyleRange></ParagraphStyleRange></Story>')
+        oval = f'<Oval Self="ov2" FillColor="Color/Azul" ItemTransform="1 0 0 1 0 0">{_rect_path(0, 0, 40, 40)}</Oval>'
+        extra = (f'<TextFrame Self="tfC" ParentStory="uC" PreviousTextFrame="n" NextTextFrame="n" FillColor="Color/Rojo" '
+                 f'StrokeColor="Color/Azul" StrokeWeight="4" ItemTransform="1 0 0 1 0 0">'
+                 f'{_rect_path(42.52, 220, 300, 300)}</TextFrame>'
+                 f'<Rectangle Self="rIn" StrokeColor="Swatch/None" ItemTransform="1 0 0 1 0 0">'
+                 f'{_rect_path(320, 220, 400, 300)}<Group Self="gIn" ItemTransform="1 0 0 1 330 230">{oval}</Group>'
+                 f'</Rectangle>')
+        self.path = make_idml(os.path.join(self.tmp, "c.idml"), extra_spread=extra, extra_stories={"uC": story})
+        doc, rep = self.read()
+        s = next(s for s in doc["stories"].values() if s["text"].startswith("Formas"))
+        self.assertEqual(s["text"], "Formas unidas\n(segunda línea)")
+        self.assertTrue(s["over"].get("upper"))
+        self.assertEqual(s["over"].get("align"), "center")
+        self.assertAlmostEqual(s["over"]["size"], 18 * doc["dpi"] / 72, delta=0.2)
+        self.assertFalse(any("k" in r for r in s.get("runs") or []))
+        els = doc["pages"][0]["elements"]
+        frame = next(e for e in els if e["id"] in s["frames"])
+        self.assertTrue(frame["upper"])
+        back = els[els.index(frame) - 1]                       # el fondo, justo debajo del texto
+        self.assertEqual(back["type"], "shape")
+        self.assertEqual(back["fill"].upper()[:7], "#C81E28")
+        self.assertGreater(back["stroke_w"], 0)
+        self.assertTrue(any(e.get("type") == "shape" and e.get("shape") == "ellipse" and e.get("group")
+                            and abs(e["x"] / doc["dpi"] * 72 - 330) < 2 for e in els))
+        self.assertIn("Objetos pegados dentro de un marco", {e.what for e in rep.entries(R.CHANGED)})
 
     def test_colors_shapes_and_effects(self):
         doc, rep = self.read()
