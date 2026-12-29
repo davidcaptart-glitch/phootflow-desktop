@@ -1424,5 +1424,197 @@ def corners(color, w=900, h=1100, a=110, sw=10, cross=0) -> dict:
     return _vec(w, h, out)
 
 
+def mirrorball(shades, glint, cord, w=900, h=1000, rows=17, seed=2) -> dict:
+    """Bola de espejos: teselas en su sitio de la esfera, por tonos."""
+    r, cx, cy, rnd = w * .46, w / 2, h - w * .48, np.random.default_rng(seed)
+    parts = {c: [] for c in shades}
+    for j in range(rows):
+        a0, a1 = (-math.pi / 2 + math.pi * (j + q) / rows for q in (.06, .94))
+        n = max(4, round(2 * rows * math.cos((a0 + a1) / 2)))
+        for i in range(n):
+            b0, b1 = (-math.pi / 2 + math.pi * (i + q) / n for q in (.05, .95))
+            lit = math.cos((b0 + b1) / 2 + .6) * math.cos((a0 + a1) / 2 + .55)
+            k = int(np.clip((1 - lit) * .8 * len(shades) + rnd.normal(0, .9), 0, len(shades) - 1))
+            parts[shades[k]].append(poly([(cx + r * math.cos(a) * math.sin(b), cy + r * math.sin(a)) for a, b in ((a0, b0), (a0, b1), (a1, b1), (a1, b0))]))
+    out = [line(poly([(cx, 0), (cx, cy - r)], False), cord, 7), fill(circle(cx, cy, r), shades[-1]), fill(_rr(cx - 34, cy - r - 26, 68, 34, 8), cord)]
+    out += [fill("".join(d), c) for c, d in parts.items() if d]
+    for x, y, q in ((-.42, -.50, 95), (.36, -.12, 60), (-.12, .42, 48)):
+        out.append(fill(poly([(cx + r * x + q * (1 if i % 2 == 0 else .13) * math.cos(i * math.pi / 4), cy + r * y + q * (1 if i % 2 == 0 else .13) * math.sin(i * math.pi / 4)) for i in range(8)]), glint))
+    return _vec(w, h, out)
+
+
+def rope(post, shine, velvet, fold, w=1080, h=640) -> dict:
+    """Catenaria de terciopelo entre dos postes dorados."""
+    out, y = [], h * .20
+    for a, b, d in ((-140, 210, 150), (210, 870, 260), (870, 1220, 150)):
+        pts = [(a + (b - a) * t, y + 26 + d * 4 * t * (1 - t)) for t in np.linspace(0, 1, 13)]
+        out.append(line(smooth(pts, False), velvet, 58))
+        out.append(line(smooth([(x, q - 13) for x, q in pts[1:-1]], False), fold, 9))
+    for x in (210, 870):
+        out += [fill(circle(x, h - 24, 96, 22), shine), fill(circle(x, h - 36, 96, 22), post), fill(_rr(x - 17, y, 34, h - y - 40, 8), post), fill(_rr(x - 10, y + 10, 8, h - y - 60, 4), shine),
+                fill(_rr(x - 36, y + 6, 72, 34, 12), post), fill(circle(x, y - 34, 44), post), fill(circle(x - 14, y - 48, 12), shine)]
+    return _vec(w, h, out)
+
+
+def speaker(box, edge, cone, rim, cap, w=500, h=760) -> dict:
+    """Una caja de altavoz."""
+    out = [fill(_rr(0, 0, w, h, 26), edge), fill(_rr(12, 12, w - 24, h - 24, 18), box)]
+    for y, r in ((h * .235, w * .20), (h * .66, w * .40)):
+        out += [fill(circle(w / 2, y, r), rim), fill(circle(w / 2, y, r * .88), edge), fill(circle(w / 2, y, r * .80), cone)]
+        out += [line(circle(w / 2, y, r * q), edge, 3) for q in (.68, .56, .44)]
+        out.append(fill(circle(w / 2, y, r * .30), cap))
+    out += [fill(circle(x, y, 9), rim) for x in (38, w - 38) for y in (38, h - 38)]
+    return _vec(w, h, out)
+
+
+def martini(glass, drink, olive, pit, stick, drop, w=1000, h=900) -> dict:
+    """Dos copas que brindan, con su salpicadura."""
+    def turn(cx, cy, a, pts):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        return [(cx + x * c - y * s, cy + x * s + y * c) for x, y in pts]
+    out = []
+    for q, cx in ((1, 270), (-1, 730)):
+        m = lambda pts: turn(cx, 420, 12 * q, [(x * q, y) for x, y in pts])  # noqa: E731, B023
+        out += [fill(poly(m([(-176, -150), (176, -150), (0, 60)])), drink), line(poly(m([(-212, -190), (212, -190), (0, 62), (-212, -190)]), False), glass, 14),
+                line(poly(m([(0, 60), (0, 360)]), False), glass, 14), line(smooth(m([(-130, 364), (-60, 361), (0, 360), (60, 361), (130, 364)]), False), glass, 16),
+                line(poly(m([(-90, -40), (150, -270)]), False), stick, 8)]
+        x, y = m([(10, -136)])[0]
+        out += [fill(circle(x, y, 38), olive), fill(circle(x + 12 * q, y - 10, 12), pit)]
+    for x, y, r in ((500, 60, 22), (440, 20, 13), (560, 26, 15), (470, 118, 12), (540, 122, 17), (395, 78, 10), (612, 84, 10)):
+        out.append(fill(smooth([(x, y - r * 1.7), (x + r * .8, y), (x, y + r), (x - r * .8, y)]), drop))
+    return _vec(w, h, out)
+
+
+def wristband(band, tab, hole, w=1080, h=190) -> dict:
+    """Una pulsera de evento, abierta y plana."""
+    out = [fill(_rr(0, 0, w, h, 34), band), fill(_rr(0, 0, 118, h, 34), tab)]
+    out += [fill(circle(w - 44 - i * 46, y, 9), hole) for i in range(4) for y in (h * .34, h * .66)]
+    out += [line(poly([(140 + i * 14, h * .12), (140 + i * 14, h * .88)], False), tab, 4) for i in range(3)]
+    return _vec(w, h, out)
+
+
+def neon_glass(c1, c2, c3, w=600, h=900) -> dict:
+    """Un cóctel de tubo de neón: cada línea con su resplandor."""
+    out = []
+    for d, c in ((poly([(60, 150), (540, 150), (300, 440), (60, 150)], False), c1), (poly([(300, 440), (300, 800)], False), c1), (smooth([(150, 830), (230, 806), (300, 800), (370, 806), (450, 830)], False), c1),
+                 (smooth([(136, 238), (200, 216), (264, 246), (330, 218), (396, 246), (462, 238)], False), c2), (poly([(250, 340), (430, 30), (505, 30)], False), c2),
+                 (circle(500, 130, 74), c3), (poly([(500, 62), (500, 198)], False), c3), (poly([(438, 96), (562, 164)], False), c3), (poly([(438, 164), (562, 96)], False), c3)):
+        out += [line(d, c[:7] + "22", 44), line(d, c[:7] + "44", 24), line(d, c, 9)]
+    return _vec(w, h, out)
+
+
+def moon(lit, dark, phase=.5, w=200) -> dict:
+    """La luna según la hora: 0 nueva, 0,5 llena, 1 nueva otra vez."""
+    c, r, a = w / 2, w / 2 - 2, np.linspace(-math.pi / 2, math.pi / 2, 45)
+    k = math.cos(2 * math.pi * phase)
+    s = 1 if phase <= .5 else -1
+    pts = [(c + s * r * math.cos(t), c + r * math.sin(t)) for t in a] + [(c + s * k * r * math.cos(t), c + r * math.sin(t)) for t in a[::-1]]
+    return _vec(w, w, [fill(circle(c, c, r), dark), fill(poly(pts), lit)])
+
+
+def decks(body, plate, groove, mark, led, led2, w=1080, h=560) -> dict:
+    """Una mesa de DJ vista desde arriba."""
+    out = [fill(_rr(0, 0, w, h, 34), body)]
+    for x, a in ((225, -.8), (w - 225, .5)):
+        out += [fill(circle(x, 250, 186), groove), fill(circle(x, 250, 172), plate), fill(circle(x, 250, 72), mark)]
+        out += [line(circle(x, 250, r), groove, 3) for r in (152, 132, 112, 92)]
+        out.append(line(poly([(x + 84 * math.cos(a), 250 + 84 * math.sin(a)), (x + 160 * math.cos(a), 250 + 160 * math.sin(a))], False), mark, 12))
+        out += [fill(_rr(x - 170 + i * 88, 474, 76, 50, 10), (led, led2, led, led2)[i]) for i in range(4)]
+    for i, x in enumerate((w / 2 - 54, w / 2 + 54)):
+        for j in range(3):
+            y = 70 + j * 84
+            out += [fill(circle(x, y, 28), plate), line(poly([(x, y), (x + 20 * math.cos(i + j * 1.3 - 2), y + 20 * math.sin(i + j * 1.3 - 2))], False), mark, 6)]
+        out += [fill(_rr(x - 5, 312, 10, 128, 5), groove), fill(_rr(x - 24, 338 + i * 46, 48, 26, 6), mark)]
+    out += [fill(_rr(w / 2 - 84, 488, 168, 10, 5), groove), fill(_rr(w / 2 - 34, 468, 30, 50, 6), mark)]
+    return _vec(w, h, out)
+
+
+def microphone(head, slot, trim, stem, w=560, h=1000) -> dict:
+    """Un micrófono de los de antes."""
+    c = w / 2
+    out = [fill(_rr(c - 26, 600, 52, 400, 8), stem), fill(_rr(c - 70, 590, 140, 70, 22), trim), fill(_rr(60, 0, w - 120, 610, 210), trim), fill(_rr(84, 24, w - 168, 562, 188), head)]
+    for i, x in enumerate((-126, -76, -26, 26, 76, 126)):
+        q = abs(x) * .55
+        out += [fill(_rr(c + x - 14, 66 + q, 28, 190 - q, 14), slot), fill(_rr(c + x - 14, 350, 28, 190 - q, 14), slot)]
+    out += [fill(_rr(60, 276, w - 120, 54, 10), trim), fill(_rr(c - 24, 40, 48, 530, 16), trim)]
+    return _vec(w, h, out)
+
+
+def soundsun(colors, w=1000, n=72, seed=5) -> dict:
+    """El sonido en redondo: barras que salen de un círculo."""
+    r, c, parts = np.random.default_rng(seed), w / 2, {}
+    v = np.convolve(np.tile(r.uniform(.1, 1, n), 3), [.25, .5, .25], "same")[n:2 * n]
+    for i in range(n):
+        a, r0, r1 = 2 * math.pi * i / n, w * .20, w * (.23 + .26 * v[i])
+        parts.setdefault(colors[i * len(colors) // n], []).append(poly([(c + r0 * math.cos(a), c + r0 * math.sin(a)), (c + r1 * math.cos(a), c + r1 * math.sin(a))], False))
+    return _vec(w, w, [line("".join(d), k, w * .0105) for k, d in parts.items()])
+
+
+def foosball(rod, shirts, skin, short, boot, ball, w=1080, h=620) -> dict:
+    """Una barra de futbolín con sus tres jugadores."""
+    out = [fill(_rr(-20, 196, w + 40, 34, 10), rod)]
+    for i, x in enumerate((180, 540, 900)):
+        out += [fill(circle(x, 82, 62), skin), fill(poly([(x - 92, 150), (x + 92, 150), (x + 78, 350), (x - 78, 350)]), shirts[i % len(shirts)]), fill(_rr(x - 112, 180, 224, 66, 20), shirts[i % len(shirts)]),
+                fill(poly([(x - 78, 350), (x + 78, 350), (x + 70, 440), (x - 70, 440)]), short), fill(poly([(x - 60, 440), (x + 60, 440), (x + 52, 540), (x - 52, 540)]), skin), fill(_rr(x - 72, 530, 144, 60, 14), boot)]
+    out.append(fill(circle(716, 562, 44), ball))
+    return _vec(w, h, out)
+
+
+def shaker(steel, shade, light, w=460, h=900) -> dict:
+    """Una coctelera."""
+    c = w / 2
+    out = [fill(poly([(40, 330), (w - 40, 330), (w - 96, 880), (96, 880)]), steel), fill(_rr(92, 862, w - 184, 36, 14), shade), fill(poly([(w - 120, 330), (w - 40, 330), (w - 96, 880), (w - 150, 880)]), shade),
+           fill(poly([(92, 360), (128, 360), (158, 850), (134, 850)]), light), fill(_rr(28, 296, w - 56, 44, 14), shade),
+           fill(smooth([(44, 296), (66, 210), (130, 150), (c, 140), (w - 130, 150), (w - 66, 210), (w - 44, 296), (c, 298)]), steel), fill(_rr(c - 84, 128, 168, 26, 10), shade), fill(_rr(c - 72, 10, 144, 126, 36), steel),
+           fill(_rr(c - 50, 30, 20, 84, 10), light)]
+    return _vec(w, h, out)
+
+
+def tv(case, screen, lines_, stand, w=1000, h=640) -> dict:
+    """La tele del bar, con el campo puesto."""
+    x0, y0, x1, y1 = 34, 34, w - 34, h - 70
+    a, b = (x0 + x1) / 2, (y0 + y1) / 2
+    out = [fill(_rr(0, 0, w, h - 36, 26), case), fill(_rr(x0, y0, x1 - x0, y1 - y0, 8), screen), fill(_rr(w * .32, h - 36, w * .36, 36, 8), stand)]
+    out += [line(d, lines_, 7) for d in (poly([(a, y0 + 26), (a, y1 - 26)], False), circle(a, b, 86), poly([(x0 + 26, y0 + 26), (x1 - 26, y0 + 26), (x1 - 26, y1 - 26), (x0 + 26, y1 - 26)]),
+                                         poly([(x0 + 26, b - 120), (x0 + 156, b - 120), (x0 + 156, b + 120), (x0 + 26, b + 120)]), poly([(x1 - 26, b - 120), (x1 - 156, b - 120), (x1 - 156, b + 120), (x1 - 26, b + 120)]))]
+    return _vec(w, h, out)
+
+
+def flashcam(body, grip, lens, glass, flash, ray, w=1080, h=900) -> dict:
+    """Una compacta que dispara el flash."""
+    fx, fy = 800, 300
+    out = [fill(poly([(fx + (430 if i % 2 == 0 else 150) * math.cos(i * math.pi / 14) * (1 + .22 * (i % 4 == 0)), fy + (330 if i % 2 == 0 else 130) * math.sin(i * math.pi / 14)) for i in range(28)]), ray),
+           fill(_rr(330, 250, 130, 60, 14), grip), fill(_rr(130, 290, 820, 540, 54), body), fill(_rr(130, 420, 820, 250, 0.1), grip), fill(circle(500, 550, 214), lens), fill(circle(500, 550, 176), body),
+           fill(circle(500, 550, 150), lens), fill(circle(500, 550, 96), glass), fill(circle(460, 510, 30), flash), fill(_rr(706, 322, 190, 76, 14), flash), fill(_rr(196, 332, 110, 58, 12), lens)]
+    return _vec(w, h, out)
+
+
+def highball(glass, low, high, ice, fruit, rind, leaf, straw, w=560, h=1000) -> dict:
+    """Vaso largo con hielo, rodaja y hierbabuena."""
+    L = lambda y: 70 + (y - 170) * .055  # noqa: E731
+    out = [fill(poly([(400, 0), (440, 10), (330, 700), (294, 700)]), straw), fill(poly([(L(300), 300), (w - L(300), 300), (w - L(960), 940), (L(960), 940)]), high),
+           fill(smooth([(L(600), 640), (190, 596), (300, 660), (400, 604), (w - L(620), 640), (w - L(800), 800), (w - L(940), 938), (280, 944), (L(940), 938), (L(800), 800)]), low)]
+    for x, y, a in ((190, 390, .25), (346, 420, -.3), (232, 556, -.15), (372, 590, .5), (196, 730, .4), (340, 770, -.2)):
+        q = [(x + 74 * math.cos(a + math.pi / 4 + i * math.pi / 2), y + 74 * math.sin(a + math.pi / 4 + i * math.pi / 2)) for i in range(4)]
+        out += [fill(poly(q), ice[:7] + "8C"), line(poly(q), ice, 5)]
+    out.append(line(poly([(L(170), 170), (L(980), 976), (w - L(980), 976), (w - L(170), 170)], False), glass, 16))
+    out += [fill(circle(96, 196, 112), rind), fill(circle(96, 196, 96), fruit)]
+    out += [line(poly([(96, 196), (96 + 92 * math.cos(i * math.pi / 4), 196 + 92 * math.sin(i * math.pi / 4))], False), rind, 6) for i in range(8)]
+    for a, n in ((-100, 150), (-60, 170), (-28, 130), (-140, 120)):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        out.append(fill(smooth([(330 + u * c - v * s, 250 + u * s + v * c) for u, v in ((0, 0), (n * .4, -n * .24), (n, 0), (n * .4, n * .24))]), leaf))
+    return _vec(w, h, out)
+
+
+def barcode(color, w=800, h=160, seed=7) -> dict:
+    """Barras de adorno: no es un código que se pueda leer."""
+    r, x, d = np.random.default_rng(seed), 0.0, []
+    while x < w - 24:
+        a = float(r.choice([5, 9, 14, 20]))
+        d.append(poly([(x, 0), (x + a, 0), (x + a, h), (x, h)]))
+        x += a + float(r.choice([5, 8, 13]))
+    return _vec(round(x), h, [fill("".join(d), color)])
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}
