@@ -249,6 +249,87 @@ class Croquis(Base):
         self.assertAlmostEqual(d, 27.4, delta=0.8)
         self.assertNotEqual(d, round(d))
 
+    def curves(self):
+        """Tres piezas de 8 mm: una elipse, una curva libre cerrada con una línea y una placa con una esquina redondeada."""
+        from sketch2d.spline import spline_through
+
+        def add(p, name, fn):
+            sk = M.new_sketch()
+            fn(sk)
+            f = D.add(p, "sketch", plane="XY", sketch=sk)
+            D.add(p, "extrude", sketch=f, op="add", distance=8)
+            return f
+
+        def free(sk):
+            s = spline_through([(0, 60), (15, 78), (35, 80), (50, 70), (60, 60)])
+            M.add_line(sk, M.add_point(sk, 60, 60), M.add_point(sk, 0, 60))
+            M.add_bspline(sk, s["poles"], s["degree"], s["knots"])
+        ids = []
+        self.w.change("Curvas", lambda p: ids.extend((add(p, "e", lambda sk: M.add_ellipse(sk, M.add_point(sk, 100, 20), (25, 0), 0.6)), add(p, "c", free))))
+        self.idle()
+        self.assertEqual(self.w.s.failed, [])
+        self.w.ui.fit()
+        return ids
+
+    def test_pull_an_ellipse(self):
+        e, _c = self.curves()
+        self.w.open_sketch(e)
+        self.idle()
+        n = len(self.w.s._undo)
+        self.drag((125, 20, 0), (135.3, 20, 0), drop=False)
+        H = self.v.open.held
+        self.assertEqual((H["got"].value, H["got"].why, self.v.open.lead_name()), (70, "", "Eje mayor"))
+        self.move(self.at((135.3, 20, 0)))
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((135.3, 20, 0)))
+        self.idle()
+        self.assertEqual((len(self.w.s._undo), self.w.s.failed), (n + 1, []))
+        q = next(x for x in D.get(self.w.part, e)["sketch"]["entities"] if x["type"] == "ellipse")
+        self.assertEqual([round(q["major"][0], 6), round(q["major"][0] * q["ratio"], 6)], [35, 15])
+        self.click((100, 35, 0))                                # el otro eje, escrito
+        self.type("20")
+        self.idle()
+        q = next(x for x in D.get(self.w.part, e)["sketch"]["entities"] if x["type"] == "ellipse")
+        self.assertAlmostEqual(q["major"][0] * q["ratio"], 10, 6)
+
+    def test_pull_a_free_curve(self):
+        import math
+        _e, c = self.curves()
+        self.w.open_sketch(c)
+        self.idle()
+        was = self.vol
+        curve = lambda: next(x for x in D.get(self.w.part, c)["sketch"]["entities"] if x["type"] == "bspline")      # noqa: E731
+        tips = (curve()["poles"][0], curve()["poles"][-1])
+        self.drag((35, 80, 0), (38, 91, 0), drop=False)
+        H = self.v.open.held
+        self.assertLess(math.dist(H["drag"].grip.grip(self.v.open.sk), (38, 91)), 1e-6)
+        self.v.grab()
+        self.move(self.at((38, 91, 0)))
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((38, 91, 0)))
+        self.idle()
+        self.assertEqual(((curve()["poles"][0], curve()["poles"][-1]), self.w.s.failed), (tips, []))
+        self.assertGreater(self.vol, was + 500)
+        self.w.undo()
+        self.idle()
+        self.assertAlmostEqual(self.vol, was, delta=1e-3)
+
+    def test_pull_a_rounded_corner(self):
+        self.w.select("f1")
+        sk = self.sk
+        from forms import sketch_edit as SE
+        p = next(e["id"] for e in sk["entities"] if e["type"] == "point" and e["p"] == [60.0, 40.0])
+        self.w.change("Esquina", lambda q: SE.put(q, self.fid, SE.fillet(sk, p, 8, self.w._vals())[0]))
+        self.idle()
+        self.open()
+        a = 0.5 ** 0.5
+        self.drag((52 + 8 * a, 32 + 8 * a, 0), (52 + 4 * a, 32 + 4 * a, 0), drop=False)
+        got = self.v.open.held["got"]
+        self.assertEqual((got.pre, got.why), ("R ", ""))
+        r = got.value
+        self.assertGreater(r, 12)                               # hacia dentro: el arco va con el ratón
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, self.at((52 + 4 * a, 32 + 4 * a, 0)))
+        self.idle()
+        self.assertAlmostEqual(self.vol, 8 * (60 * 40 - (1 - 3.141592653589793 / 4) * r * r), delta=1e-2)
+
     def test_what_leans_on_it_is_told(self):
         """Un redondeo que ya no cabe no se rompe en silencio."""
         self.w.set_tool("fillet")

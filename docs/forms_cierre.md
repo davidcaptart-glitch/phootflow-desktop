@@ -60,7 +60,15 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
   ventana: `forms_sketch_card.py` (`SketchMixin`, sus funciones son las que se llaman desde fuera).
 - **Tirar**: de una línea, un punto, un círculo o un arco. Cede la cota que lo sujetaba (la que menos mueve lo demás); si es un parámetro, cambia el
   parámetro. Imán de 1 mm (Ctrl lo quita), Esc deja todo igual, un arrastre es un Ctrl+Z. Mientras se tira se ve la herramienta de su operación; la pieza se
-  rehace al soltar. Si algo que se apoya en ello deja de caber, se dice y sale en el árbol. Elipses y curvas libres no se tiran.
+  rehace al soltar. Si algo que se apoya en ello deja de caber, se dice y sale en el árbol.
+- **Tirar de las curvas** (cuentas de la elipse y la curva libre en `forms/sketch_curves.py`; el solucionador solo mueve puntos y radios):
+  - Arco: pasa por donde se lleva y se ve su radio. Lo demás se queda quieto si se puede: en una esquina redondeada ceden el radio y lo que miden sus dos lados.
+  - Elipse: cambia el eje más cercano a donde se coge («Eje mayor · 50 mm»; se puede escribir). No tiene cota que la sujete, y tirando no gira.
+  - Curva libre: pasa por el punto al que se lleva; se ven ese punto y su largo. Sus puntas unidas a algo no se mueven, y donde era suave o tangente lo sigue
+    siendo. No tiene una medida que escribir.
+  - El final de una ranura conserva su radio y la alarga: cede el largo.
+  - Una curva libre sigue al punto en el que acaba, también al cambiar una medida (`sketch_curves.follow`, desde `solve`). Un arco de elipse no: si el contorno se
+    fuera a abrir, se para y lo dice. Lo que lleva «Fija» no se tira.
 - El asa común es `forms_grip.py` (cómo se pinta). **Tirar de una operación ya hecha**: con «Elegir», la operación elegida en el árbol o la de la cara tocada
   enseña su asa. Extrusión = altura; agujero = diámetro y sitio; redondeo y chaflán; revolución = giro; copias en línea y en círculo = cuántas; pestaña = largo
   y ángulo. Cambia la operación que hay, nunca añade otra. Mientras se tira se prueba en el motor con lo último pedido; si no cabe, busca el límite, se queda

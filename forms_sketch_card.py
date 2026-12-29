@@ -20,6 +20,7 @@ import theme as T
 from forms import doc as D
 from forms import draft as DR
 from forms import params as PA
+from forms import sketch_curves as SC
 from forms import sketch_edit as SE
 from sketch2d import geom as GE
 from sketch2d import model as M
@@ -50,7 +51,7 @@ def sketches_at(part: dict, face: dict) -> str:
 
 def polyline(sk: dict, e: dict) -> list:
     c = GE.curve(sk, e)
-    n = 1 if e["type"] == "line" else 64
+    n = 1 if e["type"] == "line" else min(400, max(64, 16 * (len(c.breaks()) + 1))) if e["type"] == "bspline" else 64
     return [tuple(map(float, c.point(c.t0 + (c.t1 - c.t0) * k / n))) for k in range(n + 1)]
 
 
@@ -62,6 +63,7 @@ class Layer:
         self.where = {"kind": "plane", "frame": frame, "ref": None, "names": [], "sketch": fid}
         self.on: list[str] = []                                # lo elegido: entidades, cotas y restricciones
         self.hov, self.typed, self.tags = "", "", {}
+        self.spot: dict = {}                                   # {elipse o curva libre: por dónde se ha tocado}: ahí va su asa
         self.held: dict | None = None                          # lo que se está arrastrando
         self.set({**M.new_sketch()}, None)
 
@@ -169,20 +171,14 @@ class Layer:
             return
         if H["drag"] is None:
             try:
-                H["drag"] = SE.Drag(self.v.part, self.fid, H["id"], self.v.s.doc["params"])
+                H["drag"] = SE.Drag(self.v.part, self.fid, H["id"], self.v.s.doc["params"], H["at"])
             except (SE.SketchError, PA.ParamError) as e:
                 H["dead"] = True
                 self.c.said.emit(claro(e))
                 return
             self.on = [H["id"]]
         D_, a = H["drag"], H["at"]
-        if D_.kind == "line":
-            t = (p[0] - a[0]) * D_.n[0] + (p[1] - a[1]) * D_.n[1]
-        elif D_.kind == "point":
-            t = (p[0] - a[0], p[1] - a[1])
-        else:
-            c = M.xy(D_.sk, D_.e["c"])
-            t = math.dist(p, c) - math.dist(a, c)
+        t = D_.pulled(a, p)
         H["free"] = free or not self.c.magnet
         got = H["got"] = D_.to(t, 0.0 if H["free"] else STEP)
         self.set(got.sk, self.rep)
@@ -203,7 +199,7 @@ class Layer:
 
     def _put(self, H: dict, got) -> None:
         """Lo arrastrado, a la receta: un solo paso."""
-        name = {"point": "Mover un punto", "line": "Mover una línea"}.get(H["drag"].kind, "Cambiar un radio")
+        name = {"point": "Mover un punto", "line": "Mover una línea", "ellipse": "Cambiar una elipse", "bspline": "Cambiar una curva"}.get(H["drag"].kind, "Cambiar un radio")
         self.sk, self.rep = H["was"]
         self.v.sketch_pulled(name, got, H["drag"].sk)
 
@@ -221,6 +217,10 @@ class Layer:
     # --- ratón: lo llama el lienzo; True = es suyo
     def look(self, x, y) -> None:
         k = self.hit(x, y)
+        soft = self.ents.get(k, {}).get("type") in SC.GRIPS
+        if soft:
+            self.spot[k] = self.on_plane(x, y) or self.spot.get(k)
+            self.c.update()
         if k != self.hov:
             self.hov = k
             self.c.setCursor(Qt.PointingHandCursor if k else Qt.ArrowCursor)
@@ -242,6 +242,8 @@ class Layer:
                 self.c.said.emit("Toca una esquina donde se junten dos líneas")
             return
         self.typed = ""
+        if self.ents.get(k, {}).get("type") in SC.GRIPS:
+            self.spot[k] = self.on_plane(x, y)
         self.on = ([q for q in self.on if q != k] + [k] * (k not in self.on) if k else self.on) if add else [k] * bool(k)
         self.c._tell()
         self.c.update()
@@ -316,7 +318,7 @@ class Layer:
         d = next((d for d in self.sk["dims"] if d["id"] == k), None)
         if d is None and k:
             try:
-                d = SE.Drag(self.v.part, self.fid, k, self.v.s.doc["params"]).lead
+                d = SE.Drag(self.v.part, self.fid, k, self.v.s.doc["params"], self.spot.get(k)).lead
             except (SE.SketchError, PA.ParamError):
                 d = None
         return SE.name_of(self.sk, d) if d else "Medida"
@@ -363,8 +365,10 @@ class Layer:
     def dirs(self, cam, w, h, eid: str, at) -> list:
         """Hacia dónde tira en la pantalla, desde el punto `at` del croquis."""
         e = self.ents[eid]
-        if e["type"] == "point":
+        if e["type"] in ("point", "bspline"):
             u = ((1.0, 0.0), (0.0, 1.0))
+        elif e["type"] == "ellipse":
+            u = (self.held["drag"].grip.dir if self.held and self.held["drag"] else SC.EllipseGrip(self.sk, e, at).dir,)
         elif e["type"] == "line":
             a, b = M.xy(self.sk, e["a"]), M.xy(self.sk, e["b"])
             u = ((-(b[1] - a[1]), b[0] - a[0]),)
@@ -385,8 +389,10 @@ class Layer:
         if self.c.work != "select":
             return
         k = self.hov if self.hov in self.ents else self.on[0] if len(self.on) == 1 and self.on[0] in self.ents else ""
-        if k and self.ents[k]["type"] in ("line", "point", *SE.ROUND):
+        if k:
             at = self._middle(k)
+            if self.ents[k]["type"] in SC.GRIPS:
+                at = GE.curve(self.sk, self.ents[k]).nearest(self.spot.get(k) or at)[1]
             q = self.px(cam, w, h, [at])
             if q is not None:
                 GP.paint(p, q[0], ACCENT, "over" if k == self.hov else "", self.dirs(cam, w, h, k, at))
@@ -397,7 +403,7 @@ class Layer:
         H = self.held
         if H is None or H["drag"] is None:
             return
-        at = self._middle(H["id"])
+        at = H["drag"].grip.grip(self.sk) if H["drag"].grip else self._middle(H["id"])
         q = self.px(cam, w, h, [at])
         got = H["got"]
         if q is None or got is None:
@@ -409,13 +415,19 @@ class Layer:
             text = got.pre + GZ.show(got.value)
         else:
             text = f"{GZ.show(at[0], '')} · {GZ.show(at[1])}"
-        GP.label(p, w, h, q[0], text, ACCENT, "" if H["free"] else tr("Imán: 1 mm"), got.why)
+        sub = [] if H["free"] else [tr("Imán: 1 mm")]
+        if H["drag"].kind == "bspline":
+            sub.insert(0, tr("Largo") + " " + GZ.show(GE.curve(self.sk, self.ents[H["id"]]).length()))
+        elif H["drag"].kind == "ellipse":
+            sub.insert(0, self.lead_name())
+        GP.label(p, w, h, q[0], text, ACCENT, " · ".join(sub), got.why)
 
     def hint(self) -> tuple[str, str] | None:
         """Junto a lo que aún se mueve: qué hacer con ello."""
         loose = [k for k in self.lines if k in self.free and not self.ents[k].get("construction")]
         k = next((k for k in (self.hov, *self.on) if k in loose), loose[0] if len(loose) == 1 and not self.on else "")
-        return (k, tr("Sin medida: tira de ella o escríbela")) if k and not self.typed and self.c.work == "select" else None
+        free = k and self.ents[k]["type"] == "bspline"
+        return (k, tr("Sin medida: tira de ella") if free else tr("Sin medida: tira de ella o escríbela")) if k and not self.typed and self.c.work == "select" else None
 
     def _middle(self, eid: str):
         e = self.ents.get(eid)
@@ -796,6 +808,7 @@ class SketchMixin:
         if old and old.held:                                   # se está tirando: lo de fuera no le quita la mano
             return
         L.on = old.on if old else []
+        L.spot = old.spot if old else {}
         L.set(*SE.look(D.get(self.part, k["fid"])["sketch"], self._vals()))
         self.v.open = L
         self.ui.place()
@@ -892,7 +905,7 @@ class SketchMixin:
             n = PA.number(v, self._vals())
             if any(d["id"] == k for d in L.sk["dims"]):
                 return self.sketch_value(k, v)
-            got = SE.Drag(self.part, L.fid, k, self.s.doc["params"]).typed(v, n)
+            got = SE.Drag(self.part, L.fid, k, self.s.doc["params"], L.spot.get(k)).typed(v, n)
         except (SE.SketchError, PA.ParamError, ValueError) as e:
             self.ui.say(claro(e))
             return

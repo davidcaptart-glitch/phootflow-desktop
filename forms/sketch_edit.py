@@ -13,14 +13,17 @@ import math
 from dataclasses import dataclass, field
 
 from sketch2d import edit as ED
+from sketch2d import geom as GE
 from sketch2d import model as M
 
 from . import doc as D
 from . import gestures as G
 from . import params as PA
+from . import sketch_curves as SC
 from . import solve as SO
 
 ROUND = ("circle", "arc")
+FREE = ("point", "bspline")                                    # van a donde se llevan; lo demás, en una dirección
 KINDS = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Sobre la línea"}
 NEED = {"horizontal": "una línea, o dos puntos", "vertical": "una línea, o dos puntos", "parallel": "dos líneas", "perpendicular": "dos líneas",
@@ -41,6 +44,8 @@ def look(sk: dict, values: dict | None = None) -> tuple[dict, SO.Report]:
 def measure(sk: dict, d: dict) -> float | None:
     """Lo que mide una cota; también la separación entre dos líneas, o entre un punto y una línea."""
     E = [M.get(sk, i) for i in d["of"]]
+    if d["type"] == "axis":
+        return SC.axis_of(E[0], d["dir"])
     if d["type"] == "linear" and len(E) == 2 and any(e["type"] == "line" for e in E):
         a, ln = (E[0], E[1]) if E[1]["type"] == "line" else (E[1], E[0])
         p, (q, r) = M.xy(sk, a["id"] if a["type"] == "point" else a["a"]), _ends(sk, ln)
@@ -53,6 +58,8 @@ def name_of(sk: dict, d: dict) -> str:
     if d["type"] in ("diameter", "radius", "angle"):
         return {"diameter": "Diámetro", "radius": "Radio", "angle": "Ángulo"}[d["type"]]
     e = M.get(sk, d["of"][0])
+    if d["type"] == "axis":
+        return "Eje mayor" if SC.axis_of(e, d["dir"]) >= 2 * math.hypot(*e["major"]) - 1e-9 else "Eje menor"
     if len(d["of"]) == 1 and e["type"] == "line":
         (x0, y0), (x1, y1) = _ends(sk, e)
         return "Ancho" if abs(y1 - y0) < 1e-9 else "Alto" if abs(x1 - x0) < 1e-9 else "Largo"
@@ -93,7 +100,8 @@ class _Pulled(SO._System):
 
 
 class Drag:
-    def __init__(self, part: dict, fid: str, eid: str, common: dict | None = None):
+    def __init__(self, part: dict, fid: str, eid: str, common: dict | None = None, at=None):
+        """`at` = dónde se coge (mm del croquis): en una elipse dice el eje y en una curva libre, el punto."""
         f = D.get(part, fid)
         self.params, self.common = part["params"], common or {}
         self.values = D.values(part, common)
@@ -102,15 +110,41 @@ class Drag:
             raise SketchError(rep.message)
         self.e = e = M.get(self.sk, eid)
         self.eid, self.kind = eid, e["type"]
-        if self.kind in ("ellipse", "bspline"):
-            raise SketchError("De una curva libre o una elipse se tira de sus puntos" if self.kind == "ellipse" else "Una curva libre no se puede cambiar tirando de ella")
+        if self.kind not in ("line", "point") and any(c["type"] == "fixed" and eid in c["of"] for c in self.sk["constraints"]):
+            raise SketchError("Está fija: quítale antes la restricción «Fija»")
+        self.links = SC.links(self.sk)
+        self.grip, self.tied = None, []
+        if self.kind in SC.GRIPS:
+            try:
+                self.grip = SC.GRIPS[self.kind](self.sk, e, at)
+            except SC.Stuck as err:
+                raise SketchError(str(err)) from None
+        if self.kind == "ellipse":                             # los puntos de lo que toca sus extremos: van con ella
+            tips = SC.ends(self.sk, e)
+            self.tied = [(q["id"], k) for q in self.sk["entities"] if q["type"] == "point" for k, t in enumerate(tips) if SC._near(q["p"], t[0])]
         self.n = (0.0, 0.0)
         if self.kind == "line":
             a, b = _ends(self.sk, e)
             L = math.dist(a, b)
             self.n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
+        self.mode, self.modes = "", [""]
+        if self.kind == "arc":
+            c, r = M.xy(self.sk, e["c"]), M.radius(self.sk, e)
+            q = at if at is not None and math.dist(at, c) > 1e-6 else GE.curve(self.sk, e).point(0.5)
+            self.n = tuple((q[i] - c[i]) / math.dist(q, c) for i in (0, 1))      # hacia fuera, por donde se coge
+            self.hand = tuple(c[i] + r * self.n[i] for i in (0, 1))
+            joined = any(i in (e["s"], e["e"]) for o in self.sk["entities"] if o["id"] != eid for i in points_of(o) if o["type"] != "point")
+            self.modes = ["ends", "center", "rest", ""] if joined else ["center", "ends", "rest", ""]
         self.only = None                                       # un punto que solo se mueve en horizontal (0) o en vertical (1)
         self.release, self.rate = self._choose()
+        if self.kind == "arc":                                 # el final de una ranura: conserva el radio y corre con ella
+            h = 1e-3 * M.radius(self.sk, e)
+            got, c = self._solve(h, self.release), M.xy(self.sk, e["c"])
+            v = tuple(q - w for q, w in zip(M.xy(got, e["c"]), c)) if got else (0.0, 0.0)
+            if got and math.hypot(*v) > 0.1 * h and all(abs(x - y - w) < 1e-3 * h for q in (e["s"], e["e"]) for x, y, w in zip(M.xy(got, q), M.xy(self.sk, q), v)):
+                k = math.copysign(math.hypot(*v), v[0] * self.n[0] + v[1] * self.n[1])
+                self.mode, self.n = "slide", (v[0] / k, v[1] / k)
+                self.rate = {i: self._rates(i, h) for i in self.release}
         self.last = Got(self.sk, self.params)
         self.lead = self._lead()
         self.last = self._done(self.sk, self.params)
@@ -119,8 +153,13 @@ class Drag:
     def _goals(self, t):
         """Las metas para haber tirado `t`: mm por la normal (línea), de radio (círculo y arco) o [x, y] (punto)."""
         sk, e, k = self.sk, self.e, self.kind
+        tips = []
+        if self.tied:
+            tips = SC.ends(sk, self._bent(t))
 
         def go(s):
+            if self.grip:
+                return [([s.idx[(q, i)]], lambda v: v, tips[j][0][i]) for q, j in self.tied for i in (0, 1)]
             if k == "point":
                 p = e["p"]
                 return [([s.idx[(self.eid, i)]], lambda v: v, p[i] + t[i]) for i in (0, 1) if self.only in (None, i)]
@@ -130,19 +169,60 @@ class Drag:
                     x, y = M.xy(sk, q)
                     out.append((s.p(q), lambda a, b: a * nx + b * ny, x * nx + y * ny + t))
                 return out
-            _c, rv, rf = s.round_(e)
-            return [(rv, rf, M.radius(sk, e) + t)]
+            c, rv, rf = s.round_(e)
+            if k == "circle":
+                return [(rv, rf, M.radius(sk, e) + t)]
+            if self.mode == "slide":
+                still = [([s.idx[(q["id"], i)]], lambda v: v, q["p"][i]) for q in sk["entities"] if q["type"] == "point" and q["id"] not in points_of(e) for i in (0, 1)]
+                return [([c[i]], lambda v: v, M.xy(sk, e["c"])[i] + t * self.n[i]) for i in (0, 1)] + still
+            x, y = (self.hand[i] + t * self.n[i] for i in (0, 1))      # el arco pasa por donde se lleva; lo demás, quieto mientras se pueda
+            loose = {"ends": (e["c"],), "center": (e["s"], e["e"]), "rest": points_of(e)}.get(self.mode)
+            rest = [([s.idx[(q["id"], i)]], lambda v: v, q["p"][i]) for q in sk["entities"] if loose and q["type"] == "point" and q["id"] not in loose for i in (0, 1)]
+            return [(c + rv, lambda a, b, *r: SO._len(x - a, y - b) - rf(*r), 0.0)] + rest
         return go
+
+    def _bent(self, t) -> dict:
+        """La elipse o la curva libre, tirada `t`."""
+        e = copy.deepcopy(self.e)
+        self.grip.put(e, t)
+        return e
+
+    def pulled(self, a, p):
+        """Lo que se ha tirado al llevar el ratón de `a` a `p`."""
+        if self.grip:
+            return self.grip.pulled(a, p)
+        if self.kind == "point":
+            return p[0] - a[0], p[1] - a[1]
+        if self.kind in ("line", "arc"):
+            return (p[0] - a[0]) * self.n[0] + (p[1] - a[1]) * self.n[1]
+        c = M.xy(self.sk, self.e["c"])
+        return math.dist(p, c) - math.dist(a, c)
 
     def _solve(self, t, release) -> dict | None:
         """El croquis tirado `t`, con esas cotas sueltas; None si algo lo impide."""
-        mine = set(points_of(self.e)) if self.kind != "circle" else set()
+        self.no = ""
+        mine = {*points_of(self.e), *(q for q, _k in self.tied)} if self.kind not in ("circle", "ellipse") or self.tied else set()
         base = {**self.sk, "dims": [d for d in self.sk["dims"] if d.get("driving") and d["id"] not in release],
                 "constraints": [c for c in self.sk["constraints"] if not (c["type"] == "fixed" and any(p in mine or i == self.eid for i in c["of"] for p in
                                                                                                     points_of(M.get(self.sk, i))))]}
         try:
-            s = _Pulled(base, self.values, self._goals(t))
-            x, done, _it, _J, _r = s.newton(s.x, 1.0)
+            n, x, done = 1, None, False
+            if self.kind == "arc" and self.mode != "slide":    # por pasos: de un salto podría acabar en el arco del otro lado
+                n = min(12, math.ceil(abs(t) / (0.4 * M.radius(self.sk, self.e))) or 1)
+            for i in range(1, n + 1):
+                s = _Pulled(base, self.values, self._goals(t if n == 1 else t * i / n))
+                x, done, _it, _J, _r = s.newton(s.x if x is None else x, 1.0)
+                if not done:
+                    break
+                if self.kind == "arc" and self.mode != "slide":
+                    c = [x[j] for j in s.p(self.e["c"])]
+                    if sum((self.hand[j] + t * i / n * self.n[j] - c[j]) * self.n[j] for j in (0, 1)) < 1e-3:
+                        self.no = "El arco se quedaría sin radio" if math.dist(c, [x[j] for j in s.p(self.e["s"])]) < 0.5 * M.radius(self.sk, self.e) else "El arco ya no cabe ahí"
+                        return None
+            bent = self._bent(t) if self.grip else None
+        except SC.Stuck as err:
+            self.no = str(err)
+            return None
         except (PA.ParamError, ZeroDivisionError, FloatingPointError):
             return None
         if not done:
@@ -154,6 +234,9 @@ class Drag:
                 e["p"] = [float(x[i]), float(x[j])]
             elif e["type"] == "circle":
                 e["r"] = float(x[s.idx[(e["id"], "r")]])
+        SC.follow(self.sk, out)
+        if bent:
+            M.get(out, self.eid).update(bent)
         return out
 
     def _choose(self) -> tuple[list[str], dict]:
@@ -162,14 +245,18 @@ class Drag:
         size = max(size, *(e["r"] for e in self.sk["entities"] if e["type"] == "circle"), 1.0)
         h = 1e-3 * size
         dims = self._near()
-        tests = [[]] + [[d] for d in dims] + ([list(p) for p in itertools.combinations(dims[:12], 2)] if self.kind == "point" else [])
-        mine = set(points_of(self.e))
-        for only in (None, 0, 1) if self.kind == "point" else (None,):
+        tests = [[]] + [[d] for d in dims] + ([list(p) for p in itertools.combinations(dims[:12], 2)] if self.kind in ("point", "arc") else [])
+        if self.kind == "arc":                                 # una esquina redondeada: su radio y lo que miden los dos lados que recorta
+            tests += [list(p) for p in itertools.combinations(dims[:5], 3)]
+        mine = {*points_of(self.e), *(q for q, _k in self.tied)}
+        for only in (None, 0, 1) if self.kind == "point" else [None] * len(self.modes):
+            if self.kind != "point":
+                self.mode = self.modes.pop(0)
             self.only, best = only, None
             for S in tests:
                 if best and best[0] <= 1e-9 + 1e-3 * len(S):
                     break
-                t = (h, 0.618 * h) if self.kind == "point" else h
+                t = (h, 0.618 * h) if self.kind in FREE else h
                 got = self._solve(t, S)
                 if got is None:
                     continue
@@ -204,6 +291,13 @@ class Drag:
 
     def _lead(self) -> dict | None:
         """La medida que se enseña y se escribe: la cota que cede o, si no hay ninguna, el largo de la línea de al lado, que aún no la tiene."""
+        if self.grip:
+            return self.grip.lead
+        if self.kind == "arc" and not any(d["id"] in self.release and d["type"] in ("radius", "diameter") for d in self.sk["dims"]):
+            h = 1e-3 * max(1.0, M.radius(self.sk, self.e))
+            got = self._solve(h, self.release)
+            if not self.release or got and abs(M.radius(got, self.e) - M.radius(self.sk, self.e)) > 0.05 * h:
+                return {"type": "radius", "of": [self.eid]}
         if self.release:
             return next(d for d in self.sk["dims"] if d["id"] == self.release[0])
         if self.kind in ROUND:
@@ -227,10 +321,10 @@ class Drag:
 
     def _slope(self) -> float:
         """Cuánto cambia la medida por mm tirado, para una línea o un círculo."""
-        if self.release:
+        if self.release and not self.grip:
             return self.rate[self.release[0]][0]
         h = 1e-3 * max(1.0, self.measure0 or 1.0)
-        got = self._solve(h, [])
+        got = self._solve(h, self.release)
         return (measure(got, self.lead) - self.measure0) / h if got and self.lead else 0.0
 
     @property
@@ -241,7 +335,7 @@ class Drag:
     def to(self, t, step: float = 0.0) -> Got:
         """Tirar `t`. Con `step`, lo que se redondea es la medida que cambia, no el sitio del ratón."""
         got = self._to(t, step)
-        if got.why and self.kind != "point" and len(self.sk["entities"]) < 400:        # justo hasta donde cabe, aunque el ratón vaya deprisa
+        if got.why and self.kind not in FREE and len(self.sk["entities"]) < 400:        # justo hasta donde cabe, aunque el ratón vaya deprisa
             why, lo, hi = got.why, self.good, t
             for _i in range(12):
                 mid = (lo + hi) / 2
@@ -256,19 +350,41 @@ class Drag:
     good = 0.0
 
     def _to(self, t, step: float) -> Got:
-        if self.kind == "point":
+        if self.kind in FREE:
             t = [float(t[0]), float(t[1])]
             if step:
-                p = self.e["p"]
+                p = self.e["p"] if self.kind == "point" else self.grip.at
                 for i in (0, 1):
                     m = next(((measure(self.sk, d), r[i]) for k, r in self.rate.items() if abs(r[i]) > 0.99 and abs(r[1 - i]) < 0.01
                               for d in self.sk["dims"] if d["id"] == k), None)
                     v, k = m or (p[i], 1.0)
                     t[i] = (round((v + k * t[i]) / step) * step - v) / k
+        elif step and self.kind == "arc" and (self.mode not in ("ends", "slide") or self.release):      # el redondeo es de la medida, y no va a la par del ratón
+            got = self._solve(t, self.release)
+            back = None if self._broken(got) else self._reach(round(measure(got, self.lead) / step) * step, t)
+            t = t if back is None else back
+        elif step and self.kind == "arc":                      # sin medida que ceda, se redondea lo que se abomba
+            t = round(t / step) * step
         elif step:
             k, v = self._slope() if self.lead else 0.0, self.measure0
             t = (round((v + k * t) / step) * step - v) / k if abs(k) > 1e-3 else round(t / step) * step
         return self._at(t)
+
+    def _reach(self, number: float, t: float) -> float | None:
+        """Cuánto hay que tirar, cerca de `t`, para que la medida sea esa."""
+        def off(x):
+            got = self._solve(x, self.release)
+            return None if got is None else measure(got, self.lead) - number
+        a, fa = t, off(t)
+        b = t + 1e-3 * max(1.0, abs(self.measure0))
+        for _i in range(20):
+            fb = off(b)
+            if fa is None or fb is None or abs(fb) < 1e-9:
+                return b if fb is not None else None
+            if abs(fb - fa) < 1e-13:
+                return None
+            a, b, fa = b, b - fb * (b - a) / (fb - fa), fb
+        return None
 
     def _at(self, t, exact=None) -> Got:
         got = self._solve(t, self.release)
@@ -285,7 +401,10 @@ class Drag:
 
     def _broken(self, got: dict | None) -> str:
         if got is None:
-            return "No puede ir más allá: lo sujetan sus restricciones"
+            return self.no or "No puede ir más allá: lo sujetan sus restricciones"
+        off = SC.opened(got, self.links) if self.links else ""
+        if off:
+            return f"Se abriría el contorno: {SC.WHOLE[off]} no puede seguirlo"
         square = {i for c in got["constraints"] if c["type"] in ("horizontal", "vertical") for i in c["of"]} | ({e["id"] for e in got["entities"]} if self.kind == "line" else set())
         for e in got["entities"]:
             if e["type"] == "circle" and e["r"] < 1e-3:
@@ -325,6 +444,21 @@ class Drag:
             raise SketchError("Eso no tiene una medida que escribir")
         if not number > 0:
             raise SketchError("La medida tiene que ser mayor que cero")
+        if self.grip:                                          # no hay cotas de elipse: el eje se pone, pero no queda sujeto
+            got = self._at((number - self.measure0) / self._slope())
+            if got.why:
+                raise SketchError(got.why)
+            return got
+        if self.kind == "arc" and self.release:
+            t = self._reach(number, 0.0)
+            if t is None:
+                raise SketchError("Con esa medida no cabe: lo sujetan sus restricciones")
+            got = self._at(t, {self.lead.get("id"): value})
+            if got.why:
+                raise SketchError(got.why)
+            if "id" not in self.lead:
+                M.add_dim(got.sk, "radius", [self.eid], value=value, driving=True)
+            return got
         d = {k: v for k, v in self.lead.items()}
         if self.release:
             base, dims = self.sk, [{**x, "value": value} if x["id"] == d["id"] else x for x in self.sk["dims"]]
@@ -431,6 +565,8 @@ def dimension(sk: dict, ids: list[str], values: dict | None = None, value=None) 
     T = sorted(e["type"] for e in E)
     of = [e["c"] if e["type"] in ROUND and len(E) == 2 else e["id"] for e in E]
     kind = "linear" if T == ["line"] or len(E) == 2 and all(t in ("line", "point", *ROUND) for t in T) else {"circle": "diameter", "arc": "radius"}.get(T[0]) if len(T) == 1 else None
+    if T in (["ellipse"], ["bspline"]):
+        raise SketchError("A una elipse no se le puede poner cota: tira de ella, o elígela y escribe su eje" if T == ["ellipse"] else "A una curva libre no se le puede poner cota: tira de ella")
     if kind is None:
         raise SketchError("Cota: elige antes una línea, un círculo, un arco o dos cosas entre las que medir")
     if T == ["line", "line"]:

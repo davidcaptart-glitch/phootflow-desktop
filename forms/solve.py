@@ -6,7 +6,7 @@ qué: nunca queda a medias. Un cambio grande se hace por pasos, para que la form
 al otro lado de una recta). `Report.redundant` = las que sobran (se deducen de las anteriores), `conflict` = las que
 no se pueden cumplir a la vez y `free` = los puntos que aún se pueden mover (lo que falta por acotar).
 
-Las derivadas son exactas (paso complejo). Los polos de una B-spline y los ejes de una elipse no se mueven.
+Las derivadas son exactas (paso complejo). Los ejes de una elipse no se mueven; una curva libre solo sigue a los puntos en los que acaba (`sketch_curves.follow`).
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import numpy as np
 from sketch2d import model as M
 
 from . import params as PA
+from . import sketch_curves as SC
 
 TOL = 1e-9                       # mm: lo que puede faltar para dar por cumplida una restricción
 RANK = 1e-7
@@ -409,6 +410,7 @@ def solve(sk: dict, values: dict[str, float] | None = None) -> tuple[dict, Repor
             if e["r"] <= 0:
                 rep.ok, rep.message, rep.conflict = False, "Un círculo se queda sin radio", [e["id"]]
                 return sk, rep
+    SC.follow(sk, out)
     for d in out["dims"]:
         if not d.get("driving"):
             d["value"] = M.measure(out, d)
