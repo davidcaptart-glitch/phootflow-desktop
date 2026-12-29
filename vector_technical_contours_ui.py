@@ -4,7 +4,8 @@
 activa (un momento después, para no hacerlo a cada paso de un arrastre). Una tarjeta por aviso —«Abierto aquí» en
 rojo, «Se cruza aquí» y los demás en ámbar— con dónde está, qué pasa, qué hacer e «Ir al punto» (`go_to`: centra el
 lienzo ahí, acerca si hace falta y marca el punto un momento con un anillo del color del aviso, `paint_flash`). Sin
-avisos: «✓ Cerrado · listo para FORMS» con cada contorno; «Llevar a FORMS» se ve como Próximamente. Lo pone en el
+avisos: «✓ Cerrado · listo para FORMS» con cada contorno, y «Llevar a FORMS» (`to_forms`): la capa entera, como croquis
+exacto y enlazado, por la puerta del Shell y con vuelta aquí; mientras no se pueda, apagado y diciendo por qué. Lo pone en el
 DockHost `vector_hooks.add_panels` («contours»); `show(view)` lo abre (al crear o hacer técnica una capa).
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ from settings_link import tr
 COLORS = {"error": T.OPEN_ERR, "warn": T.CROSS_WARN, "ok": T.OK}
 FLASH_S = 2.5
 NO_LAYER = "Elige una capa técnica para ver sus contornos."
-FORMS_SOON = "Llevar a FORMS · Próximamente"
+TO_FORMS = "Llevar a FORMS"
 READY = "✓ Cerrado · listo para FORMS"
 
 
@@ -36,8 +37,10 @@ def _qss() -> str:
             f"QPushButton#vcGo {{ height: 26px; padding: 0 12px; border-radius: 7px; border: 1px solid {T.EDGE};"
             f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 12px; }}"
             f"QPushButton#vcGo:hover {{ border-color: {T.EDGE_HOVER}; }}"
-            f"QPushButton#vcSoon {{ height: 30px; padding: 0 12px; border-radius: 8px; border: 1px dashed {T.EDGE};"
-            f" background: transparent; color: {T.MUTED}; font-size: 12px; }}")
+            f"QPushButton#vcForms {{ height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid {T.OK};"
+            f" background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-size: 12px; font-weight: 600; }}"
+            f"QPushButton#vcForms:hover {{ background: {T.CHROME}; }}"
+            f"QPushButton#vcForms:disabled {{ border: 1px dashed {T.EDGE}; background: transparent; color: {T.MUTED}; font-weight: 400; }}")
 
 
 def _pill(text: str, color: str) -> QLabel:
@@ -78,12 +81,14 @@ class ContoursPanel(QWidget):
         self.body = QVBoxLayout()
         self.body.setSpacing(8)
         lay.addLayout(self.body)
+        self.forms = QPushButton(tr(TO_FORMS))
+        self.forms.setObjectName("vcForms")
+        self.forms.setToolTip(tr("Abre una pieza nueva con este croquis, en mm y enlazado, para empujarlo o girarlo"))
+        self.forms.clicked.connect(lambda: to_forms(view))
+        lay.addWidget(self.forms)
+        self.why = _label("", "vcMuted")                  # por qué está apagado
+        lay.addWidget(self.why)
         lay.addStretch(1)
-        self.soon = QPushButton(tr(FORMS_SOON))
-        self.soon.setObjectName("vcSoon")
-        self.soon.setEnabled(False)
-        self.soon.setToolTip(tr("FORMS aún no está: este contorno se podrá extruir o girar allí."))
-        lay.addWidget(self.soon)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(150)
@@ -104,6 +109,13 @@ class ContoursPanel(QWidget):
                 w.deleteLater()
 
     def refresh(self) -> None:
+        self._refresh()
+        why = why_not(self.layer, self.report)
+        self.forms.setEnabled(not why)
+        self.why.setText(tr(why))
+        self.why.setVisible(bool(why))
+
+    def _refresh(self) -> None:
         v = self.view
         self.layer = VCO.active_layer(getattr(v, "doc", None), v.canvas.active_layer)
         self._clear()
@@ -207,6 +219,48 @@ class ContoursPanel(QWidget):
     # ---- ir al punto
     def go_to(self, p_mm, color: str = T.TECH, zoom: bool = True) -> None:
         go_to(self.view.canvas, self.layer, p_mm, color, zoom)
+
+
+def why_not(layer, report) -> str:
+    """Por qué una capa no puede ir a FORMS todavía, o «»."""
+    if layer is None:
+        return "Hace falta una capa técnica con un contorno cerrado."
+    if report is None or report.ok:
+        return "" if report else NO_LAYER
+    if report.items:
+        n, first = len(report.items), report.items[0]
+        return f"No se puede llevar aún: {first.title[0].lower()}{first.title[1:]}, {first.where[0].lower()}{first.where[1:].rstrip('.')}" \
+            + (f", y {n - 1} aviso{'' if n == 2 else 's'} más." if n > 1 else ".")
+    return "No se puede llevar aún: no hay ningún contorno cerrado."
+
+
+def to_forms(view) -> bool:
+    """La capa técnica activa, a FORMS: guarda el dibujo (FORMS lo lee y se queda enlazado a él) y lo abre allí, con vuelta aquí."""
+    import os
+
+    import shell_open as SO
+    import vector_hooks as VHK
+    layer = VCO.active_layer(getattr(view, "doc", None), view.canvas.active_layer)
+    why = why_not(layer, VCO.check(view.doc, layer) if layer is not None else None)
+    shell = view.window()
+    if not why and not hasattr(shell, "switch"):
+        why = "Esto solo funciona dentro de PhootFlow."
+    if not why:
+        view.save()
+        if not view.path or not os.path.isfile(view.path):
+            why = "Guarda antes el dibujo con «Guardar como…»."
+    if why:
+        VHK._info(view, tr(TO_FORMS), tr(why))
+        return False
+    name = view.doc.get("name") or tr("Sin título")
+
+    def back(_use: bool) -> None:
+        shell.switch("vector")
+    back.band = {"env": "vector", "title": name, "note": "Viene de VECTOR y sigue enlazado: si cambias allí el dibujo, vuelve a llevarlo", "back": "Volver a VECTOR", "one": True}
+    ok = SO.open_in(shell, "forms", view.path, "vector", back, init={"layer": layer["id"], "name": view.doc.get("name") or ""})
+    if ok:
+        shell.forms.ui.trip.look()                        # el viaje se apunta después de abrir: puede haberse mirado antes
+    return ok
 
 
 def go_to(canvas, layer, p_mm, color: str = T.TECH, zoom: bool = True) -> None:

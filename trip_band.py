@@ -1,7 +1,7 @@
 """La banda de un viaje de ida y vuelta: encima del módulo al que se ha ido, de dónde viene lo abierto y los dos botones para volver (Qt).
 
 Quien manda el viaje (`Shell.open_in(…, volver=fn)`) pone en su función `fn.band = {"space": "jewelry", "title", "note", "back": "Volver a Joyería"}`. El módulo
-pone la banda arriba (`TripBand("forms", shell)`) y ella sola se enseña mientras el viaje pendiente sea hacia él.
+pone la banda arriba (con `"env": "vector"` en vez de `space`, el logo de un módulo; con `"one": True`, un solo botón: no hay nada que llevar de vuelta) (`TripBand("forms", shell)`) y ella sola se enseña mientras el viaje pendiente sea hacia él.
 """
 from __future__ import annotations
 
@@ -44,8 +44,13 @@ class TripBand(QFrame):
         t = SO.trip(self.shell) if self.shell is not None and hasattr(self.shell, "__dict__") else None
         b = t.get("band") if t and t["destino"] == self.env else None
         if b:
-            import shell_spaces as SS
-            self.logo.setPixmap(SS.badge(VK._ws(b["space"]), 22))
+            if b.get("env"):
+                import brand_icons as BI
+                self.logo.setPixmap(BI.pixmap(b["env"], 22))
+            else:
+                import shell_spaces as SS
+                self.logo.setPixmap(SS.badge(VK._ws(b["space"]), 22))
+            self.b_no.setVisible(not b.get("one"))
             self.title.setText(b["title"])
             self.note.setText(tr(b["note"]))
             self.note.setToolTip(tr(b["note"]))

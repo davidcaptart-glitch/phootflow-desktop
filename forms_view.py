@@ -1505,6 +1505,40 @@ class FormsView(AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, RC.R
         where = {"face": face["ref"]} if face and face["kind"] == "plane" and face.get("ref") else "XY"
         self.change("Croquis de VECTOR", lambda p: SR.from_file(p, path, plane=where), refit=not D.has_body(self.part), then=self._now_push)
 
+    def open_drawing(self, path: str, layer: str, name: str = "") -> bool:
+        """Una capa técnica de VECTOR, en una pieza nueva y lista para empujar. Si la pieza abierta ya la tiene, se queda en ella y la pone al día."""
+        if self.why:
+            self.ui.cover_show(os.path.basename(path))
+            return False
+        if self.busy:
+            self.ui.say(tr("Espera un momento: aún está calculando"))
+            return False
+        if not self.leave_assembly():
+            return False
+        src = next((s for s in self.part["sources"] if s.get("layer") == layer and os.path.normcase(s["path"]) == os.path.normcase(os.path.abspath(path))), None)
+        f = next((f for f in self.part["features"] if src and f.get("source") == src["id"]), None)
+        if f is not None:
+            self.set_tool("select")
+            self.select(f["id"])
+            if SR.state(src) == "modified":
+                if SR.signature(f["sketch"]) != src["sig"] and not self._ask(
+                        tr("Has cambiado este croquis en FORMS. Si lo pones al día con el dibujo de VECTOR, se pierde lo que cambiaste aquí. ¿Ponerlo al día?")):
+                    return True
+                self.refresh_source(f)
+                self.ui.say(tr("Esta pieza ya tenía ese dibujo: se ha puesto al día. Ctrl+Z lo deja como estaba"))
+            else:
+                self.ui.say(tr("Esta pieza ya tiene ese dibujo, y está al día"))
+            return True
+        if not self._let_go():
+            return False
+        self._set_doc(D.new_form(name or tr("Pieza sin título")), True)
+        self.start_over()
+
+        def ready():
+            self.set_tool("push")
+            self._now_push()
+        return self.change("Croquis de VECTOR", lambda p: SR.from_file(p, path, layer), refit=True, then=ready)
+
     def source_of(self, f: dict) -> tuple[dict | None, str]:
         """(de dónde viene, ok|modified|missing) de un croquis o un cuerpo traído."""
         src = next((s for s in self.part["sources"] if s["id"] == f.get("source")), None)

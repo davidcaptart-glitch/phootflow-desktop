@@ -106,6 +106,8 @@ ACTIONS = [
     _doc("tech.make_normal", "Volver a capa normal", via="menu", keywords="quitar tecnica croquis"),
     _a("tech.contours", "Contornos de la capa técnica (abiertos, cruces, listos para FORMS)", (), kind="panel",
        effect="view", via="menu", keywords="contorno cerrado abierto cruce forms extruir comprobar tecnico"),
+    _a("tech.to_forms", "Llevar el contorno a FORMS", kind="navigate", effect="disk", via="menu",
+       keywords="forms croquis extruir empujar pieza 3d solido tecnico llevar"),
     _a("tech.construction", "Construcción: activar o quitar (líneas de apoyo)", ("Q",), kind="gesture",
        effect="none", keywords="tecnico apoyo discontinua"),
     _a("file.brand_check", "Comprobar marca…", kind="panel", via="menu",

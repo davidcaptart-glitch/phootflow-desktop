@@ -79,6 +79,16 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - Sin asa: lo pasante (no tiene altura), el diámetro de un agujero con rosca (lo dice la rosca), girar alrededor de un auxiliar y las copias en círculo de la
   pieza entera.
 
+## De los contornos de VECTOR a FORMS (29 de diciembre)
+
+- «Llevar a FORMS» del panel Contornos (`vector_technical_contours_ui.to_forms`, acción `vector.tech.to_forms`): guarda el
+  dibujo y abre la capa técnica entera en una pieza nueva, con `SR.from_file` de siempre: líneas, arcos y círculos exactos
+  en mm, enlazados a su dibujo, con Empujar ya elegido. Apagado mientras haya avisos o nada cerrado, con el motivo debajo.
+- Pasa por `Shell.open_in("forms", …, init={"layer", "name"})` → `FormsView.open_drawing`. Banda de vuelta de `trip_band`
+  con un solo botón, «Volver a VECTOR».
+- Si la pieza abierta ya tiene esa capa, no se crea otra: se pone al día (Ctrl+Z lo deshace), y pregunta antes si el croquis
+  se había cambiado en FORMS. Si la pieza abierta es otra, se crea una nueva: no se buscan piezas guardadas con ese dibujo.
+
 ## Lo que falta
 
 - **Necesitan lámina**: engranajes, ajuste entre piezas, hélice, inclinar caras y escalar.

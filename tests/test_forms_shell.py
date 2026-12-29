@@ -286,6 +286,80 @@ class EnElShell(unittest.TestCase):
         self.assertIs(v.s.doc, before)
         shoot(sh, "ll_sculpt")
 
+    @unittest.skipUnless(P.HAS, P.WHY)
+    def test_a_closed_contour_goes_from_vector_and_back(self):
+        import math
+
+        import vector_technical_contours_ui as VCU
+        import vector_technical_draw as TD
+        import vector_technical_ui as VTEU
+        from forms import gestures as G
+        from tests.test_forms_mass_view import shoot
+        v, sh = self.v, self.sh
+        self.assertTrue(sh.switch("vector"))
+        vec = sh.vector
+        vec.new_doc() if hasattr(vec, "new_doc") else None
+        VTEU.new_layer(vec)
+        lay = VCU.VCO.active_layer(vec.doc, vec.canvas.active_layer)
+        # una placa de 60 × 40 con un lado en medio círculo y un taladro: líneas, arco y círculo de verdad
+        vec._do("dibujar", lambda tx: TD.add_entities(tx, vec.doc, lay, [
+            {"type": "line", "a": [0, 0], "b": [60, 0]}, {"type": "arc", "c": [60, 20], "r": 20, "a0": -math.pi / 2, "sweep": math.pi},
+            {"type": "line", "a": [60, 40], "b": [0, 40]}, {"type": "line", "a": [0, 40], "b": [0, 0]}, {"type": "circle", "c": [20, 20], "r": 5}]))
+        panel = vec.contours_panel
+        panel.refresh()
+        self.assertTrue(panel.forms.isEnabled(), panel.why.text())
+        shoot(sh, "vf_vector")
+        panel.forms.click()
+        self.idle()
+        self.assertEqual((sh.env, self.said, v.tool), ("forms", [], "push"))
+        f = v.part["features"][0]
+        kinds = sorted(e["type"] for e in f["sketch"]["entities"] if e["type"] != "point")
+        self.assertEqual((f["type"], kinds), ("sketch", ["arc", "circle", "line", "line", "line"]))      # exacto: ni una curva aproximada
+        self.assertTrue(v.change("Empujar", lambda p: D.add(p, "extrude", sketch=f["id"], distance=10.0)))
+        self.idle()
+        area = 60 * 40 + math.pi * 400 / 2 - math.pi * 25
+        self.assertAlmostEqual(v.s.shown["body"]["volume"], area * 10, delta=1e-3)
+        self.assertTrue(v.open_sketch(f["id"]))                  # y se cambia en su sitio
+        v.finish_sketch()
+        self.idle()
+        shoot(sh, "vf_forms")
+        band = v.ui.trip
+        self.assertTrue(band.showing())
+        self.assertEqual((band.b_yes.text(), band.b_no.isVisibleTo(band)), ("‹ Volver a VECTOR", False))
+        band.b_yes.click()
+        app.processEvents()
+        self.idle()
+        self.assertIsNone(SO.trip(sh))
+        self.assertEqual(sh.env, "vector")
+        # otra vez con el dibujo cambiado: la misma pieza, al día, sin otro croquis
+        n, pid = len(v.part["features"]), v.s.doc["id"]
+        vec._do("otro taladro", lambda tx: TD.add_entities(tx, vec.doc, lay, [{"type": "circle", "c": [45, 20], "r": 5}]))
+        asked = []
+        v._ask = lambda t: asked.append(t) or False
+        self.addCleanup(v.__dict__.pop, "_ask", None)
+        self.assertTrue(VCU.to_forms(vec))
+        self.idle()
+        self.assertEqual(asked, [])                              # aquí no se había cambiado: no hay nada que preguntar
+        self.assertEqual((sh.env, v.s.doc["id"], len(v.part["features"])), ("forms", pid, n))
+        self.assertAlmostEqual(v.s.shown["body"]["volume"], (area - math.pi * 25) * 10, delta=1e-3)
+        # y si se ha cambiado en FORMS, pregunta antes de llevárselo por delante
+        hole = next(e["id"] for e in v.part["features"][0]["sketch"]["entities"] if e["type"] == "circle")
+        v.change("Radio", lambda p: next(e for e in p["features"][0]["sketch"]["entities"] if e["id"] == hole).update(r=8.0))
+        self.idle()
+        was = v.s.doc
+        vec._do("más", lambda tx: TD.add_entities(tx, vec.doc, lay, [{"type": "circle", "c": [45, 8], "r": 2}]))
+        VCU.to_forms(vec)
+        self.idle()
+        self.assertEqual((len(asked), v.s.doc is was), (1, True))
+        SO.go_back(sh)
+        # abierto: no se mueve de aquí y dice por qué
+        vec._do("suelta", lambda tx: TD.add_entities(tx, vec.doc, lay, [{"type": "line", "a": [80, 80], "b": [95, 80]}]))
+        said = []
+        with mock.patch("vector_hooks._info", lambda _v, _t, text: said.append(text)):
+            self.assertFalse(VCU.to_forms(vec))
+        self.assertEqual(sh.env, "vector")
+        self.assertIn("No se puede llevar aún", said[0])
+
     @unittest.skipUnless(P.HAS, P.WHY + ": sin él las herramientas de dibujo no se activan")
     def test_numbers_are_the_measure_while_drawing(self):
         self.sh.resize(1500, 900)

@@ -368,6 +368,8 @@ def _open_env(shell, env: str, path: str, init: dict | None = None) -> bool:
             return False
         return view.open_path(path) is not False
     view = getattr(shell, env)   # graphics, vector, flow, render, forms, sculpt
+    if env == "forms" and init and init.get("layer"):      # una capa técnica de VECTOR, como croquis
+        return view.open_drawing(path, init["layer"], init.get("name") or "") is not False
     return view.open_path(path) is not False
 
 

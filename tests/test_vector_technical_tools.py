@@ -322,6 +322,9 @@ class CanvasTest(unittest.TestCase):
         panel.refresh()
         self.assertEqual([i.kind for i in panel.report.items], ["open"])
         self.assertEqual(panel.count.text(), "1 aviso")
+        self.assertFalse(panel.forms.isEnabled())               # abierto: a FORMS no, y dice por qué
+        self.assertTrue(panel.why.isVisibleTo(panel))
+        self.assertIn("No se puede llevar aún: abierto aquí", panel.why.text())
         card = next(panel.body.itemAt(k).widget() for k in range(panel.body.count())
                     if hasattr(panel.body.itemAt(k).widget(), "go"))
         QTest.mouseClick(card.go, Qt.LeftButton)
@@ -332,15 +335,14 @@ class CanvasTest(unittest.TestCase):
         self.assertGreaterEqual(self.c.zoom * VTE.PX_PER_MM * 12, self.c.width() / 3 - 1)   # se ve el hueco
         self.assertEqual(self.c._tech_flash[0], self.lid)
         self.c.grab()                                          # pinta el anillo sin fallar
-        # cerrado: «listo para FORMS», y FORMS como Próximamente
+        # cerrado: «listo para FORMS», y se puede llevar
         self.v.undo()
         self._draw({"type": "line", "a": [0, 0], "b": [120, 0]}, {"type": "line", "a": [120, 0], "b": [120, 60]},
                    {"type": "line", "a": [120, 60], "b": [0, 60]}, {"type": "line", "a": [0, 60], "b": [0, 0]})
         panel.refresh()
         self.assertTrue(panel.report.ok)
         self.assertEqual(panel.count.text(), "todo cerrado")
-        self.assertFalse(panel.soon.isEnabled())
-        self.assertIn("Próximamente", panel.soon.text())
+        self.assertEqual((panel.forms.isEnabled(), panel.forms.text(), panel.why.isVisibleTo(panel)), (True, "Llevar a FORMS", False))
         VCU.toggle(self.v)
         self.assertFalse(d.isVisible())
         VCU.toggle(self.v)
