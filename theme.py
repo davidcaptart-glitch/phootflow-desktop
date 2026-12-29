@@ -39,7 +39,7 @@ SNAP = "#FFD24A"        # marcas del imán y su píldora (capa técnica)
 OPEN_ERR = DANGER       # contorno abierto (capa técnica)
 CROSS_WARN = "#F5A524"  # contorno que se cruza (capa técnica)
 # D-522: la letra sobre un relleno de color (de noche es igual que CHROME, de día no), la celda de una foto, las vistas 3D y las tres caras de los dibujos
-INK = "#07090F"
+INK = "#07090f"
 CELL = "#262626"
 VIEW3D = "#2B2D31"
 VIEW3D_FLOOR = "#3A3C41"
