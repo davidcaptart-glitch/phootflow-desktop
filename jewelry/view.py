@@ -1146,6 +1146,9 @@ class JewelryView(QWidget):
         """El alto que piden los ajustes de esta página: el panel no tapa más visor del que hace falta."""
         p = self.props
         lay = p.lay
+        for w in p.pages[self.page()].findChildren(QWidget) if self.page() in p.pages else ():      # los avisos de varias líneas se miden otra vez, ya con su ancho
+            if isinstance(w, QLabel) and w.wordWrap():
+                w.updateGeometry()
         lay.activate()
         body = lay.totalHeightForWidth(p.width() - 20) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
         rest = sum(x.sizeHint().height() + 8 for x in (p.next_lab, p.b_next) if not x.isHidden())
