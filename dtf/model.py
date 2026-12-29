@@ -419,7 +419,14 @@ def summary(doc: dict) -> dict:
             "no_size": sum(1 for d in doc["designs"] if not d["size_mm"]),
             "area_cm2": round(printed_area_mm2(doc) / 100.0, 1), "sheets": len(doc["sheets"]),
             "exports": len(doc["exports"]), "broken_links": sum(1 for s in lk.values() if s != "ok"),
-            "status": doc["status"], "client": doc["client"]["name"]}
+            "status": doc["status"], "client": doc["client"]["name"], "cover": _cover(doc)}
+
+
+def _cover(doc: dict) -> dict | None:
+    """El diseño más grande, para reconocer el trabajo en el Panel: {"path", "kind"}."""
+    ds = sorted(doc["designs"], key=lambda d: -(d["size_mm"][0] * d["size_mm"][1] if d["size_mm"] else 0))
+    a = next((a for a in (doc["assets"].get(d["asset"]) for d in ds) if a), None)
+    return {"path": a["path"], "kind": a["kind"]} if a else None
 
 
 # ------------------------------------------------------------------ panel (Dashboard)

@@ -131,6 +131,12 @@ def space_name(ws) -> str:
         return ws.name
 
 
+def short_path(path: str) -> str:
+    """Una ruta para leerla: las dos últimas partes. La entera va en la ayuda."""
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    return path if len(parts) < 4 else "…\u200b/" + "/".join(parts[-2:])
+
+
 def note(text: str, kind: str = "muted") -> QLabel:
     """Aviso o texto secundario: «warn» (algo que revisar), «empty» (no hay nada aún), «muted», «faint»."""
     if kind not in NOTE_KINDS:
@@ -269,6 +275,31 @@ class Card(QFrame):
         else:
             self.lay.addLayout(w, stretch)
         return w
+
+
+class Blank(QWidget):
+    """Sin nada abierto todavía: el logo del espacio, una frase y por dónde se empieza, en el centro del hueco."""
+
+    def __init__(self, ws, title: str, text: str, action: str, fn):
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setSpacing(12)
+        v.addStretch(1)
+        logo = QLabel()
+        import shell_spaces as SS
+        logo.setPixmap(SS.badge(_ws(ws), 88))
+        v.addWidget(logo, 0, Qt.AlignHCenter)
+        self.title = QLabel(title)
+        self.title.setObjectName("h1")
+        self.title.setAlignment(Qt.AlignCenter)
+        self.title.setWordWrap(True)
+        v.addWidget(self.title)
+        self.text = note(text, "empty")
+        v.addWidget(self.text)
+        self.button = button("  " + action, "ghost", "plus")
+        self.button.clicked.connect(lambda: fn())
+        v.addWidget(self.button, 0, Qt.AlignHCenter)
+        v.addStretch(1)
 
 
 class Notice(QFrame):

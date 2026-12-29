@@ -112,6 +112,18 @@ class OnBody(B.Window):
     def test_gestures_fist(self):
         self.bent_gestures(4)
 
+    def test_the_camera_looks_past_what_is_in_front(self):
+        """Con el brazo doblado la cabeza tapaba el tatuaje: la vista se aparta hasta verlo."""
+        from render3d.pick import ray_hit
+        for k in (0, 1, 2):
+            self.bend(k)
+            self.c.look_at_tattoo(3)
+            cam, p = self.c.layout3d.cams[self.c.layout3d.main], self.c._frame3["p"][-1]
+            y, x = np.radians(cam.yaw), np.radians(cam.pitch)
+            d = np.array([np.sin(y) * np.cos(x), np.sin(x), np.cos(y) * np.cos(x)])
+            h = ray_hit(self.c.surface.pos, self.c.surface.tri, p + d * 3, d)
+            self.assertTrue(h is None or h[3] > cam.dist, k)
+
     def test_off_and_closed_the_body_stays(self):
         self.bend(1)
         pose, undo = dict(self.t.pose), self.v.hist.can_undo()

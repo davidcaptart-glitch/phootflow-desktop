@@ -33,6 +33,7 @@ import icons as I
 import production as PR
 import ui as UI
 import workspaces.view_kit as VK
+import workspaces.wall as WL
 from signage import catalog as C
 from signage import drawing as SD
 from signage import look_page as LP
@@ -186,14 +187,17 @@ class SignageView(QWidget):
         main.add(self.p_summary)
         self.p_warn = VK.note("", "warn")
         main.add(self.p_warn)
-        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne un encargo de rotulación: "
-                               "cliente, vehículo, propuestas y archivos para el taller.", "empty")
-        main.add(self.p_empty)
-        main.lay.addStretch(1)
+        self.p_empty = main.add(VK.Blank("signage", "¿Qué vehículo toca rotular?", "Todavía no hay ningún proyecto abierto. Un proyecto reúne el encargo: cliente, "
+                                                 "vehículo, propuestas y archivos para el taller.", "Crear un proyecto", self.new_project), 1)
+        self.p_faces = WL.Wall(VK.space_color(VK._ws("signage")))
+        self.p_faces.setToolTip("Clic: verla en Diseño")
+        self.p_faces.itemClicked.connect(lambda it: self._from_panel(it.data(Qt.UserRole)))
+        main.add(self.p_faces, 1)
 
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
+        self.proj_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         side.add(self.proj_list, 1)
         row = QHBoxLayout()
         b_open = VK.button("Abrir", "ghost", "open")
@@ -208,6 +212,7 @@ class SignageView(QWidget):
         side.add(row)
         page.add(VK.note("Empieza por el vehículo, crea la lámina en Diseño y edita cada cara en Graphics. En «Vista 3D» se ve "
                          "puesto; lo que se imprime y se corta sale siempre de la lámina.", "faint"))
+        page.fill()
         return page
 
     def _project_page(self) -> QWidget:
@@ -336,15 +341,14 @@ class SignageView(QWidget):
         row.addWidget(self.b_render)
         row.addStretch(1)
         ficha.add(row)
-        self.v_img = QLabel()
-        self.v_img.setMinimumHeight(160)
-        self.v_img.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        ficha.add(self.v_img)
+        self.v_img = WL.Picture()
+        ficha.add(self.v_img, 1)
         self.v_panels = _label("", "muted")
         ficha.add(self.v_panels)
         cur = page.card("Vehículo del proyecto")
         self.v_current = _label("", "muted")
         cur.add(self.v_current)
+        page.fill()
         return page
 
     def _design_page(self) -> QWidget:
@@ -374,10 +378,8 @@ class SignageView(QWidget):
         self.d_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_photos())
         self.d_lost.say("")
         face.add(self.d_lost)
-        self.d_img = QLabel()
-        self.d_img.setMinimumHeight(160)
-        self.d_img.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        face.add(self.d_img)
+        self.d_img = WL.Picture()
+        face.add(self.d_img, 1)
         row = QHBoxLayout()
         self.b_edit = VK.button("  Editar en Graphics", "ghost", "pen",
                                 "Abre la cara en Graphics, aquí mismo, con la plantilla del vehículo")
@@ -394,6 +396,7 @@ class SignageView(QWidget):
         face.add(row)
         page.add(VK.note("Lo que se cambia en Graphics se guarda en la lámina; su deshacer vale mientras editas la "
                          "cara. La prueba es para enseñar el diseño: los archivos para el taller salen de «Producción».", "faint"))
+        page.fill()
         return page
 
     # ------------------------------------------------------------------ navegación
@@ -953,7 +956,7 @@ class SignageView(QWidget):
             self.v_img.clear()
             self.v_panels.setText("" if v is None else "Este vehículo todavía no tiene geometría por caras.")
             return
-        w = max(320, min(720, self.v_img.width() or 560)) if face in ("left", "right") else 300
+        w = 1200 if face in ("left", "right") else 600
         im = SD.face_image(v, face, w)
         qi = QImage(im.data, im.shape[1], im.shape[0], im.strides[0], QImage.Format_ARGB32).copy()
         self.v_img.setPixmap(QPixmap.fromImage(qi))
@@ -1086,20 +1089,50 @@ class SignageView(QWidget):
             self.saved_lbl.setText("Encontrada" if len(lost) == 1 else f"Encontradas las {len(lost)}")
         return n
 
-    def _face_icon(self, face: str, v: dict) -> QIcon:
+    def _face_icon(self, face: str, v: dict, side: int = 120) -> QIcon:
         path = SH.face_path(self.cfg, self.doc["id"], SM.active_variant(self.doc)["id"], face)
         try:
-            key = (path, os.path.getmtime(path), v.get("sha256"))
+            key = (path, os.path.getmtime(path), v.get("sha256"), side)
         except OSError:
             return QIcon()
         if key not in self._icons:
             try:
                 d = SH.load_face(self.cfg, self.doc["id"], SM.active_variant(self.doc)["id"], face)
-                self._icons[key] = QIcon(QPixmap.fromImage(SH.render_face(d, v, face, 120 / max(d["w"], d["h"]),
+                self._icons[key] = QIcon(QPixmap.fromImage(SH.render_face(d, v, face, side / max(d["w"], d["h"]),
                                                                           cache=self.gcache)))
             except (OSError, ValueError, KeyError):
                 return QIcon()
         return self._icons[key]
+
+    def _from_panel(self, face: str) -> None:
+        self.show_section("design")
+        for i in range(self.d_faces.count()):
+            if self.d_faces.item(i).data(Qt.UserRole) == face:
+                self.d_faces.setCurrentRow(i)
+
+    def _panel_faces(self, v: dict | None) -> None:
+        """Las caras del vehículo en grande, en el Panel; las que tardan entran según están."""
+        self.p_faces.clear()
+        self._big = []
+        for r in self._rows:
+            it = QListWidgetItem(I.icon("vehicle", 64), r["name"])
+            it.setData(WL.NOTE, f"{r['size_mm'][0]} × {r['size_mm'][1]} mm")
+            it.setData(WL.TAG, "" if r["exists"] else "Sin crear")
+            it.setData(Qt.UserRole, r["face"])
+            self.p_faces.addItem(it)
+            if r["exists"]:
+                self._big.append((it, r["face"], v))
+        QTimer.singleShot(0, self, self._next_face)
+
+    def _next_face(self) -> None:
+        if not self._big or self.doc is None:
+            return
+        it, face, v = self._big.pop(0)
+        ic = self._face_icon(face, v, WL.SIDE)
+        if not ic.isNull():
+            it.setData(WL.PIC, ic.pixmap(ic.availableSizes()[0]))
+        if self._big:
+            QTimer.singleShot(5, self, self._next_face)
 
     def _refresh_design(self) -> None:
         v = self._project_vehicle() if self.doc else None
@@ -1137,6 +1170,7 @@ class SignageView(QWidget):
         if self.d_faces.count() and self.d_faces.currentRow() < 0:
             self.d_faces.setCurrentRow(0)
         self.d_faces.blockSignals(False)
+        self._panel_faces(v)
         exists = any(r["exists"] for r in self._rows)
         missing = any(not r["exists"] for r in self._rows)
         locked = bool(var and SM.is_locked(var))
@@ -1200,7 +1234,7 @@ class SignageView(QWidget):
         if r["exists"] and v is not None:
             try:
                 d = SH.load_face(self.cfg, self.doc["id"], var["id"], r["face"])
-                k = 640 / max(1.0, d["w"])
+                k = 1200 / max(1.0, d["w"], d["h"])
                 self.d_img.setPixmap(QPixmap.fromImage(SH.render_face(d, v, r["face"], k, cache=self.gcache)))
             except (OSError, ValueError, KeyError) as e:
                 self.d_warn.setText(f"No se pudo leer la cara: {claro(e)}")
@@ -1436,6 +1470,7 @@ class SignageView(QWidget):
         has = self.doc is not None
         self.p_form.setVisible(has)
         self.p_empty.setVisible(not has)
+        self.p_faces.setVisible(has)
         self.p_none.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
@@ -1444,7 +1479,7 @@ class SignageView(QWidget):
             self.p_warn.setText("")
             return
         self._loading = True
-        self.p_title.setText(self.doc["name"])
+        self.p_title.setText("El encargo")
         for i, step in enumerate(SM.pipeline(self.doc)):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
@@ -1533,7 +1568,19 @@ class SignageView(QWidget):
                 it.setFont(f)
             self.proj_list.addItem(it)
 
+    def _pick_own_vehicle(self) -> None:
+        """Sin nada elegido en el catálogo, la ficha enseña el vehículo del proyecto."""
+        vid = self.doc["vehicle"]["id"] if self.doc and self.doc["vehicle"] else None
+        if vid is None or self._selected_vehicle() is not None:
+            return
+        for i in range(self.cat_tree.topLevelItemCount()):
+            top = self.cat_tree.topLevelItem(i)
+            for j in range(top.childCount()):
+                if top.child(j).data(0, Qt.UserRole) == vid:
+                    self.cat_tree.setCurrentItem(top.child(j))
+
     def _refresh_vehicle(self) -> None:
+        self._pick_own_vehicle()
         if not self.doc:
             self.v_current.setText("Abre o crea un proyecto para elegir su vehículo.")
         elif not self.doc["vehicle"]:

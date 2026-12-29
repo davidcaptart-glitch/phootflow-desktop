@@ -145,7 +145,7 @@ class TattooCanvas(SceneViewer):
         self.cameraChanged.emit(self.layout3d.main)
         self.update()
 
-    def look_at_tattoo(self, room: float = 1.35) -> None:
+    def look_at_tattoo(self, room: float = 1.8) -> None:
         """De frente al tatuaje elegido. `room`: cuántas veces cabe el tatuaje en lo que se ve."""
         r = self._rect(self.layout3d.main)
         if self._aim(self.layout3d.cams[self.layout3d.main], r[3] / max(r[2], 1), room):
@@ -164,7 +164,23 @@ class TattooCanvas(SceneViewer):
         if room > 2:
             half = min(max(half, 230.0), 420.0)
         cam.dist = half / math.tan(math.radians(cam.fov) / 2)
+        self._clear(cam, fr["p"][-1])
         return True
+
+    def _clear(self, cam, p) -> None:
+        """Con el brazo doblado, la cabeza u otro miembro puede quedar delante: la cámara se aparta lo justo para ver el tatuaje."""
+        from render3d.pick import ray_hit
+        s, yaw, pitch = self.surface, cam.yaw, cam.pitch
+        if s is None:
+            return
+        turns = sorted(((a, b) for a in (0, -25, 25, -45, 45, -65, 65) for b in (0, -30, 30)), key=lambda t: math.hypot(*t))
+        for a, b in turns:
+            y, x = math.radians(yaw + a), math.radians(max(-80.0, min(80.0, pitch + b)))
+            d = np.array([math.sin(y) * math.cos(x), math.sin(x), math.cos(y) * math.cos(x)])
+            h = ray_hit(s.pos, s.tri, np.asarray(p, float) + d * 3, d)
+            if h is None or h[3] > cam.dist:
+                cam.yaw, cam.pitch = yaw + a, math.degrees(x)
+                return
 
     def close_up(self, side: int) -> QImage:
         """El tatuaje elegido de cerca, en un cuadro de `side` px, sin mover la vista. Vacío si no se ve."""

@@ -150,7 +150,8 @@ class ExportPage(VK.Page):
         self.box.setEnabled(bool(some) and not self.busy)
         self.b_run.setEnabled(bool(some) and not self.busy)
         self.b_run.setText("  Exportar todas" if self.box.currentData() == ALL else "  Exportar plancha")
-        self.dir_lbl.setText(self.target() or "—")
+        self.dir_lbl.setText("—" if doc is None else VK.short_path(self.folder) if self.folder else "Carpeta «salida» del trabajo")
+        self.dir_lbl.setToolTip(self.target())
         self.b_dir.setEnabled(doc is not None and not self.busy)
         self.b_open.setEnabled(doc is not None)
         lines = []

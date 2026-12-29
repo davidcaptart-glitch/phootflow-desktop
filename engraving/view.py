@@ -20,7 +20,7 @@ import os
 import time
 
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
@@ -31,6 +31,7 @@ import icons as I
 import theme
 import ui as UI
 import workspaces.view_kit as VK
+import workspaces.wall as WL
 from engraving import design_stage as EDS
 from engraving import designer as ED
 from engraving import image_page as EIP
@@ -178,6 +179,7 @@ class EngravingView(QWidget):
         self._steps: list[dict] = []
         self._vd: dict | None = None            # el diseño que se ve, leído una vez por versión del archivo
         self._vd_key = None
+        self._pic_key, self._pic = None, None
         self.side_timer = QTimer(self, singleShot=True, interval=0, timeout=self._refresh_side)
         self.strip = fr.strip("Capas", add=lambda: self.import_file(), add_tip="Importar SVG o imagen…",
                               empty="El diseño está vacío. Ábrelo en el Designer o importa un SVG o una imagen con «+».")
@@ -312,14 +314,16 @@ class EngravingView(QWidget):
         f.setContentsMargins(0, 12, 0, 0)
         self.p_notes = QPlainTextEdit()
         self.p_notes.setPlaceholderText("Cliente o pedido, cantidad, material previsto, observaciones de producción…")
-        self.p_notes.setMaximumHeight(150)
+        self.p_notes.setMaximumHeight(96)
         self.p_notes.textChanged.connect(self._set_notes)
         f.addRow("Notas", self.p_notes)
         main.add(self.p_form)
-        self.p_empty = VK.note("No hay ningún trabajo abierto. Un trabajo es una pieza (placa, llavero, vaso…) con "
-                               "sus medidas reales y su diseño: créalo y elige la pieza.", "empty")
-        main.add(self.p_empty)
-        main.lay.addStretch(1)
+        self.p_empty = main.add(VK.Blank("engraving", "¿Qué vas a grabar?", "No hay ningún trabajo abierto. Un trabajo es una pieza (placa, llavero, vaso…) "
+                                                 "con sus medidas reales y su diseño.", "Crear un trabajo", self.new_project), 1)
+        self.p_pic = WL.Wall(VK.space_color(VK._ws("engraving")))
+        self.p_pic.setToolTip("Clic: verlo en Diseño")
+        self.p_pic.itemClicked.connect(lambda _it: self.show_section("design"))
+        main.add(self.p_pic, 1)
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
         self.proj_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -337,6 +341,7 @@ class EngravingView(QWidget):
         row.addWidget(b_new2)
         row.addStretch(1)
         side.add(row)
+        page.fill()
         return page
 
     def _piece_page(self) -> QWidget:
@@ -465,6 +470,7 @@ class EngravingView(QWidget):
         self.x_list.setObjectName("list")
         self.x_list.setMinimumHeight(180)
         done.add(self.x_list, 1)
+        page.fill()
         return page
 
     # ------------------------------------------------------------------ navegación
@@ -1153,14 +1159,16 @@ class EngravingView(QWidget):
         has = self.doc is not None
         self.p_form.setVisible(has)
         self.p_empty.setVisible(not has)
+        self.p_pic.setVisible(has)
         VK.clear_layout(self.steps_row)
         if not has:
             self._steps = []
             self.side_timer.start()
-            self.p_title.setText("Engraving Studio")
+            self.p_title.setText("Empieza un trabajo")
             self.p_summary.setText("")
             return
-        self.p_title.setText(self.doc["name"])
+        self.p_title.setText("El trabajo")
+        self._piece_picture()
         go = {k: k for k in ("design", "image", "material", "operations", "laser", "export")}
         go["laser"] = "preview"                                # antes de prepararlo, se mira
         self._steps = EM.pipeline(self.doc)
@@ -1184,6 +1192,20 @@ class EngravingView(QWidget):
         if s["exports"]:
             parts.append(cuantos(s["exports"], "exportación", "exportaciones"))
         self.p_summary.setText("  ·  ".join(parts))
+
+    def _piece_picture(self) -> None:
+        """El diseño del trabajo en grande, en el Panel."""
+        vd = self._design_doc()
+        key = (self.doc["id"], self._vd_key)
+        s = EM.summary(self.doc)
+        if key != self._pic_key:
+            self._pic_key, self._pic = key, QPixmap.fromImage(EDS.render(vd, WL.SIDE * 2)) if vd is not None and EDS.parts(vd) else None
+        self.p_pic.clear()
+        it = QListWidgetItem(I.icon("vector", 64), s["product"])
+        it.setData(WL.NOTE, s["size"])
+        it.setData(WL.TAG, "" if self._pic is not None else "Aún sin diseño")
+        it.setData(WL.PIC, self._pic)
+        self.p_pic.addItem(it)
 
     def _fill_projects(self) -> None:
         self.proj_list.clear()
@@ -1237,6 +1259,10 @@ class EngravingView(QWidget):
 
     def _refresh_exports(self) -> None:
         self.x_list.clear()
+        if not (self.doc and self.doc["exports"]):
+            it = QListWidgetItem("Todavía no se ha exportado nada de este trabajo.")
+            it.setFlags(Qt.NoItemFlags)
+            self.x_list.addItem(it)
         for e in reversed(self.doc["exports"] if self.doc else []):
             when = time.strftime("%d/%m/%Y %H:%M", time.localtime(e.get("when", 0)))
             size = e.get("size_mm") or ["?", "?"]

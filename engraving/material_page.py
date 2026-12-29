@@ -522,6 +522,7 @@ class OperationsPage(VK.Page):
         self.notes.setContentsMargins(0, 0, 0, 0)
         box.setLayout(self.notes)
         self.add(box)
+        self.fill()
 
     @property
     def doc(self):

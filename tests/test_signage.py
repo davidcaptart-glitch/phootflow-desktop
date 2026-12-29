@@ -671,7 +671,7 @@ class Vista(Tmp):
         v = self.v
         self.assertIsNone(v.doc)
         doc = v.new_project("Flota azul")
-        self.assertEqual(v.p_title.text(), "Flota azul")
+        self.assertEqual(v.doc["name"], "Flota azul")
         # vehículo desde el catálogo
         self.select(v, "furgo_test")
         self.assertIn("4.950 mm", v.v_info.text())

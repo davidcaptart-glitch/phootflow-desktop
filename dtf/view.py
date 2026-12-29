@@ -45,6 +45,7 @@ import flow_history as FH
 import icons as I
 import ui as UI
 import workspaces.view_kit as VK
+import workspaces.wall as WL
 from textos import claro, coma
 
 APP = "PhootFlow"
@@ -131,7 +132,8 @@ class DtfView(QWidget):
         for key, page in (("prep", self.prep), ("white", self.white), ("gang_sheet", self.sheets), ("cut", self.cut)):
             self.props.page_card(key, page.side)
             page.fill()
-        self.frame.page("designs").fill()
+        for key in ("designs", "preflight", "export"):
+            self.frame.page(key).fill()
         self.props.fact("size", "Tamaño de impresión")
         self.props.fact("white", "Tinta blanca")
         self.props.fact("notes", "Avisos")
@@ -212,12 +214,15 @@ class DtfView(QWidget):
             self.cards[k] = n
             grid.addWidget(c, i // 6, i % 6)
         page.add(grid)
-        recent, filt = page.row("Trabajos recientes", "Filtrar por estado", stretches=(3, 2))
-        self.recent = QListWidget()
-        self.recent.setObjectName("list")
+        recent, filt = page.row("Trabajos recientes", "Filtrar por estado", stretches=(4, 1))
+        self.recent = WL.Wall(VK.space_color(VK._ws("dtf")))
         self.recent.setMinimumHeight(220)
+        self.recent.setToolTip("Doble clic: abrirlo")
         self.recent.itemDoubleClicked.connect(lambda it: self.open_job(it.data(Qt.UserRole)))
         recent.add(self.recent, 1)
+        self.recent_none = recent.add(VK.note("No hay trabajos con este filtro.", "empty"))
+        self.recent_blank = recent.add(VK.Blank("dtf", "Tu primer trabajo de DTF", "Un pedido, sus diseños y sus planchas, todo a tamaño real.", "Crear un trabajo", self.new_job), 1)
+        page.fill()
         self.f_status = QComboBox()
         self.f_status.addItem("Pendientes", "_pending")
         self.f_status.addItem("Todos", "")
@@ -262,7 +267,7 @@ class DtfView(QWidget):
         self.due.editingFinished.connect(lambda: self._set_field(("due",), self.due.text().strip()))
         self.j_notes = QPlainTextEdit()
         self.j_notes.setPlaceholderText("Observaciones del pedido: colores de prenda, posiciones, urgencias…")
-        self.j_notes.setMaximumHeight(140)
+        self.j_notes.setMinimumHeight(90)
         self.j_notes.textChanged.connect(lambda: self._set_field(("notes",), self.j_notes.toPlainText(), merge=True))
         f.addRow("Cliente", self.client)
         f.addRow("Referencia", self.client_ref)
@@ -296,7 +301,8 @@ class DtfView(QWidget):
         hist.add(_label("ARCHIVOS EXPORTADOS", "blockTitle"))
         self.j_exports = QListWidget()
         self.j_exports.setObjectName("list")
-        self.j_exports.setMaximumHeight(120)
+        self.j_exports.setMaximumHeight(160)
+        page.fill()
         hist.add(self.j_exports)
         return page
 
@@ -1075,16 +1081,31 @@ class DtfView(QWidget):
         self.recent.clear()
         for j in rows:
             extra = f" · {j['client']}" if j.get("client") else ""
-            it = QListWidgetItem(f"{j['name']}{extra}\n{DM.STATUSES.get(j.get('status'), '')} · "
-                                 f"{PC.n_of(j.get('designs', 0), 'diseño', 'diseños')}, "
-                                 f"{PC.n_of(j.get('units', 0), 'unidad', 'unidades')} · "
-                                 f"{_when(j['modified'])}" + ("  · ⚠ recuperable" if j.get("recovery") else ""))
+            it = QListWidgetItem(I.icon("graphics", 64), f"{j['name']}{extra}")
+            it.setData(WL.NOTE, f"{PC.n_of(j.get('designs', 0), 'diseño', 'diseños')}, {PC.n_of(j.get('units', 0), 'unidad', 'unidades')} · "
+                                f"{_when(j['modified'])}" + ("  · ⚠ recuperable" if j.get("recovery") else ""))
+            it.setData(WL.TAG, DM.STATUSES.get(j.get("status"), ""))
+            it.setToolTip(f"{it.text()}\n{it.data(WL.NOTE)}")
+            it.setData(WL.PIC, self._cover(j.get("cover")))
             it.setData(Qt.UserRole, j["id"])
             self.recent.addItem(it)
-        if not rows:
-            self.recent.addItem(QListWidgetItem("No hay trabajos con este filtro."))
+        self.recent.setVisible(bool(rows))
+        self.recent_none.setVisible(not rows and bool(jobs))
+        self.recent_blank.setVisible(not jobs)
         self.dash_warn.setText(PC.n_of(len(dash["broken"]), "trabajo", "trabajos") + " con archivos cambiados o que no se encuentran."
                                if dash["broken"] else "")
+
+    def _cover(self, c: dict | None) -> QPixmap | None:
+        """La imagen de un trabajo del Panel, leída una vez mientras no cambie."""
+        try:
+            key = (c["path"], os.stat(c["path"]).st_mtime_ns, "cover") if c else None
+        except OSError:
+            key = None
+        if key is None:
+            return None
+        if key not in self._pics:
+            self._pics[key] = _thumb(c["path"], c["kind"], WL.SIDE)
+        return self._pics[key]
 
     def _refresh_job(self, form: bool = True) -> None:
         has = self.doc is not None
@@ -1097,7 +1118,7 @@ class DtfView(QWidget):
             self.j_exports.clear()
             return
         s = DM.summary(self.doc)
-        self.j_page.set_title(self.doc["name"],
+        self.j_page.set_title("Trabajo",
                               f"{PC.n_of(s['designs'], 'diseño', 'diseños')}, {PC.n_of(s['units'], 'unidad', 'unidades')}, {coma(s['area_cm2']):g} cm² de cajas "
                               "impresas" + (f" · {s['no_size']} sin tamaño" if s["no_size"] else "") +
                               f" · creado el {_when(self.doc['created'])}")
@@ -1217,8 +1238,9 @@ class DtfView(QWidget):
             finally:
                 self._loading = was
         px = DM.pixel_size(rec["path"]) if rec["kind"] in ("image", "photo") else None
-        self.d_info.setText(rec["path"].replace("\\", "\\\u200b") + "\n" + (f"{px[0]} × {px[1]} px" if px else
+        self.d_info.setText(VK.short_path(rec["path"]) + "\n" + (f"{px[0]} × {px[1]} px" if px else
                                                   "Vector: el tamaño de impresión lo das tú."))
+        self.d_info.setToolTip(rec["path"])
         dpi = DM.effective_dpi(self.doc, d)
         if dpi is None:
             self.d_dpi.setText("" if rec["kind"] not in ("image", "photo") else "Indica el tamaño de impresión.")

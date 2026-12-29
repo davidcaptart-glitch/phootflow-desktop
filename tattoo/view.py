@@ -16,8 +16,8 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QToolButton,
@@ -243,12 +243,8 @@ class TattooView(QWidget):
         self.p_wall.itemActivated.connect(lambda it: self._from_panel(it.data(Qt.UserRole)))
         self.p_blank = VK.Card()
         self.p_empty = VK.note("", "empty")
-        self.p_blank.lay.addStretch(1)
-        self.p_blank.add(self.p_empty)
-        self.b_blank = _btn("  Crear el primer diseño", "ghost", "plus")
-        self.b_blank.clicked.connect(lambda: self.new_design() if self.doc else self.new_project())
-        self.p_blank.lay.addWidget(self.b_blank, 0, Qt.AlignHCenter)
-        self.p_blank.lay.addStretch(1)
+        blank = self.p_blank.add(VK.Blank("tattoo", "", "", "", lambda: self.new_design() if self.doc else self.new_project()), 1)
+        self.p_blank_t, self.p_empty, self.b_blank = blank.title, blank.text, blank.button
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
@@ -1170,6 +1166,7 @@ class TattooView(QWidget):
         self.p_steps.setVisible(has)
         self.p_wall.setVisible(has and bool(self.doc["designs"]))
         self.p_blank.setVisible(self.p_wall.isHidden())
+        self.p_blank_t.setText("Aún sin dibujos" if has else "Tu primer tatuaje empieza aquí")
         self.p_empty.setText("Aquí verás los dibujos de este proyecto en grande. Crea el primero en Vector, o ve a Diseños para añadir archivos que ya tengas."
                              if has else "Todavía no hay ningún proyecto abierto. Crea uno, o abre uno de los tuyos.")
         self.b_blank.setText("  Crear el primer diseño" if has else "  Crear un proyecto")
