@@ -341,32 +341,34 @@ def each(shape, kind: str) -> list:
 
 
 def _mass(s):
-    """(volumen, área) sumando cara a cara. OCCT los integra de dos maneras y las dos fallan a veces: la normal, hasta un 0,5 % con
-    contornos complicados; la que pide precisión, un 0,002 % en superficies de giro. Donde no coinciden, decide una malla fina."""
+    """[volumen, área] sumando cara a cara: lo recto, por su borde (`_straight`); lo demás, OCCT lo integra de dos maneras y las dos
+    fallan a veces: la normal, hasta un 0,5 % con contornos complicados; la que pide precisión, un 0,002 % en superficies de giro. Donde no
+    coinciden, decide una malla fina."""
     from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepGProp import BRepGProp_Domain, BRepGProp_Face, BRepGProp_Sinert, BRepGProp_Vinert
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.BRepTools import BRepTools
-    from OCP.GProp import GProp_GProps
+    from OCP.GeomAbs import GeomAbs_SurfaceType as G
     from OCP.TopAbs import TopAbs_Orientation as O
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS
     from OCP.gp import gp_Pnt
-    faces, meshed = each(s, "FACE"), None
-    both = []
+    faces, both, meshed = each(s, "FACE"), [], False
     for f in faces:
-        row = []
-        for one in (BRepGProp_Vinert, BRepGProp_Sinert):            # todas las caras contra el mismo origen: así se pueden sumar
-            row.append(tuple(one(BRepGProp_Face(TopoDS.Face(f)), BRepGProp_Domain(TopoDS.Face(f)), gp_Pnt(0, 0, 0), *eps)
-                             for eps in ((), (1e-7,))))             # el recorrido del borde se gasta: uno nuevo cada vez
-        both.append(row)
-    size = [sum(abs(row[k][0].Mass()) for row in both) or 1.0 for k in (0, 1)]
-    out = GProp_GProps(), GProp_GProps()
+        f = TopoDS.Face(f)
+        if BRepAdaptor_Surface(f).GetType() in (G.GeomAbs_Plane, G.GeomAbs_Cylinder, G.GeomAbs_SurfaceOfExtrusion):
+            both.append([(q,) for q in _straight(f)])
+            continue
+        both.append([tuple(one(BRepGProp_Face(f), BRepGProp_Domain(f), gp_Pnt(0, 0, 0), *eps).Mass() for eps in ((), (1e-7,)))
+                     for one in (BRepGProp_Vinert, BRepGProp_Sinert)])      # el recorrido del borde se gasta: uno nuevo cada vez
+    size = [sum(abs(row[k][0]) for row in both) or 1.0 for k in (0, 1)]
+    out = [0.0, 0.0]
     for f, row in zip(faces, both):
-        pick = [plain for plain, _ in row]
-        if any(abs(p.Mass() - q.Mass()) > 1e-8 * size[k] for k, (p, q) in enumerate(row)):
-            if meshed is None:
-                meshed = BRepMesh_IncrementalMesh(s, 2e-6 * size[1] ** 0.5 * 30, False, 0.1)
+        pick = [pair[0] for pair in row]
+        if any(abs(pair[0] - pair[-1]) > 1e-8 * size[k] for k, pair in enumerate(row)):
+            meshed = True
+            BRepMesh_IncrementalMesh(f, 2e-6 * size[1] ** 0.5 * 30, False, 0.1)
             at = TopLoc_Location()
             m = BRep_Tool.Triangulation_s(TopoDS.Face(f), at)
             if m is not None:
@@ -378,12 +380,47 @@ def _mass(s):
                     n = b.Subtracted(a).Crossed(c.Subtracted(a))
                     vol += a.Dot(n) / 6
                     area += n.Modulus() / 2
-                pick = [min(pair, key=lambda g: abs(g.Mass() - real)) for pair, real in zip(row, (-vol if flip else vol, area))]
-        for total, g in zip(out, pick):
-            total.Add(g)
-    if meshed is not None:
+                pick = [min(pair, key=lambda g: abs(g - real)) for pair, real in zip(row, (-vol if flip else vol, area))]
+        out = [a + b for a, b in zip(out, pick)]
+    if meshed:
         BRepTools.Clean_s(s)
     return out
+
+
+def _straight(f, parts: int = 48) -> list:
+    """[volumen contra el origen, área] de un plano, un cilindro o una pared extruida. Las dos cuentas de OCCT fallan con perfiles
+    muy partidos (hasta un 24 % en el diente de un engranaje) y mallarlos es lentísimo; pero ahí lo que hay que sumar solo depende de
+    `u`, así que basta con recorrer el borde."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_Orientation as O
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+    x3, x1 = math.sqrt(3 / 7 + 2 / 7 * math.sqrt(1.2)) / 2, math.sqrt(3 / 7 - 2 / 7 * math.sqrt(1.2)) / 2
+    w3, w1 = (18 - math.sqrt(30)) / 72, (18 + math.sqrt(30)) / 72
+    back = f.Orientation() == O.TopAbs_REVERSED
+    f = TopoDS.Face(f.Oriented(O.TopAbs_FORWARD))
+    g, vol, area = BRep_Tool.Surface_s(f), 0.0, 0.0
+    q, t, p, du, dv = gp_Pnt2d(), gp_Vec2d(), gp_Pnt(), gp_Vec(), gp_Vec()
+    for e in each(f, "EDGE"):
+        c, a, b = _on(TopoDS.Edge(e), f)
+        way = -1 if e.Orientation() == O.TopAbs_REVERSED else 1
+        cuts = {a + (b - a) * k / parts for k in range(parts + 1)}          # y además donde la curva cambia de tramo
+        for z in (c, BRep_Tool.Curve_s(TopoDS.Edge(e), 0.0, 1.0)):
+            z = getattr(z, "BasisCurve", lambda z=z: z)()
+            if hasattr(z, "NbKnots"):
+                cuts |= {q for q in (z.Knot(k) for k in range(1, z.NbKnots() + 1)) if a < q < b}
+        cuts = sorted(cuts)
+        for lo, hi in zip(cuts, cuts[1:]):
+            h = (hi - lo) * way
+            for x, w in ((-x3, w3), (-x1, w1), (x1, w1), (x3, w3)):
+                c.D1((lo + hi) / 2 + x * (hi - lo), q, t)
+                if abs(t.X()) < 1e-14:
+                    continue
+                g.D1(q.X(), q.Y(), p, du, dv)
+                n, s = du.Crossed(dv), -q.Y() * t.X() * w * h
+                vol += s * gp_Vec(p.XYZ()).Dot(n) / 3
+                area += s * n.Magnitude()
+    return [-vol if back else vol, area]
 
 
 def measure(s) -> dict:
@@ -407,9 +444,9 @@ def measure(s) -> dict:
                 uses.setdefault(table.Add(e), []).append(e.Orientation())
     loose = [k for k, o in uses.items() if len(o) != 2 or o[0] == o[1]]
     tol = max((BRep_Tool.Tolerance_s(TopoDS.Edge(e)) for e in each(s, "EDGE")), default=0.0)
-    return {"volume": v.Mass(), "area": a.Mass(), "faces": len(faces), "valid": BRepCheck_Analyzer(s).IsValid(), "bad": bad[:20],
+    return {"volume": v, "area": a, "faces": len(faces), "valid": BRepCheck_Analyzer(s).IsValid(), "bad": bad[:20],
             "open": len(loose), "where": [_ends(TopoDS.Edge(table.FindKey(k))) for k in loose[:10]], "edges": len(uses), "tol": tol,
-            "box": [round(q.Coord(i), 6) for q in (box.CornerMin(), box.CornerMax()) for i in (1, 2, 3)], "centre": [v.CentreOfMass().Coord(i) for i in (1, 2, 3)]}
+            "box": [round(q.Coord(i), 6) for q in (box.CornerMin(), box.CornerMax()) for i in (1, 2, 3)]}
 
 
 def _ends(e) -> list:

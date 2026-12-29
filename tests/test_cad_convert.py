@@ -149,7 +149,7 @@ class TestRefuses(Base):
         self.fails("no_folder", C.convert, src, self.to("no/b.step"))
 
     def test_a_difference_stops_it(self):
-        s = {"volume": 100.0, "area": 50.0, "box": [0.0] * 6, "centre": [0.0] * 3, "valid": True, "open": 0}
+        s = {"volume": 100.0, "area": 50.0, "box": [0.0] * 6, "valid": True, "open": 0}
         self.assertEqual(C.compare([s], [dict(s, volume=-100.0)])["volume"], 0)
         for bad in ({"volume": 100.01}, {"area": 50.01}, {"box": [0.0] * 5 + [0.02]}, {"valid": False}, {"open": 2}):
             self.fails("not_same", C.compare, [s], [{**s, **bad}])

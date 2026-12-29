@@ -204,7 +204,7 @@ def compare(want: list[dict], got: list[dict]) -> dict:
     left, worst = list(got), {"volume": 0.0, "area": 0.0, "size": 0.0}
     for w in want:
         def far(g, w=w):
-            return max(abs(a - b) for a, b in zip(w["box"] + w["centre"], g["box"] + g["centre"]))
+            return max(abs(a - b) for a, b in zip(w["box"], g["box"]))
         g = min(left, key=far)
         left.remove(g)
         now = {"volume": abs(abs(g["volume"]) / w["volume"] - 1), "area": abs(g["area"] / w["area"] - 1), "size": far(g)}
