@@ -129,7 +129,7 @@ class GraphicsDeck(FT.Deck):
         v = self.view
         self._menu, self._busy, self._wide, self._drawn, self._fit, self._pad = None, False, False, "pen", None, (0, 0, 0, 0)
         self._size_copy = False
-        v.marco_flota = self.working()
+        v.marco_flota = self.working() or self.flat() is not None
         self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in self.specs])
         was = (v.gl_key, v.gl_left.isVisibleTo(v), v.gl_right.isVisibleTo(v))
         self._undo.append(lambda: self._old_panels(v, was))              # lo último: los paneles, como estaban
@@ -529,6 +529,8 @@ class GraphicsDeck(FT.Deck):
         c.viewport().installEventFilter(self)
         c.installEventFilter(self)
         v.root_stack.currentChanged.connect(self._screen)
+        v.flat_room = self.flat_room
+        self._undo.append(lambda: setattr(v, "flat_room", None))
         self._undo.append(lambda: (c.removeEventFilter(self), c.viewport().removeEventFilter(self), v.root_stack.currentChanged.disconnect(self._screen)))
         for name in ("commit", "refresh_pages", "goto_page", "load_design", "set_tool", "refresh_layers"):
             fn = getattr(v, name)
@@ -542,7 +544,7 @@ class GraphicsDeck(FT.Deck):
 
     # ------------------------------------------------------------ dónde está
     def _screen(self, *_a) -> None:
-        self.view.marco_flota = self.working()
+        self.view.marco_flota = self.working() or self.flat() is not None
         QTimer.singleShot(0, self, self.fc.refresh)
 
     def working(self) -> bool:
@@ -934,9 +936,22 @@ class GraphicsDeck(FT.Deck):
             return head + 530
         return 2000
 
+    def flat(self):
+        """«Convertir un cartel en diseño», si es lo que se ve: llega a los bordes, con sus propios grupos (`flat_poster_ui`)."""
+        p = getattr(self.view, "flat_page", None)
+        return p if p is not None and self.view.root_stack.currentWidget() is p else None
+
+    def flat_room(self) -> None:
+        p = self.flat()
+        if p is not None:
+            d = self.area()
+            d["host"] = self.host
+            p.room(d, self.fc if self.host is not self.view and not self.tucked else None)
+
     def place(self) -> None:
         if self.ready:
             super().place()
+            self.flat_room()
 
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         if not self.ready:
@@ -1067,6 +1082,7 @@ QWidget#mcNear QFontComboBox, QWidget#mcNear QLineEdit {{ min-height: {max(26, h
         sub = m.addMenu(tr("Equipo"))
         for text, aid in TEAM:
             add(text, lambda a=aid: _go(a), menu=sub)
+        add("Convertir un cartel en diseño…", lambda: _go(A + "open_flat"))
         add("Diseñar con las fotos de la sesión…", v.open_session_designer)
         add("Llevar a una prenda…", lambda: _go(A + "to_garment"))
         m.addSeparator()

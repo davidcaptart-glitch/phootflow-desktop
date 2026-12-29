@@ -173,6 +173,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self.flat_page = self._flat_offer = None              # «Convertir un cartel en diseño» (`flat_poster_ui`)
         self.root_stack = QStackedWidget()
         outer.addWidget(self.root_stack)
         import graphics_home as GH
@@ -924,6 +925,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Quitar la marca de entregado", "graphics.file.template_undeliver"),
             ("Abrir de «Míos»…", "graphics.file.mine"),
             ("Abrir un PSD de Photoshop…", "graphics.file.open_psd"),
+            ("Convertir un cartel en diseño…", "graphics.file.open_flat"),
             ("Duplicar diseño", "graphics.file.duplicate"), None,
             ("Añadir imagen o logo…", "graphics.file.add_image"),
             ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"),
@@ -1226,6 +1228,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.from_session": self.open_session_designer,
             "graphics.file.templates": lambda: self.show_library(0), "graphics.file.mine": lambda: self.show_library(4),
             "graphics.file.open_psd": lambda: __import__("edits_psd_ui").open_in_graphics(self),
+            "graphics.file.open_flat": lambda: __import__("flat_poster_ui").open_flat(self),
             "graphics.file.duplicate": self.duplicate_design, "graphics.file.add_image": self.add_file,
             **{"graphics.object.pathfinder." + k: (lambda k=k: self.pathfinder(k)) for k in G.PATHFINDER},
             **{"graphics.object.align." + k: (lambda k=k: self.align(k)) for k, _n in AG.ALIGN},
@@ -2077,6 +2080,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         return True
 
     def undo(self):
+        if self.flat_page is not None and self.root_stack.currentWidget() is self.flat_page:      # repasando un cartel: lo suyo
+            return self.flat_page.undo()
         did = bool(self.undo_st)
         if did:
             self.redo_st.append(self._last)
@@ -2084,6 +2089,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         HL.module_undo("graphics", did)     # pila vacía: sigue el historial por acciones (CO-32)
 
     def redo(self):
+        if self.flat_page is not None and self.root_stack.currentWidget() is self.flat_page:
+            return self.flat_page.redo()
         did = bool(self.redo_st)
         if did:
             self.undo_st.append(self._last)
@@ -2748,6 +2755,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.elements.shutdown()
         if getattr(self, "_psd_task", None) is not None:
             __import__("edits_psd_ui").stop_task(self)
+        if self.flat_page is not None or self._flat_offer is not None:
+            __import__("flat_poster_ui").stop(self)
         self._closing = True  # para el hilo de miniaturas antes de que se destruya la vista
         self.save_timer.stop()
         self.save_now()

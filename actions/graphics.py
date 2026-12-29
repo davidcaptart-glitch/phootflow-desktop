@@ -52,6 +52,8 @@ ACTIONS = [
     _a("file.templates", "Plantillas y tamaños", kind="panel", via="menu", keywords="biblioteca"),
     _a("file.mine", "Abrir de «Míos»…", kind="panel", via="menu", keywords="mis diseños abrir"),
     _a("file.open_psd", "Abrir un PSD de Photoshop…", via="menu", effect="disk", keywords="psb photoshop importar capas"),
+    _a("file.open_flat", "Convertir un cartel en diseño…", kind="panel", via="menu",
+       keywords="jpg png imagen plana flyer leer textos ocr editable foto de un cartel"),
     _a("file.duplicate", "Duplicar diseño", via="menu", effect="disk", keywords="copia"),
     _doc("file.add_image", "Añadir imagen o logo…", via="menu", keywords="foto archivo colocar"),
     _a("file.save", "Guardar", ("Ctrl+S",), via="menu", effect="disk", keywords="guardar diseño"),

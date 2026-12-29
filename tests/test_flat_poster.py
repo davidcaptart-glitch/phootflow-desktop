@@ -76,14 +76,14 @@ class Fake:
 class Reglas(unittest.TestCase):
     def test_rules(self):
         for text, want in (("8,50 e", ("e", "€")), ("35 C, diez plazas", ("C", "€")), ("Del I de junio", ("I", "1")), ("del l al 7 de mayo", ("l", "1")),
-                           ("20:OO", ("20:OO", "20:00")), ("Todo 10 que buscas", ("10", "lo")), ("El blanco se 10 dejamos", ("10", "lo")), ("/iótaciac", ("/iótaciac", "")), ("'ROSA o azul?", ("'", "¿")), ("Equipos de 3 0 4", ("0", "o")),
+                           ("20:OO", ("20:OO", "20:00")), ("Todo 10 que buscas", ("10", "lo")), ("El blanco se 10 dejamos", ("10", "lo")), ("El primer café 10 ponemos nosotros", ("10", "lo")), ("agtün04", ("agtün04", "")), ("/iótaciac", ("/iótaciac", "")), ("'ROSA o azul?", ("'", "¿")), ("Equipos de 3 0 4", ("0", "o")),
                            ("mirtotr,cs", ("mirtotr,cs", "")), ("galle|as", ("galle|as", ""))):
             got = F.rules(text)
             self.assertEqual([(text[d.a:d.b], d.hint) for d in got], [want], text)
 
     def test_good_texts_are_left_alone(self):
         for t in ("8,50 €", "Sábado 9 de mayo, 11:30", "Sub-14, sub-18 y absoluta", "250 g · Mejor antes de 03/28", "ana@ejemplo.com · 600 000 000", "#17483F",
-                  "300 ml", "Entrada 3€ y 2x1", "Estudio Alba, calle Luna 12", "10 años", "fotosdevera.example/vera"):
+                  "300 ml", "Entrada 3€ y 2x1", "Estudio Alba, calle Luna 12", "10 años", "Plazas para 10 niños, de 10 a 12", "fotosdevera.example/vera"):
             self.assertEqual(F.rules(t), [], t)
 
     def test_retext(self):
@@ -124,6 +124,22 @@ class Leer(unittest.TestCase):
         self.assertFalse(any(p.pending() for p in ps))
         self.assertTrue(all(F._far(p.color, "#3A1233") < 12 for p in ps), [p.color for p in ps])
         self.assertTrue((self.im == before).all())
+
+    def test_the_euro_nobody_read(self):
+        """El lector se deja el «€» suelto: se ve que falta un signo del color y del alto de la cifra, y se pregunta."""
+        rd = Fake()
+        read = rd.read
+
+        def blind(im):
+            r = read(im)
+            r.lines = [[w for w in ln if w.text != "€"] for ln in r.lines]
+            return r
+        rd.read = blind
+        _im, ps, _t = F.read_poster(self.im, rd)
+        p = next(p for p in ps if p.text.startswith("8,50"))
+        self.assertEqual((p.text, [(p.text[d.a:d.b], d.why) for d in p.doubts]), ("8,50 €", [("€", F.PRICE)]))
+        back, _n = F.clean(self.im, ps, ai=False)
+        self.assertLessEqual(int(np.abs(back.astype(int) - poster(only=())).max()), 2)
 
     def test_two_readings_disagree(self):
         _im, ps, _t = self.read(second=(("tarde", "tardo"), ("€", "e")))
@@ -223,6 +239,10 @@ class Foto(unittest.TestCase):
         self.assertIsNone(F.guess_corners(poster()))
         im = np.full((900, 700, 3), 230, np.uint8)
         cv2.rectangle(im, (90, 90), (610, 800), (60, 60, 200), -1)          # un recuadro derecho es parte del dibujo
+        self.assertIsNone(F.guess_corners(im))
+        im = np.full((900, 700, 3), 230, np.uint8)                          # ni un letrero de esquinas redondas
+        cv2.rectangle(im, (90, 200), (610, 600), (60, 60, 200), -1)
+        cv2.rectangle(im, (90, 200), (610, 600), (60, 60, 200), 60, cv2.LINE_AA)
         self.assertIsNone(F.guess_corners(im))
 
     def test_turned_piece(self):

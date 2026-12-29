@@ -1080,6 +1080,8 @@ class Canvas(QGraphicsView):
         sp = self._drop_point(e)
         for i, p in enumerate(paths):
             self.owner.place_photo(p, QPointF(sp.x() + i * 30, sp.y() + i * 30))
+        if len(paths) == 1:                               # si parece un cartel con textos se ofrece convertirlo, sin preguntar nada
+            __import__("flat_poster_ui").offer(self.owner, paths[0])
         e.acceptProposedAction()
 
 

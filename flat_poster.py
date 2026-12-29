@@ -99,6 +99,31 @@ def order(q) -> np.ndarray:
     return np.roll(q, -int(np.argmin(q.sum(1))), axis=0)
 
 
+def _sides(pts: np.ndarray, q: np.ndarray) -> np.ndarray | None:
+    """Las esquinas por donde se cruzan los lados de verdad: unas esquinas redondas no los tuercen. None si no son rectas."""
+    full = np.concatenate([np.linspace(a, b, max(2, int(np.hypot(*(b - a))))) for a, b in zip(pts.astype(float), np.roll(pts, -1, 0).astype(float))])
+    lines = []
+    for i in range(4):
+        a, d = q[i], q[(i + 1) % 4] - q[i]
+        n = float(np.hypot(*d))
+        d = d / max(n, 1e-6)
+        t, off = (full - a) @ d, (full - a) @ np.array([-d[1], d[0]])
+        on = full[(t > .15 * n) & (t < .85 * n) & (np.abs(off) < .04 * n + 3)]
+        if len(on) < .5 * n:
+            return None
+        vx, vy, x, y = cv2.fitLine(on.astype(np.float32), cv2.DIST_HUBER, 0, .01, .01).ravel()
+        if np.percentile(np.abs((on - [x, y]) @ np.array([-vy, vx])), 90) > .012 * n + 1:
+            return None
+        lines.append(np.array([vy, -vx, vx * y - vy * x]))
+    out = []
+    for i in range(4):
+        x, y, w = np.cross(lines[i - 1], lines[i])
+        if abs(w) < 1e-6:
+            return None
+        out.append((x / w, y / w))
+    return np.float32(out)
+
+
 def guess_corners(bgr: np.ndarray) -> np.ndarray | None:
     """Las esquinas del cartel si la imagen es la foto de uno: un cuadrilátero grande, torcido y con pared alrededor. None si no lo parece."""
     h, w = bgr.shape[:2]
@@ -115,7 +140,8 @@ def guess_corners(bgr: np.ndarray) -> np.ndarray | None:
                     continue
                 p = cv2.approxPolyDP(cv2.convexHull(c), .02 * cv2.arcLength(c, True), True)
                 if len(p) == 4 and a > .9 * cv2.contourArea(p) and (best is None or a > best[0]):
-                    best = a, order(p)
+                    q = _sides(c.reshape(-1, 2), order(p))
+                    best = (a, q) if q is not None else best
     if best is None:
         return None
     q = best[1]
@@ -144,6 +170,10 @@ _AS_NUM = str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1", "|": "1", "S": 
 _AS_WORD = str.maketrans({"0": "o", "1": "l", "5": "s", "8": "B"})
 
 
+_BEFORE_TEN = set("de a en con por para hasta desde solo sólo los las unos unas día y o cada son hace más entre tras otros otras hay calle planta sala mesa "
+                  "tiene tienes total los casi mínimo máximo".split())
+
+
 def norm(s: str) -> str:
     return re.sub(r"[^\w€%&+]", "", s.lower())
 
@@ -162,8 +192,9 @@ def rules(text: str) -> list[Doubt]:
             add(m.start(1), m.end(1), DATE, "1")
     for m in re.finditer(r"\b10(?=\s+(?:que|más|mismo|mejor|demás|de siempre)\b)", text):
         add(m.start(), m.end(), ODD, "lo")
-    for m in re.finditer(r"\b(?:que|qué|se|te|me|si|no|nos) (10)(?=\s+[a-záéíóú])", text, re.I):
-        add(m.start(1), m.end(1), ODD, "lo")
+    for m in re.finditer(r"\b([^\W\d]+) (10)(?=\s+[a-záéíóú])", text):        # «el café 10 ponemos nosotros»; «de 10 años» está bien
+        if m.group(1).lower() not in _BEFORE_TEN:
+            add(m.start(2), m.end(2), ODD, "lo")
     for m in re.finditer(r"(?<=\d )(0)(?= \d)", text):           # «3 0 4»
         add(m.start(1), m.end(1), ODD, "o")
     for m in re.finditer(r"(?<!\S)(['‘’`´])(?=\w)", text):
@@ -178,7 +209,7 @@ def rules(text: str) -> list[Doubt]:
         num, let = sum(c.isdigit() for c in t), sum(c.isalpha() for c in t)
         if num and let and not re.fullmatch(r"(?:\d+[.,:]?\d*\s?(?:h|H|hs?|km|kg|g|ml|cl|l|L|cm|mm|m|min|x|X|K|º|ª|er|ro|D|px|GB|MP|s|W|V|€)|\d+[xX]\d+|[A-Z]{1,3}-?\d+\w?|\d+[A-Z])", t):
             fix = t.translate(_AS_NUM) if num >= let else t.translate(_AS_WORD)
-            add(a, a + len(t), DATE if num >= let else ODD, fix if fix != t else "")
+            add(a, a + len(t), DATE if num >= let else ODD, fix if fix != t and (num >= let or fix.isalpha()) else "")
         elif re.search(r"\w[;|~^_\\{}<>=*,:]\w", t) and let >= 2 and not num:
             add(a, a + len(t), ODD, "")
         elif re.search(r"[|~^_\\{}<>=]", t):
@@ -380,6 +411,25 @@ def _far(a: str, b: str) -> float:
     return float(np.linalg.norm(x - y))
 
 
+def _lost_euro(im, ws, box, col: str, lines) -> tuple | None:
+    """Un signo suelto justo detrás de una cifra, de su color y de su alto, que el lector no ha visto: suele ser el «€». → x, y, ancho, alto."""
+    H, W = im.shape[:2]
+    x1, y0, y1 = int(box[2]), int(box[1]), int(np.ceil(box[3]))
+    h = y1 - y0
+    a, b, c, d = x1 + 1, max(0, y0 - h // 4), min(W, int(x1 + 2.6 * h)), min(H, y1 + h // 4)
+    if h < 8 or c - a < .4 * h or any(o is not ws and _cover((a, y0, a + 1.4 * h, y1), _bb(o)) > .05 for o, _b in lines):
+        return None
+    want = np.array([int(col[i:i + 2], 16) for i in (5, 3, 1)], np.float32)
+    m = (np.linalg.norm(im[b:d, a:c].astype(np.float32) - want, axis=2) < 70).astype(np.uint8)
+    n, _lb, st, _c = cv2.connectedComponentsWithStats(m, connectivity=8)
+    big = sorted((s for s in st[1:] if s[3] > .25 * h), key=lambda s: s[0])
+    if not big or not .5 * h < big[0][3] < 1.25 * h or not .35 * h < big[0][2] < 1.15 * h or big[0][0] > .75 * h:
+        return None
+    if len(big) > 1 and big[1][0] < big[0][0] + big[0][2] + .6 * h:              # detrás hay más: es otra palabra
+        return None
+    return a + big[0][0], b + big[0][1], big[0][2], big[0][3]
+
+
 def _ems(t: str) -> float:
     """Lo ancho que es un texto en cuerpos de letra, a ojo: para saber si dos líneas son del mismo tamaño aunque una no tenga letras altas."""
     return max(.3, sum(.27 if c in " iljtfr.,:;'|!¡()·" else .85 if c in "mwMW@" else .66 if c.isupper() else .53 for c in t))
@@ -402,6 +452,10 @@ def _groups(im, lines) -> list[list]:
         box = (a + xs.min(), b + ys.min(), a + xs.max() + 1, b + ys.max() + 1) if len(xs) else (x0, y0, x1, y1)
         if box[2] - box[0] < .5 * (x1 - x0) or box[3] - box[1] < .4 * hh:
             box = (x0, y0, x1, y1)
+        euro = _lost_euro(im, ws, box, col, lines) if ws[-1].text[-1:].isdigit() else None
+        if euro is not None:
+            ws, bad = [*ws, type(ws[-1])("€", tuple(float(v) for v in euro))], {**bad, len(ws): "€"}
+            box = (box[0], min(box[1], euro[1]), euro[0] + euro[2], max(box[3], euro[1] + euro[3]))
         todo.append({"ws": ws, "bad": bad, "box": tuple(float(v) for v in box), "ocr": (x0, y0, x1, y1), "col": col,
                      "em": (x1 - x0) / _ems(" ".join(w.text for w in ws))})
     todo.sort(key=lambda o: (o["ocr"][1], o["ocr"][0]))
@@ -439,6 +493,9 @@ def _piece(im, g: list, k: float, angle: float, back) -> Piece | None:
             pos += len(w.text) + 1
     if not text.strip():
         return None
+    lost = [d for d in doubts if text[d.a:d.b] == "€" and d.why != ONCE]
+    for d in lost:
+        d.why, d.hint = PRICE, ""
     seen = rules(text)                                         # la regla sabe decir qué podría ser: gana a «no sale lo mismo»
     doubts = sorted(seen + [d for d in doubts if not any(d.a < r.b and r.a < d.b for r in seen)], key=lambda d: d.a)
     boxes = [o["box"] for o in g]

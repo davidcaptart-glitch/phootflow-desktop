@@ -8,6 +8,8 @@ Decisiones D-493 y D-494. Código en `shell_frame.py`, pruebas en `tests/test_sh
 - Para probar: variable de entorno `PHOOTFLOW_MARCO_C=1` antes de abrir el programa (`0` lo apaga aunque esté guardado).
 - El panel de cada módulo recuerda si está fijado (`Deck.pinned`); la primera vez, lo que diga su `PIN`.
 - Guardado: QSettings `shell/marco_c` = true, o `shell_frame.set_on(shell, True)` con el programa abierto.
+- **«Volver a <módulo>»** (`shell_frame_back`): con un viaje de ida y vuelta pendiente, junto al nombre de lo abierto, en módulos, espacios y Library; guarda y vuelve. Si el módulo ya
+  enseña su banda (Studio, Edits desde Events, Forms desde Joyería, Vector desde Forms), manda ella.
 - Para volver: Ventana › «Volver a la imagen de siempre» (solo sale con el marco encendido).
 
 Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempre.
@@ -122,7 +124,21 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - Lo que cada ventana pinta con código o mide con un ancho fijo va en su `retone(tono)` (`""` = apagado), con `OLD.wide(self, antes, ahora, dedo)` y `OLD.tone(w)`. El botón que exporta lleva
   `setProperty("exports", True)`: es el único que sigue en magenta.
 - Hechas en Events: revisión, abrir carpeta (perfiles, reglas, lo aprendido), «¿Cómo quieres editar?», personas, progreso, compartir y enlaces, Drive, hoja ⚙ y «Aprender mi estilo».
+- **Avisos, preguntas y menús**: nadie los viste a mano. El marco lo hace al abrirse (`Frame.eventFilter` → `OLD.ask`): Sí / No, pedir un nombre, progreso, color y el botón derecho.
+  Una ventana propia sí llama a `OLD.wear(self)`. `OLD.fit` la hace crecer lo que necesite con la letra nueva, sin salirse de la pantalla.
+- Hecho en Studio: exportar, copiar la edición a otras fotos, HDR y panorama, «Convertir en vector» (común a varios módulos) y el aviso sin fotos, con su botón.
 - Capturas: `python tools/captura_interiores.py <carpeta> <módulo> [1366x768] [touch|pen]`. Pruebas en `tests/test_shell_inside_old.py`.
+
+### «Convertir un cartel en diseño» (GRAPHICS, D-510)
+
+- `flat_reader.py` = la única puerta al lector de textos (Windows.Media.Ocr con los `winrt` opcionales; en Mac o sin español, `why()` lo dice y se marca a mano;
+  `use(...)` en pruebas). `flat_poster.py` (sin Qt) = abrir, esquinas de una foto, leer dos veces, dudas (`rules`, `Doubt`), tinta y color, fondo (`clean`: liso o
+  degradado exacto; si no, LaMa si ya está bajado; si no, relleno simple con aviso) y `build`. `flat_fonts.py` = las tres letras más parecidas y el texto de GRAPHICS con la
+  tinta en su sitio; **solo en el hilo principal**. `flat_poster_ui.py` = la pantalla (`FlatPage`, en `GraphicsView.root_stack`) y el aviso al soltar (`Offer`).
+- Una pantalla de un módulo que llega a los bordes con sus grupos propios: `marco_flota` encendido y, en el `place()` de su reparto, el sitio libre (`Deck.area`) para
+  que se coloque sola (`graphics_frame.flat_room` → `FlatPage.room`). Con el marco apagado o en la dividida, `room(None)`: los mismos grupos dentro de la vista.
+- Un texto que solo salió en una lectura y no parece una palabra (`Piece.ghost`) se queda en la imagen mientras nadie diga que es texto. Lo que queda por mirar no impide
+  crear el diseño, pero se dice. Pruebas en `tests/test_flat_poster.py` y `tests/test_flat_poster_ui.py`.
 
 ### «Antes y después», junto a la foto (`compare_dock.py`, D-511)
 
