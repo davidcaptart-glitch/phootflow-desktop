@@ -1243,6 +1243,84 @@ def fill(d, ctx: Ctx, texts: str = "", photos: str = "", page: int = -1) -> dict
                 unit=d.get("unit", "px"))
 
 
+def write(d, ctx: Ctx, title: str = "", lines: str = "", page: int = -1) -> dict:
+    """Un paso grande para el modelo pequeño (29-12-2026): el título y los datos, y PhootFlow los pone. El título va al
+    hueco de título más grande; cada línea de `lines` (una por línea), a los huecos de texto que siguen, en orden de
+    lectura; lo que no quepa se junta, una línea cada dato, en el último hueco, que crece hacia abajo sin montarse en
+    lo de debajo y baja la letra lo justo (sin huecos, un texto nuevo bajo el título); los textos de ejemplo que
+    sobren se ocultan (siguen en Capas). Nada se borra."""
+    d = _need(d)
+    pg = _page(d, page)
+    want = [x.strip() for x in str(lines or "").replace("\\n", "\n").split("\n") if x.strip()]
+    title = str(title or "").strip()
+    if not title and not want:
+        raise ToolError("Da title y/o lines (una línea por dato).")
+    tx, _fr = _slots(d, pg)
+    m = min(d["w"], d["h"])
+    titles = [e for e in tx if e.get("size", 0) >= 0.06 * m]
+    head = max(titles or tx[:1], key=lambda e: e.get("size", 0), default=None) if title else None
+    rest = [e for e in tx if e is not head]
+    changed, placed = [], []
+    if head is not None:
+        head["text"] = title
+        head.pop("runs", None)
+        G.fit_text(head)
+        changed.append(head)
+        placed.append({"id": head["id"], "text": title})
+    elif title:
+        want.insert(0, title)
+    used = list(zip(rest, want))
+    for e, t in used:
+        e["text"] = t
+        e.pop("runs", None)
+        G.fit_text(e)
+        changed.append(e)
+        placed.append({"id": e["id"], "text": t})
+    extra = want[len(rest):]
+    added = []
+    bottom = 0.94 * d["h"]
+    if extra and used:                      # lo que sobra, una línea más cada uno en el último hueco, que crece hacia
+        last = used[-1][0]                  # abajo hasta el margen y baja la letra lo justo
+        last["text"] = "\n".join([last["text"]] + extra)
+        lx0, ly0, lx1, ly1 = G.bbox(last)
+        for o in d["pages"][pg]["elements"]:            # sin pasar por encima de lo que tiene debajo
+            if o is last or o.get("hidden"):
+                continue
+            ox0, oy0, ox1, oy1 = G.bbox(o)
+            if oy0 >= ly1 - 1 and ox0 < lx1 and ox1 > lx0 and (ox1 - ox0) * (oy1 - oy0) < 0.5 * d["w"] * d["h"]:
+                bottom = min(bottom, oy0 - 0.01 * d["h"])
+        last["fit_h"] = max(bottom - last["y"], last.get("h", 0))
+        G.fit_text(last)
+        placed[-1]["text"] = last["text"]
+    elif extra:                             # sin huecos de texto: un texto nuevo debajo del título (o arriba)
+        y = (G.bbox(head)[3] + 0.02 * d["h"]) if head is not None else 0.1 * d["h"]
+        if bottom - y < 0.08 * d["h"]:
+            y = 0.1 * d["h"]
+        kw = {k: head[k] for k in ("font", "color", "align") if head is not None and head.get(k)}
+        kw.setdefault("color", "#FFFFFF" if _dark(d, pg) else "#05070F")
+        el = G.text_el(d, "\n".join(extra), "body", **kw)
+        el["w"] = 0.8 * d["w"]
+        el["x"] = 0.1 * d["w"]
+        el["fit_h"] = bottom - y
+        G.fit_text(el)
+        el["y"] = y
+        d["pages"][pg]["elements"].append(el)
+        changed.append(el)
+        added.append({"id": el["id"], "text": el["text"]})
+    # Los textos de la plantilla que no han recibido nada y siguen con su ejemplo, fuera (como hide_examples).
+    G.sync_page(d)
+    left = {i["element"] for i in check(d, ctx, pg)["issues"] if i.get("rule") == "template_text" and i.get("element")}
+    left |= {e["id"] for e in rest[len(want):] if _norm_text(e.get("text", "")) in template_texts()}
+    hidden = []
+    for e in d["pages"][pg]["elements"]:
+        if e.get("id") in left and not e.get("hidden") and e not in changed:
+            e["hidden"] = True
+            hidden.append({"id": e["id"], "text": str(e.get("text", ""))[:60]})
+    G.sync_page(d)
+    return dict(_changed(d, ctx, pg, changed), placed=placed, added=added, hidden=hidden,
+                unit=d.get("unit", "px"))
+
+
 # ------------------------------------------------------------------ crear
 def _box(d: dict, el: dict, x=None, y=None, w=None, h=None) -> None:
     for k, val in (("w", w), ("h", h)):
@@ -2069,7 +2147,7 @@ READ = {
 }
 CHANGE = {
     "graphics.doc.resize": resize, "graphics.page.add": add_page, "graphics.page.go": go_page,
-    "graphics.page.background": background, "graphics.page.use_template": use_template, "graphics.page.fill": fill,
+    "graphics.page.background": background, "graphics.page.use_template": use_template, "graphics.page.fill": fill, "graphics.page.write": write,
     "graphics.el.add_text": add_text, "graphics.el.add_photo": add_photo, "graphics.el.add_shape": add_shape,
     "graphics.el.add_qr": add_qr,
     "graphics.photo.adjust": photo_adjust, "graphics.photo.shade": shade, "graphics.photo.cut": cut_photo,

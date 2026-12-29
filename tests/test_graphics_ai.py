@@ -788,6 +788,36 @@ class TemplateTest(unittest.TestCase):
         C.apply("graphics.page.fill", d, self.ctx, texts="- | Sábado 5")
         self.assertEqual(out["texts"][0]["text"], "Noche de jazz")
 
+    def texts(self, d):
+        return [e.get("text") for e in d["pages"][0]["elements"] if e.get("type") == "text" and not e.get("hidden")]
+
+    def test_write_puts_title_and_every_line(self):
+        d = C.new_design(self.ctx, template="Post de evento")             # 2 huecos: título y una línea
+        out = C.apply("graphics.page.write", d, self.ctx, title="Noche de jazz",
+                      lines="viernes 4 · 21:00\nSala Azul\n5 €")
+        self.assertEqual(self.texts(d), ["Noche de jazz", "viernes 4 · 21:00\nSala Azul\n5 €"])
+        self.assertEqual([p["text"] for p in out["placed"]][0], "Noche de jazz")
+        errors = [i["rule"] for i in C.check(d, self.ctx)["issues"] if i["severity"] == "error"]
+        self.assertEqual(errors, [])
+
+    def test_write_hides_the_examples_it_did_not_fill(self):
+        d = C.new_design(self.ctx, template="Flyer de servicios")
+        out = C.apply("graphics.page.write", d, self.ctx, title="Bicis Cardo")
+        self.assertEqual(self.texts(d), ["Bicis Cardo"])
+        self.assertTrue(out["hidden"])
+        self.assertTrue(all(e.get("hidden") for e in d["pages"][0]["elements"]
+                            if e.get("type") == "text" and e.get("text") != "Bicis Cardo"))
+        rules = {i["rule"] for i in C.check(d, self.ctx)["issues"]}
+        self.assertNotIn("template_text", rules)
+
+    def test_write_without_slots_adds_one_text(self):
+        d = C.new_design(self.ctx, size="Instagram cuadrado")
+        out = C.apply("graphics.page.write", d, self.ctx, lines="sábado 1\nPlaza Mayor")
+        self.assertEqual(self.texts(d), ["sábado 1\nPlaza Mayor"])
+        self.assertEqual(len(out["added"]), 1)
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.page.write", d, self.ctx)
+
     def test_fill_errors_change_nothing(self):
         import json
         d = C.new_design(self.ctx, template="Post de evento")

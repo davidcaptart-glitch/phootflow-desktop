@@ -26,7 +26,7 @@ STAGES = {
     IDEAS: ("propose_ideas", "ask_person"),
     START: ("graphics.templates.list", "graphics.templates.slots", "graphics.doc.new", "graphics_formats",
             "ask_person"),
-    FILL: ("graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.doc.check",
+    FILL: ("graphics.page.write", "graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.doc.check",
            "graphics.el.set_text", "graphics.el.hide", "graphics.page.hide_examples", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
            "graphics.el.set_font", "graphics.el.add_shape", "graphics.page.background", "graphics.brand.add_logo",
            "graphics.brand.use_palette", "graphics.brand.use_fonts", "graphics.el.add_photo", "finish",
@@ -44,8 +44,9 @@ HINT = {
            "`template` y siempre `size` con el nombre exacto de la medida que pide el encargo (la de la plantilla no "
            "cuenta). Si no hay fotos, elige una sin marcos de foto. "
            "Si ninguna encaja, solo con `size`.",
-    FILL: "Paso 4: rellena (graphics.page.fill, mira antes graphics.templates.slots), arregla los avisos de "
-          "graphics.doc.check y termina (finish).",
+    FILL: "Paso 4: escribe de una vez el título y todos los datos del encargo, tal cual, con graphics.page.write "
+          "(title y lines, una línea por dato): PhootFlow los coloca y oculta los textos de ejemplo. Luego arregla "
+          "los avisos de graphics.doc.check y termina (finish).",
 }
 
 PROMPT = (

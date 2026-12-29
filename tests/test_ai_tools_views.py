@@ -51,7 +51,7 @@ class Batch(unittest.TestCase):
         self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 54))   # 54: los efectos de texto «Sombra larga», «Tinta» y «Trama de puntos», como los demás
         self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI and AVE.VECTOR_AI)
         self.assertEqual(len(AVE.AI_ACTIONS), 33)
-        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (50, 28, 24, 47))   # 50: graphics.page.hide_examples
+        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (51, 28, 24, 47))   # 51: graphics.page.write, el paso grande del modelo pequeño (29-12)
 
     def test_only_reading_and_undoable(self):
         for a in R.actions():

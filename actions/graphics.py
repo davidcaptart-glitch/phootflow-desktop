@@ -344,6 +344,13 @@ DESIGN = [
           "fuente, color y caja.",
           {"texts": {"type": "str", "max_len": 4000}, "photos": {"type": "str", "max_len": 2000}, "page": _PAGE},
           {"texts": "", "photos": "", "filled": "cuántos huecos cambiaron"}),
+    _edit("page.write", "Escribir el título y los datos", "Un solo paso: el título al hueco de título y cada línea "
+          "de lines (una por dato, tal cual los dio la persona) a los demás huecos de texto en orden de lectura; lo "
+          "que no quepa va debajo con la misma letra y los textos de ejemplo que sobran se ocultan.",
+          {"title": {"type": "str", "max_len": 300, "help": "el título, tal cual"},
+           "lines": {"type": "str", "max_len": 4000, "help": "los demás datos, uno por línea"}, "page": _PAGE},
+          {"placed": "[{id, text}] en huecos de la plantilla", "added": "[{id, text}] añadidos debajo",
+           "hidden": "[{id, text}] textos de ejemplo ocultados"}),
     _look("page.go", "Ir a una página", "Hace activa una página.", {"page": dict(_PAGE, required=True, min=0)},
           {"page": "la activa"}),
     _edit("page.background", "Color de fondo de la página", "El color de fondo de una página.",
