@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import theme as T  # noqa: E402
 
-NIGHT_QSS = "1d9d2098982124fda86f2c16c961f867132366ef9a52315532bd526671ae28ec"      # la hoja de noche del 29-12-2026, con los contrastes de D-525. Si cambias a propósito el aspecto nocturno, cámbiala
+NIGHT_QSS = "06dd930063a1c27bc7540ecbbced46b914606b10c90ddb236b6de59f9f075289"      # la hoja de noche del 29-12-2026, con los contrastes de D-525 y la barra de desplazamiento a la vista. Si cambias a propósito el aspecto nocturno, cámbiala
 
 
 def of(tid):
@@ -72,6 +72,12 @@ class Temas(unittest.TestCase):
                 self.assertTrue(re.fullmatch(r"#[0-9A-F]{6}", m["fill"], re.I))
                 self.assertGreaterEqual(contrast(c["INK"], m["fill"]), 4.5, (tid, k))
                 self.assertGreaterEqual(contrast(m["tone"], c["SURFACE"]), 4.5, (tid, k))
+
+    def test_the_scroll_handle_is_seen(self):
+        for tid in ("noche", "dia"):
+            c = T.load_theme(tid)["colors"]
+            for under in ("SURFACE", "SURFACE_2", "SURFACE_3"):
+                self.assertGreaterEqual(contrast(c["EDGE"], c[under]), 3, (tid, under))
 
     def test_either_names_the_day_colour(self):
         """`either(noche, NOMBRE)`: el segundo es un nombre de theme.py; con otra cosa, el aspecto de día falla al pintar."""

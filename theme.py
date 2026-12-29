@@ -290,11 +290,14 @@ QTabBar::tab:selected {{ color: {TEXT_STRONG}; border-bottom: 2px solid {ACCENT}
 
 QSplitter::handle {{ background: {BORDER}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: {either('#3a3a3a', 'EDGE')}; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: {either('#4a4a4a', 'EDGE_HOVER')}; }}
+QScrollBar::handle:vertical {{ background: {EDGE}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {EDGE_HOVER}; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
-QScrollBar::handle:horizontal {{ background: {either('#3a3a3a', 'EDGE')}; border-radius: 3px; min-width: 30px; }}
+QScrollBar::handle:horizontal {{ background: {EDGE}; border-radius: 3px; min-width: 30px; }}
+QScrollBar::handle:horizontal:hover {{ background: {EDGE_HOVER}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QAbstractScrollArea::corner {{ background: transparent; border: 0; }}
 QAbstractScrollArea::corner {{ background: transparent; border: none; }}   /* sin cuadro blanco entre las dos barras */
 QToolTip {{ background: {SURFACE_3}; color: {TEXT_STRONG}; border: 1px solid {either('#2c3447', 'EDGE')}; padding: 5px 8px;
              border-radius: 6px; }}
