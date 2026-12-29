@@ -59,6 +59,29 @@ class Spaces(FrameCase):
                 self.assertIsNone(v.mc)
                 self.assertEqual(self.seen(v), before if before[2] == "panel" else (*before[:2], fr.current(), *before[3:]))
 
+    def test_sin_segunda_barra(self):
+        """El nombre, una sola vez: lo útil de la cabecera va a un grupo, y deshacer y rehacer, a los del marco."""
+        import space_frame as SF
+        for sid in sorted(SF.SLIM):
+            with self.subTest(sid):
+                self.f.set_on(False)
+                v = self.enter(sid)
+                fr = v.frame
+                was = [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)]
+                self.assertFalse(fr.header.isHidden())
+                self.on()
+                pump(12)
+                self.assertTrue(fr.header.isHidden())
+                self.assertFalse(v.mc.top.isHidden())
+                self.assertFalse(v.mc.top.geometry().intersects(self.f.left.geometry()) or v.mc.top.geometry().intersects(self.f.right.geometry()))
+                if hasattr(v, "b_undo"):
+                    self.assertFalse(self.f.b_undo.isHidden())
+                    self.assertEqual(self.f.b_undo.isEnabled(), v.b_undo.isEnabled())
+                self.f.set_on(False)
+                pump(12)
+                self.assertFalse(fr.header.isHidden())
+                self.assertEqual(was, [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)])
+
     def test_celebration_has_its_selector_and_real_values(self):
         import celebration.model as CM
         v = self.enter("celebration")

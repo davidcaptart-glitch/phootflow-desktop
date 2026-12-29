@@ -877,7 +877,7 @@ class Frame(QObject):
         from actions import bind as AB
         deck = FT.here(self)
         own = getattr(deck, "undo", None)                 # Events lleva el suyo, sin rehacer
-        can = self.in_module() and (AB.handler(f"{self.env}.edit.undo") is not None or own is not None)
+        can = own is not None or self.in_module() and AB.handler(f"{self.env}.edit.undo") is not None
         self.b_undo.setVisible(can)
         self.b_undo.setEnabled(own is None or deck.can_undo())
         self.b_redo.setVisible(can)

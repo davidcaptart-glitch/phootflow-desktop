@@ -1,11 +1,12 @@
 """Los espacios de trabajo en el marco nuevo (D-493, docs/marco_c.md): sus apartados, abajo, en el sitio de las tareas.
 
 Vale para todos los que usan `workspaces.view_kit.WorkspaceFrame`: la navegación de siempre sigue viva y escondida, y cada tarea la mueve
-(`frame.go`). La cabecera del espacio (nombre, menú, guardar) y sus paneles de los lados se quedan como están."""
+(`frame.go`). La cabecera del espacio y sus paneles de los lados se quedan como están; en los de `SLIM` no hay cabecera: el nombre ya está
+arriba, lo demás va a un grupo pequeño a su lado, y deshacer y rehacer, abajo, con los del marco."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QMenu
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtWidgets import QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu
 
 import settings_link as SL
 import shell_frame_tasks as FT
@@ -14,6 +15,8 @@ tr = SL.tr
 # espacio → el selector de arriba (D-505): solo los que lo llevan en su lámina
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
+
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:
@@ -69,7 +72,10 @@ class SpaceDeck(FT.Deck):
                                                                                        ("more", tr("Más"), tr("Lo demás del espacio"), (), None))
         self.overflow = tuple(reversed(main))
         self.icons = {k: ICONS.get(f"{self.sid}.{k}") or ICONS.get(k, "apartado") for k in (*main, "panel", "more")}
-        self._menu_on = False
+        self._menu_on, self.top = False, None
+        if self.sid in SLIM and hasattr(view, "b_undo"):                      # sus botones de siempre dicen si se puede; los que se pulsan, los del marco
+            self.undo, self.can_undo = view.undo, view.b_undo.isEnabled
+            self.redo, self.can_redo = view.redo, view.b_redo.isEnabled
         super().__init__(fc, view)
 
     def _rows(self) -> list:
@@ -89,8 +95,76 @@ class SpaceDeck(FT.Deck):
         self.hide_for_now(fr.nav)
         if fr.route is not None:
             self.hide_for_now(fr.route)
+        if self.sid in SLIM:
+            self._slim()
         fr.pageChanged.connect(self._moved)
         self._undo.append(lambda: fr.pageChanged.disconnect(self._moved))
+
+    # ------------------------------------------------------------ sin segunda barra
+    def _slim(self) -> None:
+        """Lo útil de la cabecera (proyectos, si está guardado y lo propio del espacio), en un grupo junto al nombre."""
+        v, fr = self.view, self.fr
+        g = self.top = FT.Group(v, tr("Proyecto"))
+        h = QHBoxLayout(g)
+        h.setContentsMargins(10, 0, 12, 0)
+        h.setSpacing(8)
+        name = next((w for w in fr.header.findChildren(QLineEdit) if w.objectName() == "wsTitle"), None)
+        out = {name, getattr(v, "b_undo", None), getattr(v, "b_redo", None), getattr(v, "b_help", None)}      # la ayuda ya está en «Más»
+        rows = [lay.itemAt(i).widget() for lay in (fr._left, fr._right) for i in range(lay.count())]
+        menu = None
+        for w in rows:
+            if w is None or w in out:
+                continue
+            self.take(w)
+            h.addWidget(w)
+            if menu is None and hasattr(w, "menu"):
+                menu = w.menu()
+        if name is not None and menu is not None:
+            a = menu.addAction(tr("Cambiar el nombre…"), lambda: self._rename(name))
+            seen = lambda: a.setEnabled(name.isEnabled() and bool(name.text()))  # noqa: E731
+            menu.aboutToShow.connect(seen)
+            self._undo.append(lambda: (menu.aboutToShow.disconnect(seen), menu.removeAction(a)))
+        self.hide_for_now(fr.header)
+        import assistant_ui as AU
+        g.setProperty(AU.AVOID, True)
+        g.installEventFilter(self)                                            # «Guardado 12:30» es más corto que «Cambios sin guardar…»
+        self.extra.append(g)
+
+    def eventFilter(self, w, e) -> bool:
+        if w is self.top and e.type() == QEvent.LayoutRequest:
+            self.soon.start()
+        return super().eventFilter(w, e)
+
+    def _rename(self, name: QLineEdit) -> None:
+        text, ok = QInputDialog.getText(self.view, tr("Cambiar el nombre"), tr("Nombre:"), text=name.text())
+        if ok and text.strip():
+            name.setText(text.strip())
+            name.editingFinished.emit()
+            self.fc._soon.start()
+
+    def _lay_top(self, d: dict, show: bool) -> int:
+        """El grupo, a la derecha del nombre si cabe; si no, debajo. Devuelve cuánto bajan las páginas."""
+        g, fc = self.top, self.fc
+        empty = [x for x in g.findChildren(QLabel, options=Qt.FindDirectChildrenOnly) if not x.text() and x.pixmap().isNull()]
+        lay = g.layout()
+        words = [lay.itemAt(i).widget() for i in range(lay.count())]
+        for w in words:                                                       # una frase vacía no deja hueco
+            if isinstance(w, QLabel):
+                w.setMaximumWidth(0 if w in empty else 16777215)
+        g.setVisible(show and any(not w.isHidden() and w not in empty for w in words))
+        if g.isHidden():
+            return 0
+        lay.invalidate()
+        w, h = lay.sizeHint().width(), max(fc.d["group"], lay.sizeHint().height())
+        if self.host is self.view:
+            g.setGeometry(d["left"], d["top"] - 4, min(w, d["r"].width() - 24), h)
+            return h + 14
+        x = (fc.notice if fc.notice.isVisible() else fc.left).geometry().right() + 13
+        if x + w <= fc.right.x() - 12:
+            g.setGeometry(x, fc.left.y(), w, h)
+            return 0
+        g.setGeometry(d["left"], d["top"], min(w, d["r"].right() - d["left"]), h)
+        return h + 10
 
     def _moved(self, _key: str) -> None:
         self.soon.start()
@@ -181,11 +255,13 @@ class SpaceDeck(FT.Deck):
     def lay_extra(self, d: dict, show: bool, m: list) -> None:
         """Las páginas, entre los grupos de arriba y la barra: nada queda debajo, ni una tabla larga."""
         r = d["r"]
+        more = self._lay_top(d, show) if self.top is not None else 0
         if self.host is self.view:
+            m[1] = more
             if show:
                 m[3] = max(0, r.bottom() + 1 - d["floor"] + 6)
             return
-        m[1] = d["top"] - r.top()
+        m[1] = d["top"] - r.top() + more
         m[3] = max(0, r.bottom() + 1 - d["floor"] + 6) if show else self.fc.low if self.lent() and not self.fc.tucked else 0
         if not self.pen_side() or not show:
             m[0] = max(m[0], d["left"] - r.left())
