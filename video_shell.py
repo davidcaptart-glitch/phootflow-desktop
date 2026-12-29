@@ -17,7 +17,8 @@ ENVIRONMENTS = {CODE: {"nombre": "Video", "modulos": (ENV,), "espacios": ()}}
 RAIL = (ENV, "Video", "video", "Montar un vídeo con tus fotos y vídeos: cortar, ordenar, textos, música y color")
 # las listas de módulos del programa: (dónde, nombre)
 LISTS = (("brand_icons", "MODULES"), ("shell_panes", "ENVS"), ("shell_panes", "CHOICES"), ("shell_open", "ENVS"), ("shell_shortcuts", "ENVS"),
-         ("shell_wiring", "ENV_ORDER"), ("library.link", "ENVS"))
+         ("shell_wiring", "ENV_ORDER"), ("library.link", "ENVS"),
+         ("history.live", "ENVS"), ("history_ui", "TRACKED"))
 # y las tablas: (dónde, nombre, lo que se añade)
 TABLES = (("shell_open", "DOC_EXT", {".pfvideo": ENV}), ("library.link", "DOC_EXT_ENV", {".pfvideo": ENV}), ("library.link", "SUBTYPE_ENV", {"video.project": ENV}),
           ("library.link", "ENV_NAME", {ENV: "Video"}), ("shell_welcome", "MODULE_NAMES", {ENV: "Video"}))
@@ -64,6 +65,8 @@ def turn(yes: bool) -> None:
     if yes or "library.modules" in sys.modules:
         LM = importlib.import_module("library.modules")
         LM.MODULE_ADAPTERS = tuple(c for c in LM.MODULE_ADAPTERS if c is not LM.VideoAdapter) + ((LM.VideoAdapter,) if yes else ())
+    if "actions.registry" in sys.modules:
+        sys.modules["actions.registry"].optional()
 
 
 def rail() -> list[tuple]:

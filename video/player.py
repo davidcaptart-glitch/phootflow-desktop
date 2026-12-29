@@ -60,7 +60,7 @@ class Renderer(QThread):
                     import sys
                     errores.report(sys.exc_info()[1], accion="video.vista")
                     continue
-                self.ready.emit((tag, t), im)
+                self.ready.emit((tag, t, doc), im)
         finally:
             painter.close()
 

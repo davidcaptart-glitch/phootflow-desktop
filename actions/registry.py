@@ -109,6 +109,9 @@ _loaded = False
 
 
 def _env_ok(env: str) -> bool:
+    import video_shell
+    if video_shell.has(env):
+        return True
     return env == SHELL or env in D.APP_ENVIRONMENTS or (env.startswith("ws:") and len(env) > 3)
 
 
@@ -204,6 +207,20 @@ def load_builtin() -> None:
         return
     from actions import ai, edits, events, fashion, flow, forms, graphics, library, print3d, references, render, sculpt, settings, shell, shell_links, shortcuts, studio, vector, works  # noqa: F401,E501
     _loaded = True
+    optional()
+
+
+def optional() -> None:
+    """Las de VIDEO, solo si está encendido (`video_shell`): apagado no salen ni en Ctrl+K, ni en Atajos, ni en Academy."""
+    if not _loaded:
+        return
+    import video_shell
+    from actions import video
+    for a in video.ACTIONS:
+        if video_shell.on():
+            register(a)
+        else:
+            _REGISTRY.pop(a.id, None)
 
 
 def get(action_id: str) -> Action | None:

@@ -1,0 +1,54 @@
+"""Acciones de VIDEO. Las registra `actions.registry.optional`, solo con su interruptor. Las funciones las pone `video_actions.attach(view)`;
+las teclas, la ventana (`via="host"`)."""
+from actions.registry import Action
+
+E = "video"
+
+
+def _a(aid, name, keys=(), **kw):
+    return Action(f"{E}.{aid}", E, name, keys=tuple(keys), **{"via": "host", **kw})
+
+
+def _doc(aid, name, keys=(), **kw):
+    """Cambia el montaje y pasa por el historial (Ctrl+Z lo deshace)."""
+    return _a(aid, name, keys, **{"effect": "document", "undo": "history", **kw})
+
+
+STEPS = (("cut", "", "Paso: corte", "sin transicion"), ("dissolve", "dissolve", "Paso: suave", "fundido encadenado transicion"),
+         ("black", "black", "Paso: por negro", "fundido transicion"))
+FORMATS = (("wide", "16:9", "Formato: horizontal 16:9", "youtube televisor pantalla"), ("tall", "9:16", "Formato: vertical 9:16", "reel story tiktok movil"),
+           ("square", "1:1", "Formato: cuadrado 1:1", "instagram"))
+PANELS = (("clip", "Trozo: duración, entrada y encuadre", "largo recortar bordes ampliar"), ("step", "Paso entre dos trozos", "transicion fundido"),
+          ("color", "Color del trozo", "luz temperatura contraste estilo"), ("sound", "Sonido de lo elegido", "volumen fundido silencio voz musica"))
+
+ACTIONS = [
+    # Archivo
+    _a("file.new", "Vídeo nuevo", effect="disk", keywords="montaje proyecto crear"),
+    _a("file.rename", "Cambiar el nombre del vídeo…", kind="panel", effect="document", undo="history", keywords="renombrar"),
+    _doc("file.add", "Añadir fotos y vídeos…", ("Ctrl+I",), keywords="importar traer clip"),
+    _doc("file.music", "Añadir música…", keywords="cancion sonido audio mp3"),
+    _a("file.session", "Hacer un vídeo de una sesión de Events…", effect="disk", keywords="montar fotos resumen reel"),
+    _a("file.library", "Hacer un vídeo con lo de Library…", effect="disk", keywords="montar fotos resumen reel"),
+    _a("file.save", "Guardar el vídeo", ("Ctrl+S",), effect="disk", keywords="guardar"),
+    _a("file.export", "Exportar el vídeo…", ("Ctrl+E",), effect="disk", keywords="mp4 sacar guardar"),
+    # Edición
+    _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
+    _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
+    _doc("edit.split", "Partir por el cursor", ("S",), keywords="cortar dividir tijera"),
+    _doc("edit.join", "Unir con el siguiente", ("Ctrl+J",), keywords="juntar"),
+    _doc("edit.remove", "Quitar lo elegido del vídeo", ("Delete", "Backspace"), keywords="borrar eliminar"),
+    _doc("text.add", "Añadir un título", keywords="texto letras rotulo subtitulo"),
+    *[_doc("step." + k, n, keywords=w) for k, _v, n, w in STEPS],
+    *[_doc("format." + k, n, keywords="forma tamaño proporcion " + w) for k, _v, n, w in FORMATS],
+    *[_a("panel." + k, n, kind="panel", keywords=w) for k, n, w in PANELS],
+    # Ver
+    _a("view.play", "Reproducir o parar", ("Space",), keywords="play pausa ver"),
+    _a("view.previous", "Una imagen atrás", ("Left",), repeat=True, keywords="fotograma"),
+    _a("view.next", "Una imagen adelante", ("Right",), repeat=True, keywords="fotograma"),
+    _a("view.start", "Ir al principio", ("Home",)),
+    _a("view.end", "Ir al final", ("End",)),
+    _a("view.full", "Pantalla completa", ("F",), keywords="ver grande"),
+    _a("view.zoom_in", "Ampliar la línea de tiempo", ("Ctrl++",), repeat=True, keywords="acercar"),
+    _a("view.zoom_out", "Reducir la línea de tiempo", ("Ctrl+-",), repeat=True, keywords="alejar"),
+    _a("view.fit", "Ver toda la línea de tiempo", ("Ctrl+0",), keywords="encajar"),
+]

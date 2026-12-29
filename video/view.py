@@ -27,6 +27,7 @@ import video.ops as O
 from video.make_ui import Bring, MakeDialog, look
 from video.paint import title_image
 from video.player import Copies, Player, Renderer, Sounds
+import video_actions as VA
 from video.stage import Full, Stage
 from video.store import STORE
 from video.timeline import Timeline, clock
@@ -177,6 +178,7 @@ class VideoView(QWidget):
         self._keys()
         self._changed(first=True)
         self.setFocus()
+        VA.attach(self)
 
     @property
     def doc(self) -> dict:
@@ -552,9 +554,12 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             self.sharp.start()
 
     def _ready(self, what, im) -> None:
-        tag, _t = what
+        tag, _t, doc = what
         if tag == "view":
-            self.im = im
+            self.im, self.im_of = im, doc
+            if self.want_thumb and doc is self.doc:
+                self.want_thumb = False
+                VA.late_thumb(self)
             (self.full or self.stage).update()
         else:
             self.tl.thumbs[tag[1]] = im
@@ -787,6 +792,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._sync()
         return out
 
+    # el historial de abajo (`video_actions.RecipeHistory`)
+    im_of, want_thumb = None, False
+    hist = property(lambda self: self.ed.history)
+
     def undo(self) -> None:
         if not self.tl.cancel_drag() and not self.stage.cancel_drag():
             self.ed.undo()
@@ -821,6 +830,13 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
                 return x["id"]
         return None
 
+    def can_join(self) -> tuple | None:
+        """El trozo elegido y el siguiente, si se partieron de lo mismo."""
+        clips = M.main_track(self.doc)["clips"]
+        i = next((n for n, c in enumerate(clips[:-1]) if c["id"] == self.tl.sel), None)
+        ok = i is not None and O.can_join(self.doc, clips[i]["id"], clips[i + 1]["id"])
+        return (clips[i]["id"], clips[i + 1]["id"]) if ok else None
+
     def press(self, key: str) -> None:
         if key in self.bt and not self.bt[key].isEnabled():
             return
@@ -837,10 +853,9 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
             if got:
                 self.tl.choose(got[1]["id"])
         elif key == "join":
-            clips = M.main_track(self.doc)["clips"]
-            i = next((n for n, c in enumerate(clips[:-1]) if c["id"] == self.tl.sel), None)
-            if i is not None and O.can_join(self.doc, clips[i]["id"], clips[i + 1]["id"]):
-                self.act("Unir", O.join, clips[i]["id"], clips[i + 1]["id"])
+            two = self.can_join()
+            if two:
+                self.act("Unir", O.join, *two)
         elif key == "format":
             self._format_menu()
         elif key == "remove":
@@ -1041,6 +1056,17 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self.save_soon.stop()
         self.ed.history.mark_saved()
         return True
+
+    def put_back(self, doc: dict) -> None:
+        """El mismo vídeo en otro momento de su historial: Ctrl+Z empieza de nuevo desde ahí."""
+        saved, name = self.ed.history.saved, self.doc["name"]
+        self.player.stop()
+        self.ed = O.Editor(doc)
+        self.ed.history.saved = saved
+        self.ed.on_change.append(self._changed)
+        self._changed()
+        if name != self.doc["name"]:
+            self.renamed.emit()
 
     def open_doc(self, doc: dict) -> None:
         self.player.stop()

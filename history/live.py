@@ -26,6 +26,7 @@ import time
 
 from history import store as HS
 
+ENVS = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms", "sculpt")      # los que lo llevan (y VIDEO, encendido: `video_shell`)
 _TRACKERS: dict[str, "Tracker"] = {}
 _STORE: list = []
 UNDO_SUFFIX = (".undo",)
@@ -435,13 +436,13 @@ def _on_review(photos, work_dir: str, phase: str) -> None:
     note("events", label=h.change_label(old, new))
 
 
-def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms", "sculpt"),
+def install(store: HS.HistoryStore, envs=None,
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
     `background`: apuntar en un hilo (la vista nunca espera; `Tracker.flush` antes de leer)."""
     from actions import bind as AB
     _STORE[:] = [store]
-    for env in envs:
+    for env in envs or ENVS:
         if env not in _TRACKERS or _TRACKERS[env].store is not store:
             _TRACKERS[env] = Tracker(store, env, background=background)
     AB.add_listener(_on_action)
