@@ -55,9 +55,14 @@ def _hermite(p: np.ndarray, t: float) -> np.ndarray:
 
 
 def between(shots: list[dict], t: float) -> dict:
-    """La toma en el punto `t` (0…1) del recorrido. Con dos o más; el tamaño y el aspecto son los de la primera."""
+    """La toma en el punto `t` (0…1) del recorrido, que arranca y frena sin tirones."""
     t = min(1.0, max(0.0, t))
-    t = t * t * (3 - 2 * t) * (len(shots) - 1)                                 # arranca y frena
+    return along(shots, t * t * (3 - 2 * t) * (len(shots) - 1))
+
+
+def along(shots: list[dict], t: float) -> dict:
+    """La toma en el punto `t` del camino: 0 = la primera, 1 = la segunda… Con dos o más; el tamaño y el aspecto son los de la primera.
+    Un poco fuera de los extremos, sigue la misma curva (el rebote de CINEMATICS)."""
     cams = [SH.camera(s) for s in shots]
     lens = [SH.lens(s) for s in shots]
     yaw = np.degrees(np.unwrap(np.radians([c.yaw for c in cams])))             # por el lado corto
@@ -72,10 +77,10 @@ def between(shots: list[dict], t: float) -> dict:
     c.roll = (float(v[10]) + 180) % 360 - 180 if any(k.roll for k in cams) else 0.0
     out["view"] = c.state()
     out["focus"] = [float(x) for x in c.eye() - c.axes()[2] * math.exp(v[9])]
-    k = min(int(t), len(shots) - 2)
+    k = max(0, min(int(t), len(shots) - 2))
     for key in ("apart", "cut"):
         out.pop(key, None)
-    out.update(EX.between(shots[k], shots[k + 1], t - k))
+    out.update(EX.between(shots[k], shots[k + 1], min(1.0, max(0.0, t - k))))
     return out
 
 
