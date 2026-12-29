@@ -264,6 +264,23 @@ _BOX = {"x": _len("izquierda, en la unidad del documento"), "y": _len("arriba, e
         "w": _pos("ancho"), "h": _pos("alto")}
 _COLOR = {"type": "str", "max_len": 9, "help": "#RRGGBB o #RRGGBBAA"}
 _ADJ = {"type": "number", "min": -100, "max": 100}
+def _templates_list():
+    """`graphics.templates.list`: con el interruptor de graphics_ai_templates encendido, por medida (29-12-2026)."""
+    import graphics_ai_templates as AT
+    if AT.on():
+        return _read("templates.list", "Leer plantillas de una medida", "Las plantillas de una medida (como mucho "
+                     f"{AT.LIST_MAX}), las que más se parecen a `query` primero y, a igualdad, las que no llevan "
+                     "marcos de foto; cada una dice cuántos lleva (photos).",
+                     {"size": {"type": "str", "max_len": 80, "required": True, "help": "la medida del encargo"},
+                      "query": {"type": "str", "max_len": 80, "help": "de qué va el encargo, en dos o tres palabras"},
+                      "group": {"type": "str", "max_len": 60, "help": "solo las de este grupo"}},
+                     {"templates": "name, group, photos", "more": "cuántas más hay"})
+    return _read("templates.list", "Leer plantillas y tamaños", "Plantillas (con su grupo y tamaño), tamaños con nombre "
+                 "y estilos de color y fuente que hay.", {"group": {"type": "str", "max_len": 60,
+                                                                    "help": "solo las de este grupo"}},
+                 {"templates": "name, group, size", "sizes": "name, group, width, height, unit", "styles": "nombres"})
+
+
 _SIZE = {"size": {"type": "str", "max_len": 80, "help": "tamaño con nombre (graphics.templates.list: sizes)"},
          "width": _pos("ancho a medida"), "height": _pos("alto a medida"),
          "unit": {"type": "choice", "choices": ["px", "mm"], "help": "unidad del tamaño a medida"}}
@@ -297,10 +314,7 @@ DESIGN = [
           {"ids": "ids elegidos", "elements": "sus datos"}),
     _read("brand.read", "Leer la marca activa", "La marca activa: fuentes de títulos y texto, colores, paletas "
           "(con su índice) y logotipos.", {}, {"brand": "name, title_font, body_font, colors, palettes, logos"}),
-    _read("templates.list", "Leer plantillas y tamaños", "Plantillas (con su grupo y tamaño), tamaños con nombre "
-          "y estilos de color y fuente que hay.", {"group": {"type": "str", "max_len": 60,
-                                                             "help": "solo las de este grupo"}},
-          {"templates": "name, group, size", "sizes": "name, group, width, height, unit", "styles": "nombres"}),
+    _templates_list(),
     _read("templates.slots", "Leer los huecos de una plantilla", "Lo que hay que rellenar en una plantilla: sus "
           "textos (con el de ejemplo, su tamaño y si es título) y sus marcos de foto (con su proporción), en orden "
           "de lectura: el orden de graphics.page.fill.",

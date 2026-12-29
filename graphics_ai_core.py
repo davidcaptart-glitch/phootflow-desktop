@@ -29,6 +29,7 @@ import threading
 from dataclasses import dataclass, field
 
 import graphics_engine as G
+import graphics_ai_templates as AT
 
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".arw", ".nef", ".cr2", ".cr3", ".dng",
              ".raf", ".heic", ".hif", ".avif")
@@ -477,7 +478,9 @@ def brand_info(d, ctx: Ctx) -> dict:
                       "logos": [neutral(x, "logo") for x in kit.get("logos") or []]}}
 
 
-def templates(d, ctx: Ctx, group: str = "") -> dict:
+def templates(d, ctx: Ctx, group: str = "", size: str = "", query: str = "") -> dict:
+    if AT.on():
+        return _templates_by_size(size, query, group)
     tps = [{"name": n, "group": G.TEMPLATE_GROUP.get(n, ""), "size": G.TEMPLATE_SIZE.get(n, "")}
            for n in G.TEMPLATES if not group or G.TEMPLATE_GROUP.get(n, "").lower() == group.lower()]
     if group and not tps:
@@ -486,6 +489,33 @@ def templates(d, ctx: Ctx, group: str = "") -> dict:
     sizes = [{"name": n, "group": g, "width": w, "height": h, "unit": u} for g, n, w, h, u in G.PRESETS]
     import graphics_magic as M
     return {"templates": tps, "sizes": sizes, "styles": list(M.STYLE_NAMES)}
+
+
+_PHOTOS: dict = {}
+
+
+def template_photos(name: str) -> int:
+    """Cuántos marcos de foto lleva una plantilla (montada en pequeño; en caché)."""
+    if name not in _PHOTOS:
+        try:
+            _PHOTOS[name] = len(_slots(_small_template(name), 0)[1])
+        except Exception:  # noqa: BLE001
+            _PHOTOS[name] = 0
+    return _PHOTOS[name]
+
+
+def _templates_by_size(size: str, query: str = "", group: str = "") -> dict:
+    """`templates.list` con el interruptor encendido (graphics_ai_templates): solo las de la medida, ordenadas."""
+    if not size:
+        raise ToolError("Di la medida («size», la del encargo, p. ej. «Instagram cuadrado»).")
+    _size(size, 0, 0, "px")                                    # el error de siempre si no existe
+    names = [n for n in AT.names() if AT.size(n) == size and (not group or AT.group(n).lower() == group.lower())]
+    ranked = AT.rank(names, query, template_photos)
+    out = [{"name": n, "group": AT.group(n), "photos": template_photos(n)} for n in ranked[:AT.LIST_MAX]]
+    res = {"size": size, "templates": out, "more": max(0, len(ranked) - len(out))}
+    if not out:
+        res["note"] = "No hay plantillas de esa medida: crea el diseño solo con `size`."
+    return res
 
 
 def uploads(d, ctx: Ctx) -> dict:
@@ -789,7 +819,7 @@ def overlaps(texts: list, page: int) -> list[dict]:
     return out
 
 
-_TPL_TEXTS: set | None = None
+_TPL_TEXTS: tuple | None = None    # (encendido, textos)
 
 
 def _norm_text(t: str) -> str:
@@ -818,20 +848,20 @@ def _small_template(tid: str) -> dict:
     """La plantilla montada en pequeño (misma proporción, TEXTS_SIDE de lado largo): los textos son los mismos y lo que
     pinta (el fondo de «Equipo de la temporada», 2 000 px) sale de unos píxeles. A tamaño real, la primera
     comprobación de un encargo de GRAPHICS tardaba 23 s pintando fondos que nadie ve (25-12-2026)."""
-    w, h, u, _n = _size(G.TEMPLATE_SIZE[tid], 0, 0, "px")
+    w, h, u, _n = _size(AT.size(tid), 0, 0, "px")
     full = G.new_design(w, h, u)
     k = min(1.0, TEXTS_SIDE / max(full["w"], full["h"]))
     d = G.new_design(w * k, h * k, u, name=tid)
-    G.apply_template(d, tid)
+    AT.apply(d, tid)
     return G.ensure_pages(d)
 
 
 def template_texts() -> set:
     """Los textos de ejemplo de todas las plantillas (normalizados; de dos palabras o más)."""
     global _TPL_TEXTS
-    if _TPL_TEXTS is None:
+    if _TPL_TEXTS is None or _TPL_TEXTS[0] != AT.on():
         out = set()
-        for tid in G.TEMPLATES:
+        for tid in AT.names():
             try:
                 t = _small_template(tid)
             except Exception:  # noqa: BLE001
@@ -843,8 +873,8 @@ def template_texts() -> set:
                             n = _norm_text(line)
                             if len(n.split()) >= 2 or _placeholder(n):
                                 out.add(n)
-        _TPL_TEXTS = out
-    return _TPL_TEXTS
+        _TPL_TEXTS = (AT.on(), out)
+    return _TPL_TEXTS[1]
 
 
 def _painted(e: dict) -> bool:
@@ -1109,17 +1139,15 @@ def new_design(ctx: Ctx, size: str = "", width: float = 0, height: float = 0, un
                template: str = "", name: str = "", background: str = "", brand: bool = True) -> dict:
     """Un diseño nuevo (el dict), por tamaño con nombre, a medida o desde una plantilla. No abre nada: quien llama
     decide dónde vive (la ventana lo abre; la IA lo guarda como documento del encargo)."""
-    if template and template not in G.TEMPLATES:
-        close = difflib.get_close_matches(template, list(G.TEMPLATES), n=5, cutoff=0.4)
-        raise ToolError(f"No hay ninguna plantilla «{template}»." + (f" Parecidas: {_list(close)}." if close else "")
-                        + " Mira graphics.templates.list.")
+    if template and not AT.known(template):
+        _no_template(template)
     if template and not size and not width:
-        size = G.TEMPLATE_SIZE[template]
+        size = AT.size(template)
     w, h, u, pname = _size(size, width, height, unit)
     bg = _color(background, "background") if background else "#FFFFFF"
     d = G.new_design(w, h, u, name=name or template or pname or "Diseño sin título", bg=bg)
     if template:
-        G.apply_template(d, template)
+        AT.apply(d, template)
         for els in [d.get("elements", [])] + [pg.get("elements", []) for pg in d.get("pages", [])]:
             for e in els:                           # una plantilla nunca deja una fuente que no está en el equipo
                 if e.get("type") == "text" and e.get("font"):
@@ -1192,15 +1220,19 @@ def _slot_info(d: dict, texts: list[dict], frames: list[dict]) -> dict:
                         "aspect": round(e["w"] / max(e["h"], 1e-6), 3)} for i, e in enumerate(frames)]}
 
 
+def _no_template(template: str):
+    close = difflib.get_close_matches(template, AT.names(), n=5, cutoff=0.4)
+    raise ToolError(f"No hay ninguna plantilla «{template}»." + (f" Parecidas: {_list(close)}." if close else "")
+                    + " Mira graphics.templates.list.")
+
+
 def template_slots(d, ctx: Ctx, template: str) -> dict:
     """Lo que hay que rellenar en una plantilla: sus textos (con lo que dicen de ejemplo) y sus marcos de foto (con
     su proporción), en orden de lectura. No cambia nada."""
-    if template not in G.TEMPLATES:
-        close = difflib.get_close_matches(template, list(G.TEMPLATES), n=5, cutoff=0.4)
-        raise ToolError(f"No hay ninguna plantilla «{template}»." + (f" Parecidas: {_list(close)}." if close else "")
-                        + " Mira graphics.templates.list.")
+    if not AT.known(template):
+        _no_template(template)
     t = new_design(Ctx(), template=template)
-    return dict(_slot_info(t, *_slots(t, 0)), template=template, size=G.TEMPLATE_SIZE[template],
+    return dict(_slot_info(t, *_slots(t, 0)), template=template, size=AT.size(template),
                 pages=len(t["pages"]))
 
 
@@ -1222,13 +1254,13 @@ def use_template(d, ctx: Ctx, template: str, page: int = -1, brand: bool = True)
     """Pone en una página los elementos de una plantilla, adaptada al tamaño del diseño (lo que hubiera en esa página
     se sustituye; Ctrl+Z lo devuelve). Con brand, toma las fuentes y colores de la marca activa."""
     d = _need(d)
-    if template not in G.TEMPLATES:
-        template_slots(d, ctx, template)                      # el error con las parecidas
+    if not AT.known(template):
+        _no_template(template)
     pg = _page(d, page)
     before = len(d["pages"])
     keep = d.get("page", 0)
     G.set_page(d, pg)
-    G.apply_template(d, template)
+    AT.apply(d, template)
     G.set_page(d, keep if keep < len(d["pages"]) else pg)
     b = ctx.full_brand() if brand else None
     if b:

@@ -50,6 +50,14 @@ HINT = {
           "varias páginas, graphics.page.add y un graphics.page.write en cada una con lo suyo.",
 }
 
+# Con el interruptor de graphics_ai_templates encendido, `templates.list` va por medida y la regla es visible (29-12-2026).
+HINT_START_BY_SIZE = ("Paso 3: pide las plantillas de la medida del encargo con graphics.templates.list (`size` = el "
+                      "nombre exacto de la medida y `query` = de qué va, en dos o tres palabras del encargo). Si no hay "
+                      "fotos, elige la primera de la lista con photos 0, mira sus huecos con graphics.templates.slots y "
+                      "crea el diseño con graphics.doc.new dándole `template` y `size`. Si ninguna tiene photos 0, crea "
+                      "el diseño solo con `size`.")
+
+
 PROMPT = (
     "Eres la IA de PhootFlow. Haces un diseño que te encarga la persona, paso a paso y solo con las herramientas "
     "que tienes en cada paso. Español, frases cortas, sin jerga; nunca nombres módulos ni programas.\n"
@@ -179,6 +187,10 @@ def hint(stage: str, module: str = "graphics") -> str:
     if module != "graphics":
         return _BY.get(module, _BY["graphics"])[1].get(stage or BRIEF, "")
     h = HINT.get(stage or BRIEF, "")
+    if stage == START:
+        import graphics_ai_templates as AT
+        if AT.on():
+            h = HINT_START_BY_SIZE
     if (stage or BRIEF) in (BRIEF, START):
         h += " Medidas que existen (usa el nombre exacto): " + size_list() + "."
     return h
