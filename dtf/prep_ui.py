@@ -114,7 +114,9 @@ class Preview(QWidget):
         p.drawImage(r, self.img)
         if self.overlay is not None:
             p.drawImage(r, self.overlay)
-        p.setPen(QColor(255, 255, 255, 60))
+        edge = QColor(theme.TEXT_STRONG)
+        edge.setAlpha(60)
+        p.setPen(edge)
         p.drawRect(r)
         if self.note:
             p.setPen(QColor(theme.MUTED))

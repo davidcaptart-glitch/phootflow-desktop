@@ -23,6 +23,7 @@ import dtf.profile as DPF
 import dtf.store as DS
 import dtf.white as DW
 import production_core as PC
+import theme
 import ui as UI
 import workspaces.view_kit as VK
 from dtf.prep_ui import ISSUE_COLORS, Preview
@@ -81,7 +82,8 @@ class PaintPreview(Preview):
             return
         r = self.img_rect
         p = QPainter(self)
-        col = QColor(255, 255, 255, 150) if self.mode == "add" else QColor(245, 13, 138, 150)
+        col = QColor("#FFFFFF" if self.mode == "add" else theme.ACCENT)         # el blanco es la tinta, no la interfaz
+        col.setAlpha(150)
         pen = QPen(col, max(2.0, 2 * self.radius_px * r.width() / max(1, self.img.width())))
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)
