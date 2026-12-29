@@ -21,7 +21,7 @@ def handlers(v) -> dict:
     h = {
         "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True),
         "file.duplicate": v.duplicate, "file.vector": v.bring_drawing, "file.refresh": v.refresh_drawing, "file.export": v.export_dialog,
-        "file.to_render": v.to_render, "edit.undo": v.undo, "edit.redo": v.redo, "part.depth": lambda: v.set_step(True),
+        "file.to_render": v.to_render, "file.to_print": v.to_print, "edit.undo": v.undo, "edit.redo": v.redo, "part.depth": lambda: v.set_step(True),
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
         "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
@@ -72,7 +72,7 @@ def _entries(menu, ids) -> list:
 
 
 FILE = ("file.new", "file.open", "file.rename", "file.save_version", "file.duplicate", None, "file.vector", "file.ai", "file.model", "file.lathe", "file.ribbon",
-        "file.refresh", "file.export", "file.to_render", None, "edit.undo", "edit.redo")
+        "file.refresh", "file.export", "file.to_render", "file.to_print", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(_v, menu, _shell=None) -> list:

@@ -52,6 +52,7 @@ ACTIONS = [
     _doc("file.refresh", "Poner la figura al día con su dibujo", keywords="actualizar vector enlazado"),
     _a("file.export", "Exportar la figura: GLB, OBJ, 3MF o STL…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d"),
     _a("file.to_render", "Enviar la figura a RENDER", effect="disk", keywords="imagen realista luz"),
+    _a("file.to_print", "Llevar la figura a IMPRESIÓN 3D", effect="disk", keywords="imprimir impresora resina filamento laminar"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),

@@ -1243,6 +1243,36 @@ class SculptView(QWidget):
         self.save_now(then=go)
         return True
 
+    def to_print(self) -> bool:
+        """La figura entera, como una sola pieza, a un trabajo nuevo de IMPRESIÓN 3D (enlazada: si cambia aquí, allí avisa), con vuelta aquí.
+        Si el trabajo que hay abierto allí ya tiene esta figura tal como está, se enseña ese."""
+        if not self.model.doc["parts"]:
+            self.ui.say("Aún no hay figura que llevar: trae un dibujo")
+            return False
+        if self.shell is None or not hasattr(self.shell, "open_in"):
+            self.ui.say("IMPRESIÓN 3D se abre desde la ventana de PhootFlow. Aquí, expórtala en 3MF o STL")
+            return False
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return False
+        d, path = self.model.doc, self.path()
+
+        def go():
+            if not self.shell.open_in("ws:print3d", None, "sculpt", True):
+                return
+            from print3d import bring as BR
+            pv = self.shell._ws_views()["ws:print3d"]
+            for x in (pv.doc or {}).get("pieces", ()):
+                if x["from"].get("kind") == "figure" and x["from"].get("item") == d["id"] and not BR.changed(self.cfg, x["from"]):
+                    pv.cur = x["id"]
+                    pv.frame.go("pieces")
+                    return
+            pv.new_project(d["name"])
+            pv.add_linked({"kind": "figure", "path": path, "project": d["id"], "item": d["id"], "name": d["name"], "project_name": "SCULPT", "whole": True})
+        self.fresh = False
+        self.save_now(then=go)
+        return True
+
     # ------------------------------------------------------------------ ventana
     def showEvent(self, e) -> None:
         super().showEvent(e)

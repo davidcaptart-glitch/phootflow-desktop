@@ -539,7 +539,7 @@ class Ui(QObject):
                    ("Crear en 3D con IA…", "", lambda: v.create.start()), ("Traer un modelo 3D…", "", v.bring_model),
                    ("Escanear un objeto con el móvil…", "", v.scan),
                    ("Tornear un perfil…", "", lambda: v.press("lathe")), ("Extruir un trazo…", "", lambda: v.press("ribbon")), ("Exportar…", "Ctrl+E", v.export_dialog),
-                   ("Enviar a RENDER", "", v.to_render), None,
+                   ("Enviar a RENDER", "", v.to_render), ("Llevar a IMPRESIÓN 3D", "", v.to_print), None,
                    ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True)), ("Duplicar la figura", "", v.duplicate)):
             if it is None:
@@ -1031,6 +1031,7 @@ class Ui(QObject):
         lay.addWidget(Go(RI.pixmap("clay", 24, ACCENT), "Esculpir", "Arregla la forma con los pinceles", lambda: self.v.set_brush(self.v._sculpting)))
         lay.addWidget(Go(RI.pixmap("paint", 24, ACCENT), "Pintar color", "Cambia o completa los colores", lambda: self.v.set_brush("paint")))
         lay.addWidget(Go(BI.pixmap("render", 26), "Llevar a RENDER", "Luz, materiales y la imagen final", self.v.to_render))
+        lay.addWidget(Go(BI.pixmap("print3d", 26), "Llevar a IMPRESIÓN 3D", "Entera, para revisarla e imprimirla", self.v.to_print))
         lay.addWidget(label("Es una sola pieza: el pelo y la camiseta no se mueven por separado. Para eso, parte de un dibujo de VECTOR con capas.", "fmHint"))
         return w
 

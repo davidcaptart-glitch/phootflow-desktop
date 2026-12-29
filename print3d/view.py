@@ -636,6 +636,7 @@ class Print3DView(QWidget):
         self.run.go("read:" + path, lambda: {**P.read(path), "wax": BR.wax(self.cfg, path)}, got, f"Abriendo {name}", lambda e: self._warn(f"No se ha podido abrir «{name}»: {self.says(e)}"))
 
     def add_linked(self, row: dict) -> None:
+        """Una pieza de FORMS o una figura de SCULPT, enlazada. Con `row["whole"]`, todo en una sola pieza y como está montado."""
         from render3d import link as LK
 
         from . import piece as P
@@ -645,7 +646,11 @@ class Print3DView(QWidget):
         def work():
             got = LK.read(self.cfg, row)
             src.update({k: got["source"][k] for k in ("kind", "project", "item", "sig") if got["source"].get(k)})
-            return P.from_scene(got["scene"], row["name"])
+            pieces, notes = P.from_scene(got["scene"], row["name"])
+            if row.get("whole") and len(pieces) > 1:
+                pos, tri = P.join(pieces)
+                pieces = [{"name": row["name"], "pos": pos, "tri": tri}]
+            return pieces, notes
         self._bring("link:" + row["path"], work, src, row["name"], "")
 
     def _bring(self, key: str, fn, source: dict, name: str, no_hollow: str) -> None:

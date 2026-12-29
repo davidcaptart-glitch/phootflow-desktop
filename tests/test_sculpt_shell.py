@@ -211,6 +211,40 @@ class EnElShell(unittest.TestCase):
         SO.go_back(self.sh, False)
         self.assertEqual(self.sh.env, "sculpt")
 
+    def test_a_impresion_3d_entera_y_con_vuelta(self):
+        self.sh.open_in("sculpt", self.drawing, "vector")
+        self.idle()
+
+        def until(ok):
+            end = time.time() + 60
+            while not ok() and time.time() < end:
+                app.processEvents()
+                time.sleep(.005)
+            self.assertTrue(ok(), self.said)
+        self.assertTrue(self.v.to_print())
+        until(lambda: self.sh.env == "ws:print3d")
+        p = self.sh._ws_views()["ws:print3d"]
+        p.ask = False
+        p._warn = p._info = self.said.append
+        until(lambda: p.doc and p.doc["pieces"] and not p.run.busy())
+        x, = p.doc["pieces"]                                      # los 15 dibujos, una sola pieza
+        self.assertEqual((x["name"], x["from"]["kind"], x["from"]["item"]), ("Brote", "figure", self.v.model.doc["id"]))
+        first = p.doc["id"]
+        # sin cambiar nada, otra vez al mismo trabajo; si la figura ha cambiado, a uno nuevo
+        SO.go_back(self.sh, False)
+        self.assertEqual(self.sh.env, "sculpt")
+        self.v.to_print()
+        until(lambda: self.sh.env == "ws:print3d")
+        self.assertEqual((p.doc["id"], len(p.doc["pieces"])), (first, 1))
+        SO.go_back(self.sh, False)
+        self.v.select(self.v.model.doc["parts"][0]["id"])
+        self.v.change("Color de la parte", color="#123456")
+        self.idle()
+        self.v.to_print()
+        until(lambda: self.sh.env == "ws:print3d" and p.doc["id"] != first and p.doc["pieces"] and not p.run.busy())
+        self.assertEqual(self.said, [])
+        self.sh.switch("events", quiet=True)
+
     def test_teclas(self):
         """Los atajos, con el teclado: si el menú del Shell tuviera la misma tecla, no llegaría ninguna."""
         from PySide6.QtCore import Qt
