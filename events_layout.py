@@ -286,7 +286,7 @@ class StripDelegate(QStyledItemDelegate):
                 p.fillRect(b, c if ph.reviewed else QColor(5, 7, 15, 150))
                 if not ph.reviewed:
                     c = QColor(ON_PHOTO["OK" if ph.keep else "DANGER_TEXT"])
-                    c.setAlpha(T.either(150, 230))
+                    c.setAlpha(200)
                 p.setPen(QPen(QColor(5, 7, 15) if ph.reviewed else c, 2.6 if ph.reviewed else 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 x, y = b.center().x(), b.center().y()
                 if ph.keep:

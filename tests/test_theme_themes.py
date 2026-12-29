@@ -73,6 +73,20 @@ class Temas(unittest.TestCase):
                 self.assertGreaterEqual(contrast(c["INK"], m["fill"]), 4.5, (tid, k))
                 self.assertGreaterEqual(contrast(m["tone"], c["SURFACE"]), 4.5, (tid, k))
 
+    def test_either_names_the_day_colour(self):
+        """`either(noche, NOMBRE)`: el segundo es un nombre de theme.py; con otra cosa, el aspecto de día falla al pintar."""
+        import ast
+        import glob
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for f in glob.glob(os.path.join(root, "*.py")):
+            with open(f, encoding="utf-8") as h:
+                src = h.read()
+            if "either(" not in src:
+                continue
+            for n in ast.walk(ast.parse(src)):
+                if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == "either" and len(n.args) == 2 and isinstance(n.args[1], ast.Constant):
+                    self.assertTrue(isinstance(n.args[1].value, str) and hasattr(T, n.args[1].value), f"{os.path.basename(f)}:{n.lineno}")
+
 
 if __name__ == "__main__":
     unittest.main()

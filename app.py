@@ -624,7 +624,7 @@ class LearnDialog(QDialog):
         intro.setObjectName("muted")
         v.addWidget(intro)
         self.name = QLineEdit()
-        self.name.setPlaceholderText("Nombre del estilo (p. ej. «Bodas David»)")
+        self.name.setPlaceholderText("Nombre del estilo (p. ej. «Bodas de verano»)")
         self.base = QComboBox()
         self.base.addItems(list(S.PRESETS))
         self.finals, self.origs = QLineEdit(), QLineEdit()
