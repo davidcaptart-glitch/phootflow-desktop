@@ -1,6 +1,6 @@
 """Pulsa de verdad todo lo que hay en un espacio, dentro de la ventana de PhootFlow y con un trabajo ya hecho, y lo apunta.
 
-    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|live [1366x768] [aceptar] [solo=<apartado>]
+    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|food|live [1366x768] [aceptar] [solo=<apartado>]
 
 El trabajo sale del recorrido de pruebas de cada espacio (fotos dibujadas, Drive simulado). En cada apartado se pulsa cada botón, casilla, lista
 desplegable y entrada de menú. Sin «aceptar», todo diálogo que se abre se cancela, y entonces el trabajo no puede cambiar. Con «aceptar» se
@@ -52,6 +52,7 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 ACCEPT = "aceptar" in sys.argv
 ONLY = next((x[5:] for x in sys.argv if x.startswith("solo=")), "")
 WS = {"realestate": "real-estate"}
+FOOD = ["overview", "amount", "clean", "background", "crops", "deliver"]
 
 
 def pump(s: float = .1) -> None:
@@ -338,6 +339,7 @@ class Walk:
         if self.space != "live" and (self.v.doc is None or self.v.doc.get("id") != self.pid):
             self.reopen_doc()
         self.go(self.page)
+        self.unfold()
         self.now = None
         row["secs"] = round(time.time() - t0, 1)
         if os.environ.get("VER"):
@@ -356,6 +358,11 @@ class Walk:
         pump(.3)
 
     def go(self, key: str) -> None:
+        if self.space == "food" and key in FOOD:               # Mejorar y Entrega llevan sus pantallas dentro
+            self.v.show_step(key)
+            pump(.15)
+            self.idle()
+            return
         if self.v.frame.current() != key:
             if self.space == "live" and key in ("close", "receive"):
                 (self.v.open_close if key == "close" else self.v.open_receive)()
@@ -384,15 +391,23 @@ class Walk:
         for (name, _c), tip in off.items():
             self.rows.append({"page": key, "control": name, "kind": "apagado", "did": [tip]})
 
+    def unfold(self) -> None:
+        """La tira y las propiedades, a la vista: al pulsar «›» se pliegan y sus botones se quedaban sin pulsar en lo que faltaba."""
+        s = getattr(getattr(self.v, "frame", None), "_sides", None)
+        for x in s._shown() if s is not None else ():
+            if not x.fold.is_open():
+                x.fold.set_open(True, remember=False)
+                pump(.1)
+
     def pick(self, how: int) -> None:
-        """Elige en las listas y tablas a la vista: nada, la primera o las dos primeras."""
-        for w in self.v.frame.pages.findChildren(QAbstractItemView):
+        """Elige en las listas y tablas a la vista: nada, la primera, las dos primeras o la última (-1)."""
+        for w in self.v.findChildren(QAbstractItemView):
             if w.isVisible() and w.model() is not None and not isinstance(w.parentWidget(), QComboBox) and w.model().rowCount():
                 try:
                     if how == 0:
                         w.clearSelection()
                     else:
-                        w.setCurrentIndex(w.model().index(0, 0))
+                        w.setCurrentIndex(w.model().index(0 if how > 0 else w.model().rowCount() - 1, 0))
                         for r in range(1, min(how, w.model().rowCount())):
                             w.selectionModel().select(w.model().index(r, 0), QItemSelectionModel.Select | (QItemSelectionModel.Rows if isinstance(w, QTableView) else QItemSelectionModel.Select))
                 except RuntimeError:
@@ -400,13 +415,19 @@ class Walk:
         pump(.05)
 
     def sweep(self, key: str, done: set, off: dict, tab: str) -> None:
-        for how in (1, 2, 0):                                  # lo que aparece o se enciende al elegir también se pulsa
+        self.unfold()
+        for how in (1, 2, -1, 0):                                  # lo que aparece o se enciende al elegir también se pulsa
             self.pick(how)
             new = [w for w in self.controls() if (self.name(w), type(w).__name__) not in done]
+            new.sort(key=lambda w: isinstance(w, QComboBox))    # los filtros al final: al cambiarlos se esconde lo demás
             for w in new:
                 try:
                     k = (self.name(w), type(w).__name__)
-                    if k in done or not w.isVisible():
+                    if k in done:
+                        continue
+                    if how and not w.isVisible():
+                        self.pick(how)
+                    if not w.isVisible():
                         continue
                     if self.done_all.get(k, 0) >= 1 and self.common(w):
                         continue
@@ -486,7 +507,10 @@ class Walk:
     def all_pages(self) -> None:
         self.done_all = {}
         fr = self.v.frame
-        for key in [k for k in fr.keys() if not fr.is_locked(k) and (not ONLY or k == ONLY)]:
+        keys = [k for k in fr.keys() if not fr.is_locked(k)]
+        if self.space == "food":
+            keys = [k for k in keys if k not in ("improve", "delivery")] + FOOD
+        for key in [k for k in keys if not ONLY or k == ONLY]:
             self.page_walk(key)
             self.save()
         self.save()

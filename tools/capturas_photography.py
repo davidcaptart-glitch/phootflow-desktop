@@ -83,7 +83,7 @@ def portrait(_sh, v, cfg, tmp) -> None:
     models(cfg)
     drive = LinkDrive()
     v.drive_factory = lambda: drive
-    folder = os.path.join(tmp, "Vera Montes")
+    folder = os.path.join(tmp, "Retratos", "Vera Montes")
     photos = ED.camera(folder, "portrait", 18, "2027-03-02 10:00", 180)
     analyze(folder)
     v.create_project("Vera Montes, book de actriz", "actor_model", "2027-03-02", "Vera Montes")
@@ -288,6 +288,56 @@ def product(_sh, v, cfg, tmp) -> None:
     reopen(v, "product", cfg)
 
 
+def food(sh, v, cfg, tmp) -> None:
+    from unittest import mock
+    import tools.platos_dibujados as PD
+    M = told("food")
+    setup = M.Recorrido.setUp
+
+    def prepared(self):
+        setup(self)
+        for n in self.names:
+            PD.dish(n).save(os.path.join(self.dir, n + ".jpg"), quality=94)
+        self.before = {n: M.sha(os.path.join(self.dir, n + ".jpg")) for n in self.names}
+    replay("food", M.Recorrido, "test_recorrido", cfg, tmp, mock.patch.object(M.Recorrido, "setUp", prepared))
+    reopen(v, "food", cfg)
+    menu = {"Hamburguesa": ("Principales", "13,5", "gluten, huevo, lácteos, sésamo"), "Patatas": ("Para compartir", "6", ""),
+            "Ensalada": ("Entrantes", "11", "lácteos"), "Tarta": ("Postres", "6,5", "gluten, huevo, lácteos"),
+            "Croquetas": ("Para compartir", "9,5", "gluten, huevo, lácteos")}
+    ask = v._record_dialog
+    for d in list(v.doc["dishes"]):
+        s, p, a = menu[d["name"]]
+        v._record_dialog = lambda _t, vals, s=s, p=p, a=a: {**vals, "section": s, "price": p, "allergens": a}
+        v.edit_record("dishes", d["id"])
+    v._record_dialog = ask
+    say, v._info = v._info, lambda *_a: None
+    v.update_menu()
+    v._info = say
+    idle(lambda: not v.jobs)
+    sh.switch("ws:food", quiet=True)                            # «Ponerla al día» la abre en FLOW
+
+
+def _in_flow(v) -> None:
+    v.open_menu()
+    CP.pump(1.5)
+
+
+def _step(key: str):
+    def f(v) -> None:
+        v.show_step(key)
+        CP.pump(.6)
+        idle(lambda: not v.jobs)
+    return f
+
+
+CE.MORE[("food", "improve")] = (("Cuánto se nota", "De suave a fuerte, plato a plato", _step("amount")),
+                                ("Limpiar el plato", "Migas y manchas: quitas o dejas cada una", _step("clean")),
+                                ("El fondo", "La mesa de siempre u otra detrás del mismo plato", _step("background")))
+CE.MORE[("food", "delivery")] = (("Guardar los tamaños", "Un archivo para cada sitio, sin tocar la foto", _step("deliver")),)
+CE.MORE[("food", "delivery")] += (("La carta en Flow", "La carta montada, con sus precios y alérgenos", _in_flow),)
+CE.PAGE.update({("food", "improve"): _step("overview"), ("food", "delivery"): _step("crops")})
+
+
 def live(_sh, v, _cfg, tmp) -> None:
     import tools.directo_de_muestra as DM
     DM.start(v, os.path.join(tmp, "Trabajos"))
@@ -306,7 +356,7 @@ def _wait_review(v) -> None:
 CE.MORE[("live", "review")] = (("Cerrar el evento", "Lo que se va a hacer, antes de aceptar", _close_live),
                                ("Recibir de la cámara", "De la cámara o del móvil, por la wifi", lambda v: v.open_receive()))
 CE.PAGE[("live", "review")] = _wait_review
-CE.MAKE.update({"live": live, "portrait": portrait, "celebration": celebration, "sports": sports, "nightlife": nightlife, "real-estate": realestate, "product": product})
+CE.MAKE.update({"live": live, "food": food, "portrait": portrait, "celebration": celebration, "sports": sports, "nightlife": nightlife, "real-estate": realestate, "product": product})
 
 
 def _retouch(v) -> None:
