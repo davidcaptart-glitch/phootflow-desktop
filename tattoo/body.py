@@ -102,6 +102,7 @@ class Body:
         self.map, self.figure = m, F.figure(m["body"], folder)
         self.bare = not dressed(m)
         self._models: list = []
+        self._spots: tuple = (None, {})
         self._baked = None
         self.wear = None if self.bare else garments(m)
         d = self._model(PLACE)
@@ -141,7 +142,17 @@ class Body:
         return self._models[0][1]
 
     def joint(self, bone: str, end: str = "head", pose=None) -> np.ndarray:
-        return self._model(pose)["v"][self.figure.base.bones[bone][end]].mean(axis=0)
+        ids = self.figure.base.bones[bone][end]
+        k = BP.clean(PLACE if pose is None else {**PLACE, **pose})
+        v = next((d["v"] for q, d in self._models if q == k), None)
+        if v is not None:
+            return v[ids].mean(axis=0)
+        if self._spots[0] != k:                                                              # al arrastrar: todas las articulaciones de una vez, sin la piel
+            every = [np.asarray(b[e]) for b in self.figure.base.bones.values() for e in ("head", "tail")]
+            got = np.split(BP.some(self.figure, k, np.concatenate(every)), np.cumsum([len(x) for x in every])[:-1])
+            keys = [(n, e) for n in self.figure.base.bones for e in ("head", "tail")]
+            self._spots = (k, {q: x.mean(axis=0) for q, x in zip(keys, got)})
+        return self._spots[1][(bone, end)]
 
     def hit(self, bone, side, up=None) -> dict | None:
         """El punto de la piel que se ve al mirar a una articulación (o a un punto en mm) desde `side`. `up`: hacia dónde va derecho."""

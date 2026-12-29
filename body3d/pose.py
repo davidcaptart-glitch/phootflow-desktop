@@ -209,12 +209,28 @@ def _mul(a, b):
     return np.concatenate([w * x - np.sum(v * u, -1, keepdims=True), w * u + x * v + np.cross(v, u)], axis=-1)
 
 
-def move(f, pose: dict | None = None) -> np.ndarray:
-    """Todos los puntos de la figura en esa postura, con lo más bajo del cuerpo en y = 0."""
+UPPER = ("arm_", "elbow.", "forearm_", "wrist.", "fingers.", "neck", "head")                # doblarlo no cambia en qué se apoya el cuerpo
+
+
+def some(f, pose: dict | None, ids: np.ndarray) -> np.ndarray:
+    """Solo esos puntos, donde los pone `move`: para seguir un arrastre sin mover la figura entera."""
+    k = clean(pose)
+    if not all(x.startswith(UPPER) for x in k):
+        return move(f, pose)[ids]
+    feet = np.nonzero(f.v[:f.base.nb, 1] < f.v[:f.base.nb, 1].min() + 60)[0]
+    return move(f, pose, np.concatenate([feet, ids]), len(feet))[len(feet):]
+
+
+def move(f, pose: dict | None = None, ids: np.ndarray | None = None, low: int = 0) -> np.ndarray:
+    """Todos los puntos de la figura en esa postura, con lo más bajo del cuerpo en y = 0. Con `ids`, solo esos, y lo más bajo está en los
+    primeros `low` (`some`)."""
+    at = f.v if ids is None else f.v[ids]
     if not clean(pose):
-        return f.v.copy()
+        return at.copy()
     _n, r, t = bones(f, pose)
     ih, iw = _weights(f.base)
+    if ids is not None:
+        ih, iw = ih[ids], iw[ids]
     q = _quat(r)
     dual = _mul(np.concatenate([np.zeros((len(t), 1)), t], axis=1), q) / 2
     a = q[ih]
@@ -223,7 +239,7 @@ def move(f, pose: dict | None = None) -> np.ndarray:
     ln = np.linalg.norm(a, axis=1, keepdims=True)
     a, d = a / ln, d / ln
     w, u = a[:, :1], a[:, 1:]
-    v = f.v + 2 * np.cross(u, np.cross(u, f.v) + w * f.v)
+    v = at + 2 * np.cross(u, np.cross(u, at) + w * at)
     v += 2 * (w * d[:, 1:] - d[:, :1] * u + np.cross(u, d[:, 1:]))
-    v[:, 1] -= v[:f.base.nb, 1].min()
+    v[:, 1] -= v[:f.base.nb if ids is None else low, 1].min()
     return v

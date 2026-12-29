@@ -1160,6 +1160,8 @@ class Try3DPage(QStackedWidget):
         self.private.setVisible(m["private"])
         self.b_list.setText(f"Tatuajes · {len(m['placements'])}")
         moves = isinstance(m.get("body"), dict)
+        if not moves and self.panel_key == "body":                                            # se ha deshecho el cuerpo: aquí no hay nada que doblar
+            self._panel("")
         self.fixed.setVisible(not moves)
         self.b_onbody.setVisible(not moves)
         self.bend.setVisible(moves)

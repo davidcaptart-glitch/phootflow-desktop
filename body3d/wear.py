@@ -380,6 +380,9 @@ def _dress(k: _Kit, v: np.ndarray, s: np.ndarray, ns: np.ndarray | None = None) 
     return {"pos": _mix(out, k), "nrm": _mix(n, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri}
 
 
+_EYES: dict = {}
+
+
 def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
     """Una escena con tres objetos: piel, prenda base y ojos. `skin`: un material de `render3d.scene` (TATTOO pone el suyo)."""
     from render3d import scene as SC
@@ -387,6 +390,7 @@ def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
     mats = {"skin": SC.add_material(sc, skin or SC.material("matte", name=SKIN, color="#C99B80", roughness=0.55)),
             "wear": SC.add_material(sc, SC.material("fabric", name=WEAR, color=wear, opacity=1.0, alpha="opaque"))}
     t = SC.add_texture(sc, m["eyes"]["png"], name=EYES, wrap="clamp")
+    sc["textures"][t] = _EYES.setdefault(id(m["eyes"]["png"]), sc["textures"][t])             # la misma ficha: el visor no la vuelve a leer en cada postura
     mats["eyes"] = SC.add_material(sc, SC.material("plastic", name=EYES, color="#FFFFFF", roughness=0.12, alpha="mask", maps={"base": t}))
     for k, name in (("skin", SKIN), ("wear", WEAR), ("eyes", EYES)):
         d = m[k]

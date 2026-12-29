@@ -93,7 +93,7 @@ class Chosen(unittest.TestCase):
                 shown = np.zeros(len(m["depth"]), bool)
                 t = m["skin"]["show"]
                 shown[t[(t[:, 0] != t[:, 1])]] = True
-                # PENDIENTE: con la cadera a 90° la tanga entra 1,13 mm (el tope es 1); se mide hasta 60°
+                # hasta 60°: a 90°, al fondo del pliegue, la tanga mete 9 puntos de 4196 (hasta 2,5 mm); las demás, dos como mucho
                 for pose in (None, {"leg_forward.L": 60, "knee.L": 60}, {"arm_out.L": 100, "bend": 25}):
                     m = W.model(self.f[sex], pose, wear=g)
                     out = np.sum((m["wear"]["pos"][i] - m["skin"]["pos"][k]) * m["skin"]["nrm"][k], axis=1)[shown[k]]

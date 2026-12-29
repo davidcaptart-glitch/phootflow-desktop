@@ -108,10 +108,8 @@ def tangents(p: dict) -> np.ndarray:
     f = np.where(np.abs(det) > 1e-14, 1.0 / np.where(np.abs(det) > 1e-14, det, 1.0), 0.0)[:, None]
     tt = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) * f
     bb = (e2 * d1[:, 0:1] - e1 * d2[:, 0:1]) * f
-    T, B = np.zeros_like(pos), np.zeros_like(pos)
-    for k in range(3):
-        np.add.at(T, t[:, k], tt)
-        np.add.at(B, t[:, k], bb)
+    to = t.T.ravel()
+    T, B = (np.stack([np.bincount(to, np.tile(x[:, j], 3), len(pos)) for j in range(3)], 1).astype(pos.dtype) for x in (tt, bb))
     T -= n * np.sum(n * T, axis=1, keepdims=True)
     ln = np.linalg.norm(T, axis=1, keepdims=True)
     alt = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 0, 1.0]])     # sin UV: cualquiera perpendicular

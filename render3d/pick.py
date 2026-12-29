@@ -13,6 +13,30 @@ def ray_hit(pos, tri, o: np.ndarray, dvec: np.ndarray, away=None) -> tuple[int, 
     `away`: un plano que quita la mitad donde da más de cero."""
     if len(tri) == 0:
         return None
+    near = _around(pos, tri, o, dvec) if len(tri) > 2000 else None
+    if near is not None:                                                    # casi ninguno está en el camino del rayo: las cuentas, solo con esos
+        if len(near) == 0:
+            return None
+        h = _hit(pos, tri[near], o, dvec, away)
+        return None if h is None else (int(near[h[0]]), *h[1:])
+    return _hit(pos, tri, o, dvec, away)
+
+
+def _around(pos, tri, o, dvec) -> np.ndarray:
+    """Los triángulos cuya caja, vista a lo largo del rayo, contiene al rayo (con un pelo de margen)."""
+    d = np.asarray(dvec, float) / max(float(np.linalg.norm(dvec)), 1e-300)
+    x = np.cross(d, np.eye(3)[int(np.argmin(np.abs(d)))])
+    x /= np.linalg.norm(x)
+    keep = np.arange(len(tri))
+    p = np.asarray(pos, float) - np.asarray(o, float)
+    eps = 1e-6 * max(float(np.abs(p).max()), 1e-300)
+    for axis in (x, np.cross(d, x)):
+        c = (p @ axis)[tri[keep]]
+        keep = keep[(c.min(axis=1) <= eps) & (c.max(axis=1) >= -eps)]
+    return keep
+
+
+def _hit(pos, tri, o, dvec, away) -> tuple[int, float, float, float] | None:
     v0, v1, v2 = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
     e1, e2 = v1 - v0, v2 - v0
     h = np.cross(dvec, e2)
