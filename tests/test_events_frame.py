@@ -226,6 +226,21 @@ class Events(FrameCase):
         pump(12)
         self.assertTrue(d.bar.isVisible() and m.marco_flota)
 
+    def test_the_steps_of_pick_go_to_the_bar(self):
+        d, m = self.deck(), self.m
+        d.choose("deliver")
+        d.press("pick")
+        pump(12)
+        d.sync()
+        words = [x.word() for _b, x in d.step_of]
+        self.assertTrue(any(w.startswith("Proponer") for w in words) and "Cancelar" in words, words)
+        self.assertTrue(d.steps.isVisible() and not d.bar.isVisible() and not any(b.isVisible() for b, _x in d.step_of))
+        self.assertFalse(any(d.steps.geometry().intersects(g.geometry()) for g in (self.f.low_left, self.f.low_right)))
+        next(x for _b, x in d.step_of if x.word() == "Cancelar").click()
+        d.sync()
+        pump(12)
+        self.assertTrue(d.bar.isVisible() and not d.steps.isVisible())
+
     def test_session_slider_stays_alone(self):
         d, m = self.deck(), self.m
         tr = m.ev_sliders["contrast"].track

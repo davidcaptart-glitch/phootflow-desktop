@@ -5,11 +5,13 @@ ficha de la derecha en el panel. Cada tarea **pulsa lo de siempre** (`events_lay
 from __future__ import annotations
 
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 import events_layout as EVL
+import shell_buttons as B
 import shell_frame_tasks as FT
 import theme as T
 from shell_frame import EDGE_GAP, Group
@@ -78,6 +80,13 @@ class EventsDeck(FT.Deck):
         m.p_fmt.currentTextChanged.connect(self._shaped)
         self._undo.append(lambda: (m.p_ang.valueChanged.disconnect(self._turned), m.p_fmt.currentTextChanged.disconnect(self._shaped)))
         self._keys()
+        g = self.steps = Group(m, tr("Pasos de Entrégame"))
+        g.square = True
+        self.steps_lay = QHBoxLayout(g)
+        self.steps_lay.setContentsMargins(5, 0, 5, 0)
+        self.steps_lay.setSpacing(0)
+        self.step_of: list = []                          # (botón de la página, el suyo en la barra)
+        self.extra.append(g)
         self._burst = QTimer(self)
         self._burst.setSingleShot(True)
         self._burst.setInterval(900)
@@ -94,6 +103,48 @@ class EventsDeck(FT.Deck):
             ("\\", lambda: m.set_compare("off" if m.preview.cmp.mode == "full" else "full")),
             ("Ctrl+C", self.copy_edit), ("Ctrl+V", self.paste_edit))]
         self._undo.append(lambda: [x.setParent(None) or x.deleteLater() for x in sc])
+
+    def drop_steps(self) -> None:
+        for b, x in self.step_of:
+            if shiboken6.isValid(b):
+                b.show()
+            x.hide()
+            x.deleteLater()
+        self.step_of = []
+
+    def sync_steps(self) -> None:
+        """«Entrégame» ocupa la pantalla: los botones de cada paso (su pie) salen en la barra de abajo y se pulsan los de siempre."""
+        page = getattr(self.view, "pick_view", None)
+        on = page is not None and page.isVisible() and self.host is not self.view and not self.tucked
+        now = [page.foot.itemAt(i).widget() for i in range(page.foot.count())] if on else []
+        now = [b for b in now if isinstance(b, QPushButton) and b.text()]
+        if on and not page.property("mcSteps"):
+            page.setProperty("mcSteps", True)
+            page.installEventFilter(self)
+        if [b for b, _x in self.step_of] != now:
+            self.drop_steps()
+            for b in now:
+                x = B.WordButton(b.text(), "", self.env, b.toolTip())
+                x.clicked.connect(lambda _=False, b=b: (b.click(), self.soon.start()))
+                x.set_on(b.objectName() == "primary")
+                self.steps_lay.addWidget(x)
+                self.step_of.append((b, x))
+                b.hide()
+        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
+        for b, x in self.step_of:
+            x.set_word(b.text())
+            x.setEnabled(b.isEnabled())
+            x.set_key(self.env, self.fc.shade(self.env))
+            x.set_mode(cls)
+        g = self.steps
+        if self.step_of:
+            self.steps_lay.activate()
+            w, h, fc = self.steps_lay.sizeHint().width(), self.fc.d["group"], self.fc
+            lo = fc.low_left.geometry().right() + 13 if fc.has_left and not self.pen_side() else EDGE_GAP
+            hi = fc.low_right.x() - 12 if fc.host is not None and not self.pen_side() else self.host.width() - EDGE_GAP
+            g.setGeometry(max(lo, min((self.host.width() - w) // 2, hi - w)), fc.low_right.y(), min(w, hi - lo), h)
+            g.raise_()
+        g.setVisible(bool(self.step_of))
 
     def has_photo(self) -> bool:
         ph = self.view.cur
@@ -344,6 +395,7 @@ class EventsDeck(FT.Deck):
         return self.view._ev_page.layout()
 
     def drop(self) -> None:
+        self.drop_steps()
         super().drop()
         self.view.ev_tone = ""
         EVL.place_overlays(self.view)
@@ -639,6 +691,7 @@ class EventsDeck(FT.Deck):
             self.note.setGeometry(r.left() + (r.width() - w) // 2, d["top"], w, max(z.height(), self.fc.d["group"]))
         self.note.setVisible(note)
         self.float_toast()
+        self.sync_steps()
 
     def float_toast(self) -> None:
         """Lo que se está haciendo, centrado bajo los grupos de arriba."""
@@ -652,7 +705,10 @@ class EventsDeck(FT.Deck):
 
     def eventFilter(self, obj, e):
         t = e.type()
-        if obj is self.view.banner:
+        if obj is getattr(self.view, "pick_view", None):
+            if t in (QEvent.ChildAdded, QEvent.LayoutRequest, QEvent.Hide, QEvent.Show):
+                self.soon.start()
+        elif obj is self.view.banner:
             if t in (QEvent.ShowToParent, QEvent.HideToParent):
                 self.soon.start()
         elif t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and self.at != "refs":

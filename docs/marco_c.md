@@ -97,7 +97,8 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
 - Aprobar y Descartar (D-499): lleno, el de la decisión. Una foto que el análisis conserva y nadie ha revisado está sin decidir: ninguno lleno. Descartada enseña su motivo.
 - El panel «Esta foto» vale en cualquier parte. Lleva los ajustes de la sesión, como en el dibujo, y lo dice: cambian todas las fotos.
 - La tira va en su grupo con ✓ o × en cada foto; en Rejilla la misma lista ocupa la pantalla, con los filtros encima (con la tira, en «Más › Qué fotos se ven»).
-- «Presets» y «Entrégame» ocupan la pantalla con sus botones: el marco les deja su franja y las tareas se esconden. Que sus pasos salgan en la barra, por hacer.
+- «Presets» y «Entrégame» ocupan la pantalla: el marco les deja su franja y las tareas se esconden. Los botones de cada paso de Entrégame (su pie) salen en la barra de abajo
+  (`sync_steps`) y pulsan los de siempre; en la dividida se quedan en su sitio. Los de Presets siguen junto a la vista previa: cambian con el preset elegido.
 - Deshacer es el de Events (`EventsDeck.undo`): no tiene rehacer. Con el marco encendido, la Lupa y la Rejilla tienen también las teclas de la revisión (A, R, B, I, C, E, Mayús+E, \, Ctrl+C, Ctrl+V) y la revisión, P y X.
 
 ## Medido (1920×1080, cinco grupos, este PC)
