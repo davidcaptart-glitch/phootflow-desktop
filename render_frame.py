@@ -161,13 +161,6 @@ class Stage(FT.Deck):
             used += 0 if side else z.height() + 6
         return used
 
-    def area(self) -> dict:
-        """Con sitio justo, la mascota encogida cabe entre las tareas y Atajos."""
-        d = super().area()
-        if self.host is not self.view and not self.pen_side() and self.host.width() < 1500:
-            d["b"] -= 38
-        return d
-
     def side_w(self) -> int:
         g = self.rows.get(self.task, (None,))[0]
         return self.bar.width() + (6 + g.width() if g is not None else 0)

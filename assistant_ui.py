@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QMovie
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsView,
-                               QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QBitmap, QCursor, QGuiApplication, QImage, QMovie, QRegion
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsOpacityEffect,
+                               QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout, QWidget)
 
 import assistant_prefs as AP
 import assistant_state as AS
@@ -32,6 +32,11 @@ SMALL = 30                # sobre un lienzo se encoge y baja a la barra de abajo
 CANVAS = "assistantCanvas"   # propiedad para decir a mano que algo es (True) o no es (False) un lienzo
 DOCK = "hsBar"            # la barra «Historial ▴ · Colaboración ▴» de abajo del Shell
 BUBBLE_MS = 7000          # encogida, la nube se recoge sola; el distintivo del aviso se queda hasta atenderlo
+PERCH = 88                # con el marco nuevo: lo que mide lo que se ve de ella (72 en ventanas de menos de 1500), y nunca menos de 44
+PERCH_NARROW, PERCH_MIN = 72, 44
+WATCH_MS = 60             # cada cuánto mira dónde está el puntero (solo con el marco nuevo): sin escuchar todos los eventos del programa
+NEAR, FAR = 14, 34        # se aparta al entrar en su zona y vuelve al salir de una algo mayor: sin parpadeos
+BUSY_S, REST_S = 4.0, 1.6    # se sigue trabajando hasta 4 s después de soltar; quieto 1,6 s, vuelve
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 QSS = f"""
@@ -51,6 +56,20 @@ QLabel#asBadge {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-ra
 def _reduced(settings) -> bool:
     import mascots_ui as MU
     return AP.reduced(settings, MU.reduce_motion())
+
+
+_BOXES: dict = {}
+
+
+def body_box(mascot, pose: str):
+    """Qué parte de la imagen ocupa el dibujo en una postura: (izquierda, arriba, derecha, abajo) de 0 a 1 y ancho/alto."""
+    path = mascot.media(pose) if mascot else ""
+    if path not in _BOXES:
+        im = QImage(path) if path else QImage()
+        r = QRegion(QBitmap.fromImage(im.createAlphaMask())).boundingRect() if im.hasAlphaChannel() else im.rect()
+        _BOXES[path] = None if im.isNull() or r.isEmpty() else (
+            r.left() / im.width(), r.top() / im.height(), (r.right() + 1) / im.width(), (r.bottom() + 1) / im.height(), im.width() / im.height())
+    return _BOXES[path]
 
 
 class Bubble(QFrame):
@@ -149,6 +168,11 @@ class Assistant(QWidget):
         self.pose = "idle"
         self.tiny = SMALL                   # encogida; junto a una barra que llega hasta ella, menos
         self.kind = ""                      # clase de la sugerencia en curso (para «No sugerir esto»)
+        self.framed = False                 # con el marco nuevo se sienta encima del grupo de abajo a la derecha (`perch`)
+        self.body = PERCH
+        self.away = False
+        self._hand = {"at": None, "moved": 0.0, "worked": 0.0, "down": False, "own": False, "out": 0.0}
+        self._watch = QTimer(self, interval=WATCH_MS, timeout=self._look)
         self.bubble_open = False
         self.last_suggestion = 0.0
         self._movie: QMovie | None = None
@@ -160,6 +184,7 @@ class Assistant(QWidget):
     def set_mascot(self, mid: str) -> None:
         self.mascot = MS.get(self.cfg, mid)
         self.view.set_mascot(self.mascot, self.pose)
+        self._trim()
         self.show_state(self.state)
 
     def show_state(self, st: AS.AssistantState, kind: str = "") -> None:
@@ -207,6 +232,7 @@ class Assistant(QWidget):
         else:
             self.view.pose = ""
             self.view.show_pose(pose)
+            self._trim()
 
     def _play_once(self, path: str, reverse: bool, then: str) -> None:
         self._stop_transition()
@@ -218,7 +244,8 @@ class Assistant(QWidget):
         mv.jumpToFrame(0)
         fs = mv.currentImage().size()
         if fs.height() > 0:
-            mv.setScaledSize(QSize(round(fs.width() * self.side / fs.height()), self.side))
+            px = round(self.side * self.view.ratio())
+            mv.setScaledSize(QSize(round(fs.width() * px / fs.height()), px))
         self._movie, self._then = mv, then
         self.view.pose = "transition"
         if reverse:                          # hacia atrás QMovie no reduce el fotograma: se reduce aquí
@@ -228,7 +255,7 @@ class Assistant(QWidget):
             self._show_frame()
             self._rev.start(max(20, mv.nextFrameDelay() or 42))
         else:
-            self.view.setMovie(mv)
+            self.view.play(mv)
             mv.frameChanged.connect(lambda i: i >= mv.frameCount() - 1 and QTimer.singleShot(0, self._end_transition))
             mv.start()
 
@@ -253,6 +280,7 @@ class Assistant(QWidget):
         self._stop_transition()
         self.view.pose = ""
         self.view.show_pose(then)
+        self._trim()
 
     def _stop_transition(self) -> None:
         self._rev.stop()
@@ -306,10 +334,11 @@ class Assistant(QWidget):
         self.view.h = self.side
         self.view.pose = ""
         self.view.show_pose(self.pose)
+        self._trim()
         b = 15 if on else 26
         self.badge.setFixedSize(b, b)
         self.badge.setStyleSheet(f"border-radius: {b // 2}px;")
-        self.badge.move(self.side - b, 0)
+        self.badge.move(self.holder.width() - b, 0)
         if getattr(self, "_badge", None):
             self.badge.setPixmap(icons.pixmap(self._badge[0], self._badge_px(), self._badge[1]))
         self.view.setToolTip(self.mascot.name if on and self.mascot else "")
@@ -321,6 +350,148 @@ class Assistant(QWidget):
             self.big, self.home = big, home
             if not self.small:
                 self._set_small(False)
+
+    # -------------------------------------------------------------- con el marco nuevo
+    def perch(self, base: int, home: tuple[int, int]) -> None:
+        """Con el marco nuevo: `base` px (por el tamaño elegido en Ajustes) de mascota a la vista, también sobre un lienzo, encima del grupo de abajo a la derecha."""
+        new, self.base = not self.framed, base
+        body = max(PERCH_MIN, round(base * AP.size_factor(self.shell.s)))
+        self.framed, self.home = True, home
+        self.view.sharp = True
+        if new or body != self.body:
+            self.body = body
+            self.small, self.big = False, self._side_for(body)
+            self.side = 0
+            self._set_small(False)
+        if not self._watch.isActive():
+            self._watch.start()
+
+    def unperch(self) -> None:
+        if not self.framed:
+            return
+        self.framed = self.view.sharp = False
+        self._watch.stop()
+        self._step_aside(False)
+        self.side = 0
+
+    def _side_for(self, body: int) -> int:
+        """El alto de la imagen para que la mascota (sin el aire de su imagen) mida `body`."""
+        r = body_box(self.mascot, "idle")
+        return round(body / max(0.5, r[3] - r[1])) if r else body
+
+    def _trim(self) -> None:
+        """Con el marco nuevo ocupa lo que mide su dibujo en esa postura, no un cuadrado: ni sale cortada ni tapa de más."""
+        if not self.framed:
+            self.view.setGeometry(0, 0, self.side, self.side)
+            return
+        r = body_box(self.mascot, self.pose) or (0.0, 0.0, 1.0, 1.0, 1.0)
+        full = round(self.side * r[4])
+        x0, x1 = max(0.0, r[0] - 0.04), min(1.0, r[2] + 0.04)
+        self.holder.setFixedSize(max(30, round((x1 - x0) * full)), self.side)
+        self.view.setGeometry(-round(x0 * full), 0, full, self.side)
+        self.badge.move(self.holder.width() - self.badge.width(), 0)
+        self.layout().activate()
+
+    def _perch(self, p, seen: list) -> None:
+        """Encima de su grupo. Lo que haya ahí (la barra del módulo, un panel, un botón) la sube o la corre de lado; solo si no cabe
+        se encoge, y nunca por debajo de `PERCH_MIN`."""
+        g = next((w for w in seen if w.property(BESIDE)), None)
+        left = g is not None and g.property(BESIDE) == "right"
+        boxes = [] if g is None else [QRect(g.mapTo(p, QPoint(0, 0)), g.size())]
+        home = boxes[0] if boxes else QRect(p.width() - self.home[0] - 1, p.height() - self.home[1], 1, 1)
+        for w in seen:
+            if w.property(AVOID) or isinstance(w, CONTROLS):
+                q = w.visibleRegion().boundingRect()
+                if q.width() > 2 and q.height() > 2:
+                    boxes.append(QRect(w.mapTo(p, q.topLeft()), q.size()))
+        steps = [self.body] + [b for b in (PERCH_NARROW, 58, PERCH_MIN) if b < self.body]
+        for body in steps:
+            side = self._side_for(body)
+            if side != self.side:
+                self.big = side
+                self._set_small(False)
+            self.adjustSize()
+            sz = self.sizeHint()
+            at = self._seat(p, home, boxes, sz, left)
+            if at is not None:
+                break
+        self._lean(left)
+        self.resize(sz)
+        self.move(at if at is not None else QPoint(*self._clear_of(p, QRect(home.right() - sz.width(), home.top() - sz.height(), sz.width(), sz.height()), seen)))
+        self.raise_()
+
+    @staticmethod
+    def _seat(p, home: QRect, boxes: list, sz, left: bool) -> QPoint | None:
+        """El hueco más cercano a su grupo, apoyada en lo que tenga debajo. None si no lo hay a mano."""
+        w, h = sz.width(), sz.height()
+        x0 = home.left() if left else home.right() + 1 - w
+        for off in range(0, max(1, p.width() * 3 // 5), 12):
+            x = x0 + off if left else x0 - off
+            if x < 0 or x + w > p.width():
+                break
+            col = [b for b in boxes if b.left() < x + w + 4 and b.right() > x - 4]
+            y = home.top()
+            for b in sorted(col, key=lambda b: -b.top()):        # sube lo justo por encima de las barras de abajo
+                if b.height() < 110 and b.bottom() >= y - 4 and b.top() < y and b.top() > home.top() - 90:
+                    y = b.top()
+            r = QRect(x - 4, y - h, w + 8, h - 2)
+            if r.top() > 0 and not any(b.intersects(r) for b in col):
+                return QPoint(x, y - h)
+        return None
+
+    def _zone(self, extra: int) -> QRect:
+        return QRect(self.mapToGlobal(QPoint(0, 0)), self.size()).adjusted(-extra, -extra, extra, extra)
+
+    def _look(self) -> None:
+        """¿Se está trabajando cerca? Solo mira el puntero: ni filtra eventos ni toca lo que se dibuja."""
+        if self.isVisible():
+            menus = getattr(self.shell, "menus", None)
+            pen = getattr(getattr(menus, "input", None), "active", "") == "pen"
+            self._notice(QCursor.pos(), QGuiApplication.mouseButtons() != Qt.NoButton, time.monotonic(), pen)
+
+    def _notice(self, at: QPoint, down: bool, now: float, pen: bool = False) -> None:
+        m = self._hand
+        inside = self._zone(FAR if self.away else NEAR).contains(at)
+        if at != m["at"]:
+            m["at"], m["moved"] = QPoint(at), now
+            if pen and not inside:                         # el lápiz trabaja aunque no se vean sus pulsaciones
+                m["worked"] = now
+        if down and not m["down"]:
+            m["own"] = not self.away and self._zone(0).contains(at)      # un clic tranquilo sobre ella es suyo
+        m["down"] = down
+        if down and not m["own"]:
+            m["worked"] = now
+        busy = now - m["worked"] < BUSY_S and m["worked"] > 0
+        if self.view.movie is not None and self.view.movie.state() != QMovie.NotRunning:
+            self.view.movie.setPaused(self.away or (down and not m["own"]))      # mientras se arrastra, toda la fluidez para el dibujo
+        if not self.away:
+            if inside and busy and (down or not self.bubble.isVisible()) and not m["own"]:
+                self._step_aside(True)
+        elif not down and (not inside or now - m["moved"] > REST_S):
+            m["out"] = m["out"] or now
+            if now - m["out"] > 0.4:
+                m["worked"] = 0.0 if inside else m["worked"]
+                self._step_aside(False)
+        else:
+            m["out"] = 0.0
+
+    def _step_aside(self, on: bool) -> None:
+        if on == self.away:
+            return
+        self.away = on
+        self._hand["out"] = 0.0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, on)
+        fx = self.graphicsEffect()
+        if fx is None:
+            fx = QGraphicsOpacityEffect(self)
+            self.setGraphicsEffect(fx)
+        a = self._fade = QPropertyAnimation(fx, b"opacity", self)
+        a.setDuration(0 if _reduced(self.shell.s) else 140)
+        a.setStartValue(fx.opacity())
+        a.setEndValue(0.0 if on else 1.0)
+        if not on:
+            a.finished.connect(lambda: None if self.away else self.setGraphicsEffect(None))      # a la vista, sin efecto: no cuesta nada
+        a.start()
 
     def _over_canvas(self, p, seen: list) -> bool:
         """¿Caería encima de un lienzo a su tamaño normal?"""
@@ -399,6 +570,9 @@ class Assistant(QWidget):
             return
         self._lean(False)
         seen = _on_screen(p)
+        if self.framed:
+            self._perch(p, seen)
+            return
         self._set_small(self._over_canvas(p, seen))
         if self.small and self._dock(p, seen):
             return
@@ -501,6 +675,10 @@ def refresh(shell) -> None:
     orders = getattr(shell, "ai_orders", None)
     if orders is not None and orders.shown():     # en el encargo a la IA ya está en la conversación
         on = False
+    if a.framed:
+        a.perch(a.base, a.home)
+    else:
+        a.fit(round(SIZE * AP.size_factor(shell.s)), (24, 34))
     if on and a.mascot is not None and a.mascot.id != MS.chosen(shell.s):
         a.set_mascot(MS.chosen(shell.s))
     a.setVisible(on)

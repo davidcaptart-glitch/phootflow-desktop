@@ -30,7 +30,7 @@ Aún no hay casilla en Ajustes: apagado, el programa es exactamente el de siempr
   apagado. «Inicio» está en la barra de módulos. Deshacer y rehacer son `<módulo>.edit.undo`/`redo`; Events no los tiene y no salen.
 - **El trabajo se aparta.** El Historial lo levanta (`strip_h`: más baja si el módulo no cabría; nunca agranda la ventana) y Colaboración lo
   estrecha (`Host.fit_floating`). Si el módulo no cabe al lado (1366), Colaboración va encima de su panel derecho, como hoy.
-- Por debajo de 1500 px, los botones de abajo se quedan en su dibujo. La mascota encogida se sienta a la izquierda del grupo de la derecha; si la barra llega hasta ella, más pequeña, y si ni así cabe, encima del grupo.
+- Por debajo de 1500 px, los botones de abajo se quedan en su dibujo. La mascota (`Assistant.perch`) mide 88 px a la vista (72 por debajo de 1500; Ajustes › Asistente › Tamaño: ×0,75 y ×1,3), también sobre un lienzo, y se sienta encima del grupo de la derecha: una barra la sube, un panel la corre de lado y solo si no cabe se encoge, nunca por debajo de 44. Si el puntero, el lápiz o un arrastre entran en su zona mientras se trabaja, se desvanece y los clics pasan al dibujo; vuelve al salir o al parar. Con el marco apagado, como siempre.
 - Con Tab, en una vista de franja, la P queda sobre la esquina de su barra; al flotar deja de pasar.
 - La barra fijada solo reserva sitio con 1280 px o más: por debajo impediría encoger la ventana.
 - **Botones** (D-497): dos estilos en `shell_buttons`. **Marco** (`FrameButton`): pequeño, una línea y con su dibujo; el valor («Una»,

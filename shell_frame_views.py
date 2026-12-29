@@ -232,14 +232,13 @@ def unwindow(win) -> None:
 
 
 # ---------------------------------------------------------------- la mascota y sus preguntas
-def mascot(fc, busy: bool) -> None:
+def mascot(fc) -> None:
     """Su tamaño y su sitio, y la nube con la letra del marco. Dónde no estorba lo decide ella, como siempre."""
     a = getattr(fc.shell, "assistant", None)
     if a is None or not hasattr(a, "fit"):
         return
-    from shell_frame import SMALL
-    small = fc.root.width() < SMALL
-    a.fit(58 if small and busy else 80 if small else 104, (30, fc.low + 6))
+    import assistant_ui as AU
+    a.perch(AU.PERCH_NARROW if fc.root.width() < 1500 else AU.PERCH, (30, fc.low + 6))
     b = a.bubble
     if b.property("mcOwn") is None:
         b.setProperty("mcOwn", True)
@@ -254,7 +253,11 @@ def unmascot(shell) -> None:
     a = getattr(shell, "assistant", None)
     if a is None or not hasattr(a, "fit"):
         return
-    a.fit(AU.SIZE, (24, 34))
+    a.unperch()
+    import assistant_prefs as AP
+    a.fit(round(AU.SIZE * AP.size_factor(shell.s)), (24, 34))
+    a._set_small(False)
+    a._place()
     if a.bubble.property("mcOwn") is not None:
         a.bubble.setProperty("mcOwn", None)
         a.bubble.setMaximumWidth(300)

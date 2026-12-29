@@ -13,6 +13,9 @@ TONE_KEY, MOTION_KEY, SOUND_KEY = "ai/tone", "ai/motion", "ai/sound"
 EVERY_KEY, MUTED_KEY = "ai/suggest_every", "ai/muted"
 TONES = (("friendly", "Cercano"), ("neutral", "Neutro"), ("brief", "Breve"))
 MOTIONS = (("system", "Como Windows"), ("full", "Completa"), ("reduced", "Reducida"))
+SIZE_KEY = "ai/size"
+SIZES = (("small", "Pequeña"), ("normal", "Normal"), ("large", "Grande"))
+SIZE_FACTOR = {"small": 0.75, "normal": 1.0, "large": 1.3}
 DEFAULT_TONE, DEFAULT_MOTION = "friendly", "system"
 EVERY_MIN, EVERY_MAX, DEFAULT_EVERY = 10, 120, 10
 
@@ -48,6 +51,20 @@ def set_motion(settings, v: str) -> str:
     v = v if v in {k for k, _n in MOTIONS} else DEFAULT_MOTION
     settings.setValue(MOTION_KEY, v)
     return v
+
+
+def size(settings) -> str:
+    return _choice(settings, SIZE_KEY, SIZES, "normal")
+
+
+def set_size(settings, v: str) -> str:
+    v = v if v in SIZE_FACTOR else "normal"
+    settings.setValue(SIZE_KEY, v)
+    return v
+
+
+def size_factor(settings) -> float:
+    return SIZE_FACTOR[size(settings)]
 
 
 def reduced(settings, system_reduced: bool = False) -> bool:

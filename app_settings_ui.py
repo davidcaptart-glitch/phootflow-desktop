@@ -1344,6 +1344,9 @@ class SettingsScreen(QWidget):
         self.w_behavior.changed.connect(lambda v: (MS.set_behavior(self._s(), v), self._assistant_changed()))
         g.add("Cuándo aparece", "Oculto: no se ve · A demanda: solo cuando lo llamas · Proactivo: sugiere cuando ve "
               "algo útil", self.w_behavior, "new", key="ai_assistant")
+        self.w_size = Seg(AP.SIZES, AP.size(s))
+        self.w_size.changed.connect(lambda v: (AP.set_size(self._s(), v), self._assistant_changed()))
+        g.add("Tamaño", "Si estás dibujando cerca, se aparta sola", self.w_size, "new", key="ai_size")
         g = p.group("Sugerencias")
         self.w_every = Slider(AP.EVERY_MIN, 60, min(60, AP.every(s)), lambda v: SL.tr("{n} min").format(n=v))
         self.w_every.s.valueChanged.connect(lambda v: AP.set_every(self._s(), v))

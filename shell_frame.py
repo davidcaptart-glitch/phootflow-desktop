@@ -1344,7 +1344,7 @@ class Frame(QObject):
             self.host.place()
         if self.host is not None:
             self.host.fit_floating()
-            FV.mascot(self, collab or strip > 0)
+            FV.mascot(self)
             self.host._mascot()
         FT.place(self)
 

@@ -166,26 +166,95 @@ class Low(FrameCase):
                 pump(12)
         self.assertIsNotNone(F)
 
-    def test_the_mascot_never_touches_the_bar_of_the_module(self):
-        """Con la barra pegada al grupo de abajo, más pequeña; si ni así cabe, encima del grupo."""
-        a, f = self.sh.assistant, self.on()
+    def seen_px(self):
+        a = self.sh.assistant
+        r = AU.body_box(a.mascot, a.pose)
+        return round(a.side * (r[3] - r[1]))
+
+    def test_the_mascot_sits_on_its_group(self):
+        """88 px de mascota también sobre un lienzo, 72 en pequeño; una barra pegada la sube, un panel la corre y solo encoge sin sitio."""
+        a, f = self.sh.assistant, self.on("events")
+        for x in f.root.findChildren(QWidget):                          # solo cuenta lo de la prueba
+            if x.property(AU.AVOID):
+                x.setProperty(AU.AVOID, None)
+                self.addCleanup(x.setProperty, AU.AVOID, True)
+        a._place()
+        pump()
+        g = f.low_right.geometry()
+        a._place()
+        at = a.geometry()
+        self.assertEqual((self.seen_px(), a.small), (88, False))
+        self.assertTrue(0 <= g.top() - at.bottom() - 1 < 40)               # sobre el grupo, o sobre la barra si llega hasta él
+        self.assertTrue(g.left() <= at.left() and at.right() <= g.right())
         w = QWidget(f.root)
         w.setProperty(AU.AVOID, True)
         self.addCleanup(w.deleteLater)
-        g = f.low_right.geometry()
-        for x in f.root.findChildren(QWidget):                          # solo cuenta la barra de la prueba
-            if x is not w and x.property(AU.AVOID):
-                x.setProperty(AU.AVOID, None)
-                self.addCleanup(x.setProperty, AU.AVOID, True)
-        with mock.patch.object(AU.Assistant, "_over_canvas", lambda *x: True):
-            for gap, side in ((90, AU.SMALL), (41, 24), (20, AU.SMALL)):
-                w.setGeometry(g.x() - gap - 300, g.y() - 10, 300, g.height() + 10)
-                w.show()
-                a._place()
-                at = QRect(a.holder.mapTo(f.root, QPoint(0, 0)), a.holder.size())
-                self.assertEqual(at.width(), side, gap)
-                self.assertFalse(at.adjusted(-5, 0, 0, 0).intersects(w.geometry()) or at.intersects(g), gap)
-                self.assertEqual(at.bottom() < g.top(), gap == 20)
+        w.setGeometry(g.right() - 299, 80, 300, g.top() - 120)            # un panel hasta casi el grupo
+        w.show()
+        bar = QWidget(f.root)
+        bar.setProperty(AU.AVOID, True)
+        self.addCleanup(bar.deleteLater)
+        bar.setGeometry(400, g.y() - 22, w.x() - 420, g.height() + 22)
+        bar.show()
+        a._place()
+        at = a.geometry()
+        self.assertFalse(at.intersects(w.geometry()) or at.intersects(bar.geometry()) or at.intersects(g))
+        self.assertEqual(self.seen_px(), 88)
+        self.assertLess(w.x() - at.right(), 30)
+        w.setGeometry(0, 60, f.root.width(), g.top() - 60 - 62)           # solo quedan 62 px de alto
+        a._place()
+        self.assertFalse(a.geometry().intersects(w.geometry()))
+        self.assertGreaterEqual(self.seen_px(), AU.PERCH_MIN)
+        self.assertLess(self.seen_px(), 62)
+
+    def test_the_mascot_steps_aside_while_you_work(self):
+        from PySide6.QtCore import Qt
+        a = self.sh.assistant
+        self.on()
+        a._watch.stop()                                                   # el puntero de la prueba, no el del equipo
+        self.addCleanup(a._watch.start)
+        a.bubble.hide()
+        a._place()
+        c, far = a._zone(0).center(), a._zone(0).topLeft() - QPoint(300, 300)
+        thru = lambda: a.testAttribute(Qt.WA_TransparentForMouseEvents)      # noqa: E731
+        a._notice(far, False, 100.0)
+        a._notice(c, False, 101.0)
+        a._notice(c, True, 101.1)                                        # un clic tranquilo sobre ella: es suyo
+        a._notice(c, False, 101.2)
+        self.assertFalse(a.away or thru())
+        a._notice(far, True, 102.0)                                      # un arrastre que empieza en el lienzo y entra
+        a._notice(c, True, 102.1)
+        self.assertTrue(a.away and thru())
+        a._notice(a._zone(AU.NEAR + 6).topLeft(), True, 102.3)             # en el borde no parpadea
+        self.assertTrue(a.away)
+        a._notice(far, False, 102.5)
+        a._notice(far, False, 103.0)
+        self.assertFalse(a.away or thru())
+        a._notice(c, False, 103.5)                                       # justo después de trabajar, pasar por ella
+        self.assertTrue(a.away)
+        a._notice(c, False, 105.2)
+        a._notice(c, False, 105.8)                                       # quieto encima: vuelve y se puede pulsar
+        self.assertFalse(a.away)
+        a._notice(c, False, 105.9)
+        self.assertFalse(a.away)
+        a._notice(far, False, 200.0, True)                               # el lápiz se mueve sin que se vean sus pulsaciones
+        a._notice(far + QPoint(5, 5), False, 200.1, True)
+        a._notice(c, False, 200.2, True)
+        self.assertTrue(a.away)
+        self.f.set_on(False)
+        self.assertFalse(a.away or a._watch.isActive())
+
+    def test_the_mascot_size_can_be_chosen(self):
+        import assistant_prefs as AP
+        a = self.sh.assistant
+        self.on()
+        self.addCleanup(self.sh.s.remove, AP.SIZE_KEY)
+        got = []
+        for k in ("small", "normal", "large"):
+            AP.set_size(self.sh.s, k)
+            AU.refresh(self.sh)
+            got.append(self.seen_px())
+        self.assertEqual(got, [66, 88, 114])
 
     def test_the_pen_leaves_its_side_free(self):
         a, f = self.sh.assistant, self.on()
@@ -223,10 +292,10 @@ class Low(FrameCase):
 
     def test_mascot_size_and_way_back(self):
         a, f = self.sh.assistant, self.on()
-        self.assertEqual((a.big, a.home), (104, (30, f.low + 6)))
+        self.assertEqual(self.seen_px(), 88)
         self.on(w=1366, h=768)
         pump(12)
-        self.assertEqual(a.big, 80)
+        self.assertEqual(self.seen_px(), 72)
         f.set_on(False)
         self.assertEqual((a.big, a.home, a.bubble.maximumWidth(), a.bubble.styleSheet()), (AU.SIZE, (24, 34), 300, ""))
 

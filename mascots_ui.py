@@ -58,6 +58,7 @@ class MascotView(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.h = height
+        self.sharp = False                  # con el marco nuevo: a los píxeles de la pantalla (125 y 150 %)
         self.movie: QMovie | None = None
         self.mascot = None
         self.pose = ""
@@ -81,17 +82,33 @@ class MascotView(QLabel):
                 mv.jumpToFrame(0)
                 fs = mv.currentImage().size()
                 if fs.height() > 0:
-                    mv.setScaledSize(QSize(round(fs.width() * self.h / fs.height()), self.h))
+                    px = round(self.h * self.ratio())
+                    mv.setScaledSize(QSize(round(fs.width() * px / fs.height()), px))
                 self.movie = mv
-                self.setMovie(mv)
+                self.play(mv)
                 if not reduce_motion():
                     mv.start()
                 return
             pm = QPixmap(path)
             if not pm.isNull():
-                self.setPixmap(pm.scaledToHeight(self.h, Qt.SmoothTransformation))
+                self._show(pm.scaledToHeight(round(self.h * self.ratio()), Qt.SmoothTransformation))
                 return
         self.setPixmap(placeholder(self.mascot, self.h // 2))
+
+    def ratio(self) -> float:
+        return self.devicePixelRatioF() if self.sharp else 1.0
+
+    def _show(self, pm: QPixmap) -> None:
+        pm.setDevicePixelRatio(self.ratio())
+        self.setPixmap(pm)
+
+    def play(self, mv: QMovie) -> None:
+        """Sin escala de pantalla la pinta la etiqueta, como siempre; con ella, fotograma a fotograma, para que no salga borrosa."""
+        if self.ratio() == 1.0:
+            self.setMovie(mv)
+            return
+        mv.frameChanged.connect(lambda _i: self._show(mv.currentPixmap()))
+        self._show(mv.currentPixmap())
 
     def _stop(self) -> None:
         if self.movie is not None:
