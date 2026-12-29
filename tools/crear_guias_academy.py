@@ -703,7 +703,7 @@ En TATTOO STUDIO crea un proyecto para cada cliente. En **Diseños** pulsa **Nue
 dibujarlo o **Añadir archivos…** si ya lo tienes. Se enlazan: el archivo sigue donde está.
 
 Con doble clic en el diseño se abre en Vector para retocarlo, y **Volver al proyecto** lo guarda. Si es un SVG, retocas una copia y el tuyo no cambia.
-En **Tamaño real** va lo que mide el papel entero del dibujo. Si no coincide con el dibujo, sale **Usar la medida del dibujo**.
+En **Ancho real** y **Alto real** va lo que mide el papel entero del dibujo. Si no coincide con el dibujo, sale **Usar la medida del dibujo**.
 
 Si mueves la carpeta, pulsa **Buscar el archivo…** en uno. Los demás de esa carpeta se encuentran solos.
 
@@ -717,14 +717,18 @@ Elige el diseño y pulsa **Probar en 3D**. En **¿Dónde lo probamos?** hay cuat
 Mueve el ratón hasta el sitio y haz clic para dejarlo. Si ahí no cabe, sigue en tu mano: llévalo a otro sitio.
 
 ## 3. Ajústalo
-Arrástralo para moverlo y escribe el **Ancho** en milímetros. El ancho es el de lo dibujado, no el del papel o la
-mesa de VECTOR donde está: el papel en blanco alrededor no cuenta. Debajo ves la medida real sobre la piel.
-**Ver la deformación en colores** señala dónde se estira. En **Mover el cuerpo** eliges una postura rápida o agarras un punto y
+Arrástralo para moverlo y usa las asas para cambiarlo de tamaño o girarlo, o escribe el **Ancho** en milímetros. El ancho es el de lo dibujado, no el del papel o la
+mesa de VECTOR donde está: el papel en blanco alrededor no cuenta. Al lado del tatuaje ves su medida.
+**Ver la deformación en colores** señala dónde se estira: se pulsa arriba, donde dice cómo se adapta a la piel. En **Mover el cuerpo** eliges una postura rápida o agarras un punto y
 arrastras: el tatuaje no se mueve de su sitio. **Volver a la postura normal** lo deja como estaba.
 
+El cuerpo lleva ropa interior: en **Prendas** eliges cuál, arriba y abajo por separado.
+
 ## 4. Retoca el dibujo al lado
-Arriba, **2D + 3D** abre el dibujo junto al cuerpo. Cada trazo se ve en la piel al terminarlo. Ctrl+Z deshace en el lado
+Arriba, **2D + 3D** abre el dibujo junto al cuerpo, y **Dibujo** lo pone a pantalla completa. Cada trazo se ve en la piel al terminarlo. Ctrl+Z deshace en el lado
 que has tocado el último. Con una tableta, la punta de atrás del lápiz borra mientras usas el pincel.
+
+Si el diseño es una imagen, pulsa antes **Convertir en vector…**: queda en el mismo sitio y con el mismo tamaño, y la imagen no cambia.
 
 ## 5. La hoja para el stencil
 **Hoja para el stencil…** pone el dibujo en varios anchos, cada uno con su letra, su nombre y su medida. Quita los que
