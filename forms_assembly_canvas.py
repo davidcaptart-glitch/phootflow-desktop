@@ -20,7 +20,8 @@ from forms_move_card import TOOLS as PLACE
 from render3d import gizmo as GZ
 from render3d import scene as SC
 
-JOIN = ("fixed", "faces", "axes", "angle")
+JOIN = ("fixed", "faces", "axes", "angle", "gear")
+WHOLE = ("fixed", "gear")                                     # las que señalan la pieza entera
 TYPED = ("faces", "angle")                                    # las que llevan una medida
 NODE = "copia-"
 ZDOWN = np.linalg.inv(G.ZUP)
@@ -45,6 +46,7 @@ class AssemblyCanvas(FormsViewer):
         self.crash: dict = {}                                # {bbox, text}
         self.lit: list[tuple] = []                           # aristas de una unión elegida: [(copia, nº de cara), color]
         self.value_text = ("", "")
+        self.spin: dict = {}                                 # la rueda que gira con su tren: {copy, frame (punto, x, eje), turn(copia, cuánto)}
 
     # --- lo que se enseña
     def show_items(self, items: list[dict], refit: bool = False) -> None:
@@ -81,7 +83,11 @@ class AssemblyCanvas(FormsViewer):
         self.set_scene(sc, refit)
 
     def bbox(self):
-        return (SC.bbox(self.sc) if self.sc and self.sc["nodes"] else None) or (np.array([-90.0, 0, -90]), np.array([90.0, 40, 90]))
+        b = SC.bbox(self.sc) if self.sc and self.sc["nodes"] else None
+        if self.stamp and (more := self.stamp.box()) is not None:      # y las ruedas que se están haciendo
+            more = np.vstack([*([np.array(b)] if b else []), more @ UP.T])
+            return more.min(axis=0), more.max(axis=0)
+        return b or (np.array([-90.0, 0, -90]), np.array([90.0, 40, 90]))
 
     def pick_copies(self, ids) -> None:
         self.select([NODE + k for k in ids if k in self.items], [])
@@ -101,11 +107,67 @@ class AssemblyCanvas(FormsViewer):
 
     # --- herramientas
     def held(self) -> list[str]:
-        k = [n for n in self.nodes if not self.items.get(n.removeprefix(NODE), {}).get("fixed", True)]
+        k = [n for n in self.nodes if not self.items.get(n.removeprefix(NODE), {}).get("fixed", True) or n.removeprefix(NODE) == self.spin.get("copy")]
         return k if len(self.nodes) == 1 else []
+
+    def _spun(self) -> bool:
+        return bool(self.spin) and self.nodes == [NODE + self.spin["copy"]]
+
+    def pivot(self):
+        return UP @ self.spin["frame"][0] if self._spun() else super().pivot()
+
+    def basis(self):
+        if not self._spun():
+            return super().basis()
+        _p, x, n = self.spin["frame"]
+        return UP @ np.column_stack([x, np.cross(n, x), n])
+
+    def handles(self, i: int) -> list[dict]:
+        """Una rueda quieta solo gira en su eje, y una cremallera quieta solo avanza."""
+        got = super().handles(i)
+        if self._spun() and self.items[self.spin["copy"]]["fixed"]:
+            got = [g for g in got if g["id"] == ("z" if self.tool == "rotate" else "x")]
+        return got
+
+    def _amount(self) -> float | None:
+        """Lo que se lleva girado (o avanzado) la rueda, si se tira del asa de su eje."""
+        g = self._drag
+        if g is None or not self._spun() or g.tool != self.tool or g.handle != ("z" if self.tool == "rotate" else "x"):
+            return None
+        return float(g.amount if self.tool == "rotate" else g.amount[0])
+
+    def mouseMoveEvent(self, e) -> None:
+        super().mouseMoveEvent(e)
+        much = self._amount() if self._live else None
+        if much is not None:                                 # las demás, a la vez
+            try:
+                got = self.spin["turn"](self.spin["copy"], much)
+            except ValueError:
+                return
+            self._train({k: full(m) for k, m in got.items()})
+
+    def preview_at(self, poses: dict) -> None:
+        """Cada pieza en ese sitio, solo a la vista: lo de verdad vuelve con `show_items`."""
+        self._train({k: full(m) for k, m in poses.items()})
+
+    def _train(self, at: dict) -> None:
+        for n in self.sc["nodes"] if self.sc else ():
+            k = n["id"].removeprefix(NODE)
+            if k in at:
+                n["matrix"] = (G.ZUP @ at[k]).tolist()
+        self.update()
+
+    def _end_drag(self) -> None:
+        super()._end_drag()
+        if self._spun():
+            self._train({k: it["m"] for k, it in self.items.items()})
 
     def _placed(self, d: dict) -> None:
         nid = d["ids"][0]
+        much = self._amount()
+        if much is not None:
+            self.did.emit("turned", {"copy": self.spin["copy"], "turn": much, "again": d["again"]})
+            return
         self.did.emit("moved", {"copy": nid.removeprefix(NODE), "m": (ZDOWN @ np.array(d["after"][nid]))[:3].ravel().tolist(), "again": d["again"]})
 
     def set_work(self, tool: str) -> None:
@@ -222,6 +284,8 @@ class AssemblyCanvas(FormsViewer):
             self._type_value(self._typed[:-1])
         elif self.work in TYPED and t and t in "0123456789,.-":
             self._type_value(self._typed + t)
+        elif self.work == "gears" and (enter or k == Qt.Key_Escape):
+            self.did.emit("gears", None) if enter else self.toolWanted.emit("select")
         elif self.work in PLACE and k == Qt.Key_Escape and not (self._live or self._text):
             self.toolWanted.emit("select")
         elif self.work in PLACE and self._drag is None and t and t in "0123456789,.-":
@@ -277,7 +341,7 @@ class AssemblyCanvas(FormsViewer):
             it = self.items[hov["copy"]]
             if "edge" in hov:
                 line(self._world(it, it["shown"].lines[hov["edge"]]), T.WHITE, 3.0)
-            elif self.work == "fixed":
+            elif self.work in WHOLE:
                 outline(hov["copy"], T.WHITE, 1.8)
             else:
                 self._rim(line, hov["copy"], hov["face"], T.WHITE, 2.4)
@@ -287,6 +351,8 @@ class AssemblyCanvas(FormsViewer):
         self._over_ends(p, cam, w, h, line, outline)
         self._over_free(p, cam, w, h, line)
         self._over_crash(p, cam, w, h, line)
+        if self.stamp:
+            self.stamp.over(p, cam, w, h)
         if self.grips:
             self.grips.top(p, cam, w, h)
 

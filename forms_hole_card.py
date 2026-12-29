@@ -43,6 +43,8 @@ def _seg(ui, items, now, done, name: str) -> None:
 
 def _combo(ui, text: str, items, now, done, tip: str = "") -> None:
     c = QComboBox()
+    c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)      # un nombre largo se corta: no ensancha el panel
+    c.setMinimumContentsLength(8)
     for k, t in items:
         c.addItem(tr(t), k)
     c.setCurrentIndex(max(0, c.findData(now)))

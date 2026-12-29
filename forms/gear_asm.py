@@ -108,22 +108,27 @@ def link(doc: dict, folder: str, a: dict, b: dict) -> str:
     return A.add_joint(doc, "gear", a, b, side=_side(doc, folder, a, b))
 
 
-def bring(cfg: str, doc: dict, folder: str, part: dict, at: dict[str, dict], common: dict | None = None) -> tuple[list[str], list[str]]:
+def bring(cfg: str, doc: dict, folder: str, part: dict, at: dict[str, dict], common: dict | None = None, only=None, host: str = "", hold: bool | None = None) -> tuple[list[str], list[str]]:
     """Los engranajes de una pieza, cada uno como pieza de este ensamblaje, en el mismo sitio y con sus uniones. `at` = dónde están (`Result["gears"]` del motor, o
-    `spots`). Los ejes de las primeras se quedan quietos. (copias, uniones)"""
+    `spots`). `hold` = los ejes de las primeras se quedan quietos; sin decirlo, solo si el ensamblaje está vacío. `only` = solo esas; `host` = la copia que ya es la
+    pieza entera, para las que engranan con una que se queda en ella. (copias, uniones)"""
     got, fs, ids, js = apart(part, common), {f["id"]: f for f in part["features"]}, {}, []
+    got = {k: f for k, f in got.items() if only is None or k in only}
+    hold = not doc["copies"] if hold is None else hold
     look = {k: part.get(k) for k in ("color", "material", "mats")}
     for k, f in got.items():
         cid = A.add_form(cfg, doc, folder, _save(cfg, f, look))
         c = A.item(doc, "copies", cid)
         c["m"] = pose_of(at[k])
         c.pop("fixed", None)
-        if not fs[k].get("mate"):
+        if hold and not fs[k].get("mate"):
             c["fixed"] = True
         ids[k] = cid
     for k, cid in ids.items():
         if fs[k].get("mate") in ids:
             js.append(link(doc, folder, _end(doc, folder, ids[fs[k]["mate"]]), _end(doc, folder, cid)))
+        elif fs[k].get("mate") and host:
+            js.append(link(doc, folder, {"copy": host, "gear": fs[k]["mate"]}, _end(doc, folder, cid)))
     return list(ids.values()), js
 
 
@@ -151,10 +156,9 @@ def _look(doc: dict, folder: str, e: dict) -> tuple[dict, dict]:
     return D.get(r["part"], e["gear"]), GG.wheel(r["part"], r["params"], e["gear"])
 
 
-def add_to(cfg: str, doc: dict, folder: str, m: dict, e: dict, vals: dict | None = None) -> tuple[list[str], list[str]]:
-    """Otra rueda que engrana con la `e` = {"copy", "gear"} que ya está, a `m["dir"]` grados."""
+def place_to(doc: dict, folder: str, m: dict, e: dict) -> tuple[dict, dict, np.ndarray, list[float]]:
+    """La rueda que engranaría con la `e` = {"copy", "gear"} que ya está, a `m["dir"]` grados: (operación, resuelta con su `frame`, su matriz, hacia dónde queda)."""
     from . import joints as J
-    m = _nums(m, vals or {})
     f1, s1 = _look(doc, folder, e)
     one = {**alone(f1, s1), "id": "one", "type": "gear"}
     two = {**[o for o in GP.ops({**m, "with": "one", "alone": False})][-1], "id": "two", "type": "gear"}
@@ -164,13 +168,20 @@ def add_to(cfg: str, doc: dict, folder: str, m: dict, e: dict, vals: dict | None
     p, x, n = (np.array(v) for v in s1["frame"])
     n = M[:, :3] @ n
     side = _aim(n, m.get("dir") or 0.0)
-    cid = A.add_form(cfg, doc, folder, _save(cfg, f2, A.item(doc, "parts", A.item(doc, "copies", e["copy"])["part"])))
-    c, b = A.item(doc, "copies", cid), _end(doc, folder, cid)
+    sb = GE.resolve(f2, {})
+    sb = {**sb, "frame": GG.frame(sb)}
+    j = J.Joint("?", "gear", e["copy"], "?", *s1["frame"][::2], *sb["frame"][::2], xa=s1["frame"][1], xb=sb["frame"][1], mesh=GG.mesh(s1, sb), side=tuple(side))
+    return f2, sb, J.beside(j, M, np.array(D.HERE, float).reshape(3, 4)), [float(v) for v in side]
+
+
+def add_to(cfg: str, doc: dict, folder: str, m: dict, e: dict, vals: dict | None = None) -> tuple[list[str], list[str]]:
+    """Otra rueda que engrana con una que ya está (`place_to`)."""
+    f, _s, M, side = place_to(doc, folder, _nums(m, vals or {}), e)
+    cid = A.add_form(cfg, doc, folder, _save(cfg, f, A.item(doc, "parts", A.item(doc, "copies", e["copy"])["part"])))
+    c = A.item(doc, "copies", cid)
     c.pop("fixed", None)
-    fb, sb = _look(doc, folder, b)
-    j = J.Joint("?", "gear", e["copy"], cid, *s1["frame"][::2], *sb["frame"][::2], xa=s1["frame"][1], xb=sb["frame"][1], mesh=GG.mesh(s1, sb), side=tuple(side))
-    c["m"] = J.beside(j, M, np.array(D.HERE, float).reshape(3, 4)).ravel().tolist()
-    return [cid], [A.add_joint(doc, "gear", dict(e), b, side=[float(v) for v in side])]
+    c["m"] = M.ravel().tolist()
+    return [cid], [A.add_joint(doc, "gear", dict(e), _end(doc, folder, cid), side=side)]
 
 
 def _aim(n: np.ndarray, deg: float) -> np.ndarray:

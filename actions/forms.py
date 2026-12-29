@@ -85,6 +85,8 @@ ASSEMBLY = {
     "faces": ("asm.faces", "Unir piezas: cara con cara", (), "tocar apoyar distancia plano"),
     "axes": ("asm.axes", "Unir piezas: eje con eje", (), "tornillo agujero concentrico alinear"),
     "angle": ("asm.angle", "Unir piezas: ángulo", (), "grados inclinar bisagra"),
+    "gear": ("asm.gear", "Unir piezas: engrane", (), "engranaje rueda dientada dientes girar juntas transmision"),
+    "gears": ("asm.gears", "Ensamblaje: engranajes, cada rueda una pieza", (), "pareja modulo cremallera sinfin corona conico reduccion dientes"),
     "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
     "mass": ("asm.mass", "Ensamblaje: peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio"),
     "laser": ("asm.laser", "Ensamblaje: piezas para láser", (), "cortar chapa plancha dxf bruto contorno"),

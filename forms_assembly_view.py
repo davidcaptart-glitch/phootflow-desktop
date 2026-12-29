@@ -14,6 +14,7 @@ import numpy as np
 from PySide6.QtCore import QTimer
 
 import forms_files as FF
+import forms_gear_asm as GQ
 import forms_grip_card as GK
 import forms_mass_ui as MSU
 import forms_pictures as FP3
@@ -22,6 +23,7 @@ import history.live as HL
 from render3d import nav as NV
 from forms import assembly as A
 from forms import draft as DR
+from forms import gear_asm as GM
 from forms import gestures as G
 from forms import importer as IM
 from forms import kinds as K
@@ -33,14 +35,14 @@ from forms_move_card import TOOLS as PLACE
 from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
 from textos import claro
 
-TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", "laser": "materiales"}      # herramienta → pestaña
+TABS = {"add": "piezas", "gears": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", "laser": "materiales"}      # herramienta → pestaña
 
 
 def size_text(size) -> str:
     return " × ".join(num(v, 1) for v in size) + " mm"
 
 
-class AssemblyView(GK.JoinMixin, FF.Files, Desk):
+class AssemblyView(GQ.GearMixin, GK.JoinMixin, FF.Files, Desk):
     def __init__(self, host, doc: dict, fresh: bool):
         super().__init__(host)
         import threading
@@ -246,6 +248,7 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
             x = pairs[self.hit]
             v.crash = {"bbox": x["bbox"], "text": f"{names[x['a']]} {tr('y')} {names[x['b']]} · {A._volume(x['volume'])} {tr('en común')}"}
         v.value_text = self._value_text() if joining else ("", "")
+        self.gear_marks()
         self.show_grips()
         v._tell()
         v.update()
@@ -282,11 +285,14 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
         self.tab = TABS.get(tool, "piezas" if tool in PLACE and self.tab in ("choques", "materiales") else self.tab)
         if tool in JOIN or was in JOIN:
             self.j = self._no_join(tool)
+        if tool == GQ.TOOL and was != tool:
+            self.begin_gears()
+            QTimer.singleShot(0, self, lambda: self.tool == GQ.TOOL and self.v.fit())      # lo que se va a hacer queda al lado: que se vea
         if tool in PLACE:
             if len(self.sel) != 1:
                 self.ui.say("Toca la pieza que quieres mover" if tool == "move" else "Toca la pieza que quieres girar")
-            elif A.item(self.doc, "copies", self.sel[0]).get("fixed"):
-                self.ui.say("Está quieta: suéltala para moverla")
+            else:
+                self._still(self.sel[0])
         self.mass["write"] = False
         self.v.set_work("select" if tool in ("mass", "laser") else tool)
         self.toolChanged.emit(tool)
@@ -320,8 +326,14 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
         if kind == "piece":
             k = d["copy"]
             self.select([x for x in self.sel if x != k] + [k] * (k not in self.sel) if d["add"] and k else [k] if k else [])
-            if self.tool in PLACE and k and A.item(self.doc, "copies", k).get("fixed"):
-                self.ui.say("Está quieta: suéltala para moverla")
+            if self.tool == GQ.TOOL and k:
+                self.tap_wheel(k)
+            elif self.tool in PLACE and k:
+                self._still(k)
+        elif kind == "turned":
+            self.turned(d)
+        elif kind == "gears":
+            self.make_gears()
         elif kind == "edit":
             self.edit_here(d["copy"])
         elif kind == "end":
@@ -339,6 +351,13 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
                 self.set_tool("select")
         elif kind == "moved":
             self._moved(d)
+
+    def _still(self, cid: str) -> None:
+        """Avisa si la pieza elegida no se puede mover: una rueda quieta sí gira en su eje."""
+        t = self.a.train(self.doc)
+        if not A.item(self.doc, "copies", cid).get("fixed") or cid in t.copies and t.is_rack(cid) == (self.tool == "move"):
+            return
+        self.ui.say("Está quieta: suéltala para moverla" if cid not in t.copies or t.is_rack(cid) else "Su eje está quieto: con «Girar» da vueltas, y suelta se puede mover")
 
     def _moved(self, d: dict) -> None:
         cid, m = d["copy"], d["m"]
@@ -369,7 +388,9 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
             j["note"] = "«Eje con eje» necesita algo redondo: un agujero, un cilindro o su borde, o una arista recta. Toca otra."
         elif j["kind"] == "angle" and "edge" not in e and what["kind"] not in ("plane", "cylinder", "cone"):
             j["note"] = "«Ángulo» necesita dos caras planas o dos aristas rectas. Toca otra."
-        elif j["kind"] != "fixed" and not what.get("ref"):
+        elif j["kind"] == "gear" and not self.is_wheel(e["copy"]):
+            j["note"] = "Esa pieza no es un engranaje hecho en FORMS. Toca otra."
+        elif j["kind"] not in ("fixed", "gear") and not what.get("ref"):
             j["note"] = "Esa cara no se puede seguir si la pieza cambia. Toca otra."
         if j["note"]:
             self.ui.say(j["note"])
@@ -432,6 +453,13 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
             out.append(e["end"])
         return out
 
+    def _joined(self, a, value, flip, j=None) -> str:
+        j = j or self.j
+        if j["kind"] == "gear":
+            two = GQ.wheel_ends(a, *(e["copy"] for e in j["ends"]))
+            return a.change("Unir: engrane", lambda d: GM.link(d, a.folder, *two))
+        return a.join(j["kind"], *self._picked(a), value, flip)
+
     _again = False
 
     def preview(self) -> None:
@@ -454,7 +482,7 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
 
         def go():
             t = self.a.trial()
-            jid = t.join(j["kind"], *self._picked(t), None if value in (None, "") else value, flip)
+            jid = self._joined(t, None if value in (None, "") else value, flip)
             return t.doc, jid, t.report
 
         def end(got, err):
@@ -499,7 +527,7 @@ class AssemblyView(GK.JoinMixin, FF.Files, Desk):
             bad = self.got["report"].failed.get(jid)
             if bad:
                 self.ui.say(bad)
-        self.do("Unir: " + A.JOINTS[j["kind"]].lower(), lambda a: a.join(j["kind"], *self._picked(a), None if value in (None, "") else value, flip), then)
+        self.do("Unir: " + A.JOINTS[j["kind"]].lower(), lambda a: self._joined(a, None if value in (None, "") else value, flip, j), then)
 
     def set_joint_value(self, jid: str, text: str) -> bool:
         kind = A.item(self.doc, "joints", jid)["type"]

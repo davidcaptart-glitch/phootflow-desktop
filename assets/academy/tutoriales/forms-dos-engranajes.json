@@ -2,11 +2,11 @@
  "id": "forms-dos-engranajes",
  "schema": 1,
  "title": "Forms: dos engranajes que giran juntos",
- "summary": "Una pareja que engrana a la distancia que necesitas, con sus agujeros para los ejes, y cómo comprobar que gira.",
- "body_md": "## 1. La pareja\nElige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.\n\n## 2. La distancia que tienes\nEn **Entre ejes** escribe 48. Cambia el **Módulo**, que es el tamaño del diente, y no los dientes. Las dos ruedas llevan siempre el mismo.\n\n## 3. Los ejes\nEscribe 5,4 en **Agujero** y en **Su agujero**: para una varilla o un tornillo de 5 mm, con un poco de sitio para que giren.\n\nDebajo se lee cuánto miden y cuántas vueltas da una por cada una de la otra. Pulsa **Hacer la pareja**.\n\n## 4. Comprueba que giran\nCon **Girar** (Q), toca la rueda pequeña, escribe 45 y pulsa **Girar**. Toca luego la grande y gírala -22,5: la mitad y al revés, porque tiene el doble de\ndientes. Los dientes siguen metidos unos en otros sin tocarse. Deshaz con Ctrl+Z.\n\n## 5. A la impresora\n**Exportar…** y elige STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras, súbela y vuelve a imprimir.\n\nPara montarlas, pon los dos ejes en una tabla, a 48 mm uno de otro.\n\n## Si te falta otra rueda\nAbre **Engranajes** otra vez y toca una de las que ya están: la nueva engrana con ella, con su mismo módulo.",
+ "summary": "Una pareja que engrana a la distancia que necesitas: cada rueda es una pieza, y al girar una gira la otra.",
+ "body_md": "## 1. La pareja\nEn una pieza nueva, elige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.\n\n## 2. La distancia que tienes\nEn **Entre ejes** escribe 48. Cambia el **Módulo**, que es el tamaño del diente, y no los dientes. Las dos ruedas llevan siempre el mismo.\n\n## 3. Los ejes\nEscribe 5,4 en **Agujero** y en **Su agujero**: para una varilla o un tornillo de 5 mm, con un poco de sitio para que giren.\n\nDebajo se lee cuánto miden y cuántas vueltas da una por cada una de la otra. Pulsa **Hacer la pareja**.\n\n## 4. Dos piezas, un ensamblaje\nSe abre un ensamblaje con las dos ruedas, cada una con su nombre, y una unión **Engrane** entre ellas: los ejes a su distancia, en el mismo plano y con\nlos dientes encajados. Cada rueda es una pieza de Forms: puedes darle su material, abrirla sola o usarla en otro sitio.\n\n## 5. Gíralas\nToca la rueda pequeña, elige **Girar** y tira del aro. La grande gira a la vez, la mitad y al revés, porque tiene el doble de dientes. Para un giro exacto,\nsuelta el aro, escribe 45 y pulsa Intro. Con **Choques** compruebas que los dientes no se meten unos en otros.\n\n## 6. Cambia los dientes\nElige una rueda y, en la unión **Engrane**, pulsa **Cambiar**. Con 48 en **Sus dientes**, la rueda se rehace y se coloca sola a su nueva distancia: 64 mm.\n\n## 7. A la impresora\nAbre cada rueda con **Abrir en FORMS** y guárdala con **Exportar…** en STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras,\nsúbela y vuelve a imprimir.\n\n## Si te falta otra rueda\nEn el ensamblaje, elige una rueda y abre **Engranajes**: la nueva engrana con ella, con su mismo módulo. Si ya tienes las dos ruedas sueltas, únelas con\n**Engrane**.\n\n## Si tu pareja es de antes\nLas parejas que hiciste dentro de una sola pieza siguen igual. Para separarlas, elige una en la lista y pulsa **Pasar a un ensamblaje**.",
  "level": "inicial",
  "minutes": 8,
- "result": "Dos ruedas de 16 y 32 dientes con los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
+ "result": "Un ensamblaje con dos ruedas de 16 y 32 dientes y los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
  "author": "PhootFlow",
  "origin": "incluida",
  "premium": false,
@@ -23,11 +23,14 @@
  "actions": [
   "forms.volume.gear",
   "forms.edit.rotate",
+  "forms.asm.clash",
+  "forms.asm.gears",
   "forms.file.export"
  ],
  "techniques": [
   "modelado 3D",
   "engranajes",
+  "ensamblajes",
   "impresión 3D"
  ],
  "programs": [

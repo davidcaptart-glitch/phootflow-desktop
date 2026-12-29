@@ -195,10 +195,10 @@ def fill(ui, gr: dict) -> None:
     if gr["edit"]:
         lay.addWidget(label(GP.KINDS[k].upper(), "fmLbl"))
     else:
-        can = GP.fits(D.get(v.part, m["with"]).get("gear", "spur")) if m["with"] else list(GP.KINDS)
+        can = GP.fits(v.gear_kind(m["with"])) if m["with"] else list(GP.KINDS)
         lay.addWidget(label("QUÉ PAREJA", "fmLbl"))
         _tiles(ui, k, can, lambda x: v.use_gear(GP.to_kind(m, x)))
-        items = [("", "Una pareja nueva")] + ([("one", "Una rueda sola")] if k != "rack" else []) + [(i, tr("Engrana con") + " " + v.op_name(i)) for i in have]
+        items = [("", "Una pareja nueva")] + ([("one", "Una rueda sola")] if k != "rack" else []) + [(i, tr("Engrana con") + " " + v.gear_name(i)) for i in have]
         _combo(ui, "Qué se hace", items, m["with"] or ("one" if m["alone"] else ""), v.gear_with, "Una pareja, una rueda sola, o una rueda para un engranaje que ya está")
     get = lambda key: (lambda x: use(**{key: x}))  # noqa: E731
     first, second, two = not m["with"], not m["alone"], v.gear_look()
@@ -233,7 +233,7 @@ def fill(ui, gr: dict) -> None:
         _field(ui, "Holgura", m["gap"], get("gap"), tip="El hueco entre los dientes de una y otra")
         lay.addWidget(label("La holgura es un punto de partida: pruébala en tu impresora."))
     if first and not gr["edit"]:
-        lay.addWidget(label("Toca el suelo o una cara plana para poner ahí el eje de la primera." if not have else "Toca el suelo para poner el eje, o un engranaje de antes para que engrane con él."))
+        lay.addWidget(label(v.gear_place if v.gear_place else "Toca el suelo o una cara plana para poner ahí el eje de la primera." if not have else "Toca el suelo para poner el eje, o un engranaje de antes para que engrane con él."))
     if two and not bad:
         a = (v.gear_solved().get(m["with"]) if m["with"] else two[0])
         rows = GP.facts(a, two[-1] if second else None)
@@ -247,6 +247,8 @@ def fill(ui, gr: dict) -> None:
     h.addWidget(button("Cancelar", lambda: v.set_tool("select"), "Esc"), 1)
     ui.gear_go = button("Cambiar" if gr["edit"] else "Hacer la rueda" if m["alone"] or m["with"] else "Hacer la pareja", v.apply, "Intro", True)
     ui.gear_go.setEnabled(v.gear_ready() and not bad)
+    if not gr["edit"] and not v.gear_place and not m["alone"]:
+        lay.addWidget(label("Cada rueda será una pieza, juntas en un ensamblaje."))
     h.addWidget(ui.gear_go, 2)
     lay.addWidget(row)
 
@@ -266,12 +268,22 @@ def props(ui, f: dict) -> None:
         _facts(ui, GP.facts(all_[pair[0]], all_.get(pair[1])))
     ui.card["Cambiar"] = button("Cambiar los engranajes…" if pair[1] else "Cambiar el engranaje…", lambda: v.open_gear(f["id"]), "También con doble clic en la lista", True)
     ui.p_lay.addWidget(ui.card["Cambiar"])
+    if v.inside is None:
+        ui.card["Pasar"] = button("Pasar a un ensamblaje", v.gears_apart, "Cada engranaje, una pieza con su nombre y su material, unidas para girar juntas. Esta pieza se queda como está")
+        ui.p_lay.addWidget(ui.card["Pasar"])
 
 
 # ------------------------------------------------------------------ en la ventana
 class GearMixin:
     """Lo de los engranajes en `forms_view.FormsView`."""
     gr: dict = {"m": GP.fresh(), "edit": []}
+    gear_place = ""                                            # lo que dice la tarjeta de dónde van, si no se señala
+
+    def gear_kind(self, k: str) -> str:
+        return D.get(self.part, k).get("gear", "spur")
+
+    def gear_name(self, k: str) -> str:
+        return self.op_name(k)
 
     def begin_gear(self) -> None:
         self.sel, self.trial = "", None
@@ -441,8 +453,38 @@ class GearMixin:
         if not self.gear_ready():
             raise ValueError("Espera un momento: aún está calculando")
 
+        if not gr["edit"] and not gr["m"]["alone"]:
+            return self._gears_out(gr["m"])
+
         def done():
             fid = self.sel
             self.set_tool("select")
             self.select(fid)
         self.change("Cambiar los engranajes" if gr["edit"] else "Engranajes", lambda p: self._put_gear(p, gr)[-1], then=done)
+
+    # --- cada rueda, su pieza (D-513)
+    def _gears_out(self, m: dict) -> None:
+        """La pareja nueva, a un ensamblaje. Si en esta pieza ya hay algo, entra también y se queda quieta."""
+        if self.inside is not None:
+            raise ValueError("Aquí solo se puede hacer una rueda sola. Para una pareja, termina de editar esta pieza y usa «Engranajes» en el ensamblaje")
+        p = copy.deepcopy(self.part)
+        mine = GP.put(p, m)
+        self._to_assembly(p, self.trial["gears"], mine, D.has_body(self.part))
+
+    def gears_apart(self) -> None:
+        """«Pasar a un ensamblaje»: las parejas de esta pieza, cada rueda por su lado. La pieza se queda como estaba."""
+        if self.busy:
+            return
+        self._to_assembly(copy.deepcopy(self.part), dict((self.s.result or {}).get("gears") or {}), None, False)
+
+    def _to_assembly(self, part: dict, at: dict, only, host: bool) -> None:
+        from forms import assembly as A
+        from forms import gear_asm as GM
+        ids = [k for k in GM.apart(part, self.s.doc["params"]) if only is None or k in only]
+        if not ids or any(k not in at for k in ids):
+            raise ValueError("Uno de los engranajes tiene un fallo: arréglalo antes")
+        fid, common = self.s.doc["id"], copy.deepcopy(self.s.doc["params"])
+        if host and not self.save_now():
+            return
+        self.set_tool("select")
+        self.show_assembly(A.new(tr(TITLE)), True, lambda _o: self.asm.bring_gears(part, at, common, ids, fid if host else ""))

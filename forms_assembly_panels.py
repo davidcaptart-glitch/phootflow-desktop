@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout
 import render_icons as RI
 import qt_gc
 import theme as T
+import forms_gear_asm as GQ
+import forms_gear_card as GA
 import forms_mass_ui as MSU
 from forms import assembly as A
 from forms import mass as MA
@@ -28,11 +30,13 @@ from ui import FlowLayout
 
 TOOLS = (
     ("Piezas", (("add", "Añadir pieza", "De tus piezas de FORMS, o de un STEP o un IGES", "", 1),
-                ("copy", "Otra copia", "Otra vez la pieza elegida", "", 1))),
+                ("copy", "Otra copia", "Otra vez la pieza elegida", "", 1),
+                ("gears", "Engranajes", "Una pareja que engrana: cada rueda, una pieza", "", 1))),
     ("Unir", (("fixed", "Fija", "Dos piezas que van siempre juntas, tal como están", "", 1),
               ("faces", "Cara con cara", "Dos caras planas que se tocan, o a la distancia que escribas", "", 1),
               ("axes", "Eje con eje", "Un tornillo en su agujero: los dos ejes en la misma línea", "", 1),
-              ("angle", "Ángulo", "Dos caras o dos aristas, con los grados que escribas", "", 1))),
+              ("angle", "Ángulo", "Dos caras o dos aristas, con los grados que escribas", "", 1),
+              ("gear", "Engrane", "Dos engranajes: encajan y giran juntos", "", 1))),
     ("Colocar", (("move", "Mover", "Tira de una flecha; las uniones se respetan", "", 1),
                  ("rotate", "Girar", "Tira de un aro; las uniones se respetan", "", 1))),
     ("Comprobar", (("clash", "Choques", "Qué piezas se meten una en otra, y cuánto", "", 1),
@@ -41,18 +45,19 @@ TOOLS = (
                    ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
 ACTION = {"select": "edit.select", "move": "edit.move", "rotate": "edit.rotate", "add": "asm.add", "copy": "asm.copy", "fixed": "asm.fixed",
-          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "laser": "asm.laser"}
+          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "gear": "asm.gear", "gears": "asm.gears", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "laser": "asm.laser"}
 TABS = (("piezas", "Piezas"), ("unir", "Unir"), ("choques", "Choques"), ("materiales", "Materiales"))
 JOINT, COPIES, FOLD = (Qt.UserRole + k for k in (1, 2, 3))      # en el árbol: la unión de la fila, las copias que junta y con qué nombre se pliega
 MANY = 60                                                      # uniones que se enseñan de una vez
 ASK = {"fixed": ("una pieza", "Toca la primera pieza", "Ahora, la otra pieza"),
        "faces": ("una cara", "Toca una cara plana de la primera pieza", "Ahora, una cara plana de la otra pieza"),
        "axes": ("un eje", "Toca algo redondo o una arista de la primera pieza", "Ahora, algo redondo o una arista de la otra pieza"),
-       "angle": ("una cara", "Toca una cara o una arista de la primera pieza", "Ahora, una cara o una arista de la otra pieza")}
+       "angle": ("una cara", "Toca una cara o una arista de la primera pieza", "Ahora, una cara o una arista de la otra pieza"),
+       "gear": ("una rueda", "Toca un engranaje", "Ahora, el otro engranaje")}
 SAY = {"fixed": "Las dos se mueven juntas, tal como están ahora.",
        "faces": "Con 0 mm se tocan. Escribe otra medida y se separan.",
        "axes": "Los dos ejes quedan en la misma línea. La pieza aún puede girar y deslizarse.",
-       "angle": "Sin escribir nada se queda el ángulo que tienen ahora."}
+       "angle": "Sin escribir nada se queda el ángulo que tienen ahora.", "gear": GQ.SAY}
 CORNER = {"ok": (T.LINE, T.SURFACE), "on": (ACCENT, T.SURFACE), "bad": (T.DANGER, "#1C1218"), "warn": (T.WARN, "#1A1710"),
           "info": (T.EDGE_HOVER, T.SURFACE_2), "good": (T.OK, T.SURFACE)}
 
@@ -261,7 +266,7 @@ class AssemblyUi(Ui):
     GROUPS = TOOLS
     INFO = {k: (n, tip, key, ok) for _g, ts in TOOLS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige una pieza. El botón central o el derecho giran la vista", "V", 1)}
     THREADS_ON = False                                       # las de un ensamblaje van siempre simplificadas
-    ICONS = {k: "asm_" + k for k in ("add", "copy", "fixed", "faces", "axes", "angle", "clash", "list")}      # «mass» es el mismo en los dos
+    ICONS = {k: "asm_" + k for k in ("add", "copy", "fixed", "faces", "axes", "angle", "clash", "list")} | {"gears": "gear"}      # «mass» es el mismo en los dos
 
     def __init__(self, v):
         super().__init__(v)
@@ -349,13 +354,15 @@ class AssemblyUi(Ui):
         say, main = "", ""
         if joining:
             j = v.j
-            say, main = "Toca las dos piezas" if v.tool == "fixed" else "Toca una cara de cada pieza" if v.tool == "faces" else "Toca un sitio de cada pieza", "Unir"
+            say, main = "Toca las dos piezas" if v.tool in ("fixed", "gear") else "Toca una cara de cada pieza" if v.tool == "faces" else "Toca un sitio de cada pieza", "Unir"
             if j["note"]:
                 say, tone = j["note"], T.WARN
         elif v.tab == "piezas":
             n = len(self._troubles())
             if not v.doc["copies"]:
                 say = "Añade la primera pieza"
+            elif v.tool == "gears":
+                say = "Elige la pareja y sus dientes"
             elif v.tool == "add":
                 say = "Elige la pieza que quieres traer"
             elif n:
@@ -698,6 +705,9 @@ class AssemblyUi(Ui):
         elif v.tab == "unir":
             self._free()
             self._joints()
+        elif v.tool == GQ.TOOL:
+            self._head("ENGRANAJES")
+            GA.fill(self, v.gr)
         elif not v.doc["copies"]:
             self.p_lay.addWidget(label("Todavía no hay ninguna."))
             self._head("UNIONES")
@@ -838,6 +848,8 @@ class AssemblyUi(Ui):
             return tr("no se cumple")
         if j["type"] == "fixed":
             return tr("fija")
+        if j["type"] == "gear":
+            return tr("engrane")
         key = A.VALUE.get(j["type"])
         return (key and self.worth(j.get(key))) + (" mm" if key == "distance" else "°") if key else tr("eje")
 
@@ -851,7 +863,10 @@ class AssemblyUi(Ui):
         cid = v.sel[0]
         c = A.item(v.doc, "copies", cid)
         self._head(v.names[cid].upper())
-        if c.get("fixed"):
+        if v.is_wheel(cid) and cid in v.a.train().copies:
+            say = ("Su eje está quieto. " if c.get("fixed") else "") + ("Con «Mover» avanza y gira la rueda que engrana con ella." if v.gear_kind(next(k for k in v.gear_solved() if k.startswith(cid + "/"))) == "rack"
+                                                                       else "Con «Girar» giran también las que engranan con ella.")
+        elif c.get("fixed"):
             say = "La primera pieza se queda quieta y las demás se colocan respecto a ella." if c is v.doc["copies"][0] else "Está quieta: las demás se colocan respecto a ella."
         else:
             f = v.got["report"].free.get(cid)
@@ -945,6 +960,9 @@ class AssemblyUi(Ui):
             self.fields[jid] = e
             h.addWidget(e)
             h.addWidget(label("mm" if key == "distance" else "°", "fmHint", False))
+        if j["type"] == "gear":
+            self.fields[jid] = button("Cambiar", lambda: v.open_gears(jid), "Los dientes, el módulo, la distancia y hacia dónde queda", name="faLink")
+            h.addWidget(self.fields[jid])
         h.addWidget(button("×", lambda: v.remove_joint(jid), "Quitar esta unión", name="faX"))
         f.setLayout(h)
         self.p_lay.addWidget(f)
@@ -968,7 +986,7 @@ class AssemblyUi(Ui):
             ball.setStyleSheet(f"border: 1.5px solid {ACCENT if e or now else T.EDGE}; border-radius: 10px; color: {T.WHITE}; font-size: 11px; font-weight: 700;")
             if e:
                 what = "Una arista" if "edge" in e else one[0].upper() + one[1:]
-                t = f"«{v.names[e['copy']]}»" if k == "fixed" else f"{tr(what)} {tr('de')} «{v.names[e['copy']]}»"
+                t = f"«{v.names[e['copy']]}»" if k in ("fixed", "gear") else f"{tr(what)} {tr('de')} «{v.names[e['copy']]}»"
                 lay.addLayout(line(ball, (label(t, "fmBody"), 1), button("Cambiar", lambda n=n: v.change_end(n), name="faLink")))
             else:
                 lay.addLayout(line(ball, (label(ask[n] if now else "La otra pieza", "fmBody" if now else "fmHint"), 1)))

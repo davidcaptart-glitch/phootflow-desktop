@@ -1833,12 +1833,12 @@ Doble clic en la rosca o en la tapa, en el árbol, y se abre otra vez su tarjeta
 """),
     dict(id="forms-dos-engranajes", title="Forms: dos engranajes que giran juntos",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=8,
-         techniques=["modelado 3D", "engranajes", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
-         actions=["forms.volume.gear", "forms.edit.rotate", "forms.file.export"],
-         summary="Una pareja que engrana a la distancia que necesitas, con sus agujeros para los ejes, y cómo comprobar que gira.",
-         result="Dos ruedas de 16 y 32 dientes con los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
+         techniques=["modelado 3D", "engranajes", "ensamblajes", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
+         actions=["forms.volume.gear", "forms.edit.rotate", "forms.asm.clash", "forms.asm.gears", "forms.file.export"],
+         summary="Una pareja que engrana a la distancia que necesitas: cada rueda es una pieza, y al girar una gira la otra.",
+         result="Un ensamblaje con dos ruedas de 16 y 32 dientes y los ejes a 48 mm: la pequeña da dos vueltas por cada una de la grande.",
          body_md="""## 1. La pareja
-Elige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.
+En una pieza nueva, elige **Engranajes**. Ya hay una pareja a la vista: en **Dientes** escribe 16 y en **Sus dientes**, 32.
 
 ## 2. La distancia que tienes
 En **Entre ejes** escribe 48. Cambia el **Módulo**, que es el tamaño del diente, y no los dientes. Las dos ruedas llevan siempre el mismo.
@@ -1848,17 +1848,27 @@ Escribe 5,4 en **Agujero** y en **Su agujero**: para una varilla o un tornillo d
 
 Debajo se lee cuánto miden y cuántas vueltas da una por cada una de la otra. Pulsa **Hacer la pareja**.
 
-## 4. Comprueba que giran
-Con **Girar** (Q), toca la rueda pequeña, escribe 45 y pulsa **Girar**. Toca luego la grande y gírala -22,5: la mitad y al revés, porque tiene el doble de
-dientes. Los dientes siguen metidos unos en otros sin tocarse. Deshaz con Ctrl+Z.
+## 4. Dos piezas, un ensamblaje
+Se abre un ensamblaje con las dos ruedas, cada una con su nombre, y una unión **Engrane** entre ellas: los ejes a su distancia, en el mismo plano y con
+los dientes encajados. Cada rueda es una pieza de Forms: puedes darle su material, abrirla sola o usarla en otro sitio.
 
-## 5. A la impresora
-**Exportar…** y elige STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras, súbela y vuelve a imprimir.
+## 5. Gíralas
+Toca la rueda pequeña, elige **Girar** y tira del aro. La grande gira a la vez, la mitad y al revés, porque tiene el doble de dientes. Para un giro exacto,
+suelta el aro, escribe 45 y pulsa Intro. Con **Choques** compruebas que los dientes no se meten unos en otros.
 
-Para montarlas, pon los dos ejes en una tabla, a 48 mm uno de otro.
+## 6. Cambia los dientes
+Elige una rueda y, en la unión **Engrane**, pulsa **Cambiar**. Con 48 en **Sus dientes**, la rueda se rehace y se coloca sola a su nueva distancia: 64 mm.
+
+## 7. A la impresora
+Abre cada rueda con **Abrir en FORMS** y guárdala con **Exportar…** en STL o 3MF. La **Holgura** entre dientes es un punto de partida: si van duras,
+súbela y vuelve a imprimir.
 
 ## Si te falta otra rueda
-Abre **Engranajes** otra vez y toca una de las que ya están: la nueva engrana con ella, con su mismo módulo.
+En el ensamblaje, elige una rueda y abre **Engranajes**: la nueva engrana con ella, con su mismo módulo. Si ya tienes las dos ruedas sueltas, únelas con
+**Engrane**.
+
+## Si tu pareja es de antes
+Las parejas que hiciste dentro de una sola pieza siguen igual. Para separarlas, elige una en la lista y pulsa **Pasar a un ensamblaje**.
 """),
     dict(id="forms-conjunto-peso-render", title="Forms: de un STEP a un conjunto que pesa y se ve en Render",
          envs=["forms", "render"], categories=["produccion", "fotografia.producto"], level="intermedio", minutes=12,

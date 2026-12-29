@@ -302,21 +302,41 @@ class Guias(V.Ventana):
             self.ready(w.gear_ready)
         self.assertEqual((w.gr["m"]["module"], w.ui.card["Dato:Entre ejes"].text(), w.ui.card["Dato:Una vuelta de la segunda"].text()), (2, "48 mm", "2 de la primera"))
         w.ui.gear_go.click()
-        self.idle()
-        self.good("gear", "gear")
-        for k, deg in zip([f["id"] for f in w.part["features"]], ("45", "-22,5")):
-            w.set_tool("rotate")
-            b = w.body_box(k)
-            c = (b[0] + b[1]) / 2
-            self.click((c[0] + 5, c[1], b[1][2]))
-            self.assertEqual(w.mv["body"], k)
-            self.put(w.ui.mv_f[0], deg)
-            w.ui.mv_go.click()
-            self.idle()
-        self.good("gear", "gear", "rotate", "rotate")
-        ids = [f["id"] for f in w.part["features"][:2]]
-        r = w.s.trial(lambda p: D.add(p, "combine", op="intersect", target=ids[0], tools=[ids[1]]))
-        self.assertTrue(r["failed"] or r["body"]["volume"] < 1e-3, r["failed"])
+        done = lambda: w.asm is not None and not w.asm.busy  # noqa: E731
+        self.assertTrue(V.wait(until=lambda: done() and len(w.asm.doc["copies"]) == 2))
+        a = w.asm
+        one, two = (c["id"] for c in a.doc["copies"])
+        self.assertEqual([a.names[k] for k in (one, two)], ["Rueda de 16 dientes", "Rueda de 32 dientes"])
+        turn = lambda k: (lambda m: math.degrees(math.atan2(m[4], m[0])))(next(c["m"] for c in a.doc["copies"] if c["id"] == k))  # noqa: E731
+        was = turn(two)
+        a.select([one])
+        a.set_tool("rotate")
+        k, (x0, y0, _w, _h) = next(iter(a.v.layout3d.rects(a.v.width(), a.v.height()).items()))
+        ring, = a.v.handles(k)
+        front = [p for p, f in zip(ring["pts"], ring["front"]) if f] or ring["pts"]
+        at = [QPoint(round(float(p[0]) + x0), round(float(p[1]) + y0)) for p in (front[len(front) // 2], front[len(front) // 2 + 5])]
+        QTest.mousePress(a.v, Qt.LeftButton, Qt.NoModifier, at[0])
+        move(a.v, at[1], Qt.LeftButton)
+        QTest.mouseRelease(a.v, Qt.LeftButton, Qt.NoModifier, at[1])
+        self.assertTrue(V.wait(until=done))
+        QTest.keyClicks(a.v, "45")
+        QTest.keyClick(a.v, Qt.Key_Return)
+        self.assertTrue(V.wait(until=done))
+        self.assertAlmostEqual(turn(one), 45, 4)
+        self.assertAlmostEqual((turn(two) - was + 180) % 360 - 180, -22.5, 4)
+        a.set_tool("clash")
+        a.search()
+        self.assertTrue(V.wait(until=lambda: done() and a.hits is not None))
+        self.assertEqual(a.hits["pairs"], [])
+        jid = a.doc["joints"][0]["id"]
+        a.set_tab("piezas")
+        a.select([one])
+        a.ui.fields[jid].click()
+        self.put(a.ui.card["Sus dientes"], "48")
+        a.ui.gear_go.click()
+        self.assertTrue(V.wait(until=done))
+        self.assertEqual((a.names[two], a.got["report"].failed), ("Rueda de 48 dientes", {}))
+        self.assertAlmostEqual(math.dist(*[[c["m"][i] for i in (3, 7, 11)] for c in a.doc["copies"]]), 64, 4)
 
 
 class AMedida(IV.Aqui):

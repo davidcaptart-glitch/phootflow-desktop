@@ -63,6 +63,15 @@ class Ventana(V.Ventana):
         e.setModified(True)
         e.editingFinished.emit()
 
+    def out(self, make, n):
+        """Lo que se hace sale a un ensamblaje de `n` piezas, sin nada que no cuadre; luego se vuelve a una pieza vacía."""
+        w = self.w
+        make()
+        self.assertTrue(V.wait(until=lambda: not w.busy and w.asm is not None and not w.asm.busy and len(w.asm.doc["copies"]) == n))
+        self.assertEqual((w.asm.got["report"].failed, len(w.asm.doc["joints"])), ({}, 1))
+        w.new_doc()
+        self.idle()
+
     def gears(self):
         return [f for f in self.w.part["features"] if f["type"] == "gear"]
 
@@ -95,7 +104,9 @@ class Ventana(V.Ventana):
         self.assertFalse(w.ui.gear_go.isEnabled())
         self.write("Agujero", "5")
         self.ready()
-        w.ui.gear_go.click()
+        m = dict(w.gr["m"])
+        self.out(w.ui.gear_go.click, 2)                                                       # cada rueda, su pieza (D-513)
+        w.change("Pareja", lambda p: GP.put(p, m)[-1])                                        # y una pareja de antes, en una sola pieza, se sigue pudiendo cambiar
         self.idle()
         one, two = self.gears()
         self.assertEqual((w.tool, w.sel, two["mate"], w.op_name(one["id"]), w.op_name(two["id"])), ("select", two["id"], one["id"], "Engranaje recto 1", "Engranaje recto 2"))
@@ -130,7 +141,11 @@ class Ventana(V.Ventana):
         self.ready()
         self.assertEqual(w.gr["m"]["dir"], 90)
         self.assertAlmostEqual(w.v.stamp.seen[1]["o"][1], 80, 4)
-        w.apply()
+        doc, m = w.s.doc, dict(w.gr["m"])
+        self.out(w.apply, 2)                                                                  # la pieza, que ya está, y la nueva
+        w._set_doc(doc, False)
+        self.idle()
+        w.change("Otra", lambda p: GP.put(p, m)[-1])
         self.idle()
         self.assertEqual((len(self.gears()), w.s.failed), (3, []))
         w.select(two)

@@ -137,7 +137,16 @@ Sin comprobar: imprimirlo de verdad. Las medidas del encaje son un punto de part
 - La distancia entre ejes se ve en la pieza y en la tarjeta. En los rectos se puede escribir: cambia el módulo y se quedan los dientes.
 - Las cuentas se comprueban al momento, sin el motor: lo que no sale se dice antes de calcular. Los cónicos se hacen cara a cara, sin recortar: la pareja de fábrica la hace el motor en unos 3 s (antes, 11) y en la ventana está en unos 5.
 - Hechos: doble clic los cambia; asas de ancho, dientes y de qué lado va la segunda. Al borrar la primera, la segunda dice que no encuentra su pareja.
-- La holgura sale con la de partida de FORMS (0,2 mm) y así se dice. Falta: que giren juntos en un ensamblaje.
+- La holgura sale con la de partida de FORMS (0,2 mm) y así se dice.
+- **Cada rueda, su pieza (D-513).** «Hacer la pareja» abre un ensamblaje con las dos, cada una con su nombre, y la unión «Engrane». Si en la pieza ya había algo, entra también y se
+  queda quieta. Una rueda sola sigue siendo parte de la pieza. En el ensamblaje: «Engranajes» (pareja, sola o para una que ya está) y «Engrane» (dos ruedas sueltas).
+- La unión: `{"type": "gear", "a": {"copy", "gear"}, "b": {"copy", "gear"}, "side"}` en `joints`. Ejes, dientes y módulo se leen de la operación de cada pieza; no se guarda ni la
+  reducción ni la fase. `forms/gearing.py` (sin Qt ni OCCT): `mesh` = lo que tienen que cumplir, `turn(doc, carpeta, copia, cuánto)` = dónde queda cada pieza al girar una (grados
+  acumulados; una cremallera, mm). Es lo que usará CINEMATICS. `forms/gear_asm.py`: hacer, añadir, cambiar y separar. `forms_gear_asm.py`: la ventana.
+- «Girar» tira de una rueda y las demás van a la vez; lo unido con «Fija» gira con la suya. «Cambiar» rehace los dientes en las piezas originales y recoloca el tren entero.
+- Las parejas de antes, dentro de una sola pieza, siguen igual y se cambian igual. «Pasar a un ensamblaje» las separa, solo si se pide.
+- No entran: engranaje interior, planetarios, ejes que no estén a 90° en cónicos y sinfín, y ruedas apoyadas en una cara inclinada de su pieza (tienen que ir en suelo, frente o lado).
+  Al deshacer un cambio de dientes vuelve el ensamblaje, pero las piezas originales conservan el cambio y salen como «ha cambiado».
 - Los botones con dibujo de Barrido, Transición y Partir salían aplastados en el marco nuevo: arreglado.
 
 ## Ajuste para imprimir (29/12/2026)

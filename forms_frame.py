@@ -47,7 +47,7 @@ ROWS = {
     "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": SHOP},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
              "w_after": ("hole", "skim", "sketch", "push"), "w_list": ("wl_list", "mass", "laser")},
-    "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy"), "a_join": ("fixed", "faces", "axes", "angle"), "a_clash": ("clash",), "a_list": ("list", "laser"),
+    "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy", "gears"), "a_join": ("fixed", "faces", "axes", "angle", "gear"), "a_clash": ("clash",), "a_list": ("list", "laser"),
             "a_mass": ("mass",)},
     "sketch": {**{k: (k,) for k in ("line", "rect", "circle", "arc", "polygon")}, "touch": ("trim", "round"), "rules": RULE_ROW},
 }
@@ -67,7 +67,7 @@ ROW_ICON = {(False, k): n for k, n in {
     "intersect": "intersecar", "split": "partir", "fit": "ajuste_impresion", "dim": "medir", "laser": "laser", "mass": "peso", "flange": "pestana",
     "bend": "doblar_linea", "fold": "perfil_chapa", "unfold": "desplegar", "wl_line": "esqueleto", "wl_rect": "rect", "wl_member": "trozo_perfil",
     "wl_gusset": "cartela", "wl_end": "tapa_placa", "wl_corner": "inglete", "wl_bead": "soldar", "wl_list": "lista_corte", "skim": "planear", "add": "crear",
-    "copy": "duplicar", "fixed": "pieza_fija", "faces": "cara_cara", "axes": "eje_eje", "angle": "angulo", "clash": "choques", "list": "lista_corte"}.items()}
+    "copy": "duplicar", "fixed": "pieza_fija", "faces": "cara_cara", "axes": "eje_eje", "angle": "angulo", "gears": "engranajes", "clash": "choques", "list": "lista_corte"}.items()}
 ROW_ICON.update({(True, k): n for k, n in {
     "trim": "retocar_tecnico", "round": "redondear", "horizontal": "r_horizontal", "vertical": "r_vertical", "parallel": "r_paralela", "perpendicular": "r_perpendicular",
     "tangent": "r_tangente", "equal": "r_igual", "midpoint": "r_medio", "concentric": "r_concentrica", "symmetric": "r_simetrica", "fixed": "r_fija"}.items()})
