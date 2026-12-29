@@ -271,6 +271,25 @@ class Screen(Base):
 
 
 class EventsDelivery(Base):
+    def test_la_vista_del_cliente_ensena_las_fotos(self):
+        """La vista previa del análisis son bytes o un archivo: antes se tomaba por una imagen y la vista salía vacía."""
+        import types
+
+        import cv2
+
+        import share_ui as SHU
+        jpg = cv2.imencode(".jpg", np.full((80, 120, 3), 90, np.uint8))[1].tobytes()
+        path = os.path.join(self.tmp, "sesión ñ.jpg")
+        with open(path, "wb") as f:
+            f.write(jpg)
+
+        def ph(**k):
+            return types.SimpleNamespace(**{"keep": True, "path": "", "preview": b"", "preview_path": "", "thumb": b"", **k})
+        photos = [ph(preview=jpg), ph(preview_path=path), ph(thumb=jpg), ph(path=path), ph(path="no está.jpg"), ph(keep=False, preview=jpg)]
+        got = SHU.events_images(types.SimpleNamespace(photos=photos))
+        self.assertEqual(len(got), 4)
+        self.assertTrue(all(g.shape[2] == 3 for g in got))
+
     def test_entrega_un_clic_y_caducidad(self):
         import share_ui as SHU
 

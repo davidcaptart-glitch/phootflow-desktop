@@ -939,20 +939,30 @@ def flow_published(view, s: dict) -> None:
 
 # ======================================================================= enganche con Events (entrega)
 def events_images(main, n: int = 7) -> list:
-    """Las primeras fotos conservadas, para la vista del cliente (vista previa ya en memoria si la hay)."""
+    """Las primeras fotos conservadas, para la vista del cliente: la vista previa del análisis (en disco o en memoria) o, si no hay, la foto."""
+    import cv2
     out = []
-    try:
-        import cv2
-        for ph in [p for p in main.photos if getattr(p, "keep", True)][:n]:
-            prev = getattr(ph, "preview", None)
-            if prev is None:
-                prev = cv2.imread(ph.path, cv2.IMREAD_REDUCED_COLOR_4)
-                prev = None if prev is None else cv2.cvtColor(prev, cv2.COLOR_BGR2RGB)
-            if prev is not None:
-                out.append(prev[:, :, :3])
-    except Exception:   # noqa: BLE001
-        pass
+    for ph in [p for p in main.photos if getattr(p, "keep", True)][:n]:
+        try:
+            bgr = None
+            if getattr(ph, "preview_path", "") and os.path.exists(ph.preview_path):
+                bgr = _imread(ph.preview_path)
+            for data in (getattr(ph, "preview", b""), getattr(ph, "thumb", b"")):
+                if bgr is None and data:
+                    bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+            if bgr is None:
+                bgr = _imread(ph.path)
+            if bgr is not None:
+                out.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+        except Exception:   # noqa: BLE001 - una foto que no se lee no quita la vista de las demás
+            continue
     return out
+
+
+def _imread(path: str):
+    """Como `cv2.imread` reducido, pero con tildes en la ruta (en Windows, OpenCV no las abre)."""
+    import cv2
+    return cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
 
 
 # Sustituible (pruebas, selftest): fn(main, cloud) -> días | None | "default" | False (False = no exportar).

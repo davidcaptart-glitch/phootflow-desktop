@@ -121,8 +121,8 @@ class ExportProgress(QDialog):
         done_t = QLabel("TERMINADAS")
         done_t.setObjectName("cardTitle")
         v.addWidget(done_t)
-        self.done = self._strip(96, 68)
-        v.addWidget(self.done, 1)
+        self.done_list = self._strip(96, 68)
+        v.addWidget(self.done_list, 1)
 
         brow = QHBoxLayout()
         self.elapsed_lbl = QLabel("")
@@ -223,9 +223,9 @@ class ExportProgress(QDialog):
         di = QListWidgetItem(self._icon(ph, 96, 68, badge), name)
         if phase == "error":
             di.setToolTip(f"{name}: {getattr(ph, 'error', '') or 'error'}")
-        self.done.insertItem(0, di)  # la última hecha, la primera
-        while self.done.count() > 120:
-            self.done.takeItem(self.done.count() - 1)
+        self.done_list.insertItem(0, di)  # la última hecha, la primera
+        while self.done_list.count() > 120:
+            self.done_list.takeItem(self.done_list.count() - 1)
         self._update_total()
 
     def finish(self, msg: str, ok: bool = True):
@@ -313,7 +313,7 @@ class ExportProgress(QDialog):
             p.setPen(Qt.NoPen)
             p.setBrush(col)
             p.drawEllipse(w - 22, 4, 18, 18)
-            p.setPen(QColor("#05070F"))
+            p.setPen(QColor(T.either(T.INK, "WHITE")))
             p.drawText(w - 22, 4, 18, 18, Qt.AlignCenter, badge)
         p.end()
         return QIcon(canvas)
