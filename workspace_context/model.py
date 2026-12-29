@@ -30,6 +30,9 @@ def words(text: str) -> tuple:
     return tuple(dict.fromkeys(w for w in normalize(text).split() if w))
 
 
+EMPTY = frozenset("a al con de del e el en in la las los o of para por the to u un una y".split())     # no dicen de qué es una carpeta
+
+
 @dataclass(frozen=True)
 class Signals:
     keywords: tuple = ()        # palabras normalizadas (ver `words`)
@@ -42,6 +45,7 @@ class Signals:
     def build(cls, keywords="", scenes=(), exts=(), objects=(), weight: float = 1.0) -> "Signals":
         kw = words(keywords) if isinstance(keywords, str) else tuple(dict.fromkeys(
             w for k in keywords for w in words(k)))
+        kw = tuple(w for w in kw if w not in EMPTY)          # «primera comunión de…»: la frase da sus palabras, no sus enlaces
         return cls(kw, tuple(dict.fromkeys(scenes)), tuple(dict.fromkeys(e.lower() for e in exts if e)),
                    tuple(dict.fromkeys(objects)), float(weight))
 

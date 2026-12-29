@@ -75,7 +75,9 @@ class OptionCard(QPushButton):
         self.setSizePolicy(QSizePolicy.Fixed if width else QSizePolicy.Preferred, QSizePolicy.Fixed)
 
     def retone(self, tone: str) -> None:
-        self.ic.setPixmap(I.pixmap(self.icon_name, 20, tone or T.ACCENT_HOVER))
+        import shell_buttons as B
+        clear = not tone or B.contrast(tone, T.SURFACE) >= 2.5                  # de día, un color muy claro no se ve sobre la tarjeta
+        self.ic.setPixmap(I.pixmap(self.icon_name, 20, (tone or T.ACCENT_HOVER) if clear else T.TEXT_SOFT))
         self.title.setWordWrap(bool(tone))        # la letra nueva es más ancha: un nombre largo, en dos líneas
         QTimer.singleShot(0, self, self._tall)
 
@@ -88,8 +90,16 @@ class OptionCard(QPushButton):
     def sizeHint(self):
         lay = self.layout()
         w = self.maximumWidth() if self.minimumWidth() == self.maximumWidth() else lay.sizeHint().width()
-        h = lay.heightForWidth(w) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        h = lay.heightForWidth(self._wide or w) if lay.hasHeightForWidth() else lay.sizeHint().height()
         return QSize(w, max(h, 58))
+
+    _wide = 0                                     # el ancho que tiene de verdad: su alto sale de él
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.width() != self._wide:
+            self._wide = self.width()
+            QTimer.singleShot(0, self, self._tall)
 
 
 def _section(title: str) -> tuple[QWidget, QVBoxLayout]:

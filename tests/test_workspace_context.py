@@ -24,6 +24,12 @@ def ent_of(*products) -> EN.Entitlements:
 
 
 class ModelTest(unittest.TestCase):
+    def test_linking_words_say_nothing(self):
+        """«Torneo de primavera» no es una celebración porque lleve «de»."""
+        from workspace_context import model as MD, targets as TG
+        for t in TG.all_targets():
+            self.assertFalse(set(t.signals.keywords) & MD.EMPTY, t.id)
+
     def test_normalize(self):
         self.assertEqual(M.normalize("Cumpleaños_Lucía-2026"), "cumpleanos lucia 2026")
         self.assertEqual(M.words("Boda  boda BODA Ana"), ("boda", "ana"))
