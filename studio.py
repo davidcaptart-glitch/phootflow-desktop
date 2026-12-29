@@ -1915,7 +1915,7 @@ class StudioView(QWidget):
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(QPointF(x, y), rad, rad)
             p.setPen(QPen(white, 1.5))
-            p.setBrush(QColor(T.ACCENT))
+            p.setBrush(QColor(self.film.property("mcTone") or T.ACCENT))
             p.drawEllipse(QPointF(x, y), rad, rad)
             p.setBrush(Qt.NoBrush)
 

@@ -201,11 +201,14 @@ class BarSlider(_BaseRow):
         p.drawText(QRectF(0, 3, w, 20), Qt.AlignVCenter | Qt.AlignRight, val)
         x0, x1, d = knob, w - knob, knob - line / 2
         span = (self.hi - self.lo) or 1
-        at = [x0 + (x1 - x0) * max(0.0, min(1.0, (v - self.lo) / span)) for v in (self.value(), self.neutral)]
+        at = [x0 + (x1 - x0) * max(0.0, min(1.0, (v - self.lo) / span)) for v in (self.value(), self.lo if self.lo >= 0 else self.neutral)]      # de 0 a 100, desde la izquierda; los de ±, desde el centro
         p.setPen(QPen(QColor(T.EDGE_HOVER), line, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(x0 - d, y), QPointF(x1 + d, y))
         if abs(at[0] - at[1]) > 0.5:
             p.setPen(QPen(QColor(self.mc), line, Qt.SolidLine, Qt.FlatCap))
+            if self.lo >= 0:                              # llena desde el borde
+                p.setPen(QPen(QColor(self.mc), line, Qt.SolidLine, Qt.RoundCap))
+                at[1] = x0 - d
             p.drawLine(QPointF(at[1], y), QPointF(at[0], y))
         if self.hasFocus():
             p.setPen(QPen(QColor(self.mc), 2))

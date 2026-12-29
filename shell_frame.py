@@ -195,10 +195,11 @@ class Shade(QWidget):
             p = QPainter(pm)
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(0, 0, 0, 10))
-            for k in range(6, SHADE, 2):                     # 6 más abajo, sin salirse de su sitio
-                r = QRectF(self.rect()).adjusted(k, k + 6, -k, 6 - k)
-                p.drawRoundedRect(r, RADIUS + SHADE - k, RADIUS + SHADE - k)
+            n = min(14, SHADE - 3)
+            for i in range(n):                               # corta y sin borde: casi nada fuera, un 30 % pegada al grupo; 3 más abajo
+                k = SHADE - n + i
+                p.setBrush(QColor(0, 0, 0, round(1 + 9 * (i / n) ** 1.6)))
+                p.drawRoundedRect(QRectF(self.rect()).adjusted(k, k + 3, -k, 3 - k), RADIUS + SHADE - k, RADIUS + SHADE - k)
             p.end()
             self._pm = pm
         p = QPainter(self)
