@@ -230,10 +230,15 @@ class Local(PV.Provider):
     small = True                   # modelo pequeño: el bucle lo lleva paso a paso
     tools = True
 
-    def __init__(self, server: LlamaServer | None = None, cfg_dir: str = "", transport=None):
+    def __init__(self, server: LlamaServer | None = None, cfg_dir: str = "", transport=None, grammar=None):
         self.server = server or LlamaServer(cfg_dir)
         self.transport = transport or _http
         self.models = {MODEL: PV.Price(0.0, 0.0, 0.0, 0.0, "en tu equipo")}
+        # Llamadas obligadas por el esquema (tool_grammar.py). Por defecto con el servidor de verdad; con un transporte
+        # de pruebas, solo si se pide.
+        self.grammar = (transport is None) if grammar is None else bool(grammar)
+        self.grammar_used = 0                       # turnos generados con la gramática (para la batería)
+        self.grammar_fallbacks = 0                  # turnos en que no se pudo y fue por el camino de siempre
 
     @property
     def vision(self) -> bool:      # solo si está el proyector de imágenes
@@ -292,6 +297,15 @@ class Local(PV.Provider):
             raise PV.ProviderError(PV.NETWORK, "cancelado")
         self.server.ensure()
         headers = {"content-type": "application/json", "authorization": "Bearer " + self.server.key}
+        if self._grammar_ok(req):
+            try:
+                t = self._send_grammar(req, headers)
+            except PV.ProviderError:
+                t = None
+            if t is not None:
+                self.grammar_used += 1
+                return t
+            self.grammar_fallbacks += 1
         try:
             status, p = self.transport(self.server.url + "/v1/chat/completions", self.body(req), headers, TIMEOUT)
         except (urllib.error.URLError, OSError, TimeoutError) as e:
@@ -319,3 +333,40 @@ class Local(PV.Provider):
         u = (p or {}).get("usage") or {}
         usage = PV.Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0), 0, 0)
         return PV.Turn(text=msg.get("content") or "", calls=calls, stop=stop, usage=usage, model=req.model)
+
+    # ------------------------------------------------------------------ con la gramática (tool_grammar.py)
+    def _grammar_ok(self, req: PV.Request) -> bool:
+        if not (self.grammar and self.small and req.tools):
+            return False
+        for m in req.messages:            # con imágenes, el camino de siempre (/completion no lleva el proyector)
+            for p in m.parts:
+                if isinstance(p, PV.Image) or getattr(p, "image", None) is not None:
+                    return False
+        return True
+
+    def _send_grammar(self, req: PV.Request, headers: dict) -> PV.Turn | None:
+        from ai_system import tool_grammar as TG
+        b = self.body(req)
+        try:
+            status, p = self.transport(self.server.url + "/apply-template",
+                                       {"messages": b["messages"], "tools": b["tools"],
+                                        "chat_template_kwargs": b["chat_template_kwargs"]}, headers, TIMEOUT)
+            prompt = (p or {}).get("prompt") if 200 <= status < 300 else None
+            if not isinstance(prompt, str) or not prompt:
+                return None
+            status, p = self.transport(self.server.url + "/completion",
+                                       {"prompt": prompt, "grammar": TG.grammar(req.tools),
+                                        "n_predict": int(req.max_output), "temperature": b["temperature"],
+                                        "cache_prompt": True}, headers, TIMEOUT)
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            raise PV.ProviderError(PV.SERVER, type(e).__name__)
+        finally:
+            self.server.touch()
+        if not 200 <= status < 300 or not isinstance((p or {}).get("content"), str):
+            return None
+        text, found = TG.parse(p["content"], req.tools)
+        stamp = int(time.time() * 1000)
+        calls = [PV.Call(f"g{stamp}_{i}", name, args) for i, (name, args) in enumerate(found)]
+        stop = PV.TOOLS if calls else (PV.LENGTH if p.get("stop_type") == "limit" else PV.OTHER)
+        usage = PV.Usage(int(p.get("tokens_evaluated") or 0), int(p.get("tokens_predicted") or 0), 0, 0)
+        return PV.Turn(text=text, calls=calls, stop=stop, usage=usage, model=req.model)

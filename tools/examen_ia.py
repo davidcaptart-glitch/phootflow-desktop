@@ -6,6 +6,7 @@
                                                                # el 4B con lo aprendido en Kaggle (D-362)
     python tools/examen_ia.py --modulo flow                    # el examen de Flow (8 encargos)
     python tools/examen_ia.py --solo ex-cv post-cafe           # solo esos encargos
+    python tools/examen_ia.py --sin-gramatica                  # sin obligar las llamadas al esquema (como antes del 29-12)
     python tools/examen_ia.py --comparar antes.json despues.json
 
 No toca PhootFlow: trabaja en una carpeta temporal y no cambia ni los ajustes, ni los encargos, ni el modelo de
@@ -102,10 +103,13 @@ def main(argv) -> int:
     server = LA.LlamaServer(work, idle=0)
     if lora:
         server.extra = ["--lora", os.path.abspath(lora)]
-    prov = LA.Local(server, work)
+    grammar = "--sin-gramatica" not in argv
+    prov = LA.Local(server, work, grammar=grammar)
     name = os.path.splitext(os.path.basename(model))[0] if model else LA.MODEL
     if lora:
         name += "+" + os.path.splitext(os.path.basename(lora))[0]
+    if not grammar:
+        name += "-sin-gramatica"
     prov.default_model = name
     prov.models = {name: next(iter(prov.models.values()))}
 
@@ -117,6 +121,7 @@ def main(argv) -> int:
         rep = X.run(work, prov, module, only=only, on_case=show, memory=server.memory_mb)
     finally:
         server.stop()
+    rep["grammar"] = {"on": grammar, "used": prov.grammar_used, "fallbacks": prov.grammar_fallbacks}
     out = os.path.join(cfg, "ia", "examenes")
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, f"{module.replace(':', '-')}-{name}-{rep['when'].replace(':', '').replace(' ', '-')}.json")
