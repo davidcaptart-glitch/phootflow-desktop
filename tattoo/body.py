@@ -121,16 +121,18 @@ class Body:
     def covered(self, patch, picture=None) -> float:
         """Qué parte del dibujo (0..1; con `picture`, de su tinta) queda bajo la prenda, por su corte de verdad."""
         deep = self._model(PLACE).get("depth")
-        if deep is None or not len(patch.faces):
-            return 0.0
-        w, h = patch.size
+        if deep is None or not len(patch.faces) or not (deep[self.surface.tri[patch.faces]] > 0).any():
+            return 0.0                                                                       # lejos de la tela: nada que medir
         n = 90
-        x, y = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n)
-        f, bar = patch.find(np.column_stack([(x.ravel() - 0.5) * w, (0.5 - y.ravel()) * h]))
+        if getattr(patch, "under", None) is None:                                            # el sitio no cambia al dibujar: se cuenta una vez
+            w, h = patch.size
+            x, y = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n)
+            f, bar = patch.find(np.column_stack([(x.ravel() - 0.5) * w, (0.5 - y.ravel()) * h]))
+            patch.under = f >= 0, np.sum(deep[self.surface.tri[patch.faces[np.maximum(f, 0)]]] * bar, axis=1) > 0
+        on, under = patch.under
         ink = np.ones(n * n) if picture is None else cv2.resize(picture[..., 3].astype(np.float32) / 255, (n, n), interpolation=cv2.INTER_AREA).ravel()
-        ink = np.where(f >= 0, ink, 0.0)
-        d = np.sum(deep[self.surface.tri[patch.faces[np.maximum(f, 0)]]] * bar, axis=1)
-        return float(ink[d > 0].sum() / max(ink.sum(), 1e-9))
+        ink = np.where(on, ink, 0.0)
+        return float(ink[under].sum() / max(ink.sum(), 1e-9))
 
     def _model(self, pose) -> dict:
         """Las últimas posturas se guardan: al mover un tatuaje no cambian."""

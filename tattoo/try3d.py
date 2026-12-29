@@ -284,6 +284,7 @@ class Try3DPage(QStackedWidget):
         v.addWidget(self.no2d)
         v.addSpacing(12)
         v.addWidget(self.b_convert, 0, Qt.AlignHCenter)
+        v.addSpacing(6)
         v.addWidget(self.b_no2d, 0, Qt.AlignHCenter)
         v.addStretch(1)
         return w
@@ -1300,7 +1301,8 @@ class Try3DPage(QStackedWidget):
             for i, (pic, name, values) in enumerate(J.QUICK[part]):
                 b = QToolButton()
                 b.setObjectName("personChip")
-                b.setText(name)
+                b.setText(name.replace(" ", "\n", 1))                                       # en dos líneas: en una se cortaba
+                b.setAccessibleName(name)
                 b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
                 f = os.path.join(PICS, pic + ".png")
                 b.setIcon(QIcon(f) if os.path.isfile(f) else I.icon("part3d", 40))

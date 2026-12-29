@@ -30,7 +30,7 @@ from . import sanitize as S
 from .classic import ClassicProvider
 from .store import Store, cache_key, library_dir, write_png, write_text
 
-MODULES = ("vector", "graphics", "edits", "studio", "events", "flow", "fashion")
+MODULES = ("vector", "graphics", "edits", "studio", "events", "flow", "fashion", "tattoo")
 TARGETS = ("svg", "graphics_vector", "vector_nodes", "file_svg", "file_png", "library")
 MAX_FILE_BYTES = 300 * 1024 * 1024
 MAX_PIXELS = 100_000_000
