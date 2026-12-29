@@ -1357,5 +1357,72 @@ def gem(color, w=300, h=260, sw=9) -> dict:
     return _vec(w, h, [q((.22, .04), (.78, .04), (.97, .34), (.5, .96), (.03, .34)), q((.03, .34), (.97, .34)), q((.36, .34), (.5, .96), (.64, .34)), q((.22, .04), (.36, .34), (.5, .04)), q((.5, .04), (.64, .34), (.78, .04))])
 
 
+def aperture(blade, edge, hole, w=600, n=7, open_=.42, sw=7) -> dict:
+    """El diafragma de un objetivo: hojas que dejan un hueco."""
+    c, r = w / 2, w / 2 - sw
+    out = [fill(circle(c, c, r), blade)]
+    pts = [(c + r * open_ * math.cos(2 * math.pi * i / n), c + r * open_ * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    out.append(fill(poly(pts), hole))
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        a, b, q = dx * dx + dy * dy, 2 * ((x0 - c) * dx + (y0 - c) * dy), (x0 - c) ** 2 + (y0 - c) ** 2 - r * r
+        t = (-b + math.sqrt(b * b - 4 * a * q)) / (2 * a)
+        out.append(line(poly([(x0, y0), (x0 + dx * t, y0 + dy * t)], False), edge, sw))
+    out.append(line(circle(c, c, r), edge, sw))
+    return _vec(w, w, out)
+
+
+def film(base, hole, w=1080, h=300, n=14) -> dict:
+    """Una tira de película con sus perforaciones."""
+    out, s = [fill(poly([(0, 0), (w, 0), (w, h), (0, h)]), base)], w / n
+    for i in range(n):
+        for y in (h * .045, h * .955 - s * .40):
+            out.append(fill(_rr(i * s + s * .24, y, s * .52, s * .40, s * .09), hole))
+    return _vec(w, h, out)
+
+
+def scribble(color, w=300, h=300, sw=9, turns=2.2, seed=1) -> dict:
+    """Un redondel de lápiz graso, hecho a pulso."""
+    r = np.random.default_rng(seed)
+    n = int(turns * 12)
+    p, q = r.uniform(0, 6.28), r.uniform(-.05, .05, n)
+    pts = [(w / 2 + (w / 2 - sw - 6) * (1 - .03 * i / 12 + q[i]) * math.cos(p + i * math.pi / 6), h / 2 + (h / 2 - sw - 6) * (.97 + q[i]) * math.sin(p + i * math.pi / 6)) for i in range(n)]
+    return _vec(w, h, [line(smooth(pts, False), color, sw)])
+
+
+def bow(tape, dark, w=1080, h=1350, cx=.5, cy=.42, t=120, wide=True) -> dict:
+    """Papel de regalo: la cinta en cruz y su lazo."""
+    x, y = w * cx, h * cy
+    out = [fill(poly([(x - t / 2, 0), (x + t / 2, 0), (x + t / 2, h), (x - t / 2, h)]), tape)]
+    if wide:
+        out.append(fill(poly([(0, y - t / 2), (w, y - t / 2), (w, y + t / 2), (0, y + t / 2)]), tape))
+    for s in (1, -1):
+        out.append(fill(smooth([(x, y + 10), (x + s * 70, y + 120), (x + s * 190, y + 250), (x + s * 230, y + 330), (x + s * 150, y + 318), (x + s * 120, y + 372), (x + s * 50, y + 230), (x - s * 8, y + 60)]), dark))
+        out.append(fill(smooth([(x, y), (x + s * 110, y - 130), (x + s * 270, y - 170), (x + s * 330, y - 60), (x + s * 270, y + 60), (x + s * 120, y + 60)]), tape))
+        out.append(fill(smooth([(x + s * 40, y - 6), (x + s * 140, y - 74), (x + s * 250, y - 92), (x + s * 268, y - 40), (x + s * 200, y + 10), (x + s * 110, y + 18)]), dark))
+    out.append(fill(_rr(x - 52, y - 56, 104, 114, 26), tape))
+    out.append(line(poly([(x - 20, y - 40), (x - 26, y + 42)], False), dark, 6))
+    out.append(line(poly([(x + 20, y - 40), (x + 26, y + 42)], False), dark, 6))
+    return _vec(w, h, out)
+
+
+def slider(knob, arrow, w=140) -> dict:
+    """El tirador redondo de «antes y después»."""
+    c, out = w / 2, [fill(circle(w / 2, w / 2, w / 2 - 2), knob)]
+    for s in (1, -1):
+        out.append(line(poly([(c + s * w * .17, c - w * .13), (c + s * w * .30, c), (c + s * w * .17, c + w * .13)], False), arrow, w * .055))
+    return _vec(w, w, out)
+
+
+def corners(color, w=900, h=1100, a=110, sw=10, cross=0) -> dict:
+    """Las esquinas del visor de una cámara."""
+    q = sw / 2
+    out = [line(poly([(x + s * a, y), (x, y), (x, y + t * a)], False), color, sw) for x, y, s, t in ((q, q, 1, 1), (w - q, q, -1, 1), (q, h - q, 1, -1), (w - q, h - q, -1, -1))]
+    if cross:
+        out += [line(poly([(w / 2 - cross, h / 2), (w / 2 + cross, h / 2)], False), color, sw * .7), line(poly([(w / 2, h / 2 - cross), (w / 2, h / 2 + cross)], False), color, sw * .7)]
+    return _vec(w, h, out)
+
+
 ART = {n: f for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == __name__ and not n.startswith("_")
        and n not in ("poly", "smooth", "circle", "fill", "line")}

@@ -19,7 +19,7 @@ import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SAMPLE = os.path.join(K.OUT, "deporte_celebraciones.json")
+SAMPLES = [os.path.join(K.OUT, n + ".json") for n in ("deporte_celebraciones", "retrato_noche_comida_producto")]
 
 
 def setUpModule():
@@ -162,10 +162,12 @@ class TestReview(unittest.TestCase):
 
 class TestSample(unittest.TestCase):
     def test_graphics_reads_and_fills_them(self):
-        with open(SAMPLE, encoding="utf-8") as f:
-            raw = json.load(f)["templates"]
-        self.assertEqual([t["id"] for t in raw], list(K.load("recetas")))
-        got = GT._read_catalog_file(SAMPLE)
+        raw, got = [], []
+        for path in SAMPLES:
+            with open(path, encoding="utf-8") as f:
+                raw += json.load(f)["templates"]
+            got += GT._read_catalog_file(path)
+        self.assertEqual(sorted(t["id"] for t in raw), sorted(K.load("recetas")))
         self.assertEqual(len(got), len(raw))
         for t in got:
             self.assertFalse([f["key"] for f in t["fields"] if f.get("locked")], t["name"])
@@ -177,8 +179,10 @@ class TestSample(unittest.TestCase):
             self.assertFalse([e for e in d["elements"] if e.get("path")])
 
     def test_the_file_is_up_to_date(self):
-        with open(SAMPLE, encoding="utf-8") as f:
-            raw = {t["id"]: t for t in json.load(f)["templates"]}
+        raw = {}
+        for path in SAMPLES:
+            with open(path, encoding="utf-8") as f:
+                raw |= {t["id"]: t for t in json.load(f)["templates"]}
         for i, made in _made().items():
             old, new = raw[i], {"design": made}
             self.assertEqual([(e["id"], e.get("text"), e.get("font"), e.get("color")) for e in old["design"]["elements"]],

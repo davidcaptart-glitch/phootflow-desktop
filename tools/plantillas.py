@@ -3,7 +3,7 @@
     python tools/plantillas.py revisar [lote]     # las recetas, medida por medida («deporte1»: solo las de ese lote)
     python tools/plantillas.py hoja <lote> <png>  # las del lote en sus cuatro medidas, con el pintor de GRAPHICS
     python tools/plantillas.py cuenta             # cuántas plantillas y cuántos usos distintos
-    python tools/plantillas.py crear              # escribe assets/graphics/plantillas/deporte_celebraciones.json
+    python tools/plantillas.py crear [lote]       # escribe los archivos de assets/graphics/plantillas (`FILES`) y las miniaturas (las de ese lote)
 """
 import json
 import os
@@ -17,7 +17,7 @@ import template_check as TC  # noqa: E402
 import template_kit as K  # noqa: E402
 
 MINI = 360                                                                                  # el doble de lo que ocupa en «Mis plantillas»
-OUT = os.path.join(K.OUT, "deporte_celebraciones.json")
+FILES = {"deporte_celebraciones": ("sports", "celebration"), "retrato_noche_comida_producto": ("portrait", "nightlife", "food", "product")}      # uno por tanda
 
 
 def review(lot: str = "") -> int:
@@ -37,22 +37,26 @@ def review(lot: str = "") -> int:
     return bad + len(same)
 
 
-def catalog() -> dict:
+def catalog(name: str) -> dict:
     comps, styles = K.load("composiciones"), K.load("estilos")
-    return {"format": "phootflow-graphics-template-catalog", "version": 1, "trade": "", "templates": [K.entry(r, comps, styles) for r in K.load("recetas").values()]}
+    return {"format": "phootflow-graphics-template-catalog", "version": 1, "trade": "",
+            "templates": [K.entry(r, comps, styles) for r in K.load("recetas").values() if r["space"] in FILES[name]]}
 
 
-def create() -> None:
-    """El archivo de datos y las miniaturas, estas con la foto de ejemplo puesta."""
+def create(lot: str = "") -> None:
+    """Los archivos de datos y las miniaturas, estas con la foto de ejemplo puesta."""
     import graphics_engine as G
-    cache = G.ImageCache()
+    cache, comps, styles = G.ImageCache(), K.load("composiciones"), K.load("estilos")
     os.makedirs(os.path.join(K.OUT, "miniaturas"), exist_ok=True)
     for r in K.load("recetas").values():
-        d = K.with_examples(K.build(r), r)
-        G.render_image(d, cache, MINI / d["w"], True).save(os.path.join(K.OUT, "miniaturas", r["id"] + ".jpg"), "JPG", 86)
-    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(catalog(), f, ensure_ascii=False, separators=(",", ":"))
-    print(OUT, f"{os.path.getsize(OUT) // 1024} KB")
+        if r["file"].endswith(lot):
+            d = K.with_examples(K.build(r, comps, styles), r)
+            G.render_image(d, cache, MINI / d["w"], True).save(os.path.join(K.OUT, "miniaturas", r["id"] + ".jpg"), "JPG", 86)
+    for name in FILES:
+        path = os.path.join(K.OUT, name + ".json")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(catalog(name), f, ensure_ascii=False, separators=(",", ":"))
+        print(path, f"{os.path.getsize(path) // 1024} KB")
 
 
 def sheet(lot: str, path: str) -> None:
@@ -97,7 +101,7 @@ if __name__ == "__main__":
     app = QApplication.instance() or QApplication([])
     what = sys.argv[1] if len(sys.argv) > 1 else "revisar"
     if what == "crear":
-        create()
+        create(*sys.argv[2:3])
     elif what == "hoja":
         sheet(*sys.argv[2:4])
     elif what == "cuenta":
