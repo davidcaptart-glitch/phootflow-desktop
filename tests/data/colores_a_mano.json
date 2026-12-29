@@ -106,7 +106,7 @@
 "illustration/model_page.py": 9,
 "illustration/paint_page.py": 10,
 "illustration/tracing.py": 5,
-"interchange/idml_read.py": 10,
+"interchange/idml_read.py": 12,
 "jewelry/photos.py": 6,
 "jewelry/sheet.py": 1,
 "library_ui.py": 1,
