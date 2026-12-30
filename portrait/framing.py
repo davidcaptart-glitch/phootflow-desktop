@@ -78,7 +78,8 @@ def pixmap(key: str) -> QPixmap:
     p.fillPath(room, QColor(theme.SURFACE_3))
     p.setClipPath(room)
     ink, back = QColor(theme.MUTED), QColor(theme.FAINT)
-    back.setAlphaF(.55)
+    room_c = QColor(theme.SURFACE_3)                             # más apagado, pero liso: transparente se ven las piezas
+    back = QColor(*(round(f * .5 + g * .5) for f, g in zip(back.getRgb()[:3], room_c.getRgb()[:3])))
     x, top, hd = r.center().x(), r.top() + h * gap, h * head
     if kind == "group":
         for dx, s, c in ((-.3, .9, back), (.3, .9, back), (-.11, 1, ink), (.13, .72, ink)):
