@@ -272,6 +272,7 @@ class FormsDeck(FT.Deck):
     def _head(self) -> None:
         """«Croquis 1 · Cancelar · Terminar»: en el sitio del selector."""
         g = self.head = Group(self.view, tr("Lo que estás editando"))
+        self.brief = False
         g.cut, g.square = 14, True
         h = QHBoxLayout(g)
         h.setContentsMargins(14, 0, 5, 0)
@@ -910,6 +911,15 @@ class FormsDeck(FT.Deck):
         lay.itemAt(1).spacerItem().changeSize(16 if level < 2 else 0, 0)
         lay.invalidate()
 
+    def _brief(self, on: bool) -> None:
+        """El botón de terminar, con una palabra corta donde la entera no cabe; la entera, en la ayuda."""
+        word = tr("Salir del croquis") if self.view.skt else tr("Terminar")
+        self.h_yes.set_word(tr("Hecho") if on else word)
+        self.h_yes.setToolTip(f"{word}: " + tr("Se queda con lo hecho") if on else tr("Se queda con lo hecho"))
+        self.h_yes.setAccessibleName(f"{word}, {self.h_yes.key_hint}")
+        self.head.layout().invalidate()
+        self.brief = on
+
     def _place_sel(self, d: dict) -> int:
         """El selector, o en su sitio lo que se está editando; y la fila de herramientas encima de las tareas."""
         cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
@@ -918,7 +928,14 @@ class FormsDeck(FT.Deck):
             had, sel, picks = self.has_sel, self.sel, self.picks
             self.sel, self.has_sel = self.head, lambda: True
             try:
+                self._brief(False)
                 up = super()._place_sel(d)
+                if up and not side:                           # por unas letras no se va abajo, lejos de donde se busca
+                    self._brief(True)
+                    up = super()._place_sel(d)
+                    if up:
+                        self._brief(False)
+                        up = super()._place_sel(d)
             finally:
                 self.sel = sel
                 del self.has_sel
@@ -1103,7 +1120,7 @@ class FormsDeck(FT.Deck):
         self.h_name.setStyleSheet(f"{T.ui_css(T.UI_TITLE)} font-size: 15px; font-weight: 600; color: {T.TECH if self.view.skt else T.TEXT_STRONG};")
         self.h_yes.set_on(bool(text))
         self.h_front.setVisible(bool(self.view.skt))
-        self.h_yes.set_word(tr("Salir del croquis") if self.view.skt else tr("Terminar"))
+        self._brief(self.brief)
         inside = self.view.inside
         ok = self.view.skt is not None or inside is None or inside.ok.isEnabled()
         self.h_yes.setEnabled(ok)

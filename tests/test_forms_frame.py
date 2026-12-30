@@ -450,6 +450,7 @@ class Forms(FrameCase):
             self.assertEqual(d.head.y(), self.f.left.y(), mode)
             self.assertLess(d.head.geometry().right(), self.f.right.x())
             self.assertTrue(d.h_no.isVisible() and d.h_yes.isVisible() and d.bt["touch"].isVisible(), mode)      # «Retocar», a la vista
+            self.assertIn("Salir del croquis", (d.h_yes.word(), d.h_yes.toolTip().split(":")[0]), mode)             # entero, o en la ayuda si no cabe
         v.cancel_sketch()
         self.sh.menus.input.set_mode("mouse", True)
 
