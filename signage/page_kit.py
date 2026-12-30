@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -317,6 +317,20 @@ class WorkPage(VK.Page):
             self._primary.setVisible(not why)
         if not why:
             self.fill_page()
+        self.settle()
+
+    def settle(self) -> None:
+        """Coloca ya lo que se acaba de poner. Qt lo deja para unas vueltas después, y si en medio se monta la vista 3D (casi un segundo la
+        primera vez) la página se queda ese rato pintada con el alto de antes: las tarjetas encima del vehículo y los avisos cortados."""
+        if not self.isVisible() or self.body.isHidden() or self.body.layout() is None:
+            return
+        for w in self.body.findChildren(QWidget):
+            if w.isHidden() and not w.isWindow() and not w.testAttribute(Qt.WA_WState_ExplicitShowHide):
+                w.show()                                     # lo recién añadido no ocupa sitio hasta que se enseña
+        self.body.updateGeometry()
+        QCoreApplication.sendEvent(self.widget(), QEvent(QEvent.LayoutRequest))        # el alto de la hoja
+        for w in (self.widget(), self.body):
+            w.layout().activate()
 
     def fill_page(self) -> None:
         """Lo que hereda pinta aquí lo suyo: hay proyecto y lo que pide `need`."""

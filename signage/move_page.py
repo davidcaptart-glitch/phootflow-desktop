@@ -295,9 +295,9 @@ class MovePage(PK.WorkPage):
         self.faces = QComboBox()
         self.faces.setToolTip("El lado que se está mirando")
         self.faces.activated.connect(lambda _i: self.set_face(self.faces.currentData()))
-        left.itemAt(0).widget().setFixedHeight(26)
-        self.faces.setFixedHeight(26)
-        self.faces.setMinimumWidth(140)
+        left.itemAt(0).widget().setFixedHeight(34)          # como la lista de lados: los dos dibujos, a la misma altura
+        self.faces.setFixedHeight(34)
+        self.faces.setMinimumWidth(160)
         head.addWidget(self.faces)
         right.addLayout(head)
         self.canvas = SheetCanvas(self)

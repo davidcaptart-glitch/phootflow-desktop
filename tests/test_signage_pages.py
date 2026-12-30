@@ -172,6 +172,18 @@ class Mover(Base):
         b = PL.ink(p.el)
         return p.canvas.px((b[0] + b[2]) / 2, (b[1] + b[3]) / 2).toPoint()
 
+    def test_the_page_is_laid_out_before_the_3d(self):
+        """Lo recién puesto ocupa su sitio al momento: montar la vista 3D tarda y dejaba ese rato las tarjetas encima del vehículo."""
+        self.v.resize(1244, 592)
+        p = self.go("move3d")
+        self.v.cars.want = lambda _vid: None                   # sin 3D: solo lo que se coloca
+        p.refresh()                                            # y se mira sin dar ni una vuelta más
+        self.assertTrue(p.said)
+        for n in p.said:
+            self.assertGreaterEqual(n.height(), n.minimumSizeHint().height(), n.title)
+        self.assertGreaterEqual(p.widget().height(), p.widget().minimumSizeHint().height())
+        self.assertGreaterEqual(p.c_meas.y(), p.canvas.geometry().bottom())
+
     def test_arrastrar_en_la_lamina_guarda_y_se_deshace(self):
         p = self.go("move3d")
         self.assertEqual(self.v.frame.current(), "look3d")     # la barra sigue en «Vista 3D»
