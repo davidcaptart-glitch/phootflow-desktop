@@ -18,7 +18,6 @@ import icons as I
 class Thumbs:
     def __init__(self):
         self._got: dict = {}           # ruta de la miniatura -> (fecha, icono)
-        self._none: QIcon | None = None
 
     def icon(self, row: dict) -> QIcon:
         path = row.get("thumb") or ""
@@ -31,9 +30,7 @@ class Thumbs:
             return hit[1]
         pm = QPixmap(path) if t else QPixmap()
         if pm.isNull():
-            if self._none is None:
-                self._none = I.icon("image", 64)
-            return self._none
+            return I.icon("image", 64)           # la guarda `icons`, una por aspecto
         ic = QIcon(pm)
         self._got[path] = (t, ic)
         return ic

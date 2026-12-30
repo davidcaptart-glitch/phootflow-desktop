@@ -56,6 +56,7 @@ def _person(p: QPainter, x: float, top: float, head: float, color: QColor, side:
     p.drawPath(body)
 
 
+@theme.picture
 def pixmap(key: str) -> QPixmap:
     """`key` = «proporción|título»."""
     ratio, _, title = key.partition("|")

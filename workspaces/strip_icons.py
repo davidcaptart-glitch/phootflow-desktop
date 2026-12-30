@@ -6,6 +6,7 @@ están a la vista y en ratos cortos, también al desplazarse. Con miles de eleme
 from __future__ import annotations
 
 import time
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
@@ -18,6 +19,7 @@ SLICE = 0.012           # segundos seguidos cargando antes de devolver el turno 
 KEEP = 400              # miniaturas en memoria
 
 
+@theme.picture
 def blank(name: str) -> QIcon:
     """El hueco de un elemento sin foto: su icono, pequeño y apagado, en el centro."""
     pm = QPixmap(160, 90)
@@ -28,6 +30,7 @@ def blank(name: str) -> QIcon:
     return QIcon(pm)
 
 
+@theme.picture
 def frame_pixmap(ratio: str) -> QPixmap:
     """El encuadre de una toma que aún no tiene foto: un marco con su proporción («4:5»)."""
     try:
@@ -46,6 +49,20 @@ def frame_pixmap(ratio: str) -> QPixmap:
     return pm
 
 
+_every: "weakref.WeakSet[LazyIcons]" = weakref.WeakSet()
+
+
+def _recolor(was: str, _now: str) -> None:
+    """Al cambiar de noche a día, los dibujos guardados se vuelven a pedir; las fotos no llevan color del tema y se quedan."""
+    import theme_live
+    for x in list(_every):
+        x.cache = {k: pm for k, pm in x.cache.items() if pm is None or theme.pic_key(pm) not in theme._made}
+        x.placeholder = theme_live._again(x.placeholder, was) or x.placeholder
+
+
+theme.on_change(_recolor)
+
+
 class LazyIcons(QObject):
     """`load(ruta) -> QPixmap | None`; cada elemento trae la ruta (o clave) de su foto, «» si no tiene."""
 
@@ -56,6 +73,7 @@ class LazyIcons(QObject):
         self.keys: list[str] = []
         self.timer = QTimer(self, interval=0, timeout=self.step)
         self.items = None
+        _every.add(self)
         strip.list.verticalScrollBar().valueChanged.connect(lambda _v: self.timer.start())
         strip.list.viewport().installEventFilter(self)
 
