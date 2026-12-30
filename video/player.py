@@ -88,6 +88,7 @@ class Sounds(QThread):
         self.level = None                            # (firma, vídeo) que hay que medir
         self.levels: dict = {}                       # firma → `sound.check`
         self.asked: list = []
+        self.used: list = []                         # los archivos del vídeo abierto: su sonido no se quita de la caché
         self._made.connect(lambda then, out: then(out))
 
     def ask(self, fn, then) -> None:
@@ -110,6 +111,7 @@ class Sounds(QThread):
             SQ.ready()
             self.woken = True
         with self.cond:
+            self.used = [m["path"] for m in doc["media"].values()]
             for m in S.needed(doc):
                 p = m["path"]
                 if p not in self.done and p not in self.failed and p not in self.todo and os.path.isfile(p):
@@ -166,6 +168,18 @@ class Sounds(QThread):
             self.failed[p] = str(e)
         with self.cond:
             self.todo.remove(p)
+            last = not self.todo
+        if last:
+            self._tidy()
+
+    def _tidy(self) -> None:
+        """La caché del sonido no crece sin fin: sobra lo que hace más que no se usa, nunca lo de este vídeo. Cada archivo se vuelve a sacar si hace falta."""
+        try:
+            now = tuple(S.stem(p) for p in self.used if os.path.isfile(p))
+            d = S.cache_dir(self.cfg)
+            S.prune(self.cfg, [os.path.join(d, n) for n in os.listdir(d) if now and n.startswith(now)])
+        except OSError:
+            pass
 
     def _share(self, k: float) -> None:
         if k - self.share >= .05:

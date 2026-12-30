@@ -21,7 +21,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
     from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox
-    from PySide6.QtGui import QColor, QMouseEvent
+    from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent
 
     import sound_core.mic_qt as MIC
     from captura_video_conjunto import material
@@ -149,6 +149,11 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         if not where.startswith(only):
             return
         reset(page, part, choose)
+        for w in box().findChildren(QAbstractButton):    # lo que solo lleva dibujo dice qué es
+            say = getattr(w, "text", "")
+            say = say() if callable(say) else say
+            if w.isVisible() and len(str(say or "").strip()) < 2 and not (w.toolTip() or w.accessibleName()):
+                bad.append(f"{where} › {type(w).__name__} {w.objectName()} {w.width()}x{w.height()}: sin nombre")
         kinds = [w for w in box().findChildren(QAbstractButton) + box().findChildren(QComboBox) + box().findChildren(Row) + box().findChildren(IN.Slider)
                  if w.isVisible() and w.isEnabled() and not isinstance(w.parent(), QComboBox)]
         names = [(type(w).__name__, word(w), i) for i, w in enumerate(kinds)]
@@ -186,6 +191,77 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
             else:
                 p = QPoint(10, w.height() // 2) if isinstance(w, QCheckBox) else w.rect().center()
                 judge(where, name, lambda w=w, p=p: QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, p))
+
+    def drag(w, a, b, keys=Qt.NoModifier, drop=True) -> None:
+        for kind, k, bt, bs in ((QMouseEvent.MouseButtonPress, 0, Qt.LeftButton, Qt.LeftButton), *((QMouseEvent.MouseMove, i / 6, Qt.NoButton, Qt.LeftButton) for i in range(1, 7)),
+                                (QMouseEvent.MouseButtonRelease, 1, Qt.LeftButton, Qt.NoButton)):
+            if drop or kind != QMouseEvent.MouseButtonRelease:
+                at = QPointF(a) + (QPointF(b) - QPointF(a)) * k
+                QApplication.sendEvent(w, QMouseEvent(kind, at, QPointF(w.mapToGlobal(at)), bt, bs, keys))
+                wait(12)
+
+    def wheel(w, at, steps=1, keys=Qt.NoModifier) -> None:
+        QApplication.sendEvent(w, QWheelEvent(QPointF(at), QPointF(w.mapToGlobal(at)), QPoint(), QPoint(0, 120 * steps), Qt.NoButton, keys, Qt.NoScrollPhase, False))
+
+    def by_hand() -> None:
+        """El lienzo, la línea de tiempo y la pantalla completa, con el ratón y las teclas."""
+        import video.model as M
+        s, tl = v.stage, v.tl
+
+        def box(cid):
+            return next(tl.box(c, y, h) for t, y, h in tl.rows() for c in t["clips"] if c["id"] == cid)
+
+        def go(where, name, who, act, t=1, undo=True) -> None:
+            if where.startswith(only):
+                reset("", "cut", sel[who])
+                v.player.seek(t)
+                wait(150)
+                judge(where, name, act, undo)
+        title = lambda: s.title_box(M.find(v.doc, sel["text"])[2])
+        moving = lambda: s.motion_box(M.find(v.doc, sel["motion"])[2])
+        go("Lienzo", "llevar el texto a otro sitio", "text", lambda: drag(s, title().center(), title().center() - QPointF(60, 70)))
+        go("Lienzo", "tirar de la esquina del texto", "text", lambda: drag(s, title().bottomRight(), title().bottomRight() + QPointF(40, 20)))
+        go("Lienzo", "llevar la animación a otro sitio", "motion", lambda: drag(s, moving().center(), moving().center() + QPointF(70, 40)), 6)
+        go("Lienzo", "tirar de la esquina de la animación", "motion", lambda: drag(s, moving().bottomRight(), moving().center() + QPointF(90, 50)), 6)
+        go("Lienzo", "rueda: acercar", "video", lambda: wheel(s, s.picture().center(), 2))
+        go("Lienzo", "doble clic: abre su panel", "video", lambda: QTest.mouseDClick(s, Qt.LeftButton, Qt.NoModifier, s.picture().center().toPoint()))
+
+        def left():
+            drag(s, title().center(), title().center() - QPointF(60, 70), drop=False)
+            v._esc()
+            opened.append("se deja" if state() == base["state"] else "FALLA: no se deja")
+        go("Lienzo", "Esc a media: se queda como estaba", "text", left)
+        a = lambda: box(sel["photo"])
+        go("Línea de tiempo a mano", "arrastrar un trozo delante", "photo", lambda: drag(tl, a().center(), box(sel["video"]).topLeft() + QPointF(5, 15)))
+        go("Línea de tiempo a mano", "tirar del borde de salida", "photo", lambda: drag(tl, QPointF(a().right() - 2, a().center().y()), QPointF(a().right() - 45, a().center().y())))
+        go("Línea de tiempo a mano", "tirar del borde de entrada", "photo", lambda: drag(tl, QPointF(a().left() + 2, a().center().y()), QPointF(a().left() + 45, a().center().y())))
+        go("Línea de tiempo a mano", "llevar un texto más tarde", "text", lambda: drag(tl, box(sel["text"]).center(), box(sel["text"]).center() + QPointF(60, 0)))
+        go("Línea de tiempo a mano", "pinchar en la regla: va ahí", "photo", lambda: QTest.mouseClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(int(tl.x(F(9))), 8)))
+        go("Línea de tiempo a mano", "Ctrl+rueda: acercar", "photo", lambda: wheel(tl, a().center(), 2, Qt.ControlModifier))
+        go("Línea de tiempo a mano", "Supr: quitar lo elegido", "photo", lambda: (v.activateWindow(), v.setFocus(), QTest.keyClick(v, Qt.Key_Delete)))
+
+        def dropped():
+            drag(tl, a().center(), box(sel["video"]).topLeft() + QPointF(5, 15), drop=False)
+            v._esc()
+            opened.append("se deja" if state() == base["state"] else "FALLA: no se deja")
+        go("Línea de tiempo a mano", "Esc a media: se queda como estaba", "photo", dropped)
+        if "Pantalla completa".startswith(only):
+            reset("", "cut", sel["photo"])
+
+            def full(act, name, ok):
+                if v.full is None:
+                    v.b_full.click()
+                    wait(300)
+                judge("Pantalla completa", name, lambda: (act(), wait(150), opened.append("bien" if ok() else "FALLA")))
+                if not ok():
+                    bad.append(f"Pantalla completa › {name}")
+            full(lambda: None, "abrir", lambda: v.full is not None and v.full.isVisible())
+            full(lambda: QTest.keyClick(v.full, Qt.Key_Space), "Espacio: ver", lambda: v.player.playing)
+            full(lambda: QTest.keyClick(v.full, Qt.Key_Space), "Espacio: parar", lambda: not v.player.playing)
+            t = v.player.t
+            full(lambda: QTest.keyClick(v.full, Qt.Key_Right), "flecha: imagen siguiente", lambda: v.player.t > t)
+            full(lambda: QTest.keyClick(v.full, Qt.Key_Escape), "Esc: volver", lambda: v.full is None)
+            full(lambda: QTest.mouseDClick(v.full, Qt.LeftButton, Qt.NoModifier, v.full.rect().center()), "doble clic: volver", lambda: v.full is None)
 
     def menu(where, open_it, page="", part="", choose=None) -> None:
         if not where.startswith(only):
@@ -227,14 +303,24 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         while v.pod.work is not None and time.time() < end:
             wait(50)
     elif which == "video":
-        import motion.ops as MO  # noqa: F401
+        import motion.ops as MO
         import video.model as M
         v.add_files([*clips, song])
         wait(1500)
+        import motion.model as MM
+        import motion.store as MST
+        art = MM.new_project("Rótulo")
+        MO.add_text(art, "Cala Azul")
+        MST.STORE.save(v.cfg, art)
+        v.player.seek(5)
+        v.add_motion(MST.STORE.path_of(v.cfg, art["id"]))
+        wait(300)
+        sel["motion"] = v.tl.sel
+        v.player.seek(0)
         v.press("text")
         wait(300)
         row = M.main_track(v.doc)["clips"]
-        sel.update(photo=row[1]["id"], video=row[0]["id"], text=M.tracks(v.doc, "title")[0]["clips"][0]["id"], song=M.tracks(v.doc, "audio")[0]["clips"][0]["id"])
+        sel.update(photo=row[1]["id"], video=row[0]["id"], text=next(c["id"] for t in M.tracks(v.doc, "title") for c in t["clips"] if "text" in c), song=M.tracks(v.doc, "audio")[0]["clips"][0]["id"])
     else:
         import motion.ops as MO
         v.bring([clips[1]])
@@ -264,7 +350,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
                 judge("Elegir archivos", word(b), lambda b=b: (b.click(), opened.append("la lista cambia") if word(b) == "×" and len(d.items) < 5 else None))
         judge("Elegir archivos", "Poner a la vez", lambda: (d.done(0), v.pod.start(d.rows()), until(lambda: v.pod.work is None)), undo=False)
     elif which == "video":
-        for where, page, part, who in (("Trozo (foto)", "clip", "cut", "photo"), ("Trozo (vídeo)", "clip", "cut", "video"), ("Texto", "text", "cut", "text"), ("Paso", "step", "cut", "photo"),
+        for where, page, part, who in (("Trozo (foto)", "clip", "cut", "photo"), ("Trozo (vídeo)", "clip", "cut", "video"), ("Trozo (animación)", "clip", "cut", "motion"), ("Texto", "text", "cut", "text"), ("Paso", "step", "cut", "photo"),
                                        ("Color", "color", "cut", "photo"), ("Volumen", "sound", "sound", "song"), ("Grabar", "record", "sound", "song"), ("Pistas", "mix", "sound", "song"),
                                        ("Limpiar", "clean", "sound", "song"), ("Nivel", "level", "sound", "song")):
             inside(panel, where, page, part, sel[who])
@@ -272,6 +358,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
             menu("Menú " + key, lambda key=key: v.mc.press(key), "", "cut", sel["photo"])
         inside(lambda: v, "Línea de tiempo (Montar)", "", "cut", sel["photo"])
         inside(lambda: v, "Línea de tiempo (Sonido)", "", "sound", sel["song"])
+        by_hand()
         inside(lambda: v.mc.bar, "Barra Montar", "", "cut", sel["photo"])
         inside(lambda: v.mc.bar, "Barra Sonido", "", "sound", sel["song"])
     else:

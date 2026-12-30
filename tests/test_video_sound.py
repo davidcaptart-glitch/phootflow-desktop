@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from fractions import Fraction as F
+from unittest import mock
 
 import numpy as np
 
@@ -130,6 +131,26 @@ class Cleaned(unittest.TestCase):
         self.assertTrue(np.array_equal(S.Mixer.cached(cfg).render(d, 0, n), was))
         with open(wav, "rb") as f:
             self.assertEqual(f.read(), keep)
+
+
+class Cache(unittest.TestCase):
+    def test_it_does_not_grow_for_ever_and_keeps_this_video(self):
+        from video.player import Sounds
+        cfg = tempfile.mkdtemp()
+        old, now = (V.tone(os.path.join(cfg, n), .2) for n in ("viejo.wav", "ahora.wav"))
+        for k, p in enumerate((old, now)):
+            with open(S.cache_path(cfg, p), "wb") as f:
+                f.write(b"\0" * 600_000)
+            os.utime(S.cache_path(cfg, p), (1000 - k,) * 2)       # lo del vídeo abierto, lo más antiguo
+        w = Sounds(cfg)
+        w.used = [now]
+        w._tidy()
+        self.assertTrue(os.path.exists(S.cache_path(cfg, old)))       # cabe: no se quita nada
+        with mock.patch.object(S.prune, "__defaults__", ((), .7, "")):
+            w._tidy()
+        self.assertFalse(os.path.exists(S.cache_path(cfg, old)))
+        self.assertTrue(os.path.exists(S.cache_path(cfg, now)))
+        self.assertTrue(os.path.isfile(old))                          # el archivo de verdad no se toca
 
 
 class Takes(unittest.TestCase):

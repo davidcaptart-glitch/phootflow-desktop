@@ -604,9 +604,13 @@ class MotionView(Room):
     @staticmethod
     def _dab(b, color: str) -> None:
         """La muestra del color, en su botón."""
-        from PySide6.QtGui import QIcon, QPixmap
+        from PySide6.QtGui import QIcon, QPainter, QPixmap
         pm = QPixmap(16, 16)
         pm.fill(QColor(P._qt_color(color)) if isinstance(color, str) else QColor(T.MUTED))
+        p = QPainter(pm)                                 # con borde: el blanco se ve de día y el negro, de noche
+        p.setPen(QColor(T.MUTED))
+        p.drawRect(0, 0, 15, 15)
+        p.end()
         b.setIcon(QIcon(pm))
 
     def _fill_move(self, c) -> None:

@@ -1,6 +1,7 @@
 """MOTION: un rótulo dibujado aquí, con sus paneles, sus menús, exportar y el aviso de un original que falta."""
 import os
 import sys
+import time
 
 ENVIRONMENT, MODULE, LIMIT = "Video", "Motion", 700
 os.environ["PHOOTFLOW_VIDEO"] = "1"
@@ -10,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def run(c) -> None:
     from captura_video_conjunto import material
     from tools.capturas import pump
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
     ses = os.path.join(c.tmp, "Paseo por la costa")
     os.makedirs(ses)
     clips, _song = material(ses)
@@ -52,7 +55,53 @@ def run(c) -> None:
     c.over("menu_fondo", "El fondo", lambda: m.mc.press("bg"))
     c.over("menu_mas", "Lo que se usa menos", lambda: m.mc.press("more"))
     c.over("menu_capa", "Lo que se hace con una capa", lambda: m.layer_menu(m.mapToGlobal(m.rect().center())))
+    b = c.sh.frame_c.b_export if hasattr(c.sh.frame_c, "b_export") else None
+    QCursor.setPos(b.mapToGlobal(QPoint(8, b.height() + 6)) if b else c.sh.mapToGlobal(QPoint(1600, 60)))
     c.over("exportar", "MP4, MOV con transparencia o imágenes", m.export_menu if hasattr(m, "export_menu") else m.export, True)
+    # lo que faltaba
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog, QInputDialog
+    import vector_model as VM
+    from tests.test_motion_link import logo
+
+    def ask(cls, first):
+        def go(*a, **_k):
+            d = cls(c.sh)
+            d.setWindowTitle(next((x for x in a if isinstance(x, str)), ""))
+            first(d)
+            d.exec()
+            return QColor() if cls is QColorDialog else ("", False)
+        return staticmethod(go)
+    QColorDialog.getColor = ask(QColorDialog, lambda d: d.setCurrentColor(QColor("#3FA7E8")))
+    QInputDialog.getText = ask(QInputDialog, lambda d: (d.setLabelText("Nombre:"), d.setTextValue("Rectángulo")))
+    c.over("nombre_capa", "Cambiar el nombre de una capa", lambda: m.rename_layer(m.tl.sel[0]))
+    c.over("color", "Elegir un color", lambda: m._color("fill", "Color"))
+    d = logo()
+    d["artboards"].append(dict(d["artboards"][0], id="otra", name="Reverso", x=600))
+    draw = VM.save(d, os.path.join(ses, "Logo.pfvector"))
+    c.over("elegir_mesa", "Un dibujo con varias mesas: cuál se trae", lambda: m.bring([draw]))
+    d["artboards"].pop()
+    VM.save(d, draw)
+    m.bring([draw])
+    pump(1.5)
+    d["root"]["children"][0]["children"][0]["style"]["fill"] = "#AA3355"
+    VM.save(d, draw)
+    os.utime(draw, (time.time() + 5,) * 2)
+    m.look()
+    pump(1.2)
+    c.save("original_cambiado", "El dibujo ha cambiado en Vector: actualizar o dejarlo", True)
+
+    class Going:
+        stage, progress, state, error = "Sacando el vídeo", .4, "running", ""
+
+        def cancel(self):
+            pass
+    m.job = Going()
+    m._sync()
+    pump(.4)
+    c.save("exportando", "Mientras se saca, con Cancelar", True)
+    m.job = None
+    m._sync()
     os.rename(clips[1], clips[1] + ".fuera")
     m.look()
     pump(1)

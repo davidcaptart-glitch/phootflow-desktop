@@ -517,7 +517,8 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         self._sync()
 
     def may_drop_job(self) -> bool:
-        return self.job is None or QMessageBox.question(self, self.TITLE, f"Se está guardando {self.WHAT}. ¿Lo cancelas y cierras?") == QMessageBox.Yes
+        return self.job is None or QMessageBox.question(self, self.TITLE, f"Se está guardando {self.WHAT}. ¿Lo cancelas y cierras?",
+                                                              QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def drop_job(self) -> None:
         if self.job is not None:

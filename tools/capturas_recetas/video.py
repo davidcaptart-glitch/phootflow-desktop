@@ -22,6 +22,8 @@ def run(c) -> None:
     import video.model as M
     from captura_video_conjunto import material
     from tools.capturas import pump
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
     def color(first, parent=None, title="", *_a, **_k):   # la ventana de color de verdad, sin quedarse esperando
         d = QColorDialog(first, parent)
         d.setWindowTitle(title)
@@ -39,6 +41,7 @@ def run(c) -> None:
     pump(1)
     c.save("inicio", "Entrar en Video: hacer un vídeo con una sesión, con Library, o empezar vacío", True)
     c.over("menu_anadir_vacio", "De dónde se trae el material", lambda: v.mc.press("add"))
+    QCursor.setPos(c.sh.mapToGlobal(QPoint(960, 515)))        # el menú sale donde se pincha
     c.over("sesiones", "Las sesiones de Events que conoce Library", v.session_menu)
     c.over("hacer_un_video", "Marcar fotos y vídeos en orden, cuánto dura y qué forma", lambda: v.make_from_session(ses), True, wait=2)
     c.over("library_vacia", "Library aún sin nada", v.make_from_library)
@@ -92,7 +95,49 @@ def run(c) -> None:
     c.over("cerrar_guardando", "Cerrar mientras se está sacando el vídeo", v.may_drop_job)
     v.job = None
     c.over("version_gratuita", "Lo que cambia en la versión gratuita", lambda: FEU._show(
-        v, "Versión gratuita", "En la versión gratuita el vídeo sale a 1280 px y con la marca de PhootFlow.", ["Exportar"]))
+        v, "Versión gratuita", "Versión gratuita de Video: lo exportado sale en imagen o vídeo como mucho a 1280 px, sin imprenta, taller ni formatos de producción.", ["Exportar"]))
+    # lo que faltaba: se pone detrás para que los números de antes no cambien
+    import motion.ops as MO
+    import motion.store as MST
+    import motion.model as MM
+    art = MM.new_project("Rótulo de la costa")
+    MO.add_text(art, "Cala Azul")
+    MST.STORE.save(v.cfg, art)
+    v.player.seek(3)
+    v.add_motion(MST.STORE.path_of(v.cfg, art["id"]))
+    page("clip", "panel_animacion", "Una animación de Motion encima: duración, sitio y tamaño", True)
+    MO.add_shape(art, "rect")
+    MST.STORE.save(v.cfg, art)
+    v.look_motions()
+    v.show_page("")
+    pump(.6)
+    c.save("animacion_cambiada", "Ha cambiado en Motion: actualizar o dejarla", True)
+    v.later.update(v.motions)
+    v._sync()
+
+    class Going:
+        stage, progress, state, error = "Sacando el vídeo", .4, "running", ""
+
+        def cancel(self):
+            pass
+    v.job = Going()
+    v._sync()
+    pump(.4)
+    c.save("exportando", "Mientras se saca, con Cancelar", True)
+    v.job = None
+    v._sync()
+    pump(.6)
+    v.rename()
+    pump(.4)
+    c.save("nombre", "Cambiar el nombre, en su sitio")
+    v.setFocus()
+    pump(.3)
+    v.player.seek(5)
+    v.full_screen()
+    v.full.setFixedSize(c.sh.size())
+    pump(.6)
+    c.save("pantalla_completa", "A pantalla completa, con sus mandos", True)
+    v.full_screen(False)
     os.rename(clips[1], clips[1] + ".fuera")
     v.open_doc(v.doc)
     pump(1.5)

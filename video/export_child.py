@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 BLOCK = 1920
+AHEAD = 4                               # imágenes que se van preparando mientras el grabador guarda la de antes
 
 
 _NEWS = []                              # el archivo donde se va diciendo cómo va
@@ -50,9 +51,8 @@ _YUV = np.hstack([_YUV * np.array([[219], [224], [224]]) / 255, [[16.0], [128.0]
 
 def nv12(a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """BGR → (Y, CbCr a la mitad), BT.709 de vídeo."""
-    y = cv2.transform(a, _YUV)
-    h, w = a.shape[:2]
-    return y[..., 0], cv2.resize(y[..., 1:], (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    h, w = a.shape[:2]                                  # el color, ya reducido: es una cuenta lineal, da lo mismo (±1) y cuesta la mitad
+    return cv2.transform(a, _YUV[:1]).reshape(h, w), cv2.transform(cv2.resize(a, (w // 2, h // 2), interpolation=cv2.INTER_AREA), _YUV[1:])
 
 
 def _app(job: dict):
@@ -182,11 +182,16 @@ def run(job: dict) -> None:
         im = mp.frame(mdoc, k / fps, w, h)              # lo transparente, sobre negro
         return np.frombuffer(im.constBits(), np.uint8).reshape(h, im.bytesPerLine())[:, :w * 4].reshape(h, w, 4)[..., :3].copy()
 
+    brush, dye, ready = ThreadPoolExecutor(1), ThreadPoolExecutor(1), deque()     # pintar, siempre en el mismo hilo; pasar al color del vídeo, en otro
+
     def frame(k):
+        while len(ready) < AHEAD and k + len(ready) < n:
+            ready.append(dye.submit(lambda im: nv12(im.result()), brush.submit(image, k + len(ready))))
+        planes = ready.popleft().result()
         f = QVideoFrame(vf)
         if not f.map(QVideoFrame.MapMode.WriteOnly):
             raise M.VideoError("No queda memoria para seguir con el vídeo.")
-        for i, plane in enumerate(nv12(image(k))):
+        for i, plane in enumerate(planes):
             row = f.bytesPerLine(i)
             to = np.frombuffer(f.bits(i), np.uint8)
             to[:row * plane.shape[0]].reshape(-1, row)[:, :w] = plane.reshape(plane.shape[0], w)
@@ -234,7 +239,8 @@ def run(job: dict) -> None:
     rec.recorderStateChanged.connect(state)
     rec.record()
     app.exec()
-    painter.close()
+    ready.clear()
+    brush.submit(painter.close).result()
     if st["err"]:
         rec.stop()
         raise st["err"]
