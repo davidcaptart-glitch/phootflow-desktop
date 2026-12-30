@@ -948,7 +948,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
     def _live_ready(self, _key: str) -> None:
         self.live_on = True
-        self._fill()
+        self._sync()                                          # otro texto, otro alto: el panel se vuelve a medir
 
     def _live_failed(self, why: str) -> None:
         self._close_live()

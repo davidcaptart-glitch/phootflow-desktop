@@ -71,8 +71,9 @@ def begin(doc: dict, song: dict | str) -> None:
         for title, a, ln in spans:
             if title in where:
                 O.add_loop(doc, t["id"], a, ln, loop, made=made)
+    up = 1 if s["drums"] else 1.7                                      # sin batería, los demás pueden sonar más fuerte
     if s["drums"]:
         track("drums", *s["drums"], ("Verso", "Estribillo", "Final"), volume=.9)
-    track("bass", *s["bass"], ("Verso", "Estribillo", "Puente", "Final"), volume=.85)
-    track(*s["chords"], [x for x, _n in s["sections"]], volume=.8, room=.15)
-    track(*s["extra"], ("Estribillo",), volume=.55, pan=.2, room=.25)
+    track("bass", *s["bass"], ("Verso", "Estribillo", "Puente", "Final"), volume=round(.85 * up, 2))
+    track(*s["chords"], [x for x, _n in s["sections"]], volume=round(.8 * up, 2), room=.15)
+    track(*s["extra"], ("Estribillo",), volume=round(.55 * up, 2), pan=.2, room=.25)
