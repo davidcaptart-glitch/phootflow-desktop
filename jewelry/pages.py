@@ -70,6 +70,8 @@ class Side(QWidget):
         VK.clear_layout(self.lay)
         for w in widgets:
             self.lay.addWidget(w)
+            if not w.testAttribute(Qt.WA_WState_ExplicitShowHide):
+                w.show()                                       # Qt lo enseña un paso después: mientras, no cuenta y el panel se medía vacío
 
 
 # ------------------------------------------------------------------ empezar

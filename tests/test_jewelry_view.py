@@ -422,6 +422,19 @@ class Window(Base):
         v.edit(lambda r: r["band"].update(thick=1.3), "x")
         self.assertEqual([i.code for i in v.live_issues()], ["band"])
 
+    def test_the_workshop_panel_is_full_from_the_first_moment(self):
+        """De «Tallas» a «Mi taller»: la derecha dice lo que falta para fundir, sin pasar por un panel vacío."""
+        v = self.start()
+        v.resize(1500, 900)
+        v.show()
+        v.set_air([20, 60, 0, 80])
+        v.show_sizes(56.0)
+        self.wait(lambda: v.page() == "sizes")
+        v.open_shop()
+        self.assertGreater(v._card_need(), 300)                                  # medido ya, sin esperar a que Qt enseñe los avisos
+        self.assertGreater(v.card.height(), 300)
+        v.hide()
+
     def test_the_viewer_reaches_the_edges_and_everything_comes_back(self):
         """Con el marco nuevo el visor llega a los bordes y el panel flota; al apagarlo, cada cosa vuelve a su sitio."""
         v = self.start()
