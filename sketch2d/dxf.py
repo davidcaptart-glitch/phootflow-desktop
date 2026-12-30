@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 import os
 
+from . import cadtext as CT
 from . import geom as GE
 from . import model as M
 from . import tol
@@ -98,7 +99,8 @@ def _pairs(text: str):
         if not code:
             continue
         try:
-            yield int(code), lines[i + 1].strip()
+            code = int(code)
+            yield code, lines[i + 1] if code in (1, 3) else lines[i + 1].strip()     # un texto largo va a trozos: sus espacios cuentan
         except ValueError as e:
             raise DxfError(f"Código de grupo no válido en la línea {i + 1}: «{code}»") from e
 
@@ -255,7 +257,7 @@ def _dimension(tags, scale) -> dict:
         pass                                                    # radianes en el DXF
     d = {"type": name, "of": [], "driving": False, "pts": pts, "source": "dxf",
          "at": [_f(tags, 11) * scale, _f(tags, 21) * scale], "value": None if math.isnan(val) else val}
-    txt = _s(tags, 1, "")
+    txt = _s(tags, 1, "").strip()
     if txt:
         d["text"] = txt
     layer = _s(tags, 8, "")
@@ -369,8 +371,18 @@ class _Full(Exception):
 
 def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tuple[dict, dict]:
     """Lee las entidades multiplicando por `scale` (mm por unidad del archivo)."""
-    blocks, entities, bad = _split(list(_records(_pairs(text))))
-    return build(blocks, entities, scale, progress, partial, skipped={"Números no válidos": bad} if bad else {})
+    recs = list(_records(_pairs(text)))
+    blocks, entities, bad = _split(recs)
+    paper = [e for e in entities if any(c == 67 and v == "1" for c, v in e[1])]        # la hoja de presentación, encima del modelo y a otra escala
+    if paper and len(paper) < len(entities):
+        entities = [e for e in entities if not any(c == 67 and v == "1" for c, v in e[1])]
+    else:
+        paper = []                                              # solo hay hoja: es el dibujo
+    sk, rep = build(blocks, entities, scale, progress, partial, skipped={"Números no válidos": bad} if bad else {})
+    rep["styles"] = CT.styles(recs)
+    if any(e[0] != "VIEWPORT" for e in paper):
+        rep["notes"].append(f"El DXF tiene {len(paper)} elementos en las presentaciones (papel): solo se trae el modelo")
+    return sk, rep
 
 
 def _split(recs) -> tuple[dict, list, int]:
@@ -427,15 +439,26 @@ def _split(recs) -> tuple[dict, list, int]:
 
 def build(blocks: dict, entities: list, scale: float, progress=None, partial: bool = False, skipped: dict | None = None,
           what: str = "DXF") -> tuple[dict, dict]:
-    """De las fichas al croquis, con los bloques expandidos y sus límites. La usan el DXF y el DWG."""
+    """De las fichas al croquis, con los bloques expandidos y sus límites. La usan el DXF y el DWG. Lo que no es geometría exacta va en el
+    informe, en mm: `texts` (`cadtext`) y `dim_draw` = el dibujo de cada cota que trae su bloque ({layer, ents, fills, texts})."""
     rep = {"skipped": dict(skipped or {}), "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0,
-           "size": None, "needs_units": False}
+           "size": None, "needs_units": False, "texts": [], "dim_draw": []}
 
     def skip(key):
         rep["skipped"][key] = rep["skipped"].get(key, 0) + 1
     sk = M.new_sketch("mm")
     S = [scale, 0.0, 0.0, scale, 0.0, 0.0]
     idx = VB.PointIndex(sk)
+    sink = [None]                                               # la cota que se está dibujando: lo suyo no entra en el croquis
+    extra = [0]
+
+    def room():
+        if len(sk["entities"]) + extra[0] + 4 > MAX_ENTITIES:       # 4 = una entidad con sus puntos
+            if partial:
+                raise _Full
+            raise DxfError(f"El dibujo tiene más de {MAX_ENTITIES:,} elementos (con los bloques expandidos) y "
+                           "no se importa entero. Se puede traer solo una parte, pero faltaría el resto: no "
+                           "sirve para fabricar".replace(",", "."))
 
     def emit(kind, tags, verts, Mx, chain):
         try:
@@ -444,12 +467,7 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
             skip("Números no válidos")
             return
         for e in ents or ():
-            if len(sk["entities"]) + 4 > MAX_ENTITIES:              # 4 = una entidad con sus puntos
-                if partial:
-                    raise _Full
-                raise DxfError(f"El dibujo tiene más de {MAX_ENTITIES:,} elementos (con los bloques expandidos) y "
-                               "no se importa entero. Se puede traer solo una parte, pero faltaría el resto: no "
-                               "sirve para fabricar".replace(",", "."))
+            room()
             made[0] += 1
             if progress and made[0] % 2000 == 0 and progress(done[0], len(entities)) is False:
                 raise DxfCancelled()
@@ -461,12 +479,35 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
             if not _finite(e):
                 skip("Números no válidos")
                 continue
+            if sink[0] is not None:
+                if e["type"] != "point":                            # los puntos de una cota solo dicen de dónde a dónde mide
+                    sink[0]["ents"].append(e)
+                    extra[0] += 1
+                continue
             try:
                 VB.add_inline(sk, e, keep_id=False, index=idx)
             except ValueError as ex:
                 skip(f"{kind} ({ex})")
 
     def make(kind, tags, verts, Mx, chain):
+        if kind in CT.KINDS:
+            if not any(c == 40 for c, _ in tags):                   # sin su alto no se puede poner: se dice
+                skip(kind)
+                return []
+            t = CT.record(kind, tags)
+            if t is not None:
+                room()
+                t = CT.place(t, Mx)
+                if not _finite(t):
+                    raise _Bad("texto")
+                (rep["texts"] if sink[0] is None else sink[0]["texts"]).append(t)
+                extra[0] += 1
+            return []
+        if kind in ("SOLID", "TRACE") and sink[0] is not None:      # la punta de la flecha
+            ps = [VB.ap(Mx, (_f(tags, c), _f(tags, c + 10))) for c in (10, 11, 13, 12) if any(x == c for x, _ in tags)]
+            if len(ps) >= 3 and _finite(ps):
+                sink[0]["fills"].append([list(p) for p in ps])
+            return []
         if kind == "POLYLINE":
             flags = int(_f(tags, 70, 0))
             if flags & (16 | 64):
@@ -520,9 +561,20 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
                 raise _Bad("cota")
             sk["dims"].append(dict(d, id=M.new_id(sk, "d")))
             rep["dims"] += 1
+            name = _s(tags, 2)
+            blk = blocks.get(name)
+            if blk is not None and blk["ents"] and sink[0] is None and name not in chain:      # va dibujada en su bloque, ya en su sitio
+                sink[0] = {"layer": _s(tags, 8, "0"), "ents": [], "fills": [], "texts": []}
+                try:
+                    for k2, t2, v2 in blk["ents"]:
+                        emit(k2, t2, v2, Mx, chain + (name,))
+                finally:
+                    got, sink[0] = sink[0], None
+                if got["ents"] or got["texts"]:
+                    rep["dim_draw"].append(got)
             return None
         ents = _entity(kind, tags, rep)
-        if ents is None and kind not in ("ATTDEF", "ATTRIB", "VIEWPORT"):
+        if ents is None and kind not in ("ATTDEF", "VIEWPORT"):
             skip(kind)
         return ents
 
@@ -543,6 +595,10 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
     if progress:
         progress(len(entities), len(entities))
     box = GE.bbox(sk, True)
+    if box is None:                                             # solo textos o cotas: su tamaño, para preguntar las unidades
+        ps = [q for t in rep["texts"] + [t for g in rep["dim_draw"] for t in g["texts"]] for q in CT.box(t)]
+        if ps:
+            box = (min(p[0] for p in ps), min(p[1] for p in ps), max(p[0] for p in ps), max(p[1] for p in ps))
     rep["size"] = [box[2] - box[0], box[3] - box[1]] if box else [0.0, 0.0]
     return M.clean(sk), rep
 

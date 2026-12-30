@@ -122,8 +122,8 @@ def remember(cfg_dir: str, dxf_path: str, units: str) -> None:
 
 # ------------------------------------------------------------------ abrir: documento
 
-def layer_names(sk: dict) -> list[str]:
-    """Las capas del DXF que traen algo, en el orden en que aparecen."""
+def layer_names(sk: dict, rep: dict | None = None) -> list[str]:
+    """Las capas del DXF que traen algo, en el orden en que aparecen. Una con solo cotas no: su dibujo va en «Cotas»."""
     seen = []
     used = SM.used_points(sk)
     for e in sk["entities"]:
@@ -132,7 +132,10 @@ def layer_names(sk: dict) -> list[str]:
             continue
         if L not in seen:
             seen.append(L)
-    for d in sk.get("dims", []):
+    for t in (rep or {}).get("texts") or ():
+        if t["layer"] not in seen:
+            seen.append(t["layer"] or "0")
+    for d in sk.get("dims", []) if not (rep or {}).get("dim_draw") or not seen else ():
         L = d.get("layer") or "0"
         if L not in seen:
             seen.append(L)
@@ -144,7 +147,10 @@ def build_document(sk: dict, rep: dict, name: str, tx=None, progress=None) -> di
     `MARGIN_MM` de aire; el cero de cada capa es el del DXF (guardar devuelve las mismas cifras).
     `progress(hechos, total)` → False para (`DxfCancelled`). Sin Qt: vale en un hilo."""
     import vector_technical_draw as TD
-    box = GE.bbox(sk, True) or (0.0, 0.0, 0.0, 0.0)
+    import vector_technical_text as VTX
+    box = GE.bbox(sk, True)
+    ps = VTX.points(rep) + ([box[:2], box[2:]] if box else [])
+    box = (min(p[0] for p in ps), min(p[1] for p in ps), max(p[0] for p in ps), max(p[1] for p in ps)) if ps else (0.0, 0.0, 0.0, 0.0)
     px = VTE.PX_PER_MM
     w = max(box[2] - box[0], 1.0) + 2 * MARGIN_MM
     h = max(box[3] - box[1], 1.0) + 2 * MARGIN_MM
@@ -154,7 +160,7 @@ def build_document(sk: dict, rep: dict, name: str, tx=None, progress=None) -> di
     origin = [ab["x"] + (MARGIN_MM - box[0]) * px, ab["y"] + ab["h"] - (MARGIN_MM - box[1]) * px]
     tx = tx or _NoHistory()
     pts_used = SM.used_points(sk)
-    names = list(reversed(layer_names(sk)))          # la primera del DXF, arriba en Capas
+    names = list(reversed(layer_names(sk, rep)))     # la primera del DXF, arriba en Capas
     by = {L: [] for L in names}
     for e in sk["entities"]:
         if not (e["type"] == "point" and e["id"] in pts_used):
@@ -172,8 +178,21 @@ def build_document(sk: dict, rep: dict, name: str, tx=None, progress=None) -> di
             done += len(part)
             if progress is not None and progress(done, total) is False:
                 raise DX.DxfCancelled()
+    plan, styles = rep.get("fonts") or {}, rep.get("styles") or {}
+    words = {}
+    for t in rep.get("texts") or ():
+        words.setdefault(t["layer"] or "0", []).append(t)
+    for L, ts in words.items():
+        for n in VTX.text_nodes(ts, TD.to_node_matrix(doc, lays[L]), plan, styles):
+            tx.append(lays[L]["children"], n)
+    first = lays[names[-1]]
     for d in sk.get("dims", []):
-        lays[d.get("layer") or "0"]["sketch_meta"].setdefault("dims", []).append(dict(d))
+        lays.get(d.get("layer") or "0", first)["sketch_meta"].setdefault("dims", []).append(dict(d))
+    if rep.get("dim_draw"):                          # encima de todo y en una capa normal: no son la pieza
+        taken = [x["name"] for x in VM.layers(doc)]
+        lay = VM.group(name=VM.unique_name(taken, VTX.DIM_LAYER) if VTX.DIM_LAYER in taken else VTX.DIM_LAYER, layer=True)
+        lay["children"] = VTX.dimension_groups(rep["dim_draw"], TD.to_node_matrix(doc, first), plan, styles)
+        tx.append(doc["root"]["children"], lay)
     VTE.normalize(doc)
     return doc
 
@@ -239,9 +258,22 @@ def report_blocks(sk: dict | None, rep: dict) -> dict:
             exact.append((tr(label), fmt(c[key], 0)))
     if rep.get("inserts"):
         exact.append((tr("Bloques repetidos (veces)"), fmt(rep["inserts"], 0)))
-    if rep.get("dims"):
-        exact.append((tr("Cotas (se guardan como dato)"), fmt(rep["dims"], 0)))
+    import vector_technical_text as VTX
+    n = VTX.counts(rep)
+    if n["own"]:
+        exact.append((tr("Textos"), fmt(n["own"], 0)))
+    if n["dims"]:
+        exact.append((tr("Cotas, dibujadas con su número"), fmt(n["dims"], 0)))
     approx = []
+    for w, k in sorted(n["changed"].items(), key=lambda kv: -kv[1])[:4]:
+        fam = ((rep.get("fonts") or {}).get(w) or (VTX.FALLBACK,))[0]
+        approx.append((tr(f"Textos en {fam}: su letra, {w or 'sin nombre'}, no está en este equipo"), fmt(k, 0)))
+    if len(n["changed"]) > 4:
+        approx.append((tr("Textos con otra letra"), fmt(sum(sorted(n["changed"].values())[:-4]), 0)))
+    if n["mixed"]:
+        approx.append((tr("Textos con varios formatos: se quedan con el primero"), fmt(n["mixed"], 0)))
+    if n["dims_loose"]:
+        approx.append((tr("Cotas sin dibujo en el archivo: se guardan como dato, sin verse"), fmt(n["dims_loose"], 0)))
     if rep.get("cut"):
         approx.append((tr("El archivo está cortado (no llega a su final): puede faltar parte del dibujo"), "—"))
     if rep.get("truncated"):
@@ -258,7 +290,7 @@ def report_blocks(sk: dict | None, rep: dict) -> dict:
         tr("lo recordado para esta carpeta") if rep.get("remembered") else tr("lo elegiste"))
     unit_txt = f"{tr('en')} {UNIT_WORDS.get(u, u).replace('mm', 'milímetros').replace('cm', 'centímetros')}" \
         if u else ""
-    nl = len(layer_names(sk)) if sk else 0
+    nl = len(layer_names(sk, rep)) if sk else 0
     head = " · ".join(x for x in (rep.get("file", ""), f"{unit_txt} ({how})" if u else "",
                                   tr(f"{nl} capa{'s' if nl != 1 else ''}") if sk else "") if x)
     notes = [n for n in rep.get("notes", []) if "hay que elegirlas" not in n]
@@ -328,6 +360,9 @@ def save_preview(doc: dict, include_construction: bool = False) -> dict:
     if dims:
         no.append(tr(f"Las {fmt(dims, 0)} cotas no se guardan todavía en el DXF.") if dims != 1 else
                   tr("La cota no se guarda todavía en el DXF."))
+    words = sum(1 for L in VTE.technical_layers(doc) if L.get("visible", True) for x, _, _ in VM.walk(L) if x.get("type") == "text")
+    if words:
+        no.append(tr(f"{fmt(words, 0)} texto{'s' if words != 1 else ''} no se guarda{'n' if words != 1 else ''} todavía en el DXF."))
     if cons and not include_construction:
         no.append(tr(f"{fmt(cons, 0)} línea{'s' if cons != 1 else ''} de construcción no sale"
                      f"{'n' if cons != 1 else ''} (marca la casilla para incluirlas)."))

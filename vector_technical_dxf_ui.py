@@ -267,7 +267,9 @@ def open_dxf(view, path: str | None = None) -> bool:
         rep["remembered"] = True
     rep["file"] = name
     rep["cut"] = VX.is_cut(path)
-    if not any(e["type"] != "point" for e in sk["entities"]) and not sk.get("dims"):
+    import vector_technical_text as VTX
+    rep["fonts"] = VTX.font_plan(rep)                      # aquí y no en el hilo: pregunta por las letras instaladas
+    if not any(e["type"] != "point" for e in sk["entities"]) and not sk.get("dims") and not rep.get("texts"):
         blocks = VX.report_blocks(sk, rep)
         miss = "\n".join(f"· {a}: {b}" for a, b in blocks["missing"]) or tr("· nada que se pueda dibujar")
         _info(view, title, tr(f"«{name}» no trae nada que se pueda traer a una capa técnica:\n{miss}"))
