@@ -1,0 +1,244 @@
+"""Ejemplos de «conocer» PhootFlow (D-550): qué módulo o espacio toca, cómo se sigue, qué no hace y lo que aún no existe.
+
+El modelo no se aprende las fichas de memoria: consulta `phootflow_modules` y contesta solo con lo que devuelve. La
+herramienta es `lookup` (aquí mismo, sin IA): la elección de módulo de siempre (`module_cards.route`), las fichas
+(`assets/modulos`), `elegir.json` (los que se confunden y lo que PhootFlow no hace) y el catálogo de espacios
+(`workspaces.registry`). Lo planificado se dice que llegará, con lo que se puede usar mientras: nunca como hecho. Teclas
+y botones no van aquí: eso es `phootflow_help` (`help_teacher`).
+
+Las preguntas salen de los ejemplos de cada ficha y de plantillas; el juego apartado lo elige la huella de la
+pregunta base (nunca se cruza con lo de aprender). Las peticiones de la batería de elegir módulo
+(`tests/data/elegir_modulo.json`) no se usan.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import random
+
+from ai_system.train import requests as RQ
+
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+TOOL = {"type": "function", "function": {
+    "name": "phootflow_modules",
+    "description": "Qué parte de PhootFlow toca para lo que se quiere hacer (módulos y espacios), con qué se sigue, qué no "
+                   "hace PhootFlow y lo que aún no está. Contesta solo con lo que devuelve.",
+    "parameters": {"type": "object", "properties": {
+        "query": {"type": "string", "description": "Lo que se quiere hacer, o el nombre de un módulo o espacio"},
+        "about": {"type": "string", "enum": ["where", "space", "next", "compare"],
+                  "description": "where = en qué módulo se hace; space = qué espacio hay para un oficio; next = con qué se "
+                                 "sigue; compare = en qué se diferencian dos"}},
+        "required": ["query"]}}}
+
+SYSTEM = ("Eres la IA de PhootFlow, un programa de escritorio de fotografía y diseño con varios módulos y espacios. "
+          "Cuando te pregunten qué parte usar, cómo seguir o si PhootFlow hace algo, consulta phootflow_modules y "
+          "contesta solo con lo que devuelve, en frases cortas y sin jerga. Si algo está previsto pero aún no se puede "
+          "usar, dilo así y di qué usar mientras: nunca lo ofrezcas como hecho. Las teclas y los botones no los sabes "
+          "de memoria: para eso está phootflow_help.")
+
+
+def held(key: str, part: float = 0.15) -> bool:
+    return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF < part
+
+
+def _elegir() -> dict:
+    with open(os.path.join(HERE, "assets", "modulos", "elegir.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _spaces() -> list[dict]:
+    from workspaces import registry as R
+    R.load_builtin()
+    return [R.describe(w) for w in R.catalog()]
+
+
+def _name(mod: str) -> str:
+    import module_cards as MC
+    c = MC.cards().get(mod)
+    return c["name"] if c else mod
+
+
+# Palabras que salen en muchos espacios y no dicen cuál (un «fotos» no es CELEBRATION).
+GENERIC = set("de del la las el los y o en con para por un una sus su sobre fotos foto fotografia sesion sesiones evento "
+              "eventos proyecto diseno disenos imagen imagenes studio edits events graphics vector flow".split())
+
+
+def lookup(query: str, about: str = "where") -> dict:
+    """Lo que devuelve la herramienta. Solo datos de las fuentes; nada de teclas ni botones."""
+    import module_cards as MC
+    cards = MC.cards()
+    q = MC.fold(query)
+    def stems(t: str) -> set:
+        return {w[:-2] if w.endswith("es") and len(w) > 5 else w[:-1] if w.endswith("s") and len(w) > 4 else w
+                for w in t.replace(",", " ").split()} - GENERIC
+    r0 = MC.route(query)
+    if about == "space":                                       # qué espacio hay para un oficio: por su nombre o sus palabras
+        want = stems(q)
+        best, hits = None, 0
+        for s in _spaces():
+            h = 9 if MC.fold(s["name"]) in q else len(want & stems(MC.fold(s.get("keywords") or "") + " " + MC.fold(s["description"])))
+            if h > hits:
+                best, hits = s, h
+        if best is None:
+            return {"kind": "none", "text": "No hay ningún espacio para eso en PhootFlow."}
+        s = best
+        if True:
+            st = s["state"]
+            r = {"kind": "space", "name": s["name"], "does": s["description"], "works_on": [_name(m) for m in s.get("requires") or []]}
+            if not st.get("functional"):
+                r.update(kind="planned", text=f"{s['name']} está previsto, pero todavía no se puede usar.")
+            elif not st.get("available"):
+                r["note"] = "Está en preparación: aún no se abre con todas las licencias."
+            return r
+    if about in ("next", "compare"):
+        named = [m for m, c in cards.items() if MC.fold(c["name"]) in q.split() or m in q.split()]
+        if about == "compare" and len(named) >= 2:
+            for c in _elegir().get("confusions", []):
+                if set(c["pair"]) == set(named[:2]):
+                    return {"kind": "compare", "pair": [_name(m) for m in c["pair"]], "rule": c["rule"]}
+        if about == "next" and named:
+            c = cards[named[0]]
+            return {"kind": "next", "name": c["name"], "next": [{"name": _name(n["module"]), "why": n["why"]} for n in c.get("next", [])]}
+    no = MC.out_of_scope(query)
+    if no:
+        for o in _elegir()["out_of_scope"]:
+            if o["message"] == no:
+                inst = o.get("instead") or {}
+                return {"kind": "out", "text": no, **({"instead": {"name": _name(inst["module"]), "why": inst["why"]}} if inst else {})}
+        return {"kind": "out", "text": no}
+    r = r0
+    if r.kind == "module" and r.module in cards:
+        c = cards[r.module]
+        return {"kind": "module", "name": c["name"], "does": c["tagline"], "why": r.reason}
+    if r.kind == "plan":
+        return {"kind": "plan", "steps": [{"name": _name(s.module), "why": s.why} for s in r.steps]}
+    if r.kind == "ask":
+        return {"kind": "ask", "question": r.question, "options": [o.label for o in r.options]}
+    if r.kind in ("soon", "locked", "out") and r.message:
+        return {"kind": r.kind, "text": r.message}
+    return {"kind": "none", "text": "No sé qué parte de PhootFlow toca para eso."}
+
+
+def _and(xs: list) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
+
+
+def reply(r: dict, about: str = "where") -> str:
+    """Lo que se dice con lo devuelto, y nada más."""
+    k = r["kind"]
+    if k == "module":
+        return f"Eso va en {r['name']}: {r['does']}"
+    if k == "space":
+        out = f"Para eso está {r['name']}: {r['does']}"
+        if r.get("works_on"):
+            out += f" Trabaja sobre {_and(r['works_on'])}."
+        return out + (f" {r['note']}" if r.get("note") else "")
+    if k == "planned":
+        out = f"{r['text']} Será para esto: {r['does']}"
+        if r.get("works_on"):
+            out += f" Mientras, puedes hacerlo con {_and(r['works_on'])}."
+        return out
+    if k == "next":
+        return f"Después de {r['name']}, lo habitual:\n" + "\n".join(f"- {n['name']}: {n['why']}" for n in r["next"])
+    if k == "compare":
+        return r["rule"]
+    if k == "plan":
+        return "Va en varios pasos:\n" + "\n".join(f"{i}. {s['name']}: {s['why']}" for i, s in enumerate(r["steps"], 1))
+    if k == "ask":
+        return r["question"] + ("\n" + "\n".join(f"- {o}" for o in r["options"]) if r.get("options") else "")
+    if k == "out":
+        return r["text"] + (f" En su lugar: {r['instead']['name']}. {r['instead']['why']}" if r.get("instead") else "")
+    return r["text"]
+
+
+NEXT_Q = ["Ya lo tengo en {m}, ¿y ahora qué?", "¿Con qué sigo después de {m}?", "Terminé en {m}. ¿Dónde lo llevo?",
+          "¿Qué se suele hacer después de {m}?"]
+CMP_Q = ["¿{a} o {b}? No sé cuál usar.", "¿En qué se diferencian {a} y {b}?", "¿Esto es de {a} o de {b}?"]
+SPACE_Q = ["¿PhootFlow tiene algo para {x}?", "¿Hay alguna parte para {x}?", "Me dedico a {x}, ¿qué uso?",
+           "¿Se puede trabajar en {x} con PhootFlow?"]
+OUT_Q = ["¿PhootFlow sirve para {x}?", "Necesito algo de {x}, ¿se puede?", "¿Se puede hacer {x} aquí?", "Busco {x}."]
+
+
+def _space_topic(s: dict) -> str:
+    import re
+    d = re.split(r"[:.,(]| sobre ", s["description"])[0].strip()
+    return d[0].lower() + d[1:]
+
+
+def bank() -> list[dict]:
+    """Todas las preguntas base, con su tipo y su clave (para el apartado)."""
+    import module_cards as MC
+    out = []
+    try:
+        with open(os.path.join(HERE, "tests", "data", "elegir_modulo.json"), encoding="utf-8") as f:
+            battery = {MC.fold(c.get("text", "")) for c in json.load(f).get("cases", [])}
+    except (OSError, ValueError, AttributeError):
+        battery = set()
+    for m, c in MC.cards().items():
+        for ex in c.get("examples", []):
+            if MC.fold(ex) not in battery:
+                out.append({"type": "where", "base": ex, "about": "where"})
+        if c.get("next"):
+            out.append({"type": "next", "base": c["name"], "about": "next"})
+    for c in _elegir().get("confusions", []):
+        out.append({"type": "compare", "base": " ".join(c["pair"]), "pair": [_name(m) for m in c["pair"]], "about": "compare"})
+    for o in _elegir()["out_of_scope"]:
+        for w, _weight in o["words"][:3]:
+            out.append({"type": "out", "base": w, "about": "where"})
+    for s in _spaces():
+        out.append({"type": "planned" if not s["state"].get("functional") else "space", "base": s["name"],
+                    "topic": _space_topic(s), "about": "space"})
+    return out
+
+
+def _question(rng: random.Random, b: dict) -> tuple[str, str]:
+    """(pregunta, query de la herramienta)."""
+    t = b["type"]
+    if t == "where":
+        return b["base"], b["base"]
+    if t == "next":
+        return rng.choice(NEXT_Q).format(m=b["base"]), b["base"]
+    if t == "compare":
+        a, c = b["pair"]
+        return rng.choice(CMP_Q).format(a=a, b=c), f"{a} {c}"
+    if t == "out":
+        return rng.choice(OUT_Q).format(x=b["base"]), b["base"]
+    return rng.choice(SPACE_Q).format(x=b["topic"]), b["topic"]         # espacio: se busca por lo que se pide
+
+
+def _rows(eid: int, q: str, query: str, about: str, r: dict, tags: list) -> list[dict]:
+    call = {"id": f"call_{eid}_1", "type": "function", "function": {"name": "phootflow_modules", "arguments": json.dumps(
+        {"query": query, "about": about}, ensure_ascii=False)}}
+    a1 = {"role": "assistant", "content": "", "tool_calls": [call]}
+    tool = {"role": "tool", "tool_call_id": call["id"], "content": json.dumps(r, ensure_ascii=False)}
+    base = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": q}]
+    meta = {"errand": eid, "of": 2, "tags": tags, "module": "know"}
+    return [{"messages": base + [a1], "tools": [TOOL], "step": 0, **meta},
+            {"messages": base + [a1, tool, {"role": "assistant", "content": reply(r, about)}], "tools": [TOOL], "step": 1, **meta}]
+
+
+def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
+    rng = random.Random(seed)
+    pool = [b for b in bank() if held(b["type"] + ":" + b["base"]) == apartado]
+    by = {}
+    for b in pool:
+        by.setdefault(b["type"], []).append(b)
+    out, seen, stats = [], set(), {}
+    tries = 0
+    while len(seen) < n and tries < n * 8:
+        tries += 1
+        b = rng.choice(by[rng.choice(sorted(by))])                     # cada tipo, por igual
+        q, query = _question(rng, b)
+        if rng.random() < 0.2:
+            q = RQ.typo(q, rng, 1)
+        if q in seen:
+            continue
+        r = lookup(query, b["about"])
+        if (b["type"] == "planned" and r["kind"] != "planned") or (b["type"] == "where" and r["kind"] == "none"):
+            continue                                       # el profesor no lo sabe: no sirve de ejemplo
+        seen.add(q)
+        stats[r["kind"]] = stats.get(r["kind"], 0) + 1
+        out += _rows(len(seen), q, query, b["about"], r, ["conocer", b["type"], r["kind"]])
+    return {"examples": out, "report": {"errands": len(seen), "pool": len(pool), **stats}}
