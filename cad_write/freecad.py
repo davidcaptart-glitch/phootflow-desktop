@@ -103,6 +103,7 @@ class Script:
     # --------------------------------------------------------------------------------------------------- operaciones
     def _shape(self, s: dict) -> None:
         self.add(f"base = doc.addObject('Part::Feature', 'Forma'); base.Shape = shape({self.shapes[s['id']]!r})", "body.BaseFeature = base", "doc.recompute()")
+        self.add("say('La parte que va como forma no cambia al tocar las medidas.')")
 
     def _extrude(self, s: dict) -> None:
         sk = self.sketch(s, set(s["profile"]))

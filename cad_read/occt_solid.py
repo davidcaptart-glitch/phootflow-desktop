@@ -523,6 +523,9 @@ def apart(ours: list, path) -> list[float]:
         return c
     a = []
     for p in ours:
+        if not p.lower().endswith(".brep"):
+            a += _shapes(p)
+            continue
         a.append(TopoDS_Shape())
         BRepTools.Read_s(a[-1], p, BRep_Builder())
     a, b = join(a), join([s for p in ([path] if isinstance(path, str) else path) for s in _shapes(p)])

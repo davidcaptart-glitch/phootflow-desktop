@@ -112,7 +112,8 @@ class Tree(unittest.TestCase):
         self.assertAlmostEqual(t["steps"][1]["after"]["volume"], 60 * 40 * 12, 6)
         self.assertLess(t["steps"][3]["after"]["volume"], 60 * 40 * 12 - 2 * math.pi * 25 * 8)
 
-    def test_lo_que_no_pasa_va_como_forma(self):
+    def shelled(self):
+        """Vaciada (no se pasa) y luego taladrada por abajo (sí): (pieza, cuántas operaciones van en la forma)."""
         d, *_ = P.plate(grueso=12)
         top = self.top(d)
         D.add(d, "shell", thickness=2, faces=[top["face"]])
@@ -120,6 +121,10 @@ class Tree(unittest.TestCase):
         bottom = {"face": P.face(P.call(self.e, d), "f2/start")["ref"]}
         sk, _ = P.circle_sketch([((20, "cx"), (-15, "cy"), None)])
         D.add(d, "hole", sketch=D.add(d, "sketch", plane=bottom, sketch=sk), diameter=4, depth=None)
+        return d, n
+
+    def test_lo_que_no_pasa_va_como_forma(self):
+        d, n = self.shelled()
         t = T.describe(wrap(d), tempfile.mkdtemp(prefix="pf_cw_"))
         self.assertEqual([s["type"] for s in t["steps"]], ["shape", "sketch", "hole"])
         self.assertEqual((len(t["steps"][0]["of"]), len(t["lost"])), (n, 1))
@@ -166,6 +171,11 @@ class Tree(unittest.TestCase):
     @unittest.skipUnless(FR.HAS, FR.WHY)
     def test_freecad_cara_de_lado(self):
         self.same(self.side(), [("cy", 22), ("grueso", 24), ("ancho", 80)])
+
+    @unittest.skipUnless(FR.HAS, FR.WHY)
+    def test_freecad_con_forma(self):
+        r = self.same(self.shelled()[0], kinds=("Hole",))
+        self.assertIn("Vaciar", " ".join(r["notes"]))
 
     @unittest.skipUnless(FR.HAS, FR.WHY)
     def test_freecad_si_no_cuadra_deja_la_forma(self):

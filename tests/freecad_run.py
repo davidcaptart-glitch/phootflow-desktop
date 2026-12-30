@@ -15,11 +15,16 @@ import FreeCAD as App, Part
 job = json.load(open(r"%s", encoding="utf-8"))
 out = {"runs": []}
 try:
-    space = {"__name__": "guion"}
-    exec(compile(open(job["script"], encoding="utf-8").read(), "guion", "exec"), space)
-    r = space["result"]
+    def make():
+        space = {"__name__": "guion"}
+        exec(compile(open(job["script"], encoding="utf-8").read(), "guion", "exec"), space)
+        return space["result"]
+    r = make()
     out.update(ok=r["ok"], notes=r["notes"], version=App.Version()[:3], kinds=[o.TypeId for o in r["doc"].Objects])
     for n, change in enumerate([[]] + job["changes"]):
+        if n and job["fresh"]:
+            App.closeDocument(r["doc"].Name)
+            r = make()
         for what, name, value in change:
             if what == "param":
                 r["doc"].Medidas.set(r["doc"].Medidas.getCellFromAlias(name), repr(value))
@@ -37,14 +42,15 @@ json.dump(out, open(os.path.join(job["dir"], "sale.json"), "w", encoding="utf-8"
 '''
 
 
-def run(text: str, changes=(), seconds: float = 300.0) -> dict:
-    """Ejecuta un guion, aplica cada cambio ([["param", alias, valor] | [croquis, cota, valor]…]) y deja la pieza de cada vez en STEP."""
+def run(text: str, changes=(), seconds: float = 300.0, fresh: bool = False) -> dict:
+    """Ejecuta un guion, aplica cada cambio ([["param", alias, valor] | [croquis, cota, valor]…]) y deja la pieza de cada vez en STEP.
+    `fresh` = cada cambio, sobre la pieza recién hecha en vez de sobre el anterior."""
     d = tempfile.mkdtemp(prefix="pf_fc_")
     script, job, drive = (os.path.join(d, n) for n in ("guion.FCMacro", "job.json", "drive.py"))
     with open(script, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     with open(job, "w", encoding="utf-8") as f:
-        json.dump({"script": script, "changes": [list(c) for c in changes], "dir": d}, f)
+        json.dump({"script": script, "changes": [list(c) for c in changes], "dir": d, "fresh": fresh}, f)
     with open(drive, "w", encoding="utf-8") as f:
         f.write(_JOB % job)
     env = {**os.environ, "FREECAD_USER_HOME": d, "FREECAD_USER_DATA": d, "FREECAD_USER_TEMP": d}
