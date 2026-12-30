@@ -22,6 +22,8 @@ import vector_symbols as VSYM
 import theme as T
 from settings_link import tr
 
+PICK = "Elige antes un símbolo de la lista"
+
 
 def _ensure(c) -> None:
     if c.history is not None:
@@ -151,6 +153,7 @@ class SymbolsPanel(QWidget):
         sid = self.current()
         s = VSYM.symbols(self.view.canvas.doc).get(sid or "")
         if not s:
+            self.view.canvas.message.emit(PICK)
             return
         name, ok = QInputDialog.getText(self, "Renombrar símbolo", "Nombre", text=s.get("name", ""))
         if ok:
@@ -159,6 +162,7 @@ class SymbolsPanel(QWidget):
     def _remove(self) -> None:
         sid = self.current()
         if not sid:
+            self.view.canvas.message.emit(PICK)
             return
         n = len(VSYM.instances(self.view.canvas.doc, sid))
         if n and QMessageBox.question(self, "Quitar símbolo",

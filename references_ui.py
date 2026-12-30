@@ -786,9 +786,8 @@ class ReferencesPanel(QWidget):
 
     def paste(self) -> None:
         md = QGuiApplication.clipboard().mimeData()
-        if md is None:
-            return
-        self._from_mime(md)
+        if md is None or not self._from_mime(md):
+            _info(self, tr("Referencias"), tr("No hay ninguna imagen ni enlace copiado. Copia una imagen y vuelve a pegar."))
 
     def _from_mime(self, md) -> bool:
         urls = [u for u in md.urls()] if md.hasUrls() else []

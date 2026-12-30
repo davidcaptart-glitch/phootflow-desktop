@@ -705,7 +705,9 @@ class VectorCanvas(QWidget):
 
     def reorder(self, how: str) -> None:
         if self._picked():
-            self.do("Orden", lambda tx: VO.reorder(tx, self.doc, self.sel, how))
+            _r, did = self._changed_by("Orden", lambda tx: VO.reorder(tx, self.doc, self.sel, how))
+            if not did:
+                self.message.emit("Ya está delante de todo" if how in ("front", "forward") else "Ya está detrás de todo")
 
     def align(self, mode: str) -> None:
         if not self._picked():
@@ -716,11 +718,15 @@ class VectorCanvas(QWidget):
             ab = self.doc["artboards"][k] if k >= 0 else None
         to = "artboard" if ab is not None and (self.align_to == "artboard"
                                                or len(VO.top_level(self.doc, self.sel)) == 1) else self.align_to
-        self.do("Alinear", lambda tx: VO.align(tx, self.doc, self.sel, mode, to, ab))
+        _r, did = self._changed_by("Alinear", lambda tx: VO.align(tx, self.doc, self.sel, mode, to, ab))
+        if not did:
+            self.message.emit("Ya está alineado así")
 
     def distribute(self, axis: str, mode: str = "spacing") -> None:
         if len(self.sel) >= 3:
-            self.do("Distribuir", lambda tx: VO.distribute(tx, self.doc, self.sel, axis, mode))
+            _r, did = self._changed_by("Distribuir", lambda tx: VO.distribute(tx, self.doc, self.sel, axis, mode))
+            if not did:
+                self.message.emit("Ya hay el mismo hueco entre ellos")
         else:
             self.message.emit("Para distribuir hacen falta al menos tres objetos")
 

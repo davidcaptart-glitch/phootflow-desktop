@@ -521,9 +521,13 @@ class VectorView(QWidget):
         m.addSeparator()
         for k in range(self.align_to.count()):
             a = m.addAction("Alinear " + self.align_to.itemText(k),
-                            lambda k=k: self.align_to.setCurrentIndex(k))
+                            lambda k=k: self._align_ref(k))
             a.setCheckable(True)
             a.setChecked(k == self.align_to.currentIndex())
+
+    def _align_ref(self, k: int) -> None:
+        self.align_to.setCurrentIndex(k)
+        self.canvas.message.emit(f"Al alinear se tomará como referencia: {self.align_to.itemText(k)}")
 
     def _labeled(self, text: str, w: QWidget) -> QWidget:
         box = QWidget()
@@ -2426,7 +2430,12 @@ class VectorView(QWidget):
 
     def _reorder_tree(self, how: str) -> None:
         ids = self._tree_targets()
-        self._do("Orden", lambda tx: VO.reorder(tx, self.doc, ids, how))
+        if not ids:
+            self.canvas.message.emit("Elige antes algo en Capas")
+            return
+        _r, did = self.canvas._changed_by("Orden", lambda tx: VO.reorder(tx, self.doc, ids, how))
+        if not did:
+            self.canvas.message.emit("Ya está delante de todo" if how in ("front", "forward") else "Ya está detrás de todo")
 
     def _delete_from_tree(self) -> None:
         ids = self._tree_targets()

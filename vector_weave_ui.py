@@ -85,6 +85,10 @@ class OptionsDialog(QDialog):
         self.inv, self.alt = QPushButton("Invertir todos los cruces"), QPushButton("Volver a alternar")
         self.inv.clicked.connect(lambda: self._run(VWV.invert))
         self.alt.clicked.connect(lambda: self._run(VWV.alternate))
+        if not VWV.crossings(VWV.strands(g)):                    # se han separado: no hay nada que invertir
+            for b in (self.inv, self.alt):
+                b.setEnabled(False)
+                b.setToolTip("Ahora mismo estos dibujos no se cruzan")
         f.addRow("", self.inv)
         f.addRow("", self.alt)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
