@@ -57,7 +57,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Entrega en color y en blanco y negro (JPG), otros tamaños y formatos recortados.<br>· XMP para abrirlas en Lightroom con la valoración.<br>· Originales.zip con lo aprobado y enlace de Drive para el cliente. |
 | Sigue con | · **Studio**: Afinar a mano las fotos que lo merecen.<br>· **Edits**: Retocar piel o quitar algo en las mejores.<br>· **Flow**: Maquetar el álbum con lo entregado.<br>· **Graphics**: Hacer un post o una invitación con las fotos de la sesión. |
 | Si vienes de… | · **Lightroom**: Como sincronizar ajustes en todo un catálogo, pero hecho solo y con descarte automático.<br>· **Imagen AI o Aftershoot**: La misma idea de elegir y editar en lote, en tu PC y sin subir las fotos.<br>· **Photo Mechanic**: La criba rápida, con la revisión foto a foto y las teclas para conservar o descartar. |
-| Palabras | sesion, sesiones, evento, eventos, boda, bodas, comunion, bautizo, fiesta, discoteca, cumpleanos, graduacion, reportaje, partido, torneo, todas las fotos, todas mis fotos, cientos de fotos, miles de fotos, muchas fotos, un monton de fotos, toda la sesion, la sesion, la carpeta, carpeta de fotos, descartar, descartes, descarte, borrosas, movidas, desenfocadas, ojos cerrados, repetidas, las mejores, elegir las buenas, criba, cribar, culling, por lotes, en lote, en bloque, de golpe, de una vez, mismo estilo, todas iguales, todas igual, igualar, entregar, entrega, entregar al cliente, zip, originales, xmp, drive, aftershoot, imagen ai, photo mechanic, invitados, sus fotos, aprobadas |
+| Palabras | sesion, sesiones, evento, eventos, boda, bodas, comunion, bautizo, fiesta, discoteca, cumpleanos, graduacion, reportaje, partido, fotos del partido, salgan recortadas, recortadas para, torneo, todas las fotos, todas mis fotos, cientos de fotos, miles de fotos, muchas fotos, un monton de fotos, toda la sesion, la sesion, la carpeta, carpeta de fotos, descartar, descartes, descarte, borrosas, movidas, desenfocadas, ojos cerrados, repetidas, las mejores, elegir las buenas, criba, cribar, culling, por lotes, en lote, en bloque, de golpe, de una vez, mismo estilo, todas iguales, todas igual, igualar, entregar, entrega, entregar al cliente, zip, originales, xmp, drive, aftershoot, imagen ai, photo mechanic, invitados, sus fotos, aprobadas |
 | De dónde sale | CLAUDE.md · engine.py, session_setup.py, people.py |
 
 ## Studio
@@ -132,12 +132,12 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Para qué sirve | Para diseñar prendas desde su patrón: siete modelos en tallas XS–XXL, la prenda cae en 3D sobre un cuerpo, el arte se coloca en cada pieza, equipaciones con nombre y número, combinaciones de color, colecciones, ficha técnica en PDF, envío a DTF, fotos de producto en 4K y archivos 3D o vídeo de una vuelta. |
 | Cuándo usarlo | · Quieres ver cómo queda un estampado en una camiseta o sudadera.<br>· Vas a hacer equipaciones con el nombre y el número de cada jugador.<br>· Necesitas una ficha técnica para el taller (DTF, serigrafía, bordado, sublimación).<br>· Quieres fotos de producto o un vídeo de la prenda sin fotografiarla. |
 | Cuándo no (y cuál entonces) | · Todavía no tienes el dibujo o el texto del estampado. → **Vector**<br>· Quieres un post o un cartel para anunciar la colección. → **Graphics**<br>· Quieres un catálogo de muchas páginas con la colección. → **Flow** |
-| «Quiero…» | · Quiero ver mi logo en una sudadera negra.<br>· Quiero las camisetas del equipo con nombre y dorsal.<br>· Quiero la ficha técnica para el taller de serigrafía.<br>· Quiero fotos de producto de la camiseta por delante y por detrás.<br>· Quiero probar la misma camiseta en tres colores. |
+| «Quiero…» | · Quiero ver mi logo en una sudadera negra.<br>· Quiero las camisetas del equipo con nombre y dorsal.<br>· Quiero la ficha técnica para el taller de serigrafía.<br>· Quiero probar la misma camiseta en tres colores. |
 | Qué entra | · Diseños de Graphics (enlazados), dibujos de Vector, SVG, PNG y fotos. |
 | Qué sale | · Imágenes 4K y fotos de producto, ficha técnica PDF.<br>· Archivos para DTF, modelo 3D GLB y vídeo MP4 de una vuelta. |
 | Sigue con | · **Graphics**: Anunciar la prenda o la colección.<br>· **Flow**: Hacer el catálogo de la colección. |
 | Si vienes de… | · **CLO 3D o Browzwear**: La prenda sale del patrón y cae sobre un cuerpo, a una escala más sencilla.<br>· **Mockups de camisetas (Placeit, Photoshop)**: En lugar de una plantilla fija, la prenda real en 3D con tu diseño en su sitio. |
-| Palabras | camiseta, camisetas, sudadera, sudaderas, polo, polos, capucha, prenda, prendas, ropa, moda, equipacion, equipaciones, dorsal, dorsales, nombre y numero, estampado, estampar, dtf, serigrafia, bordado, sublimacion, ficha tecnica, tech pack, patron, patrones, talla, tallas, coleccion, mockup, clo3d, clo 3d, browzwear, merch, merchandising, uniformes, textil |
+| Palabras | camiseta, camisetas, sudadera, sudaderas, en una sudadera, en una camiseta, polo, polos, capucha, prenda, prendas, ropa, moda, equipacion, equipaciones, dorsal, dorsales, nombre y numero, estampado, estampar, dtf, serigrafia, bordado, sublimacion, ficha tecnica, tech pack, patron, patrones, talla, tallas, coleccion, mockup, clo3d, clo 3d, browzwear, merch, merchandising, uniformes, textil |
 | De dónde sale | CLAUDE.md · fashion*.py |
 
 ## Flow
@@ -169,7 +169,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · STEP para otros programas de CAD y talleres.<br>· STL y 3MF para imprimir en 3D. |
 | Sigue con | · **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
 | Si vienes de… | · **SketchUp**: Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla.<br>· **Fusion 360 o FreeCAD**: Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis. |
-| Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
+| Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
 | De dónde sale | CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md |
 
 ## Sculpt
@@ -180,7 +180,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Para qué sirve | Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: arcilla, dibujar, suavizar, estirar, inflar, aplanar, pellizcar y recortar, con simetría y máscara. También gira un perfil alrededor de un eje, da grosor a un trazo y abre un modelo 3D que ya tengas para esculpirlo. Puedes subdividir, reducir o rehacer la malla. También crea una figura de partida desde una imagen, con IA y en tu equipo (lo de detrás se lo inventa), y pinta color sobre la figura. Aún no une las partes en una sola pieza ni tiene esqueletos o animación. |
 | Cuándo usarlo | · Tienes un personaje, una mascota o un logo dibujado por capas y lo quieres en 3D.<br>· Quieres una figura de forma libre, sin medidas exactas.<br>· Tienes un modelo 3D y quieres retocarlo a mano, con pinceles. |
 | Cuándo no (y cuál entonces) | · Es una pieza con medidas exactas. → **Forms**<br>· Ya tienes el modelo 3D y quieres una imagen realista. → **Render**<br>· Aún no tienes el dibujo. → **Vector** |
-| «Quiero…» | · Quiero pasar mi personaje a 3D.<br>· Quiero esculpir una figura.<br>· Quiero dar volumen a este logo.<br>· Quiero crear una figura 3D desde una imagen. |
+| «Quiero…» | · Quiero pasar mi personaje a 3D.<br>· Quiero esculpir una figura.<br>· Quiero esculpir este logo en 3D.<br>· Quiero crear una figura 3D desde una imagen. |
 | Qué entra | · Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido).<br>· Modelos 3D: STL, OBJ, GLB, 3MF y PLY.<br>· Una imagen (PNG, JPG, WebP) de una sola figura, para crearla con IA. |
 | Qué sale | · GLB, OBJ y 3MF para otros programas 3D, con el color.<br>· STL, solo la forma. |
 | Sigue con | · **Render**: Poner la figura en una escena con luz y sacar imágenes.<br>· **Vector**: Cambiar el dibujo del que sale la figura.<br>· **Library**: Tener la figura y lo exportado con su proyecto. |
@@ -201,7 +201,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Imágenes PNG, también con fondo transparente, JPG y TIFF.<br>· Giro de 360° en fotos o vídeo, y vídeo entre cámaras. |
 | Sigue con | · **Graphics**: Poner la imagen en un anuncio o en un post.<br>· **Edits**: Retocar la imagen por capas.<br>· **Flow**: Llevarla a un catálogo. |
 | Si vienes de… | · **KeyShot o Blender Cycles**: Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas. |
-| Palabras | render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
+| Palabras | en una escena, giro de 360, 360 grados, imagen del producto, render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
 | De dónde sale | CLAUDE.md · render_view.py, render3d/ |
 
 ## Los espacios de foto
@@ -350,13 +350,13 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 
 | Petición | Se dice | Y se ofrece |
 |---|---|---|
-| editar un video, editar video, montar un video, montar video… | PhootFlow no edita vídeo. | Graphics: Graphics puede animar un diseño y sacarlo en MP4 o GIF. |
-| musica, audio, podcast, cancion… | PhootFlow no trabaja con audio ni música. | — |
+| editar un video, editar video, montar un video, montar video… | Editar vídeo aún no está en PhootFlow: llegará con Video. | Graphics: Graphics puede animar un diseño y sacarlo en MP4 o GIF. |
+| musica, audio, podcast, cancion… | El audio y la música aún no están en PhootFlow: llegarán con Podcast y Music. | — |
 | pagina web, sitio web, wordpress, tienda online… | PhootFlow no hace páginas web ni aplicaciones. | Graphics: Graphics hace las imágenes y banners que luego subes a tu web. |
 | factura, facturas, facturar, contabilidad… | PhootFlow no lleva facturas, contabilidad, agenda ni presupuestos. | — |
 | enviar un correo, por correo, por email, por mail… | PhootFlow no envía correos ni publica en tus redes: prepara lo que luego compartes tú. | Graphics: Graphics deja el post con el tamaño de cada red, listo para que lo publiques. |
 | midjourney, dall e, generar una imagen, crear una imagen de la nada… | Generar imágenes con IA todavía no está en PhootFlow. | — |
-| traducir, traduccion… | PhootFlow no traduce textos. | — |
+| traducir, traduccion, traduce, traduceme… | PhootFlow no traduce textos. | — |
 | imprimirmelo, que me lo impriman, comprar, pedir el album… | PhootFlow prepara los archivos para imprenta, pero no imprime ni hace pedidos. | Flow: Flow revisa el PDF y lo deja listo para mandarlo a tu imprenta. |
 
 ## Cómo se elige (sin IA)

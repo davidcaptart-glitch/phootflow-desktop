@@ -50,6 +50,14 @@ class Cards(unittest.TestCase):
         with open(F.OUT, encoding="utf-8") as f:
             self.assertEqual(f.read(), F.render(), "Ejecuta python tools/fichas_modulos.py")
 
+    def test_each_example_goes_to_its_own_card(self):
+        # D-550: la IA aprende de los ejemplos de cada ficha; uno que route lleva a otra ficha le enseña lo contrario.
+        for m, c in M.cards().items():
+            for e in c.get("examples", []):
+                r = M.route(e)
+                if r.kind != "soon":
+                    self.assertEqual(r.module, m, e)
+
     def test_no_qt(self):
         code = "import sys, module_cards as M; M.route('un logo'); print('PySide6' in sys.modules)"
         out = subprocess.run([sys.executable, "-c", code], cwd=HERE, capture_output=True, text=True).stdout

@@ -48,7 +48,7 @@
   "signals": [
     ["sesion", 2], ["sesiones", 2], ["evento", 2], ["eventos", 2], ["boda", 2],
     ["bodas", 2], ["comunion", 2], ["bautizo", 2], ["fiesta", 1.5], ["discoteca", 1.5],
-    ["cumpleanos", 1], ["graduacion", 1.5], ["reportaje", 2], ["partido", 1.5], ["torneo", 1.5],
+    ["cumpleanos", 1], ["graduacion", 1.5], ["reportaje", 2], ["partido", 1.5], ["fotos del partido", 2.5], ["salgan recortadas", 3], ["recortadas para", 2.5], ["torneo", 1.5],
     ["todas las fotos", 3], ["todas mis fotos", 3], ["cientos de fotos", 3], ["miles de fotos", 3], ["muchas fotos", 2.5],
     ["un monton de fotos", 3], ["toda la sesion", 3], ["la sesion", 1.5], ["la carpeta", 2], ["carpeta de fotos", 2.5],
     ["descartar", 2.5], ["descartes", 2.5], ["descarte", 2.5], ["borrosas", 2], ["movidas", 1.5],

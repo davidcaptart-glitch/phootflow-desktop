@@ -41,7 +41,7 @@
   ],
   "signals": [
     ["cad", 3], ["medidas exactas", 2.5], ["solido", 2], ["solidos", 2], ["sketchup", 3],
-    ["fusion 360", 3], ["freecad", 3], ["solidworks", 3], ["imprimir en 3d", 3], ["impresion 3d", 3],
+    ["fusion 360", 3], ["freecad", 3], ["solidworks", 3], ["imprimir en 3d", 3], ["impresion 3d", 3], ["dar volumen", 3.5], ["darle volumen", 3.5],
     ["impresora 3d", 3], ["stl", 2.5], ["step", 1.5], ["carcasa", 2.5], ["pieza 3d", 3],
     ["mueble", 1.5], ["maqueta 3d", 4], ["modelar una pieza", 3]
   ],

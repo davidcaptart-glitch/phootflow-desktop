@@ -23,7 +23,6 @@
     "Quiero ver mi logo en una sudadera negra.",
     "Quiero las camisetas del equipo con nombre y dorsal.",
     "Quiero la ficha técnica para el taller de serigrafía.",
-    "Quiero fotos de producto de la camiseta por delante y por detrás.",
     "Quiero probar la misma camiseta en tres colores."
   ],
   "inputs": [
@@ -42,7 +41,7 @@
     {"program": "Mockups de camisetas (Placeit, Photoshop)", "text": "En lugar de una plantilla fija, la prenda real en 3D con tu diseño en su sitio."}
   ],
   "signals": [
-    ["camiseta", 3], ["camisetas", 3], ["sudadera", 3], ["sudaderas", 3], ["polo", 2.5],
+    ["camiseta", 3], ["camisetas", 3], ["sudadera", 3], ["sudaderas", 3], ["en una sudadera", 3.5], ["en una camiseta", 3.5], ["polo", 2.5],
     ["polos", 2.5], ["capucha", 2.5], ["prenda", 3], ["prendas", 3], ["ropa", 2.5],
     ["moda", 2], ["equipacion", 3], ["equipaciones", 3], ["dorsal", 2.5], ["dorsales", 2.5],
     ["nombre y numero", 2.5], ["estampado", 2], ["estampar", 2.5], ["dtf", 2], ["serigrafia", 2.5],
