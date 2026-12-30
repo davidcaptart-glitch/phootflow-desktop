@@ -300,6 +300,21 @@ class Forms(FrameCase):
         self.idle()
         self.assertEqual((v.ui.weld.tab, d.task), ("after", "w_after"))
 
+    def test_a_part_after_a_weld_has_its_whole_panel(self):
+        """La soldada esconde lo de debajo del árbol: con una pieza después, vuelve."""
+        from tests.test_forms_weld import table
+        d, v = self.deck(), self.v
+        self.put(table()[0])
+        self.idle(120)
+        self.assertFalse(v.ui.area.isVisible())
+        v.new_doc()
+        self.idle(120)
+        self.assertTrue(v.ui.area.isVisible() and v.ui.tree.isVisible())
+        self.assertLess(v.ui.tree.y(), 20)
+        self.piece()
+        self.idle(120)
+        self.assertTrue(v.ui.props.isVisible())
+
     def test_assembly_and_back(self):
         from tests.test_forms_combine import box
         d, v = self.deck(), self.v
@@ -323,6 +338,12 @@ class Forms(FrameCase):
                 QTest.qWait(20)
             self.idle()
         self.assertEqual((d.real(), d.part, d.ui is a.ui, self.seen(d)[1:-2]), ("asm", "asm", True, list(OF.BARS["asm"])))
+        add = a.ui.adder
+        a.set_tool("add")
+        self.idle(120)
+        self.assertIsNotNone(add._in_old.now)                             # la tarjeta flotante, con lo del marco
+        add.shut()
+        self.idle()
         self.assertTrue(d.panel.isAncestorOf(a.ui.tree) and a.ui.tree.isVisible() and not v.ui.right.isVisible())
         self.assertFalse(any(w.isVisible() for w in (a.ui.ctx, a.ui.tool_area, a.ui.bar, a.ui.views, a.ui.nav)))
         self.assertEqual((d.value("a_add"), d.value("a_join"), d.value("a_clash"), d.panel.title.text()), ("3", "0", "", "Piezas"))

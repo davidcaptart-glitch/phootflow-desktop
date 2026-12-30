@@ -483,6 +483,13 @@ class FormsDeck(FT.Deck):
                 self.names[""] = "Trozos" if both else self.names[""]
                 self.panel.title.setText(self.title("tree"))
             self.put(ui.weld, "show", shown)
+            pick = ui.weld.pick
+
+            def picked(on):
+                pick(on)
+                if not on:                                                # deja de ser soldada: vuelve lo de debajo del árbol
+                    ui.area.show()
+            self.put(ui.weld, "pick", picked)
 
     def _sections(self, ui) -> None:
         """Material, Color y Parámetros se pliegan, y se quedan como los dejas."""
@@ -1042,7 +1049,7 @@ class FormsDeck(FT.Deck):
         mid = l + (w - l - r) // 2
         low = h - (vw.mapTo(self.host, QPoint(0, 0)).y() + h - self.hole.bottom() - 1) if self.host.isAncestorOf(vw) else h - b
         low = min(h, low)
-        tw = min(ui.toast.maximumWidth(), max(220, w - l - r - 40), ui.toast.fontMetrics().horizontalAdvance(ui.toast.text()) + 36)
+        tw = min(ui.toast.maximumWidth(), max(220, w - l - r - 40), ui.toast.fontMetrics().horizontalAdvance(ui.toast.text()) + 48)
         ui.toast.resize(tw, ui.toast.heightForWidth(tw))
         ui.toast.move(mid - tw // 2, low - ui.toast.height() - 12)
         ui.measure.move(max(l + 8, w - r - ui.measure.width() - 14), low - ui.measure.height() - 12 - (0 if ui.toast.isHidden() else ui.toast.height() + 8))

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 import forms_prefs as FPR
 import forms_weld_art as WA
 import render_icons as RI
+import shell_inside_old as OLD
 import theme as T
 from forms import doc as D
 from forms import mass as MA
@@ -242,6 +243,7 @@ class WeldDesk(QObject):
             g.addWidget(d, i, 0)
             g.addWidget(F.label(t, "fmHint", False), i, 1)
         self.legend.hide()
+        OLD.wear(self.legend, "forms")                                # con el marco nuevo, su letra y sus medidas
         viewer.picked.connect(lambda _g: setattr(self, "tree_id", ()))
 
     @property

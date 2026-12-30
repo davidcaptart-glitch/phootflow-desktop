@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout
 
 import render_icons as RI
 import qt_gc
+import shell_inside_old as OLD
 import theme as T
 import forms_gear_asm as GQ
 import forms_gear_card as GA
@@ -74,7 +75,7 @@ QPushButton#faLink, QToolButton#faLink {{ border: 0; background: transparent; co
 QPushButton#faX {{ border: 0; background: transparent; color: {T.MUTED}; padding: 0; min-width: 20px; max-width: 20px; min-height: 22px; }}
 QPushButton#faX:hover {{ color: {RI.STRONG}; }}
 QListWidget#faList {{ background: transparent; border: 0; outline: 0; }}
-QListWidget#faList::item {{ border: 1px solid {T.LINE}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; padding: 5px; }}
+QListWidget#faList::item {{ border: 1px solid {T.LINE}; border-radius: 9px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; padding: 5px 0; }}
 QListWidget#faList::item:selected {{ border: 2px solid {ACCENT}; }}
 QFrame#faTable {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
 QTableWidget#faRows {{ background: transparent; border: 0; outline: 0; }}
@@ -134,6 +135,7 @@ class Adder(QFrame):
         super().__init__(ui.viewer)
         self.ui, self.v = ui, ui.v
         self.setObjectName("faAdd")
+        OLD.wear(self, "forms")                               # con el marco nuevo, su letra, sus medidas y el color de FORMS
         self.pics = self.v.host.pictures                      # van aparte: no tienen la ventana ocupada
         self.pics.ready.connect(self._put)
         self.look: tuple | None = None                        # (ruta, lo que trae) mientras se elige un cuerpo
@@ -186,7 +188,7 @@ class Adder(QFrame):
         self.list.setViewMode(QListWidget.IconMode)
         self.list.setMovement(QListWidget.Static)
         self.list.setIconSize(QSize(112, 74))
-        self._fill([(r["name"], tr("ya está · otra copia") if r["here"] else "") for r in self.rows])
+        self._fill([(r["name"], tr("otra copia") if r["here"] else "") for r in self.rows])
         self.head.setText("" if self.rows else tr("Aún no tienes piezas con volumen. Dibuja una en FORMS, o trae un archivo de otro programa."))
         for r in self.rows:
             if self.pics.of(r):
@@ -219,7 +221,7 @@ class Adder(QFrame):
         for name, under in texts:
             it = QListWidgetItem(name + (f"\n{under}" if under else ""))
             if self.look is None:
-                it.setSizeHint(QSize(130, 128))
+                it.setSizeHint(QSize(129, 172))
                 it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
             self.list.addItem(it)
         self.list.blockSignals(False)

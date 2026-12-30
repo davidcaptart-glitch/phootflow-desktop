@@ -55,10 +55,16 @@ class Forms(Stage):
         zone = out[max(y, 0):y + plain.shape[0], max(x, 0):x + plain.shape[1]]
         plain, top = (z[max(-y, 0):, max(-x, 0):][:zone.shape[0], :zone.shape[1]] for z in (plain, top))
         if plain.shape == zone.shape == top.shape:
-            free = (abs(zone.astype(int) - plain) <= 6).all(axis=2)
+            over = np.zeros(zone.shape[:2], bool)                                    # lo que flota encima (una tarjeta, un aviso) se deja como está
+            for c in vw.children():
+                if c.isWidgetType() and c.isVisible():
+                    g = c.geometry()
+                    x0, y0 = round(g.x() * k) + min(x, 0), round(g.y() * k) + min(y, 0)
+                    over[max(y0, 0):max(y0 + round(g.height() * k), 0), max(x0, 0):max(x0 + round(g.width() * k), 0)] = True
+            free = (abs(zone.astype(int) - plain) <= 6).all(axis=2) & ~over
             zone[free] = top[free]
             k2 = zone.sum(2) / np.maximum(plain.sum(2, dtype=int), 1)                    # la sombra de un panel sobre el dibujo: oscurece lo de debajo, no lo cambia
-            shade = ~free & (k2 > .5) & (k2 < 1) & (abs(zone - plain * k2[..., None]) <= 4).all(axis=2)
+            shade = ~free & ~over & (k2 > .5) & (k2 < 1) & (abs(zone - plain * k2[..., None]) <= 4).all(axis=2)
             zone[shade] = np.uint8(top[shade] * k2[shade][:, None])
         out = np.ascontiguousarray(np.dstack([out, np.full(out.shape[:2], 255, np.uint8)]))
         got = QPixmap.fromImage(QImage(out.data, out.shape[1], out.shape[0], QImage.Format_RGB32).copy())

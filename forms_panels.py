@@ -189,7 +189,7 @@ QLabel#fmBad {{ color: {T.DANGER}; font-size: 12px; }}
 QFrame#fmWarn {{ background: {RI.veil(T.DANGER, 28)}; border: 1px solid {T.DANGER}; border-radius: 10px; }}
 QFrame#fmNote {{ background: {RI.veil(T.WARN, 26)}; border: 1px solid {T.WARN}; border-radius: 10px; }}
 QFrame#fmEmpty {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {T.EDGE}; border-radius: 16px; }}
-QLabel#fmSay {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {ACCENT}; border-radius: 14px; color: {RI.STRONG}; padding: 6px 14px; }}
+QLabel#fmSay {{ background: {RI.veil(T.SURFACE, 240)}; border: 1px solid {ACCENT}; border-radius: 14px; color: {RI.STRONG}; padding: 6px 14px; {T.ui_css(T.UI_TEXT)} font-size: 14px; }}
 QPushButton#primary {{ min-height: 30px; padding: 0 14px; font-weight: 700; }}
 QProgressBar#fmProg {{ background: {T.SURFACE_3}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
 QProgressBar#fmProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}
@@ -822,6 +822,8 @@ class Ui(QObject):
         self._late = QTimer(self, singleShot=True, interval=350, timeout=lambda: (self.busy.show(), self.busy.raise_(), self.place()))
         self.sk_head = SK.Head(host, self.v) if hasattr(self.v, "open_sketch") else None
         self.empty = self._empty(host)
+        for w in (self.measure, self.busy):
+            OLD.wear(w, "forms")                         # lo que flota sobre el dibujo, con la letra y las medidas del marco
         self._views()
 
     def _empty(self, host) -> QFrame:
@@ -865,7 +867,7 @@ class Ui(QObject):
         for f in (self.views, self.nav, self.measure, self.busy, self.empty):
             if not hasattr(f, "fit"):
                 f.adjustSize()
-        tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
+        tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 48)
         self.toast.resize(tw, self.toast.heightForWidth(tw))
         quad = vw.layout3d.mode == "quad"
         rects = vw.layout3d.rects(w, h)
