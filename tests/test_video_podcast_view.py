@@ -262,7 +262,7 @@ class Choose(unittest.TestCase):
     def test_kinds_people_and_what_is_missing(self):
         d = self.d
         self.assertFalse(d.go.isEnabled())
-        d.add(["C:/x/voz 3.wav", "C:/x/foto.jpg"])
+        d.add(["C:/x/voz 3.wav", "C:/x/foto.jpg", "C:/x/tema.pfmusic"])                    # una canción de MUSIC no es un micrófono
         self.assertEqual((len(d.items), d.go.isEnabled()), (1, False))
         d.add(["C:/x/a 1.mp4", "C:/x/b 1.mp4", "C:/x/a 1.mp4"])
         self.assertEqual((len(d.items), d.go.isEnabled()), (3, True))
