@@ -43,6 +43,7 @@ EDGE = 4                  # fotogramas junto al principio de un bucle en los que
 HURRY = 250               # % de velocidad con que acaba el gesto antes de cambiar de postura
 SIT_MS = 700              # sentada un momento al guardar el ordenador, antes de levantarse a contarlo
 SLIDE_MS = 450            # el ordenador ocupa más: se corre despacio, sin dar un salto
+WALL, ROOM, GAP = 160, 320, 10      # un panel mide más de esto de alto; el hueco que se mira para el bocadillo; el aire entre los dos
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 def _qss() -> str:
@@ -486,11 +487,26 @@ class Assistant(QWidget):
                 break
         self._lean(left)
         if self.bubble_open:
-            self._hold(p, at if at is not None else QPoint(home.left() if left else home.right() + 1 - sz.width(), home.top() - sz.height()), left)
+            at = at if at is not None else QPoint(home.left() if left else home.right() + 1 - sz.width(), home.top() - sz.height())
+            by = self._beside(p, at, sz, seen, left)
+            if by:                                           # al lado del panel, apoyada en lo que haya allí debajo
+                at = self._seat(p, home.translated(at.x() + by - (home.left() if left else home.right() + 1 - sz.width()), 0), boxes, sz, left) or at + QPoint(by, 0)
+            self._hold(p, at, left)
             return
         self.resize(sz)
         self.move(at if at is not None else QPoint(*self._clear_of(p, QRect(home.right() - sz.width(), home.top() - sz.height(), sz.width(), sz.height()), seen)))
         self.raise_()
+
+    def _beside(self, p, at: QPoint, one, seen: list, left: bool) -> int:
+        """Cuánto hay que correrla para que el bocadillo quede al lado de un panel del módulo y no encima. 0 si no lo hay o no cabría.
+        Se mira con un alto fijo: que la conversación crezca no la mueve."""
+        w, h = self.bubble.width(), max(self.bubble.height(), ROOM)
+        x = start = at.x() if left else at.x() + one.width() - w
+        walls = [q for q in (QRect(b.mapTo(p, QPoint(0, 0)), b.size()) for b in seen if b.property(AVOID)) if q.height() > WALL]
+        for q in sorted(walls, key=lambda q: q.left(), reverse=not left):
+            if q.intersects(QRect(x, at.y() - h, w, h)):
+                x = q.right() + 1 + GAP if left else q.left() - w - GAP
+        return x - start if 0 <= x and x + w <= p.width() else 0
 
     def _hold(self, p, at: QPoint, left: bool = False) -> None:
         """La mascota en `at` y el bocadillo encima de ella, sin salirse de la ventana; el pico la señala."""
@@ -683,7 +699,7 @@ class Assistant(QWidget):
         if self.bubble_open:                                 # abierto a propósito, el bocadillo no la mueve de su sitio
             one = self.holder.size()
             at = self._clear_of(p, QRect(p.width() - one.width() - self.home[0], p.height() - one.height() - self.home[1], one.width(), one.height()), seen)
-            self._hold(p, QPoint(*at))
+            self._hold(p, QPoint(*at) + QPoint(self._beside(p, QPoint(*at), one, seen, False), 0))
             self._cut()
             return
         sz = self.sizeHint()

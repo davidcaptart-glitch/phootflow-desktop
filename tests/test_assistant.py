@@ -357,6 +357,31 @@ class Pantalla(unittest.TestCase):
         self.assertIn("no lo sé", a.bubble.text.text())
         self.assertNotIn("Hazlo", self.labels(a))
 
+    def test_el_bocadillo_no_tapa_el_panel(self):
+        """Con un panel a la derecha se abre a su izquierda y la mascota va con él; al cerrarlo vuelve a su sitio."""
+        import assistant_ui as AU
+        from PySide6.QtWidgets import QFrame
+        sh, a, doc, wait = self.talk()
+        a.toggle_bubble()
+        panel = QFrame(sh)
+        panel.setProperty(AU.AVOID, True)
+        panel.setGeometry(660, 40, 230, 380)
+        panel.show()
+        for framed in (False, True):
+            if framed:
+                a.perch(88, (30, 60))
+            a._place()
+            home = a.geometry()
+            a.toggle_bubble()
+            box = a.bubble.geometry().translated(a.pos())
+            self.assertFalse(box.intersects(panel.geometry()), (framed, box))
+            self.assertLess(panel.x() - box.right(), 30)
+            at = a.geometry().right()
+            a.chat.send("hola")                                      # la conversación cambia de alto y ella no se mueve
+            self.assertEqual(a.geometry().right(), at)
+            a.toggle_bubble()
+            self.assertEqual(a.geometry(), home)
+
     def test_lo_hace_y_lo_deshace(self):
         sh, a, doc, wait = self.talk()
         a.chat.send("Añade un título")
