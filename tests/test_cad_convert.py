@@ -90,14 +90,14 @@ class TestRegistry(Base):
 
     def test_neutral_formats_have_their_own_two_switches(self):
         got = {r["id"]: (r["read"]["state"], r["write"]["state"]) for r in R.table(R.NEUTRAL)}
-        self.assertEqual(got, {"step": (R.ON, R.ON), "iges": (R.ON, R.ON), "stl": (R.MISSING, R.ON), "parasolid": (R.ON, R.MISSING)})
+        self.assertEqual(got, {"step": (R.ON, R.ON), "iges": (R.ON, R.ON), "stl": (R.MISSING, R.ON), "parasolid": (R.ON, R.OFF)})
         R.turn("stl", R.WRITE, False)
         R.turn("parasolid", R.READ, False)
         self.fails("write_off", C.convert, self.file("a.sldprt", M.box().data()), self.to("a.stl"), "stl")
         self.fails("read_off", solid.read_parasolid, self.to("a.x_t"))
-        self.fails("no_writer", R.turn, "parasolid", R.WRITE, True)
-        self.fails("no_writer", C.convert, self.to("a.sldprt"), self.to("b.x_t"), "parasolid")
-        self.fails("no_writer", C.convert, self.to("a.sldprt"), self.to("b.x_b"), "step")
+        self.fails("not_proven", R.turn, "parasolid", R.WRITE, True)          # hecho, pero sin probar en otro programa
+        self.fails("write_off", C.convert, self.to("a.sldprt"), self.to("b.x_t"), "parasolid")
+        self.fails("write_off", C.convert, self.to("a.sldprt"), self.to("b.x_b"), "step")
         self.fails("no_reader", C.convert, self.to("a.stl"), self.to("b.step"))
 
 

@@ -2,7 +2,7 @@
 **escribir**, por separado.
 
 Es la única lista. Todo lo que lee o escribe pasa por `require(programa, qué)`, que lanza `CadError` si no se puede. `turn` enciende
-y apaga; lo que no existe (`MISSING`) no se puede encender, tampoco cambiando a mano el archivo de ajustes. Hoy no se escribe el
+y apaga; lo que no existe (`MISSING`) o no se ha probado en otro programa (`proven`) no se puede encender, tampoco a mano. No se escribe el
 formato de ningún programa: no hay escritor, y uno nuevo necesita pruebas, revisión legal y el sí de David antes de cambiar su línea aquí.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ class Ability:
     exists: bool = False
     tested: tuple[str, ...] = ()                # versiones con las que se ha comprobado
     limits: tuple[str, ...] = ()
+    proven: bool = True                         # False = hecho, pero apagado hasta probarlo de verdad: no se puede encender
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,10 @@ NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de 
         "Son triángulos: las curvas quedan aproximadas, con la precisión que se elija, y el archivo no dice que está en milímetros.",))),
     Program("parasolid", "Parasolid", (".x_t", ".x_b"), (), read=Ability(True, limits=(
         "Solo piezas sueltas: los conjuntos no se abren.",
-        "Los de versiones muy antiguas y los escritos para una sola clase de ordenador no se abren."))),
+        "Los de versiones muy antiguas y los escritos para una sola clase de ordenador no se abren.")),
+            write=Ability(True, proven=False, limits=(
+        "Solo .x_t, con la forma y sin colores ni nombres.",
+        "Lo escrito vuelve a leerse igual en PhootFlow; en otro programa está sin probar."))),
 )}
 KNOWN = PROGRAMS | NEUTRAL
 
@@ -94,7 +98,7 @@ def _ability(program: str, what: str) -> Ability:
 def state(program: str, what: str) -> str:
     if not _ability(program, what).exists:
         return MISSING
-    return OFF if (program, what) in _off else ON
+    return OFF if (program, what) in _off or not _ability(program, what).proven else ON
 
 
 def require(program: str, what: str) -> Program:
@@ -109,6 +113,8 @@ def require(program: str, what: str) -> Program:
 def turn(program: str, what: str, on: bool) -> None:
     if not _ability(program, what).exists:
         raise CadError("no_reader" if what == READ else "no_writer", KNOWN[program].name)
+    if on and not _ability(program, what).proven:
+        raise CadError("not_proven", KNOWN[program].name)
     (_off.discard if on else _off.add)((program, what))
     if _file:
         tmp = _file + ".part"

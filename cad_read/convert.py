@@ -20,12 +20,13 @@ from forms import out
 from forms.export import ExportError
 
 from . import registry as R
-from . import solid
+from . import solid, xt_write
 from .errors import CadError, cancelling
 
-FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges"), "stl": (".stl",)}
+FORMATS = {"step": (".step", ".stp"), "iges": (".igs", ".iges"), "stl": (".stl",), "parasolid": (".x_t",)}
 QUALITY = {"draft": (0.1, 20.0), "normal": (0.02, 8.0), "fine": (0.005, 4.0)}      # lo que un triángulo se separa de la curva: mm y grados
 LOST = ("operaciones con las que se hizo", "cotas, tolerancias y notas", "colores y materiales", "nombres y propiedades")
+SLOW = 600.0                                     # s: medir punto a punto un engranaje de 4500 aristas lleva 250
 REL, SIZE = 1e-5, 0.01                           # diferencia admitida: volumen y área (proporción) y medidas (mm)
 
 
@@ -174,6 +175,17 @@ def _once(source: str, neutral: list[dict] | str, target: str, format: str, engi
             off = {"volume": abs(said["back"] / real - 1), "area": None, "size": fine}
             extra = {"quality": quality, "deviation": fine, "angle": angle, "tris": said["tris"]}
             lost += ["las curvas exactas: son triángulos", "la unidad: STL no dice que está en milímetros"]
+        elif format == "parasolid":             # el nuestro: se vuelve a leer con nuestro lector y se mide punto a punto en los dos sentidos
+            ours = [s["path"] for s in r["solids"]]
+            with open(made, "wb") as f:
+                f.write(xt_write.write(solid.run({"neutral": ours}, work)["parts"]))
+            again = os.path.join(work, "vuelta")
+            os.mkdir(again)
+            back = solid.build(solid.read_parasolid(made), again)["solids"]
+            off = compare(r["solids"], back)
+            off["apart"] = max(solid.run({"apart": [ours, [s["path"] for s in back]]}, work, SLOW)["apart"])
+            if off["apart"] > SIZE:
+                raise CadError("not_same", f"se separa {off['apart']:.2g} mm")
         else:                                   # el escritor de FORMS, pero comprobado aquí: `out` compara el volumen que da OCCT, que
             #                                     en un engranaje falla y rechaza una copia buena
             w = own.call("write", {"format": format, "name": tree["name"], "parts": tree["parts"], "copies": None}, IM.SECONDS, progress, cancel)

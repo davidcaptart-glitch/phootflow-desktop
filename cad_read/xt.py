@@ -92,7 +92,7 @@ class Reader:
         if not m:
             raise CadError("damaged", "esquema ilegible")
         self.embedded = m[3] is not None
-        if (m[3] or m[2]) != "13006":
+        if (m[3] or m[2]) not in ("13006", "12006"):        # el 12006 es el de la referencia: el que escriben otros programas
             raise CadError("unknown", f"esquema {schema}")
         if self.embedded:
             self._take(">h")            # cuántos tipos de nodo hay como mucho

@@ -72,6 +72,8 @@ def run(data: dict, folder: str, seconds: float = SECONDS, mb: int = MB) -> dict
     python = packages and FE.python_of(packages)
     if not python:
         raise CadError("engine", "no está instalado")
+    with contextlib.suppress(FileNotFoundError):            # si el proceso se cae, que no se tome por suya la respuesta de otra vez
+        os.remove(os.path.join(folder, "out.json"))
     with open(os.path.join(folder, "in.json"), "w", encoding="utf-8") as f:
         json.dump(data, f)
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "occt_solid.py")

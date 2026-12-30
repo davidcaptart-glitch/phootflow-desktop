@@ -19,6 +19,7 @@ SURE = 1e-5                             # mm: la precisión con que el archivo g
 def main() -> int:
     packages, folder = sys.argv[1:3]
     sys.path.insert(0, packages)
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))         # -I no la pone, y `occt_neutral` está al lado
     t = time.perf_counter()
     out = {}
     try:
@@ -28,6 +29,9 @@ def main() -> int:
         out["load_ms"] = round((time.perf_counter() - t) * 1000)
         if data.get("apart"):
             out["apart"] = apart(*data["apart"])
+        elif data.get("neutral"):
+            import occt_neutral
+            out["parts"] = occt_neutral.parts([q for p in data["neutral"] for q in _shapes(p)])
         elif data.get("path"):
             shapes = _shapes(data["path"])
             out["solids"] = [measure(q) for q in shapes]
@@ -489,7 +493,7 @@ def why(face) -> list[str]:
 SAMPLES = 1500                          # puntos por pieza al medir la distancia entre dos
 
 
-def apart(ours: list, path: str) -> list[float]:
+def apart(ours: list, path) -> list[float]:
     """Lo más que se separan dos piezas, en mm: de puntos de la primera a la segunda y al revés. Es la comparación que vale: no
     depende de cómo integre OCCT los volúmenes."""
     from OCP.BRep import BRep_Builder, BRep_Tool
@@ -510,7 +514,7 @@ def apart(ours: list, path: str) -> list[float]:
     for p in ours:
         a.append(TopoDS_Shape())
         BRepTools.Read_s(a[-1], p, BRep_Builder())
-    a, b = join(a), join(_shapes(path))
+    a, b = join(a), join([s for p in ([path] if isinstance(path, str) else path) for s in _shapes(p)])
     out = []
     for one, two in ((a, b), (b, a)):
         BRepMesh_IncrementalMesh(one, 0.05, False, 0.3)
@@ -551,7 +555,15 @@ def _onto(p, shape) -> float:
 
 
 def _shapes(path: str) -> list:
-    """Los sólidos de un STEP o un IGES."""
+    """Los sólidos de un STEP, un IGES o un `.brep` del motor."""
+    if path.lower().endswith(".brep"):
+        from OCP.BRep import BRep_Builder
+        from OCP.BRepTools import BRepTools
+        from OCP.TopoDS import TopoDS_Shape
+        s = TopoDS_Shape()
+        if not BRepTools.Read_s(s, path, BRep_Builder()):
+            raise ValueError("no se puede leer la pieza")
+        return each(s, "SOLID")
     if path.lower().endswith((".stp", ".step")):
         from OCP.STEPControl import STEPControl_Reader as R
     else:
