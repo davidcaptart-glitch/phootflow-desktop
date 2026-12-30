@@ -104,7 +104,7 @@ def build_card() -> dict:
              color="#2B2620", align="left", bold=True)["id"]
     r = call("graphics.el.add_text", text="Fotografía de bodas", x=12, y=18, w=60, size=3.2, color="#6F5530",
              align="left")["id"]
-    c = call("graphics.el.add_text", text="+34 600 000 000\nhola@example.com", x=12, y=36, w=45, size=2.8,
+    c = call("graphics.el.add_text", text="+34 000 000 000\nhola@example.com", x=12, y=36, w=45, size=2.8,
              color="#2B2620", align="left")["id"]
     call("graphics.el.align", ids=f"{n},{r},{c}", how="left")
     call("graphics.el.group", ids=f"{n},{r}")

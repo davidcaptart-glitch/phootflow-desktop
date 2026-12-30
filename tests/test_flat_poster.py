@@ -82,7 +82,7 @@ class Reglas(unittest.TestCase):
             self.assertEqual([(text[d.a:d.b], d.hint) for d in got], [want], text)
 
     def test_good_texts_are_left_alone(self):
-        for t in ("8,50 €", "Sábado 9 de mayo, 11:30", "Sub-14, sub-18 y absoluta", "250 g · Mejor antes de 03/28", "ana@ejemplo.com · 600 000 000", "#17483F",
+        for t in ("8,50 €", "Sábado 9 de mayo, 11:30", "Sub-14, sub-18 y absoluta", "250 g · Mejor antes de 03/28", "ana@ejemplo.com · 000 000 000", "#17483F",
                   "300 ml", "Entrada 3€ y 2x1", "Estudio Alba, calle Luna 12", "10 años", "Plazas para 10 niños, de 10 a 12", "fotosdevera.example/vera"):
             self.assertEqual(F.rules(t), [], t)
 

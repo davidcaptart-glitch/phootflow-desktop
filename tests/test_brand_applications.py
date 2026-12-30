@@ -47,7 +47,7 @@ class Tmp(unittest.TestCase):
                                                        BM.new_color("#F2C14E", "Oro", "secondary")])
         b["identity"]["tagline"] = "Café de verdad"
         BM.set_fonts(b, "Georgia", "Arial")
-        for k, v in dict(person="Ana Ruiz", role="Dirección", phone="600 000 000", email="hola@cafe.test",
+        for k, v in dict(person="Ana Ruiz", role="Dirección", phone="000 000 000", email="hola@cafe.test",
                          web="cafe.test", address="Calle Mayor 1").items():
             BA.set_contact(b, k, v)
         path = BL.new_logo_document(self.cfg, b, "Logo")

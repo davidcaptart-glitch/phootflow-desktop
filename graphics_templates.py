@@ -464,7 +464,7 @@ def precios(d):
                 T(d, price, "title", W * 0.6, y + H * 0.06, W * 0.28, H * 0.1, color="#FFFFFF", align="right",
                   size=fs(d, 0.075))]
         y += H * 0.25
-    els.append(T(d, "Reserva: 600 000 000 · tuweb.com", "body", W * 0.08, H * 0.94, W * 0.84, H * 0.045,
+    els.append(T(d, "Reserva: 000 000 000 · tuweb.com", "body", W * 0.08, H * 0.94, W * 0.84, H * 0.045,
                  color="#AEB4C2"))
     return els
 
@@ -493,7 +493,7 @@ def reserva(d):
             R(d, W * 0.2, H * 0.8, W * 0.6, H * 0.065, "#F50D8A", radius=H * 0.0325),
             T(d, "RESERVA TU FECHA", "body", W * 0.2, H * 0.812, W * 0.6, H * 0.045, color="#FFFFFF",
               bold=True, spacing=2.0),
-            T(d, "600 000 000 · @tuestudio", "body", W * 0.08, H * 0.9, W * 0.84, H * 0.05, color="#5B6275")]
+            T(d, "000 000 000 · @tuestudio", "body", W * 0.08, H * 0.9, W * 0.84, H * 0.05, color="#5B6275")]
 
 
 def galeria_lista(d):
@@ -574,7 +574,7 @@ def tarjeta_minimal(d):
                                                             size=round(H * 0.1, 1))),
                 ("Fotógrafo de eventos", "body", H * 0.12, dict(color="#F50D8A", align="left",
                                                                 size=round(H * 0.06, 1)))]),
-            T(d, "600 000 000\nhola@tuweb.com\ntuweb.com · @tuestudio", "body", W * 0.08, H * 0.5, W * 0.84,
+            T(d, "000 000 000\nhola@tuweb.com\ntuweb.com · @tuestudio", "body", W * 0.08, H * 0.5, W * 0.84,
               H * 0.34, color="#4A4A4A", align="left", size=round(H * 0.055, 1), line=1.3)]
 
 

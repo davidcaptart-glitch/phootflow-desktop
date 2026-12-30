@@ -25,7 +25,7 @@
     "0.2": "Apellido|Olmos",
     "0.3": "Puesto|JEFE DE OPERACIONES",
     "0.5": "Contacto (rótulo)|CONTACTO",
-    "0.6": "Contacto|ruben@olmos.example\n600 000 000\nValladolid",
+    "0.6": "Contacto|ruben@olmos.example\n000 000 000\nValladolid",
     "0.7": "Fuertes (rótulo)|LO QUE SÉ HACER",
     "0.8": "Puntos fuertes|Presupuestos grandes\nLogística y almacén\nCompras y proveedores\nEquipos de 40 personas\nTurnos sin drama",
     "0.9": "Estudios (rótulo)|ESTUDIOS",
@@ -250,7 +250,7 @@
    "texts": {
     "0.1": "Nombre|Nico Aranda",
     "0.2": "Puesto|Diseño y dirección de arte",
-    "0.3": "Contacto|nico@aranda.example · 600 000 000 · Gijón",
+    "0.3": "Contacto|nico@aranda.example · 000 000 000 · Gijón",
     "0.5": "Resumen|Ordeno ideas revueltas hasta que caben en una etiqueta, en una web o en la puerta de una furgoneta.",
     "0.7": "Experiencia (rótulo)|EXPERIENCIA",
     "0.8": "Trabajo 1|Director de arte, Estudio Faro",
@@ -389,7 +389,7 @@
     "0.10": "Párrafo 4|Me encantaría ir a ver la fábrica y contaros con más calma cómo lo haría. Puedo cualquier tarde a partir de las cinco.",
     "0.11": "Despedida|Un saludo,",
     "0.12": "Firma|Raquel Olmos",
-    "0.14": "Contacto|raquel@olmos.example · 600 000 000"
+    "0.14": "Contacto|raquel@olmos.example · 000 000 000"
    },
    "title": [
     "0.1"
@@ -523,7 +523,7 @@
     "0.20": "Total (rótulo)|Total sin IVA",
     "0.21": "Total|106.500 €",
     "0.22": "Condiciones|Con permisos, certificado de seguridad y cinco años de garantía. Un 30 % al empezar, un 40 % al acabar la obra y el resto al entregarla.",
-    "0.23": "Empresa|Jardines Montenegro · 600 000 000"
+    "0.23": "Empresa|Jardines Montenegro · 000 000 000"
    },
    "title": [
     "0.2"
@@ -773,7 +773,7 @@
     "0.17": "Aviso (texto)|Llevamos 1.180 € de los 2.000 que cuesta arreglar el patio. Los dorsales se piden en secretaría.",
     "0.19": "Nota (rótulo)|Unas líneas de la directora",
     "0.20": "Nota|Pedid cita para la tutoría antes del viernes. Cinco minutos con su maestra cambian un trimestre. Y gracias por el recibimiento después de las obras.",
-    "0.21": "Contacto|secretaria@laribera.example · 600 000 000"
+    "0.21": "Contacto|secretaria@laribera.example · 000 000 000"
    },
    "title": [
     "0.3"
@@ -1054,7 +1054,7 @@
     "0.11": "Párrafo 2|Cada colegio pide las que necesita por trimestre. El taller las revisa, pone luces y casco, y pasa una vez al mes. Los ayuntamientos pagan el mantenimiento; las familias, nada.",
     "0.12": "Sobre (rótulo)|Quiénes somos",
     "0.13": "Sobre la empresa|La Biciferría nació en 2023 en una cochera de Olmeda. Hoy trabajan seis personas y arregla también las bicis de cualquiera que pase por la puerta.",
-    "0.15": "Contacto|Prensa: Dani Cobo, prensa@biciferia.example, 600 000 000",
+    "0.15": "Contacto|Prensa: Dani Cobo, prensa@biciferia.example, 000 000 000",
     "0.16": "Fin|Fin"
    },
    "title": [
@@ -1992,7 +1992,7 @@
    "texts": {
     "0.3": "Nombre|Aurelia Vance",
     "0.4": "Oficio|Joyera y orfebre",
-    "0.6": "Contacto|hola@aurelia.example · 600 000 000\nCalle de la Plata 7, Olmeda"
+    "0.6": "Contacto|hola@aurelia.example · 000 000 000\nCalle de la Plata 7, Olmeda"
    },
    "title": [
     "0.3"
@@ -2089,7 +2089,7 @@
     "0.1": "Nombre|Maya Torres",
     "0.2": "Oficio|Arquitecta",
     "0.4": "Correo|maya@torres.example",
-    "0.5": "Teléfono|600 000 000",
+    "0.5": "Teléfono|000 000 000",
     "0.6": "Web|torres.example",
     "0.8": "Iniciales|MT",
     "0.9": "Lema|Casas que se usan"
@@ -2301,7 +2301,7 @@
     "0.2": "Rótulo|PROYECTO 2026",
     "0.3": "Nombre|Vuelta",
     "0.4": "Frase|El envase que siempre vuelve.",
-    "0.6": "Contacto|Dana Quiroga · dana@vuelta.example · 600 000 000",
+    "0.6": "Contacto|Dana Quiroga · dana@vuelta.example · 000 000 000",
     "1.0": "Rótulo 2|EL PROBLEMA",
     "1.1": "Título 2|Cada comida para llevar",
     "1.2": "Título 2 (segunda línea)|deja tres envases.",

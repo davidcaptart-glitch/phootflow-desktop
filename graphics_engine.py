@@ -612,7 +612,7 @@ def tpl_tarjeta(d):
                size=round(H * 0.11, 1)),
             _t(d, "Fotografía de eventos", "body", W * 0.42, H * 0.40, W * 0.54, fit=H * 0.17, color="#F50D8A",
                align="left", size=round(H * 0.065, 1), upper=True, spacing=1.5),
-            _t(d, "600 000 000\ncorreo@ejemplo.com\nwww.tuweb.com", "body", W * 0.42, H * 0.58, W * 0.54,
+            _t(d, "000 000 000\ncorreo@ejemplo.com\nwww.tuweb.com", "body", W * 0.42, H * 0.58, W * 0.54,
                fit=H * 0.36, color="#D8D8D8", align="left", size=round(H * 0.06, 1))]
 
 
@@ -648,7 +648,7 @@ def tpl_flyer(d):
                size=round(min(W, H) * 0.075, 1)),
             _t(d, "Bodas · Comuniones · Deporte · Eventos", "body", W * 0.1, H * 0.70, W * 0.8, fit=H * 0.09,
                color="#F50D8A"),
-            _t(d, "Reserva tu fecha: 600 000 000", "subtitle", W * 0.1, H * 0.80, W * 0.8, fit=H * 0.115,
+            _t(d, "Reserva tu fecha: 000 000 000", "subtitle", W * 0.1, H * 0.80, W * 0.8, fit=H * 0.115,
                color="#FFFFFF")]
 
 

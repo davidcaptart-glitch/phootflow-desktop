@@ -58,7 +58,7 @@ class Check(unittest.TestCase):
     def test_template_text_that_was_asked_for_is_fine(self):
         d = C.new_design(C.Ctx(), template="Tarjeta de visita", brand=False)
         asked = C.Ctx(wanted="Tarjeta para Laura Gil, Fotografía de eventos; en la espalda TU MARCA, "
-                             "Tu nombre y 600 000 000 correo@ejemplo.com www.tuweb.com")
+                             "Tu nombre y 000 000 000 correo@ejemplo.com www.tuweb.com")
         self.assertNotIn("template_text", [i["rule"] for i in C.check(d, asked)["issues"]])
 
     def test_letters_falling_on_other_text(self):

@@ -130,7 +130,7 @@ def proposal(name="Propuesta para el cliente"):
         _text(d, 2, title, "subtitulo", x + .02, .32, .23, align="center")
         _text(d, 2, txt, "cuerpo", x + .02, .45, .23, align="center")
     _text(d, 3, "Hablemos", "titulo", .1, .38, .8, align="center")
-    _text(d, 3, "correo@ejemplo.com · 600 000 000", "subtitulo", .1, .55, .8, align="center")
+    _text(d, 3, "correo@ejemplo.com · 000 000 000", "subtitulo", .1, .55, .8, align="center")
     return d
 
 
@@ -243,7 +243,7 @@ def banner(name="Lona 300×100"):
     _frame(d, 0, .04, .12, .28, .76)
     _text(d, 0, "TU MARCA", "titulo", .36, .14, .6, size=d["h"] * .22)
     _text(d, 0, "Lo que ofreces, en una frase", "subtitulo", .36, .5, .6, size=d["h"] * .1)
-    _text(d, 0, "tuweb.com · 600 000 000", "cuerpo", .36, .72, .6, size=d["h"] * .1)
+    _text(d, 0, "tuweb.com · 000 000 000", "cuerpo", .36, .72, .6, size=d["h"] * .1)
     return d
 
 
