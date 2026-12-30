@@ -105,6 +105,22 @@ def labeled_pixmap(path_or_img, w: int, h: int) -> QPixmap:
     return QPixmap.fromImage(MK.label(out))
 
 
+class ColorButton(QPushButton):
+    """Un color de la marca: el suyo no cambia de noche a día aunque coincida con uno del programa; su borde, sí."""
+
+    def __init__(self, color: str, on: bool):
+        super().__init__()
+        self.hex, self.on = color[:7], on
+        self.setFixedSize(30, 30)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setProperty("ownColors", True)
+        self.theme_changed()
+
+    def theme_changed(self) -> None:
+        self.setStyleSheet(f"QPushButton {{ background: {self.hex}; border-radius: 6px;"
+                           f" border: {'2px solid ' + T.TEXT_STRONG if self.on else '1px solid ' + T.LINE}; }}")
+
+
 class TileCheck(QCheckBox):
     """La casilla de la lámina: violeta con su ✓ al marcarla; sin marcar, el borde violeta sobre la imagen."""
     SIDE = 22
@@ -518,12 +534,7 @@ class MockupsSection(QStackedWidget):
         if tinted:
             pal = BM.palette(b)
             for c in pal + ([] if any(x.upper()[:7] == "#FFFFFF" for x in pal) else ["#FFFFFF"]):
-                sw = QPushButton()
-                sw.setFixedSize(30, 30)
-                sw.setCursor(Qt.PointingHandCursor)
-                sel = c.lower() == (m.get("color") or "").lower()
-                sw.setStyleSheet(f"QPushButton {{ background: {c[:7]}; border-radius: 6px;"
-                                 f" border: {'2px solid ' + T.TEXT_STRONG if sel else '1px solid ' + T.LINE}; }}")
+                sw = ColorButton(c, c.lower() == (m.get("color") or "").lower())
                 sw.setToolTip(MK.color_name(b, c))
                 sw.clicked.connect(lambda _c=False, c=c: self.set_value("color", c))
                 self.p_colors.addWidget(sw)

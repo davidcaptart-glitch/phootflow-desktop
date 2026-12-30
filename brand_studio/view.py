@@ -1517,7 +1517,7 @@ class BrandStudioView(QWidget):
     def add_color(self) -> None:
         if self.b is None:
             return
-        q = QColorDialog.getColor(QColor(theme.ACCENT), self, "Color de la marca")
+        q = QColorDialog.getColor(QColor(theme.of("ACCENT", theme.NIGHT)), self, "Color de la marca")      # el de partida, igual de noche y de día: va a la marca
         if not q.isValid():
             return
         c = BM.new_color(q.name().upper(), "", "primary" if not self.b["colors"] else "secondary")
