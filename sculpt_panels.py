@@ -252,12 +252,18 @@ class PartName(NameEdit):
 
 
 def dot(color: str) -> QIcon:
+    """El color de una parte. Es del trabajo: va como números, que con el tema no cambian; el borde sí."""
+    return _dot(QColor(color).getRgb())
+
+
+@T.picture
+def _dot(rgba: tuple) -> QIcon:
     from PySide6.QtGui import QPainter
     pm = QPixmap(36, 36)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(color))
+    p.setBrush(QColor(*rgba))
     p.setPen(QColor(T.EDGE_HOVER))
     p.drawEllipse(4, 4, 28, 28)
     p.end()

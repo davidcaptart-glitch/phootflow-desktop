@@ -46,7 +46,7 @@ QLabel#scDone {{ color: {T.TEXT_STRONG}; font-size: 14px; }}
 QLabel#scWait {{ color: {T.MUTED}; font-size: 14px; }}
 QLabel#scAmber {{ color: {T.WARN}; font-size: 15px; font-weight: 700; }}
 QProgressBar#scBar {{ background: {T.SURFACE_3}; border: 0; border-radius: 4px; min-height: 8px; max-height: 8px; }}
-QProgressBar#scBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {OLD.PINKS[0]}, stop:1 {OLD.VIOLETS[0]}); }}
+QProgressBar#scBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.either(OLD.PINKS[0], 'ACCENT')}, stop:1 {T.either(OLD.VIOLETS[0], 'VIOLET')}); }}
 QToolButton#scClose {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 18px; min-width: 28px; min-height: 28px; }}
 QToolButton#scClose:hover {{ color: {LK.STRONG}; }}
 QWidget#scLook {{ background: {T.BG}; }}

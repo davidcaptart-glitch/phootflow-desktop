@@ -310,6 +310,8 @@ class Color(_Window):
                 self.sets.append((s, colors))
         more = button("Más opciones…", self._more, "El selector completo, que también coge un color de la pantalla", name="ghost")
         self.ok = self.foot("Usar este color", self.accept, more)
+        self.old.setProperty("ownColors", True)
+        self.new.setProperty("ownColors", True)
         self.old.setStyleSheet(self._chip(self.was))
         for s, colors in self.sets:                       # ya vestida: hechas antes, Qt dejaba toda la ventana con la hoja de siempre
             s.put(colors, self.color)

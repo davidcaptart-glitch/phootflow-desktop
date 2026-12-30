@@ -121,6 +121,11 @@ class SculptViewer(SceneViewer):
         if self.tint:
             self.set_option("select", c or ACCENT)
 
+    def theme_changed(self) -> None:
+        """De noche a día con la figura abierta: el fondo, la cuadrícula y lo que marca la parte elegida."""
+        LK.dress(self)
+        self.set_option("select", (self.shade or ACCENT) if self.tint or not self.model else T.EDGE_HOVER)
+
     @property
     def ink(self) -> QColor:
         """El color de lo que se pinta encima de la figura: el de SCULPT o, con el marco nuevo, el suyo."""

@@ -38,6 +38,7 @@ def _go(aid: str) -> None:
 
 def dress_start(f: QFrame, pre: str, key: str, env: str = "", mode: str = "", tone: str = "") -> None:
     """Viste la tarjeta de «aún no hay nada» con `shell_inside`; sin `tone`, como estaba. `pre`: los nombres de siempre, «rd» en RENDER y «fm» en SCULPT."""
+    f.__dict__.pop("theme_changed", None)
     IN.dress(f, "")
     logo = f.findChild(QLabel, pre + "Logo")
     logo.setPixmap(BI.pixmap(key, 44))
@@ -46,6 +47,14 @@ def dress_start(f: QFrame, pre: str, key: str, env: str = "", mode: str = "", to
     if not tone:
         return
     IN.dress(f, key, env, mode)
+
+    def more() -> None:                                                   # al cambiar de noche a día, `shell_inside` rehace su parte: esta va detrás otra vez
+        _start_css(f, pre, tone, mode)
+    f.theme_changed = more
+    _start_css(f, pre, tone, mode)
+
+
+def _start_css(f: QFrame, pre: str, tone: str, mode: str) -> None:
     f.setStyleSheet(f.styleSheet() + f"""
 QFrame#{pre}Empty {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QLabel#{pre}Title {{ {T.ui_css(T.UI_TITLE)} font-size: 19px; font-weight: 600; color: {T.TEXT_STRONG}; }}

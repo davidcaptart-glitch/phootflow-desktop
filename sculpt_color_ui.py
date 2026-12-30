@@ -24,13 +24,14 @@ class Swatches(QWidget):
     def __init__(self, name: str, pick):
         super().__init__()
         self.name, self.pick, self.colors = name, pick, []
+        self.now = ""
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(6)
         self.row.addStretch(1)
 
     def put(self, colors: list[str], now: str) -> None:
-        self.colors = list(colors)
+        self.colors, self.now = list(colors), now
         while self.row.count() > 1:
             w = self.row.takeAt(0).widget()
             w.hide()
@@ -43,8 +44,12 @@ class Swatches(QWidget):
             b.setAccessibleName(f"{self.name} {c}")
             line = f"2px solid {LK.STRONG}" if c == now else f"1px solid {T.EDGE_HOVER}"
             b.setStyleSheet(f"QToolButton {{ background: {c}; border: {line}; border-radius: 8px; padding: 0; min-width: 0; min-height: 0; max-width: 26px; max-height: 26px; }} QToolButton:hover {{ border-color: {LK.STRONG}; }}")
+            b.setProperty("ownColors", True)
             b.clicked.connect(lambda _=0, c=c: self.pick(c))
             self.row.insertWidget(i, b)
+
+    def theme_changed(self) -> None:
+        self.put(self.colors, self.now)
 
 
 class ColorSide(QWidget):
@@ -135,7 +140,7 @@ class ColorSide(QWidget):
     def _show(self, c: str) -> None:
         self.plane.set_hsv(self.h, self.s, self.vv)
         self.hue.set_value(self.h)
-        self.now.setStyleSheet(f"background: {c}; border: 1px solid {T.EDGE_HOVER}; border-radius: 8px;")
+        LK.swatch(self.now, c)
         self.hex.setText(c)
 
     def choose(self, c: str) -> None:
@@ -191,6 +196,7 @@ class ColorSide(QWidget):
         self.used.setVisible(bool(self.last))
         p = v.part
         self.part.setText(p["name"] if p else "")
+        self.dot.setProperty("ownColors", True if p else None)
         self.dot.setStyleSheet(f"background: {p['color'] if p else T.EDGE}; border-radius: 6px;")
         k = v.model._mesh.get(v.sel, {}).get("skin")
         self.clear.setEnabled(k is not None and k.painted)
