@@ -184,6 +184,8 @@ class VideoDeck(FT.Deck):
             x1 -= self.side_w() + GAP
         floor = d["floor"] if side or self.host is v else min(d["floor"], d["bottom"] - self.fc.low - 4)
         th = min(v.tl.wanted_height(), max(84, r.height() * 2 // 5 if v.tl.big else r.height() // 3)) + (62 if self.fc.mode == "touch" else 46)
+        lined = getattr(v, "wants_line", lambda: True)()   # lo que está quieto (Resistencia, en ENGINEERING) no la lleva
+        th = th if lined else -GAP
         line = QRect(x0, floor - th - 2, x1 - x0, th)
         left, right = x0, x1
         if show and self.at and self.has_panel():
@@ -200,7 +202,7 @@ class VideoDeck(FT.Deck):
         for b in self._transport():
             b.set_mode(self.fc.mode or "mouse")
         v.line.setGeometry(line.translated(-off))
-        v.line.setVisible(show)
+        v.line.setVisible(show and lined)
         v.lay_picture(self.free)
         self.place_notice()
 
@@ -259,7 +261,8 @@ class CinemaDeck(VideoDeck):
     (`cinematics.space.SceneSpace`): se ve cuando la página de la escena está delante, y «Más» lleva al inicio y dice lo que vendrá."""
     icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "joints": "uniones", "limits": "limites", "trace": "recorrido", "measure": "medir",
              "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa", "format": "formato",
-             "skeleton": "esqueleto", "pose": "posturas", "moves": "movimiento", "keys": "puntos_clave", "curve": "curva_tiempo", "video": "a_video", "scene": "escena", "more": "mas"}
+             "piece": "elegir_2d", "material": "materiales", "hold": "pieza_fija", "force": "fuerza", "mesh": "malla", "calc": "progreso", "result": "resultados", "compare": "comparar",
+             "what": "revisar_hoja", "notes": "notas", "views": "galeria", "brand": "marca", "pdf": "exportar", "skeleton": "esqueleto", "pose": "posturas", "moves": "movimiento", "keys": "puntos_clave", "curve": "curva_tiempo", "video": "a_video", "scene": "escena", "more": "mas"}
     words = ()
     overflow = ("env", "lights", "format", "video", "preview", "move", "scene", "joints", "trace")
 

@@ -105,6 +105,8 @@ class Stage(SceneViewer):
         way = None if self.through else self.route()
         if way is not None and self.view.animating():
             way = way[:0]                                           # al posar, solo la escena
+        if self.view.studying():
+            way = np.zeros((0, 3))
         if way is None or self.free.isNull() or self.layout3d.mode == "quad":
             return super()._fit_views(only)
         lo, hi = self.bbox()
@@ -153,6 +155,9 @@ class Stage(SceneViewer):
 
     def _click(self, x: float, y: float, add: bool) -> None:
         hit = self.pick(x, y)
+        if self.view.studying():                       # en Resistencia se tocan caras, no objetos
+            self.view.touched(hit)
+            return
         way = self.way_to(hit["node"]) if hit else []
         now = self.nodes[0] if len(self.nodes) == 1 else ""
         if not way:

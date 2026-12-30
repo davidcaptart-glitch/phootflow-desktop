@@ -19,6 +19,6 @@ ENGINEERING = Workspace(
     status=DEVELOPMENT,
     engines=("document_store",),
     spec="docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md",
-    workflows=(("mech", "Mechanics", DEVELOPMENT), ("strength", "Resistencia", PLANNED), ("heat", "Calor", PLANNED), ("flow", "Aire y fluidos", PLANNED),
-               ("report", "Informe", PLANNED)),
+    workflows=(("mech", "Mechanics", DEVELOPMENT), ("strength", "Resistencia", DEVELOPMENT), ("heat", "Calor", PLANNED), ("flow", "Aire y fluidos", PLANNED),
+               ("report", "Informe", DEVELOPMENT)),
 )

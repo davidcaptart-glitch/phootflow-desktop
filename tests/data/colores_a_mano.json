@@ -36,6 +36,7 @@
 "edits_text.py": 2,
 "edits_text_ui.py": 3,
 "edits_ui.py": 17,
+"engineering/sheet.py": 6,
 "engraving/view.py": 1,
 "entrada_ui.py": 15,
 "env_choice.py": 1,

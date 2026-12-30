@@ -1,0 +1,8 @@
+# El cálculo de resistencia de ENGINEERING (D-552). Opcional: sin esto PhootFlow funciona igual y Resistencia dice qué falta. Solo lo usa Engineering.
+#   pip install --no-deps -r requirements-engineering.txt
+# Sin dependencias a propósito: pytetwild pide PyVista solo para dibujar, y no se usa. Lo demás que necesitan (numpy) ya está en requirements.txt.
+# Aparte de requirements.txt porque en un Mac anterior a macOS 15 no hay pytetwild, y pip pararía la instalación entera.
+scipy==1.17.1        # BSD-3-Clause
+scikit-fem==13.1.0   # BSD-3-Clause
+pyamg==5.4.0         # MIT
+pytetwild==0.4.2     # MPL-2.0 (fTetWild); lleva GMP/MPIR, LGPL

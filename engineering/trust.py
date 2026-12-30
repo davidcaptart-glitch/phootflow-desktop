@@ -15,7 +15,8 @@ _pc = lambda v: f"{v * 100:.3g}".replace(".", ",") + " %"
 RULES = (
     f"Las sujeciones aguantan justo lo que se carga (diferencia de menos del {_pc(BALANCE)}).",
     f"Se calcula con tres mallas, cada una más fina. Si la tensión máxima cambia más del {_pc(CHANGE)} en la última, no se da por buena; siempre se dice cuánto cambia.",
-    "Si al afinar no se asienta (una esquina viva, el borde de una sujeción, una fuerza en un punto), se avisa de que esa cifra no significa nada ahí.",
+    "Si lo más cargado cae en una esquina viva hacia dentro, en el borde de una sujeción o donde se aprieta, esa cifra no significa nada: se avisa siempre, aunque al afinar "
+    "parezca que se asienta.",
     f"Si la pieza se dobla más del {_pc(SMALL)} de su tamaño o pasa de lo que aguanta el material sin deformarse para siempre, se dice que este cálculo ya no vale.",
     "Si falta la rigidez o el límite del material, se piden: no se inventan.",
 )

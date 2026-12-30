@@ -110,7 +110,7 @@ def num(v: float) -> str:
     return f"{v:.4g}".replace(".", ",")
 
 
-def page(results: dict | None = None, engine: str = "") -> str:
+def page(results: dict | None = None, engine: str = "", steps: dict | None = None) -> str:
     """La hoja de docs/. `results`: {caso: cifra} y {aviso: True/False}; lo que falta sale como «sin calcular»."""
     res = results or {}
     src = lambda s: "; ".join(f"[{n}]({u})" if u else n for n, u in s) or "—"
@@ -130,6 +130,12 @@ def page(results: dict | None = None, engine: str = "") -> str:
                    + f" | {pct(c.limit)} | {'—' if got is None else 'Sí' if passes(c, got) else '**No**'} | {src(c.sources)} |")
     out += ["", "**Más adelante, con la temperatura** (este cálculo aún no la tiene en cuenta): " + "; ".join(
         f"{c.name.lower()}, {num(c.expected())} {c.unit}, tope {pct(c.limit)}" for c in LATER) + "."]
+    if steps:
+        out += ["", "Cada caso se calcula con tres mallas, cada una más fina, con el mismo mallador y los mismos elementos que una pieza cualquiera. **Cuenta siempre la última**, "
+                "salga como salga. Errores de las tres: " + "; ".join(f"{c.id}, " + " · ".join(pct(round(error(c, v), 4)) for v in steps[c.id])
+                                                                          for c in CASES if len(steps.get(c.id, ())) > 1) + ".",
+                "", "En LE10, la línea de media altura que no puede subir son los puntos del borde a menos de un tercio de tetraedro de ella: el mallador no deja puntos justo encima. "
+                "La malla no sale exactamente igual cada vez: en seis cálculos seguidos de LE10 el error ha ido del 0,65 al 2,7 %."]
     out += ["", "En LE10, la guía de Abaqus publica errores del 1 al 9,5 % con sus elementos de cuatro caras según la malla: el 5 % es un tope exigente, no holgado.", "",
             "Las fórmulas del agujero, el tubo y la esfera se comprueban además con las ecuaciones del equilibrio en `tests/test_engineering_trust.py`.", "",
             "## Casos en los que tiene que avisar", "", "Aquí acertar es no dar por buena la cifra.", "", "| Caso | Qué tiene que pasar | ¿Avisa? | Fuente |", "|---|---|---|---|"]

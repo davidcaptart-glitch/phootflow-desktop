@@ -7,11 +7,10 @@ from cinematics.space import SceneSpace
 class EngineeringSpace(SceneSpace):
     ID, KEY, PAGE, ICON = "engineering", "mech", "Mechanics", "gear"
     HOME, NEW = "Tus proyectos", "Proyecto nuevo"
-    ABOUT = "Prueba tus diseños 3D antes de fabricarlos: cómo se mueven, dónde chocan y cuánto hueco queda."
-    EMPTY = "Aún no hay ninguno. Empieza uno y trae un ensamblaje de Forms con sus uniones."
+    ABOUT = "Prueba tus diseños 3D antes de fabricarlos: cómo se mueven, dónde chocan y si una pieza aguanta."
+    EMPTY = "Aún no hay ninguno. Empieza uno y trae de Forms una pieza o un ensamblaje."
     FOOT = "Todo es orientativo: ayuda a decidir, no certifica nada ni sustituye a quien firma el proyecto."
-    SOON = (("strength", "Resistencia", "Dónde sufre una pieza con carga y cuánto se dobla."),
-            ("heat", "Calor", "Por dónde pasa el calor y hasta dónde llega."),
+    SOON = (("heat", "Calor", "Por dónde pasa el calor y hasta dónde llega."),
             ("flow", "Aire y fluidos", "Cómo rodea el aire una pieza y cuánto la frena."))
 
     def scene_view(self, cfg: str):

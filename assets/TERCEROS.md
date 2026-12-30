@@ -11,6 +11,9 @@
 - Paquetes: onnxruntime (Microsoft, MIT), mediapipe (Google, Apache-2.0).
 - Paquete manifold3d 4.0.0: [Manifold](https://github.com/elalish/manifold) (Emmett Lalish y colaboradores, Apache-2.0), para unir, restar y partir en SCULPT con aristas
   exactas. Sin modificar; su licencia va dentro del paquete.
+- Cálculo de resistencia de ENGINEERING, opcional y aparte (`requirements-engineering.txt`), sin modificar: [SciPy](https://scipy.org) (BSD-3), [scikit-fem](https://github.com/kinnala/scikit-fem)
+  (BSD-3), [pyamg](https://github.com/pyamg/pyamg) (MIT) y [pytetwild](https://github.com/pyvista/pytetwild), que lleva [fTetWild](https://github.com/wildmeshing/fTetWild) (MPL-2.0: su código, en ese
+  enlace) y la biblioteca MPIR (LGPL, como archivo aparte que se puede cambiar).
 - Paquetes `winrt-Windows.*` ([PyWinRT](https://github.com/pywinrt/pywinrt), MIT): la puerta a lo que ya trae Windows. Solo en Windows y opcionales: Windows Hello (`storage/vault.py`)
   y el lector de textos de Windows para «Convertir un cartel en diseño» (`flat_reader.py`: Media.Ocr, Graphics.Imaging, Globalization). La imagen no sale del equipo.
 - Archivos de otros programas: psd-tools (Mikhail Korobov y Kota Yamaguchi, MIT) con attrs (Hynek Schlawack, MIT) para PSD; pypdfium2 (BSD-3-Clause / Apache-2.0) con

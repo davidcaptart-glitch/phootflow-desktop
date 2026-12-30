@@ -159,3 +159,16 @@ def gearbox(cfg: str) -> dict:
         return s.doc
     finally:
         eng.close()
+
+
+def lever(cfg: str) -> dict:
+    """Una pieza de FORMS de muestra: una palanca de 140 × 30 × 10 mm con un agujero."""
+    from forms import doc as D
+    from forms import store as ST
+    from tests.test_forms_combine import box, rod
+    d = D.new_form("Palanca")
+    box(D.first(d), 0, 0, 140, 30, 10)
+    rod(D.first(d), "XY", 7, 40, at=(70, 15), start=-10, op="cut")
+    D.first(d)["color"] = "#d8a13a"
+    ST.STORE.save(cfg, d)
+    return d

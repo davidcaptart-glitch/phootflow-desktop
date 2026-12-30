@@ -269,6 +269,12 @@ class CinemaView(AN.AnimatePages, Room):
     def clashes_now(self) -> list:
         return []
 
+    def studying(self) -> bool:
+        return False
+
+    def wants_line(self) -> bool:
+        return True
+
     def red(self) -> set:
         return set()
 

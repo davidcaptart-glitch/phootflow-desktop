@@ -122,6 +122,9 @@ def normalize(d: dict) -> dict:
     out["mechs"] = X.clean(d.get("mechs"), sc["models"]) if d.get("mechs") else {}
     import cinematics.rig as R
     out["rigs"] = R.clean(d.get("rigs"), targets) if d.get("rigs") else {}
+    if d.get("studies"):                               # los casos de resistencia de ENGINEERING, uno por pieza
+        import engineering.case as C
+        out["studies"] = {str(k): C.clean(c) for k, c in d["studies"].items()} if isinstance(d["studies"], dict) else {}
     out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]}, out["rigs"])
     return out
 

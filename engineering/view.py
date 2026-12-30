@@ -8,25 +8,26 @@ import brand_icons as BI
 import cinematics.ops as O
 import cinematics.view as CV
 import engineering.mech_view as MP
+import engineering.study_view as SV
 from cinematics import model as M
 from render3d import scene_doc as SD
 
 UNNAMED = "Engineering sin título"
-NO_JOINTS = "Eso no trae uniones: se ve, pero no se mueve. Únelo antes en un ensamblaje de Forms."
+NO_JOINTS = "Eso no trae uniones: se ve, pero no se mueve. Para saber si aguanta, ve arriba a Resistencia."
 
 
-class MechanicsView(MP.MechPages, CV.CinemaView):
-    TASKS = [CV.TASKS[0], *MP.TASKS, None, ("scene", "La escena", "Lo que has traído: si ha cambiado en Forms, abrirlo o quitarlo")]
-    PARTS, SOON, part = (), (), ""
-    SAMPLES, PANELS = MP.SAMPLES, {**CV.PANELS, **MP.PANELS}
+class MechanicsView(SV.StudyPages, MP.MechPages, CV.CinemaView):
+    TASKS = [CV.TASKS[0], *MP.TASKS, None, *SV.TASKS, None, ("scene", "La escena", "Lo que has traído: si ha cambiado en Forms, abrirlo o quitarlo")]
+    PARTS, SOON, part = (("mech", "Mechanics", ("select", *MP.PANELS, "scene", "video")), *SV.PARTS), SV.LATER, "mech"
+    SAMPLES, PANELS = {**MP.SAMPLES, **SV.SAMPLES}, {**CV.PANELS, **MP.PANELS, **SV.PANELS}
     HEAD = ("El proyecto abierto: su nombre, traer algo más, otro nuevo o los de antes", "Exportar el vídeo del movimiento (Ctrl+E)")
     MODULE, TONE = "engineering", BI.ACCENT["engineering"]
     WHAT, TITLE, NAMING = "el proyecto", "Engineering", "Nombre del proyecto"
     NEW = "Proyecto nuevo"
 
     def _begin(self, v) -> None:
-        self.b_start = self._begin_text(v, "¿Qué quieres mover?", "Un ensamblaje de Forms, con sus uniones y sus topes. Llega enlazado: si lo cambias allí, te avisa y tú decides.",
-                                        "Un ensamblaje de Forms", lambda: self.bring("part"))
+        self.b_start = self._begin_text(v, "¿Qué quieres probar?", "Una pieza de Forms, para saber si aguanta, o un ensamblaje con sus uniones, para moverlo. Llega enlazado: si lo cambias allí, te avisa y tú decides.",
+                                        "Una pieza o un ensamblaje de Forms", lambda: self.bring("part"))
         self.starters = []
 
     def new_project(self) -> dict:
