@@ -426,6 +426,7 @@ class _Pills(QStyledItemDelegate):
 class LightPieces(QTreeWidget):
     """A qué piezas da una luz: una fila por pieza, y si le da, si brilla en ella y si saca su sombra."""
     WHAT = (("light", "Luz"), ("shine", "Brillo"), ("shadow", "Sombra"))
+    THEMED = ("tone", "ink")
 
     def __init__(self, v):
         super().__init__()

@@ -216,10 +216,11 @@ def veil(color: str, a: int) -> str:
 
 
 def dress(viewer) -> None:
-    """El fondo y la cuadrícula de un lienzo 3D, con otro aspecto que el de noche (de noche, los suyos de siempre)."""
-    if T.THEME["id"] != T.NIGHT:
-        for k, v in (("bg", T.VIEW3D), ("grid_color", T.MUTED)):
-            viewer.set_option(k, v)
+    """El fondo y la cuadrícula de un lienzo 3D: de noche, los suyos de siempre; con otro aspecto, los de ese."""
+    from render3d import pbr
+    night = T.THEME["id"] == T.NIGHT
+    for k, v in (("bg", T.VIEW3D), ("grid_color", T.MUTED)):
+        viewer.set_option(k, pbr.OPTS[k] if night else v)
 
 
 def over(color: str, k: float) -> str:
