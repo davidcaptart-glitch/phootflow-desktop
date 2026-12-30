@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QRect  # noqa: E402
 
+import cinematics_shell as CS  # noqa: E402
 import workspaces.registry as WR  # noqa: E402
 from tests.shell_frame_case import FrameCase, pump  # noqa: E402
 
@@ -16,6 +17,15 @@ COMMON = ("brand", "celebration", "dtf", "engraving", "food", "illustration", "j
 
 
 class Spaces(FrameCase):
+    @classmethod
+    def setUpClass(cls):
+        """Con CINEMATICS y ENGINEERING encendidos: de fábrica no están, y aquí se miran todos."""
+        env = mock.patch.dict(os.environ, {CS.ENV_VAR: "1"})
+        env.start()
+        cls.addClassCleanup(CS.turn, False)
+        cls.addClassCleanup(env.stop)
+        super().setUpClass()
+
     def enter(self, sid):
         self.sh.switch("ws:" + sid)
         pump(12)
@@ -79,8 +89,9 @@ class Spaces(FrameCase):
                 self.on()
                 pump(12)
                 self.assertTrue(fr.header.isHidden())
-                self.assertFalse(v.mc.top.isHidden())
-                self.assertFalse(v.mc.top.geometry().intersects(self.f.left.geometry()) or v.mc.top.geometry().intersects(self.f.right.geometry()))
+                full = any(w is not None for row in was for w in row)
+                self.assertEqual(v.mc.top.isHidden(), not full)                          # sin nada que poner, no hay grupo
+                self.assertFalse(full and v.mc.top.geometry().intersects(self.f.left.geometry()) or full and v.mc.top.geometry().intersects(self.f.right.geometry()))
                 if hasattr(v, "b_undo"):
                     self.assertFalse(self.f.b_undo.isHidden())
                     self.assertEqual(self.f.b_undo.isEnabled(), v.b_undo.isEnabled())
@@ -88,6 +99,21 @@ class Spaces(FrameCase):
                 pump(12)
                 self.assertFalse(fr.header.isHidden())
                 self.assertEqual(was, [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)])
+
+    def test_apagados_no_se_entra(self):
+        """CINEMATICS y ENGINEERING, de fábrica apagados: pedirlos no lleva a ningún sitio."""
+        with mock.patch.dict(os.environ):
+            del os.environ[CS.ENV_VAR]
+            self.sh.s.remove(CS.KEY)
+            self.assertFalse(CS.wanted(self.sh.s))
+        self.addCleanup(CS.turn, True)
+        CS.turn(False)
+        for sid in CS.IDS:
+            with self.subTest(sid):
+                self.assertIsNone(WR.get("ws:" + sid))
+                self.sh.switch("ws:" + sid)
+                pump()
+                self.assertEqual(self.sh.env, "events")
 
     def test_el_selector_no_queda_tapado(self):
         """A 1366 px, el menú del espacio y «Preparar · Entregar» caben sin pisarse, también con un nombre largo."""
