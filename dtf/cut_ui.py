@@ -342,6 +342,13 @@ class CutPage(VK.Page):
             QTimer.singleShot(0, self, self.fit)      # la primera vez el lienzo aún no tiene su tamaño
         self._fit_next = False
 
+    def theme_changed(self) -> None:
+        """Las líneas de aviso llevan el color del tema: se dibujan otra vez, sin mover la vista ni lo elegido."""
+        if self.scene.items() and self.view.doc is not None:
+            row = self.issues.currentRow()
+            self.draw(False)
+            self.issues.setCurrentRow(row)
+
     def _draw_design(self, d: dict) -> None:
         got = self.ready.get(d["id"])
         if d["id"] in self.errors or got is None:

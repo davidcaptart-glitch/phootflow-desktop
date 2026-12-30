@@ -96,9 +96,12 @@ class SheetView(QGraphicsView):
         super().__init__(scene)
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         self.setDragMode(QGraphicsView.RubberBandDrag)
-        self.setBackgroundBrush(QColor(theme.BG))
+        self.theme_changed()
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self._press = None
+
+    def theme_changed(self) -> None:
+        self.setBackgroundBrush(QColor(theme.BG))
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
