@@ -90,12 +90,18 @@ NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de 
         "Solo .x_t, con la forma y sin colores ni nombres.",
         "Lo escrito vuelve a leerse igual en PhootFlow; en otro programa está sin probar."))),
 )}
-SCRIPTS = {p.id: p for p in (                   # guiones que rehacen la pieza con sus operaciones dentro del programa (`cad_write`)
-    Program("freecad", "FreeCAD", (".fcmacro",), (), write=Ability(True, ("26.3",), (
-        "Pasan croquis de líneas, círculos y arcos, extrusiones, cortes, taladros, redondeos y chaflanes; lo demás, como forma.",
+SCRIPTS = {p.id: p for p in (                   # archivos o guiones que rehacen la pieza con sus operaciones dentro del programa (`cad_write`)
+    Program("freecad", "FreeCAD", (".fcstd", ".fcmacro"), (), write=Ability(True, ("26.3",), (
+        "Pasan croquis de líneas, círculos y arcos, extrusiones, cortes, taladros, redondeos, chaflanes, patrones y simetrías; lo demás, como forma.",
+        "El archivo `.FCStd` pide pulsar Actualizar una vez antes de cambiar medidas; si no, FreeCAD marca un error.",
         "Las roscas pasan como el agujero liso, con su nombre.",
         "Con otras versiones de FreeCAD está sin probar."), waiting="la revisión legal y el sí de David",
         versions=(Version("26.3", "FreeCAD 26.3.0 sin ventana, Windows, 30-12-2026", "La única probada: puede que otras más antiguas también valgan."),))),
+    Program("catia_script", "CATIA V5 (guion)", (".catscript",), (), write=Ability(True, (), (
+        "Escrito desde documentación pública: nunca se ha abierto en un CATIA.",
+        "Pasan croquis de líneas, círculos y arcos, extrusiones, cortes, taladros, redondeos, chaflanes y patrones; lo demás, por STEP."),
+        waiting="probarlo en un CATIA con permiso para ello, la revisión legal y el sí de David",
+        versions=(Version("V5R14", "", "Por las órdenes que usa; sin probar en ninguna."),))),
 )}
 KNOWN = PROGRAMS | NEUTRAL | SCRIPTS
 

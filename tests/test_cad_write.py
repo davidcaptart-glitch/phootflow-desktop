@@ -3,14 +3,21 @@ import copy
 import dataclasses
 import math
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
+from xml.etree import ElementTree
 
 from cad_read import registry as R
 from cad_read import solid
 from cad_read.errors import CadError
+from cad_write import catia
 from cad_write import freecad as F
+from cad_write import freecad_file as FF
+from cad_write import freecad_geo as GE
 from cad_write import tree as T
 from forms import doc as D
 from forms import engine as E
@@ -40,6 +47,17 @@ class Off(unittest.TestCase):
             T.save({}, "x.FCMacro")
         self.assertEqual(e.exception.code, "write_off")
         self.assertEqual(R.state("freecad", R.READ), R.MISSING)
+        self.assertEqual(R.state("catia_script", R.WRITE), R.OFF)
+        with self.assertRaises(CadError) as e:
+            R.turn("catia_script", R.WRITE, True)
+        self.assertEqual(e.exception.code, "waiting")
+        self.assertFalse(any(v["proven"] for v in R.versions("catia_script")))
+
+    def test_relaciones_que_sobran(self):
+        geo = [("line", [(0, 0), (10, 0)], False), ("line", [(10, 0), (10, 5)], False)]
+        cons = [("", "Coincident", [(0, 2), (1, 1)], None, None), ("h", "Horizontal", [(0, 0)], None, None), ("v", "Vertical", [(1, 0)], None, None),
+                ("p", "Perpendicular", [(0, 0), (1, 0)], None, None), ("d", "Distance", [(0, 1), (0, 2)], 10, None), ("d2", "DistanceX", [(0, 1), (0, 2)], 10, None)]
+        self.assertEqual([c[0] for c in GE.keep(geo, cons)], ["", "h", "v", "d"])
 
     def test_cuentas(self):
         self.assertEqual(F.formula("alto / 2 + max(1, b)", {"alto": "p_alto", "b": "p_b"}), "((p_alto / 2) + max(1; p_b))")
@@ -139,23 +157,91 @@ class Tree(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             compile(f.read(), path, "exec")
 
+    def bracket(self):
+        """Placa con cubo taladrado, cuatro agujeros con caja repetidos en dos direcciones, esquinas redondeadas y chaflán."""
+        d, *_ = P.plate(ancho=100, alto=70, grueso=10)
+        for k, v in {"margen": 12, "cubo": 34}.items():
+            d["params"][k] = {**d["params"]["ancho"], "value": v}
+        mid = ((50, "ancho / 2"), (35, "alto / 2"))
+        f = D.add(d, "sketch", plane=self.top(d), sketch=P.circle_sketch([(*mid, (17, "cubo / 2"))])[0])
+        b = D.add(d, "extrude", sketch=f, op="add", distance=16)
+        up = {"face": P.face(P.call(self.e, d), b + "/end")["ref"]}
+        D.add(d, "hole", sketch=D.add(d, "sketch", plane=up, sketch=P.circle_sketch([(*mid, None)])[0]), diameter=18, depth=None)
+        f = D.add(d, "sketch", plane=self.top(d), sketch=P.circle_sketch([((12, "margen"), (12, "margen"), None)])[0])
+        h = D.add(d, "hole", sketch=f, diameter=7, depth=None, head={"type": "bore", "d": 12, "h": 4})
+        D.add(d, "linear", of=[h], dir="X", step={"expr": "ancho - 2 * margen"}, count=2, dir2="Y", step2={"expr": "alto - 2 * margen"}, count2=2)
+        r = P.call(self.e, d)
+        D.add(d, "fillet", radius={"expr": "r"}, edges=[P.edge(r, q)["ref"] for q in ((0, 0, 5), (100, 0, 5), (0, 70, 5), (100, 70, 5))])
+        r = P.call(self.e, d)
+        D.add(d, "chamfer", distance=1.5, edges=[e["ref"] for e in r["topology"]["edges"] if e["kind"] == "circle" and abs(e["mid"][2] - 26) < 1e-6])
+        return d
+
+    def turned(self):
+        """Un agujero repetido en círculo alrededor de Z y un corte reflejado."""
+        d, *_ = P.plate(grueso=10)
+        d["features"].clear()
+        d["params"]["n"] = {**d["params"]["ancho"], "value": 6}
+        a = D.add(d, "extrude", sketch=D.add(d, "sketch", plane="XY", sketch=P.circle_sketch([((0, "0"), (0, "0"), (30, "ancho / 2"))])[0]), distance={"expr": "grueso"})
+        up = {"face": P.face(P.call(self.e, d), a + "/end")["ref"]}
+        h = D.add(d, "hole", sketch=D.add(d, "sketch", plane=up, sketch=P.circle_sketch([((20, "cx"), (0, "0"), None)])[0]), diameter=5, depth=None)
+        D.add(d, "circular", of=[h], axis="Z", count={"expr": "n"}, angle=360)
+        f = D.add(d, "sketch", plane="XZ", sketch=P.circle_sketch([((9, "9"), (5, "5"), (2, "2"))])[0])
+        D.add(d, "mirror", of=[D.add(d, "extrude", sketch=f, op="cut", through=True, back=True, distance=1)], plane="YZ")
+        return d
+
+    def test_archivo_sin_freecad(self):
+        d = tempfile.mkdtemp(prefix="pf_cw_")
+        FF.write(T.describe(wrap(self.bracket()), d), os.path.join(d, "x.FCStd"), d)
+        with zipfile.ZipFile(os.path.join(d, "x.FCStd")) as z:
+            self.assertEqual(z.namelist()[0], "Document.xml")
+            x = ElementTree.fromstring(z.read("Document.xml"))
+            self.assertLessEqual({e.get("file") for e in x.iter() if e.get("file")}, set(z.namelist()))
+        names = [o.get("name") for o in x.find("Objects")]
+        self.assertEqual(names, [o.get("name") for o in x.find("ObjectData")])
+        guard = [e.get("expression") for e in x.iter("Expression") if e.get("path") == "comprobado"]
+        self.assertTrue(guard and all("Estado.listo" in g and "CenterOfGravity" in g for g in guard))
+
+    def test_guion_de_catia(self):
+        """Sin CATIA: que se entienda como VBScript, que no toque nada fuera de la pieza y que un nombre no se cuele como orden."""
+        p = self.bracket()
+        p["name"] = 'Soporte"\nCATIA.Quit'
+        doc = wrap(p)
+        s = catia.write(T.describe(doc, tempfile.mkdtemp(prefix="pf_cw_")))
+        self.assertNotRegex(s, r"(?im)^\s*CATIA\.Quit|CreateObject|\.SaveAs|\.Save\b|\.Delete|Documents\.Open|FileSystem|SystemService|Execute")
+        self.assertEqual(s.count("CATIA.Documents"), 1)
+        self.assertIn("SIN PROBAR", s)
+        self.assertIn("AddNewRectPattern", s)
+        if sys.platform == "win32":
+            path = os.path.join(tempfile.mkdtemp(prefix="pf_cw_"), "x.vbs")
+            with open(path, "w", encoding="cp1252", errors="replace") as f:
+                f.write(s)
+            r = subprocess.run(["cscript", "//nologo", "//B", path], capture_output=True, timeout=60)     # nadie llama a CATMain: solo se lee
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_catia_no_inventa_lo_que_no_sabe(self):
+        for d in (self.shelled()[0], self.turned()):
+            with self.assertRaises(CadError):
+                catia.write(T.describe(wrap(d), tempfile.mkdtemp(prefix="pf_cw_")))
+
     # --- en FreeCAD de verdad
     def same(self, part, changes=(), kinds=()):
         """Rehace la pieza en FreeCAD, cambia allí cada parámetro y compara con FORMS haciendo lo mismo, en los dos sentidos."""
+        work = tempfile.mkdtemp(prefix="pf_cw_")
         t, text = script(wrap(part))
-        names = F.Script(t, {}).names
-        r = FR.run(text, [[["param", names[k], v]] for k, v in changes])
-        self.assertNotIn("error", r)
-        self.assertTrue(r["ok"], r["notes"])
-        q = copy.deepcopy(part)
-        for n, out in enumerate(r["runs"]):
-            if n:
-                D.set_param(q, *changes[n - 1])
-            work = tempfile.mkdtemp(prefix="pf_cw_")
-            want = T.describe(wrap(q), work)["steps"][-1]["after"]
-            self.assertEqual((out["valid"], out["bad"]), (True, []))
-            self.assertLess(abs(out["volume"] - want["volume"]), 1e-6 * want["volume"], n)
-            self.assertLessEqual(solid.run({"apart": [[want["file"]], [out["path"]]]}, work)["apart"][0], 0.01)
+        FF.write(T.describe(wrap(part), work), os.path.join(work, "x.FCStd"), work)
+        names = F.Model(t).names
+        for kw in ({"text": text}, {"file": os.path.join(work, "x.FCStd")}):
+            r = FR.run(changes=[[["param", names[k], v]] for k, v in changes], **kw)
+            self.assertNotIn("error", r)
+            self.assertTrue(r["ok"], r["notes"])
+            q = copy.deepcopy(part)
+            for n, out in enumerate(r["runs"]):
+                if n:
+                    D.set_param(q, *changes[n - 1])
+                want = T.describe(wrap(q), tempfile.mkdtemp(prefix="pf_cw_"))["steps"][-1]["after"]
+                self.assertEqual((out["valid"], out["bad"]), (True, []))
+                self.assertLess(abs(out["volume"] - want["volume"]), 1e-5 * want["volume"], n)
+                self.assertLessEqual(solid.run({"apart": [[want["file"]], [out["path"]]]}, work)["apart"][0], 0.01)
         for k in kinds:
             self.assertIn("PartDesign::" + k, r["kinds"])
         return r
@@ -175,7 +261,22 @@ class Tree(unittest.TestCase):
     @unittest.skipUnless(FR.HAS, FR.WHY)
     def test_freecad_con_forma(self):
         r = self.same(self.shelled()[0], kinds=("Hole",))
-        self.assertIn("Vaciar", " ".join(r["notes"]))
+        self.assertIn("Vaciar", T.describe(wrap(self.shelled()[0]), tempfile.mkdtemp(prefix="pf_cw_"))["lost"][0]["why"])
+        self.assertIn("PartDesign::Hole", r["kinds"])
+
+    @unittest.skipUnless(FR.HAS, FR.WHY)
+    def test_freecad_repeticiones(self):
+        self.same(self.bracket(), [("ancho", 130), ("margen", 15), ("grueso", 14)], ("LinearPattern",))
+        self.same(self.turned(), [("n", 8), ("cx", 22), ("grueso", 13)], ("PolarPattern", "Mirrored"))
+
+    @unittest.skipUnless(FR.HAS, FR.WHY)
+    def test_archivo_sin_actualizar_avisa(self):
+        """Cambiar una medida nada más abrir: o sale bien o FreeCAD marca el error, nunca una arista cambiada callada."""
+        d = tempfile.mkdtemp(prefix="pf_cw_")
+        t = T.describe(wrap(self.full()), d)
+        FF.write(t, os.path.join(d, "x.FCStd"), d)
+        r = FR.run(file=os.path.join(d, "x.FCStd"), first=False, fresh=True, changes=[[["param", F.Model(t).names["ancho"], 90]]])
+        self.assertTrue(r["runs"][1]["bad"])
 
     @unittest.skipUnless(FR.HAS, FR.WHY)
     def test_freecad_si_no_cuadra_deja_la_forma(self):

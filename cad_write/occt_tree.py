@@ -26,14 +26,100 @@ def describe(steps: list[dict], folder: str) -> dict:
             if isinstance(pl, dict) and "face" in pl:
                 b = prev.at(pl["face"])
                 row["on"] = [_inside(b.map.FindKey(i + 1)) for i in O.find_faces(b, prev.kin, pl["face"])]
+        elif s["type"] == "mirror" and isinstance(s["plane"], dict) and "face" in s["plane"]:
+            b = prev.at(s["plane"]["face"])
+            row["on"] = [_inside(b.map.FindKey(i + 1)) for i in O.find_faces(b, prev.kin, s["plane"]["face"])]
+        elif s["type"] in ("linear", "circular"):           # solo aristas: FreeCAD no sigue el eje de una cara
+            row["axes"] = {k: [_along(O.find_edges(prev.at(s[k]["edge"]), prev.kin, s[k]["edge"])[0], q) for q in (0.5, 0.23, 0.81)]
+                           for k in ("dir", "dir2", "axis") if isinstance(s.get(k), dict) and "edge" in s[k]}
         elif s["type"] in ("fillet", "chamfer"):
             row["edges"] = [[_along(e, k) for k in (0.5, 0.23, 0.81)] for r in s["edges"] for e in O.find_edges(prev.body, prev.kin, r)]
         if st.body is not None:
             shape = st.body.shape
-            row |= {"volume": O.volume(shape), "area": O.area(shape)[0], "file": os.path.join(folder, f"paso-{n}.brep")}
+            row |= {"volume": O.volume(shape), "area": O.area(shape)[0], "center": _center(shape), "file": os.path.join(folder, f"paso-{n}.brep")}
             BRepTools.Write_s(shape, row["file"])
         out[s["id"]] = row
         prev = st
+    return out
+
+
+def _center(shape) -> list[float]:
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    g = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, g)
+    p = g.CentreOfMass()
+    return [p.X(), p.Y(), p.Z()]
+
+
+def split(file: str, lines: list, to: str) -> bool:
+    """Parte los arcos abiertos que cruzan alguna de esas rectas ([punto, dirección]) y guarda la forma en `to`. La pieza no cambia: solo tiene
+    más vértices. Es donde FreeCAD empieza sus círculos; False si no había nada que partir."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepTools import BRepTools
+    from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as Map, List_TopoDS_Shape
+    from OCP.ElCLib import ElCLib
+    from OCP.GeomAbs import GeomAbs_CurveType
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_ShapeEnum
+    from OCP.TopExp import TopExp
+    from OCP.TopoDS import TopoDS, TopoDS_Shape
+    s, m, spots = TopoDS_Shape(), Map(), []
+    BRepTools.Read_s(s, file, BRep_Builder())
+    TopExp.MapShapes_s(s, TopAbs_ShapeEnum.TopAbs_EDGE, m)
+    for n in range(1, m.Extent() + 1):
+        c = BRepAdaptor_Curve(TopoDS.Edge(m.FindKey(n)))
+        if c.GetType() != GeomAbs_CurveType.GeomAbs_Circle or c.LastParameter() - c.FirstParameter() > 6.2831:
+            continue
+        circle = c.Circle()
+        o = circle.Location()
+        for p, d in lines:
+            k = sum((a - b) * u for a, b, u in zip((o.X(), o.Y(), o.Z()), p, d))
+            q = gp_Pnt(*(a + k * u for a, u in zip(p, d)))
+            if abs(q.Distance(o) - circle.Radius()) > 1e-6 or circle.Distance(q) > 1e-6:
+                continue
+            t = ElCLib.Parameter_s(circle, q)
+            while t < c.FirstParameter():
+                t += 6.283185307179586
+            if c.FirstParameter() + 1e-6 < t < c.LastParameter() - 1e-6:
+                spots.append(BRepBuilderAPI_MakeVertex(q).Vertex())
+    if not spots:
+        return False
+    args = List_TopoDS_Shape()
+    for x in (s, *spots):
+        args.Append(x)
+    b, solids = BRepAlgoAPI_BuilderAlgo(), Map()
+    b.SetArguments(args)
+    b.Build()
+    TopExp.MapShapes_s(b.Shape(), TopAbs_ShapeEnum.TopAbs_SOLID, solids)
+    if not b.IsDone() or solids.Extent() != 1:
+        return False
+    return bool(BRepTools.Write_s(solids.FindKey(1), to))
+
+
+def index(asked: list[dict]) -> list[dict]:
+    """[{"at": números, "file": la forma en que valen}]. El número de cada arista o cara (como las cuenta OCCT, desde 1) que pasa por alguno de sus puntos: [{"file", "kind", "points"}]."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepTools import BRepTools
+    from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as Map
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_ShapeEnum
+    from OCP.TopExp import TopExp
+    from OCP.TopoDS import TopoDS, TopoDS_Shape
+    out = []
+    for a in asked:
+        if a.get("lines") and (os.path.exists(a["split"]) or split(a["file"], a["lines"], a["split"])):
+            a["file"] = a["split"]
+        s, m = TopoDS_Shape(), Map()
+        BRepTools.Read_s(s, a["file"], BRep_Builder())
+        TopExp.MapShapes_s(s, getattr(TopAbs_ShapeEnum, "TopAbs_" + a["kind"].upper()), m)
+        spots = [BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex() for p in a["points"]]
+        out.append({"file": a["file"], "at": [n for n in range(1, m.Extent() + 1) if any(BRepExtrema_DistShapeShape(m.FindKey(n), v).Value() < 1e-6 for v in spots)]})
     return out
 
 

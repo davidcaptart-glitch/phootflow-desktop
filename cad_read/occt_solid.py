@@ -36,6 +36,10 @@ def main() -> int:
             sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             from cad_write import occt_tree
             out["tree"] = occt_tree.describe(data["tree"], folder)
+        elif data.get("index"):
+            sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            from cad_write import occt_tree
+            out["index"] = occt_tree.index(data["index"])
         elif data.get("step"):
             from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
             w = STEPControl_Writer()

@@ -9,6 +9,8 @@ sirve a los guiones de ahora y al archivo nativo de después.
   {"id": "f2", "type": "extrude", "sketch": "f1", "op": "new", "profile": [ids], "distance": número, "through": false},
   {"id": "f3", "type": "hole", "sketch": "f4", "centers": [ids], "diameter": número, "depth": número | null, "head": {…} | null, "thread": "M6" | null},
   {"id": "f5", "type": "fillet", "size": número, "edges": [[punto, punto, punto]…]},
+  {"id": "f7", "type": "linear", "of": [ids], "rows": [{"dir": {"axis": "X" | null, "edge": [puntos] | null}, "step", "count"}, …]},
+  {"id": "f8", "type": "circular", "of": [ids], "dir": {…}, "angle", "count"}, {"id": "f9", "type": "mirror", "of": [ids], "plane": "YZ" | null, "on": [puntos]},
   {"id": "f6", "type": "shape", "why": ["Barrido: …"], "of": ["f1", …]}],
  "lost": [{"id", "name", "why"}]}
 ```
@@ -33,7 +35,8 @@ from forms import solve as SO
 
 FORMAT, VERSION = "phootflow-cad-tree", 1
 ENTITIES = {"point", "line", "circle", "arc"}
-KNOWN = {"sketch", "extrude", "hole", "fillet", "chamfer"}
+REPEATS = {"linear", "circular", "mirror"}
+KNOWN = {"sketch", "extrude", "hole", "fillet", "chamfer", "linear", "circular", "mirror"}
 
 
 def number(v, values: dict) -> dict:
@@ -63,26 +66,37 @@ def describe(doc: dict, folder: str, files: str | None = None) -> dict:
             why = str(e)
         if seen[s["id"]]["bodies"] > 1:
             why = why or "la pieza tiene varios cuerpos"
-        row["after"] = {k: seen[s["id"]][k] for k in ("volume", "area", "file") if k in seen[s["id"]]}
+        row["after"] = {k: seen[s["id"]][k] for k in ("volume", "area", "center", "file") if k in seen[s["id"]]}
         if why:
             lost.append({"id": s["id"], "name": row["name"], "why": why})
             row["bad"] = True
         rows.append(row)
     if not rows or not rows[-1]["after"]:
         raise CadError("no_solid")
-    sketches = {r["id"]: r for r in rows if r["type"] == "sketch"}
-    unused = {i for i, r in sketches.items() if r.get("bad")} - {r.get("sketch") for r in rows}
-    last = max((n for n, r in enumerate(rows) if r.get("bad") and r["id"] not in unused), default=-1)
-    if last >= 0:                                           # hasta ahí, como forma; un croquis de antes que se use después, se conserva
+    rows = _shaped(rows, lost)
+    return {"format": FORMAT, "version": VERSION, "units": "mm", "name": doc.get("name") or "Pieza",
+            "params": {k: number(p, values) | {"value": values[k]} for k, p in {**common, **part["params"]}.items()}, "steps": rows, "lost": lost}
+
+
+def _shaped(rows: list[dict], lost: list[dict]) -> list[dict]:
+    """Los pasos, con todo lo de antes de lo último que no se sabe pasar metido en una forma."""
+    unused = {r["id"] for r in rows if r["type"] == "sketch" and r.get("bad")} - {r.get("sketch") for r in rows}
+    while True:
+        last = max((n for n, r in enumerate(rows) if r.get("bad") and r["id"] not in unused), default=-1)
+        gone = {r["id"] for r in rows[:last + 1]}
+        late = next((r for r in rows[last + 1:] if isinstance(r.get("of"), list) and (gone | {q["id"] for q in rows if q["type"] in REPEATS}) & set(r["of"])), None)
+        if not late:
+            break
+        late["bad"] = True                                  # repite algo que ya va dentro de la forma, o una repetición
+        lost.append({"id": late["id"], "name": late["name"], "why": f"{late['name']}: repite algo que va como forma o que ya es una repetición"})
+    if last >= 0:                                           # un croquis de antes que se use después, se conserva
         while not rows[last]["after"]:
             last += 1
         late = {r.get("sketch") for r in rows[last + 1:]}
         head = {"id": rows[last]["id"], "type": "shape", "name": "Forma", "why": [x["why"] for x in lost],
                 "of": [r["id"] for r in rows[:last + 1]], "after": rows[last]["after"]}
         rows = [head] + [r for r in rows[:last + 1] if r["id"] in late and not r.get("bad")] + rows[last + 1:]
-    rows = [r for r in rows if r["id"] not in unused or r["type"] == "shape"]
-    return {"format": FORMAT, "version": VERSION, "units": "mm", "name": doc.get("name") or "Pieza",
-            "params": {k: number(p, values) | {"value": values[k]} for k, p in {**common, **part["params"]}.items()}, "steps": rows, "lost": lost}
+    return [r for r in rows if r["id"] not in unused or r["type"] == "shape"]
 
 
 class _Cannot(ValueError):
@@ -116,7 +130,32 @@ def _step(s: dict, f: dict, seen: dict, values: dict, sk: dict | None) -> dict:
         wide = {"value": s["diameter"], "expr": None} if th else number(f["diameter"], values)
         return {"sketch": s["sketch"], "centers": f.get("centers") or [c["id"] for c in sk["centers"]], "diameter": wide, "head": head,
                 "depth": None if s["depth"] is None else number(f["depth"], values), "thread": th["label"] if th else None}
+    if t in ("linear", "circular", "mirror"):
+        return _repeat(s, f, seen, values)
     return {"size": number(f["radius" if t == "fillet" else "distance"], values), "edges": seen["edges"], "refs": f["edges"]}
+
+
+def _repeat(s: dict, f: dict, seen: dict, values: dict) -> dict:
+    t = s["type"]
+    if s["of"] == "body":
+        raise _Cannot(f"{D.NAMES[t]} de la pieza entera: todavía no se pasa como operación")
+
+    def along(k):
+        d = s[k]
+        if isinstance(d, dict) and k not in seen.get("axes", {}):
+            raise _Cannot(f"{D.NAMES[t]} siguiendo una cara o un eje auxiliar: todavía no se pasa como operación")
+        return {"axis": None, "edge": seen["axes"][k]} if isinstance(d, dict) else {"axis": d, "edge": None}
+    if t == "linear":
+        rows = [{"dir": along("dir"), "step": number(f["step"], values), "count": number(f["count"], values)}]
+        if s["dir2"] is not None and s["count2"] > 1:
+            rows.append({"dir": along("dir2"), "step": number(f["step2"], values), "count": number(f["count2"], values)})
+        return {"of": s["of"], "rows": rows}
+    if t == "circular":
+        return {"of": s["of"], "dir": along("axis"), "angle": number(360 if f.get("angle") is None else f["angle"], values), "count": number(f["count"], values)}
+    pl = s["plane"]
+    if abs(s["offset"]) > 1e-12 or isinstance(pl, dict) and "face" not in pl:
+        raise _Cannot("Simetría con un plano auxiliar o separado: todavía no se pasa como operación")
+    return {"of": s["of"], "plane": None if isinstance(pl, dict) else pl, "on": seen.get("on")}
 
 
 def _sketch(s: dict, f: dict, seen: dict, values: dict) -> dict:
@@ -144,18 +183,25 @@ def shape_text(row: dict, folder: str) -> str:
 
 
 def save(doc: dict, path: str, program: str = "freecad", version: str = "", files: str | None = None) -> dict:
-    """Escribe el guion de una pieza de FORMS para `program`. Pasa por el registro: apagado, lanza `CadError`. Devuelve lo que va como forma."""
+    """Escribe una pieza de FORMS para `program`: el archivo listo para abrir (`.FCStd`) o un guion. Pasa por el registro:
+    apagado, lanza `CadError`. Devuelve lo que va como forma."""
     from cad_read import registry as R
 
-    from . import freecad
+    from . import catia, freecad, freecad_file
     R.require(program, R.WRITE)
     version = R.version(program, version)
     with tempfile.TemporaryDirectory(prefix="pf_cad_") as work:
         t = describe(doc, work, files)
-        shapes = {s["id"]: shape_text(s, work) for s in t["steps"] if s["type"] == "shape"}
-        text = freecad.write(t, shapes | {"": shape_text(t["steps"][-1], work)})
+        if program == "freecad" and path.lower().endswith(".fcstd"):
+            freecad_file.write(t, path, work)
+            return {"path": path, "version": version, "lost": t["lost"], "steps": [s["type"] for s in t["steps"]]}
+        if program == "catia_script":
+            text, code = catia.write(t), "cp1252"           # CATIA lee el guion con las letras de Windows, no en UTF-8
+        else:
+            shapes = {s["id"]: shape_text(s, work) for s in t["steps"] if s["type"] == "shape"}
+            text, code = freecad.write(t, shapes | {"": shape_text(t["steps"][-1], work)}), "utf-8"
     tmp = path + ".part"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+    with open(tmp, "w", encoding=code, errors="strict" if code == "utf-8" else "replace", newline="\n" if code == "utf-8" else "\r\n") as f:
         f.write(text)
     os.replace(tmp, path)
     return {"path": path, "version": version, "lost": t["lost"], "steps": [s["type"] for s in t["steps"]]}
