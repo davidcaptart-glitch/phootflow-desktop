@@ -38,8 +38,10 @@ def shoot(recipe: str, size: str, dest: str, start: str, live: bool) -> int:
         import time
 
         from PySide6.QtWidgets import QApplication
+        import history_ui                                 # aquí y no antes: con la carpeta de datos ya aislada y el tema puesto
         import theme as T
         import theme_live as TL
+        history_ui._clock = lambda _t: "12:00"            # la hora de cada paso no es la misma en las dos
         C.pump(.35)
         if not live:
             save(self, name, what, main)

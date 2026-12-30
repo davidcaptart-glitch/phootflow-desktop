@@ -12,25 +12,25 @@ from itertools import product as _product
 
 BG = "#0c0c0e"          # visor / lienzo (detrás de la foto): neutro
 PASTEBOARD = "#1a1b1f"  # alrededor de las mesas de trabajo (Vector): el gris de la maqueta aprobada
-CHROME = "#07090f"      # cabecera y fondo de la interfaz (azul noche del logo)
+CHROME = "#070911"      # cabecera y fondo de la interfaz (azul noche del logo)
 SURFACE = "#0d1018"     # paneles
 SURFACE_2 = "#121622"   # campos, bloques
 SURFACE_3 = "#1a1f2d"   # botones, hover
 SURFACE_4 = "#242b3d"   # lo marcado sobre una superficie (herramienta activa de las paletas flotantes)
-BORDER = "#05070f"      # separadores
+BORDER = "#050710"      # separadores
 LINE = "#1f2534"        # líneas finas y bordes de cristal
 TEXT = "#d9dce6"
-TEXT_STRONG = "#f5f6fa"
-MUTED = "#8a90a2"
+TEXT_STRONG = "#f5f6fb"
+MUTED = "#8a90a3"
 FAINT = "#80879D"
 ICON = "#aeb3c2"
 ACCENT = "#F6309B"      # magenta PhootFlow
-ACCENT_HOVER = "#FF3DA3"
-ACCENT_PRESS = "#C90A71"
+ACCENT_HOVER = "#FF3DA4"
+ACCENT_PRESS = "#C90A72"
 ACCENT_FILL = "#DE0A7C"  # el magenta como relleno, con letra blanca encima (Exportar): 4,7 de contraste (D-525)
-VIOLET = "#7B2FF7"      # final del degradado de la acción principal
-OK = "#4cc38a"
-WARN = "#e8b04a"
+VIOLET = "#7B2FF8"      # final del degradado de la acción principal
+OK = "#4cc38b"
+WARN = "#e8b04b"
 DANGER = "#E7555A"
 DANGER_TEXT = "#FF6B66"          # el rojo como letra: 6,0 sobre foto blanca (DANGER se queda en 4,2)
 # Tonos de las maquetas aprobadas que aún no tenían nombre (sin cambiar nada de lo que se ve; para la fase de temas)
@@ -38,19 +38,19 @@ WHITE = "#ffffff"
 EDGE = "#5A6A93"        # borde de campos y botones
 EDGE_HOVER = "#707DA1"  # el mismo borde con el ratón encima
 TEXT_SOFT = "#c3c7d3"   # texto de botones y chips
-VIOLET_LIGHT = "#9b6bff"  # violeta de lo elegido en barras y chips
-TECH = "#5FB4FF"        # tinta y distintivo de la capa técnica de VECTOR (D-216)
+VIOLET_LIGHT = "#9b6bfe"  # violeta de lo elegido en barras y chips
+TECH = "#5FB4FE"        # tinta y distintivo de la capa técnica de VECTOR (D-216)
 SNAP = "#FFD24A"        # marcas del imán y su píldora (capa técnica)
 OPEN_ERR = DANGER       # contorno abierto (capa técnica)
-CROSS_WARN = "#F5A524"  # contorno que se cruza (capa técnica)
+CROSS_WARN = "#F5A525"  # contorno que se cruza (capa técnica)
 # D-522: la letra sobre un relleno de color (de noche es igual que CHROME, de día no), la celda de una foto, las vistas 3D y las tres caras de los dibujos
 INK = "#07090e"
-CELL = "#262626"
+CELL = "#262627"
 VIEW3D = "#2B2D31"
 VIEW3D_FLOOR = "#3A3C41"
-FACE_1 = "#EEF0F6"
-FACE_2 = "#A9B0C2"
-FACE_3 = "#6B738A"
+FACE_1 = "#EEF0F7"
+FACE_2 = "#A9B0C3"
+FACE_3 = "#6B738B"
 
 # Temas (D-518, D-522): los colores de arriba son los de noche; `assets/temas/<id>.json` trae los de cada tema. `set_theme` los cambia con todo abierto (D-536).
 #

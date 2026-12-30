@@ -53,7 +53,7 @@ class Dibujo(unittest.TestCase):
 
     def test_style_uses_theme(self):
         q = VD.qss()
-        self.assertEqual(VD.GREEN.lower(), "#4cc38a")
+        self.assertEqual(VD.GREEN, T.OK)
         self.assertIn(f"QFrame#vxCtx {{ background: {T.SURFACE}", q)
         self.assertIn(f"QFrame#vxSeg {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 10px", q)
         self.assertIn(f"background: {VD.GREEN}; color: {T.BORDER}; font-weight: 700", q)

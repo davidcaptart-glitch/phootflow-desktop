@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import theme as T  # noqa: E402
 
-NIGHT_QSS = "06dd930063a1c27bc7540ecbbced46b914606b10c90ddb236b6de59f9f075289"      # la hoja de noche del 29-12-2026, con los contrastes de D-525 y la barra de desplazamiento a la vista. Si cambias a propósito el aspecto nocturno, cámbiala
+NIGHT_QSS = "8a78833a92b1b64a816e962e0a678e4c9b657b7c6e474dddf7484de104bafef8"      # la hoja de noche del 30-12-2026, con los contrastes de D-525 y la barra de desplazamiento a la vista, y algún color movido una unidad para que no coincida con los escritos a mano (D-536). Si cambias a propósito el aspecto nocturno, cámbiala
 
 
 def of(tid):

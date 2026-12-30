@@ -128,7 +128,7 @@ class Datos(unittest.TestCase):
     def test_no_data_depends_on_the_look(self):
         """Una constante escrita a mano que coincide con un color del tema cambiaría con él: muestras, paletas y colores de personas o de marca van en
         `THEME_FIXED`; si es aspecto, se escribe con su nombre (`T.WARN`, `T.veil(…)`)."""
-        names = {T.of(n, T.NIGHT).lower() for n in T._NAMES if T.of(n, T.NIGHT).lower() != T.of(n, T.DAY).lower()}
+        names = {T.of(n, t).lower() for n in T._NAMES for t in T.THEMES if T.of(n, T.NIGHT).lower() != T.of(n, T.DAY).lower()}
         bad = []
         for p in glob.glob(os.path.join(ROOT, "**", "*.py"), recursive=True):
             rel = os.path.relpath(p, ROOT).replace("\\", "/")
@@ -155,6 +155,9 @@ class Datos(unittest.TestCase):
                 for n in body:
                     if isinstance(n, ast.ClassDef):
                         walk(n.body, n.name + ".")
+                    elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        for d in n.args.defaults + [k for k in n.args.kw_defaults if k]:
+                            check(d, f"{scope}{n.name}(…)")
                     elif isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
                         check(n.value, scope + ast.unparse(n.targets[0] if isinstance(n, ast.Assign) else n.target))
             walk(tree.body)

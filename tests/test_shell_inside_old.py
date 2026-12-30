@@ -187,7 +187,7 @@ class Pantalla(unittest.TestCase):
         self.d.show()
         pump()
         self.assertEqual(self.d.property("inTone"), "#5FB4FF")
-        self.assertIn("#5FB4FF", self.own.styleSheet())
+        self.assertIn(B.tone_of("#5FB4FF"), self.own.styleSheet())
 
     def test_coming_back_the_owner_is_known_late(self):
         """Al volver de «Módulos», la pantalla se enseña antes de que el marco sepa de quién es: el color llega igual."""
