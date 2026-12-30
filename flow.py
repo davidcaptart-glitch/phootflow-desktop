@@ -2472,6 +2472,7 @@ class FlowView(QWidget):
     def _swatch(self, b: QPushButton, col: str):
         transparent = not col or (len(col) == 9 and col.endswith("00"))
         b.setText("Sin color" if transparent else col)
+        b.setProperty("ownColors", True)
         b.setStyleSheet("" if transparent else f"background: {col[:7]}; color: "
                                                f"{'#000' if QColor(col[:7]).lightness() > 140 else '#fff'};")
 
@@ -2568,7 +2569,7 @@ class FlowView(QWidget):
 
     def _layer_visible(self, it):
         _, el = FM.find(self.doc, it.data(Qt.UserRole))
-        if el:
+        if el and bool(el.get("hidden")) != (it.checkState() != Qt.Checked):      # también avisa cuando solo cambia el color de la fila
             el["hidden"] = it.checkState() != Qt.Checked
             self.commit("Mostrar u ocultar")
             self.canvas.update()
@@ -4498,6 +4499,7 @@ class StoryEditor(QDialog):
         v.addLayout(top)
         self.ed = QTextEdit()
         self.ed.setAcceptRichText(False)
+        self.ed.setProperty("ownColors", True)
         self.ed.setStyleSheet(f"QTextEdit {{ background: #f5f6fa; color: #05070F; border: 1px solid {T.LINE}; "   # el papel del artículo: contenido
                               "border-radius: 4px; font-size: 11pt; padding: 8px; }}")
         for b in need:                               # sin nada seleccionado no hacen nada: apagados

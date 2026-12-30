@@ -797,8 +797,10 @@ QWidget#mcPanel QListWidget::item:selected {{ background: {T.SURFACE_4}; border:
         v = self.view
         sel = bool(v.canvas.sel)
 
-        def add(text, fn, on=True, checked=None):
-            a = m.addAction(tr(text), fn)
+        def add(text, fn, on=True, checked=None, page=False):
+            """`page`: se hace sobre el documento; sin ninguno abierto se dice qué falta."""
+            name = tr(text)
+            a = m.addAction(name, fn if v.doc or not page else lambda: v.no_doc(name))
             a.setEnabled(bool(on))
             if checked is not None:
                 a.setCheckable(True)
@@ -816,15 +818,15 @@ QWidget#mcPanel QListWidget::item:selected {{ background: {T.SURFACE_4}; border:
         add("Borrar lo elegido  (Supr)", lambda: AB.run("flow.edit.delete"), sel)
         add("Convertir la foto en vector…", lambda: AB.run("flow.add.vectorize"), FLL._selected_photo(v))
         m.addSeparator()
-        add("Márgenes y columnas…", v.layout_dialog)
-        add("Otras distribuciones para esta página…", lambda: AB.run("flow.design.suggest"))
-        add("Maquetar con fotos…", v.auto_layout)
-        add("Rellenar con las fotos de la sesión…", lambda: FLL.fill_album(v))
-        add("Abrir esta página en Graphics", v.send_to_graphics)
+        add("Márgenes y columnas…", v.layout_dialog, page=True)
+        add("Otras distribuciones para esta página…", lambda: AB.run("flow.design.suggest"), page=True)
+        add("Maquetar con fotos…", v.auto_layout, page=True)
+        add("Rellenar con las fotos de la sesión…", lambda: FLL.fill_album(v), page=True)
+        add("Abrir esta página en Graphics", v.send_to_graphics, page=True)
         m.addSeparator()
-        add("Cambiar el nombre del documento…", lambda: FLL.rename(v))
-        add("Versiones del documento…", v.versions_menu)
-        add("Exportar EPUB…", lambda: AB.run("flow.file.epub"))
+        add("Cambiar el nombre del documento…", lambda: FLL.rename(v), page=True)
+        add("Versiones del documento…", v.versions_menu, page=True)
+        add("Exportar EPUB…", lambda: AB.run("flow.file.epub"), page=True)
         add("Documentos de Flow", v.go_home)
 
     # ------------------------------------------------------------ zoom y casillas (en «Vista»)
@@ -876,6 +878,7 @@ QWidget#mcPanel QListWidget::item:selected {{ background: {T.SURFACE_4}; border:
         self.soon.start()
 
 
+@T.picture
 def _dot(color: str) -> QIcon:
     pm = QPixmap(20, 20)
     pm.setDevicePixelRatio(2)

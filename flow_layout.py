@@ -166,6 +166,7 @@ def _scroll(w: QWidget) -> QScrollArea:
     return sc
 
 
+@T.picture
 def _svg_icon(body: str, size: int = 20):
     """Icono de trazo como los de la maqueta (24×24, sin relleno, gris claro)."""
     from PySide6.QtCore import QByteArray

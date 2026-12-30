@@ -117,6 +117,7 @@ def story_summary(info: dict) -> str:
 
 
 # ------------------------------------------------------------------ plantillas
+@T.picture
 def template_preview(doc: dict, cache, side: int = 220) -> QPixmap:
     """La página que mejor la enseña (la portada, o la primera con fotos si la portada no lleva), con los marcos de foto
     vacíos dibujados con la muestra de las plantillas, como en el inicio."""
