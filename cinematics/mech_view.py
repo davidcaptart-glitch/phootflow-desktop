@@ -27,6 +27,13 @@ def mm(v: float) -> str:
     return (f"{v:.0f}" if abs(v) >= 100 or abs(v) < 5e-3 else f"{v:.1f}" if abs(v) >= 1 else f"{v:.2f}").replace(".", ",") + " mm"
 
 
+def _edge(alpha: int) -> QColor:
+    """El borde oscuro de lo que se pinta encima de la escena: el mismo de noche y de día, para que se lea sobre cualquier fondo."""
+    c = QColor(Qt.black)
+    c.setAlpha(alpha)
+    return c
+
+
 class MechPages:
     """Lo que `CinemaView` suma cuando hay un mecanismo."""
 
@@ -244,7 +251,7 @@ class MechPages:
             if size > 1e-3:
                 d = d / size
                 n = np.array([-d[1], d[0]])
-                p.setPen(QPen(QColor(0, 0, 0, 120), 1.4))
+                p.setPen(QPen(_edge(120), 1.4))
                 p.setBrush(tone)
                 p.drawPolygon(QPolygonF([QPointF(*map(float, v)) for v in (tip + d * 15, tip + n * 8.5, tip - n * 8.5)]))
             top, ok = GZ.project(cam, w, h, [a["top"]])
@@ -259,7 +266,7 @@ class MechPages:
         for v in q[1:]:
             line.lineTo(QPointF(*map(float, v)))
         p.setBrush(Qt.NoBrush)
-        for ink, k in ((QColor(0, 0, 0, 130), wide + 2.4), (tone, wide)):
+        for ink, k in ((_edge(130), wide + 2.4), (tone, wide)):
             p.setPen(QPen(ink, k, style, Qt.FlatCap if style == Qt.SolidLine else Qt.RoundCap, Qt.RoundJoin))
             p.drawPath(line)
         return np.asarray(q, float)

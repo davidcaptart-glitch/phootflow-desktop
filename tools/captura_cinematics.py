@@ -268,6 +268,7 @@ def main(out: str, video: bool, mech: bool = False) -> None:
                 wait(100)
             print("video", round(time.time() - t, 1), "s", flush=True)
         sys.stdout.flush()
+        import aislar; aislar._finish()
         os._exit(0)
     v.show_page("export")
     shot("2_exportar")
@@ -304,6 +305,7 @@ def main(out: str, video: bool, mech: bool = False) -> None:
         print("video", round(time.time() - t, 1), "s", os.listdir(out), flush=True)
         shot("2_guardado")
     sys.stdout.flush()
+    import aislar; aislar._finish()
     os._exit(0)          # solo es una captura: sin cerrar el programa entero
 
 

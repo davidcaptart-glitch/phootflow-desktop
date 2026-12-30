@@ -245,6 +245,7 @@ def _still_there(doc: dict, notes: list[str]) -> list[str]:
 def set_lights(doc: dict, sc: dict, blobs: SD.Blobs, recipe: str) -> None:
     """Todas las luces por unas ya preparadas."""
     LT.apply(doc["scene"], sc, blobs, recipe)
+    roomy(doc["scene"])
     _still_there(doc, [])
 
 

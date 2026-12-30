@@ -32,13 +32,17 @@ class Stage(SceneViewer):
 
     def __init__(self, view, tone: str):
         self.view, self.tone, self.through, self.free = view, tone, False, QRect()
-        self._path, self._path_of, self.wide = None, None, False
+        self._path, self._path_of, self.wide, self._left = None, None, False, ""
         super().__init__(view)
         self.set_option("grid", False)
         self.set_option("edges", False)
         self.setMinimumSize(80, 60)
         self.setAccessibleName("La escena en 3D")
         self._red, self._select = set(), self.r.opts["select"]
+
+    def theme_changed(self) -> None:
+        self._red = None                          # el rojo de lo que choca, con el del aspecto nuevo
+        self.update()
 
     # ------------------------------------------------------------- lo que se mira
     def upright(self) -> bool:
@@ -111,6 +115,18 @@ class Stage(SceneViewer):
         cam.dist *= h / max(1, r.height())                        # `fit` cuenta con toda la altura; el hueco es menor
         cam.radius = max(cam.radius, float(np.linalg.norm(hi - lo) / 2))
         cam.pan(r.center().x() - w / 2, r.center().y() - h / 2, h)
+        self._left = self._seen_at()
+
+    def _seen_at(self) -> str:
+        return repr(self.layout3d.cams[self.layout3d.main].state())
+
+    def set_free(self, r) -> None:
+        """El hueco que dejan los paneles. Si la vista sigue como se encuadró sola, se vuelve a encuadrar en él; si se ha movido a mano, no se toca."""
+        if r == self.free:
+            return
+        self.free = r
+        if not self.through and self._left == self._seen_at():
+            self.fit()
 
     # ------------------------------------------------------------- elegir: el objeto entero; otro toque en él, una de sus partes
     def select(self, nodes=(), faces=()) -> None:
@@ -208,6 +224,15 @@ class Stage(SceneViewer):
             return
         cam, w, h = self.layout3d.cams[self.layout3d.main], self.width(), self.height()
         p.setRenderHint(QPainter.Antialiasing)
+        if not self.free.isNull():                                   # lo que cae detrás de la línea de tiempo no asoma por debajo
+            p.save()
+            room, small = QPainterPath(), self.inset()
+            room.addRect(QRectF(0, 0, w, self.free.bottom() + 8))
+            if small is not None:                                    # ni encima de lo que ve la cámara
+                hole = QPainterPath()
+                hole.addRect(small)
+                room -= hole
+            p.setClipPath(room)
         tone = QColor(self.tone)
         way = self.route()
         if way is not None and len(way) > 1:
@@ -226,6 +251,8 @@ class Stage(SceneViewer):
         self._pyramid(p, cam, w, h, tone)
         self._cameras(p)
         self._clashes(p, cam, w, h)
+        if not self.free.isNull():
+            p.restore()
 
     def _clashes(self, p, cam, w, h) -> None:
         """Dónde se tocan dos piezas a esta hora."""

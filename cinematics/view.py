@@ -617,6 +617,7 @@ class CinemaView(MP.MechPages, Room):
             self.stage.fit()
         finally:
             self.stage.wide = False
+        self.stage._left = ""                          # pidió verlo todo: que no se vuelva a acercar solo
         self.tl.fit()
 
     def lay_picture(self, r: QRect) -> None:
@@ -624,7 +625,7 @@ class CinemaView(MP.MechPages, Room):
         self.start.setGeometry(r)
         low = self.line.y() - 8 if self.line.isVisibleTo(self) and self.stage.through else self.height()      # el encuadre va centrado en su hueco
         self.stage.setGeometry(0, 0, self.width(), max(120, low))
-        self.stage.free = QRect(r)
+        self.stage.set_free(QRect(r))
         self.stage.clear = (max(r.x(), self.width() - r.right()) + 4, max(r.y(), self.stage.height() - r.bottom()) + 4)
         self.stage.cube_off = (max(0, self.width() - r.right() - 8), max(0, r.y() - 8))
         self.stage.setVisible(self.has())
@@ -707,7 +708,7 @@ class CinemaView(MP.MechPages, Room):
         self._ask_clash()
         self.bt["clash"].set_value(str(len(self.clash["hits"])) if self.clash and self.clash["hits"] else "")
         self.bt["joints"].set_value(str(len(MT.joints(self.doc))) if self.doc["mechs"] else "")
-        can = {**dict.fromkeys(MP.PANELS, bool(self.doc["mechs"])), "clash": bool(motors), "motor": bool(self.doc["mechs"] and self.doc["shots"]), "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some}
+        can = {**dict.fromkeys(MP.PANELS, bool(self.doc["mechs"])), "clash": bool(motors), "motor": bool(self.doc["mechs"] and self.doc["shots"]), "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some, "video": bool(self.doc["shots"])}
         for k, b in self.bt.items():
             b.setEnabled(can.get(k, True))
         self.bt["shots"].set_value(str(len(self.doc["shots"]) or ""))

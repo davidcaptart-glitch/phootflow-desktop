@@ -305,6 +305,21 @@ class Cinema(FrameCase):
         v.undo()
         self.assertEqual(before, v.doc)
 
+    def test_the_view_fits_what_the_panels_leave(self):
+        """Al abrir un panel se vuelve a encuadrar; si la vista se ha movido a mano, no se toca."""
+        from PySide6.QtCore import QRect
+        st = self.v.stage
+        fits = []
+        st._left = st._seen_at()
+        with mock.patch.object(st, "fit", lambda *a: fits.append(1)):
+            st.set_free(QRect(120, 20, 500, 300))
+            self.assertEqual(len(fits), 1)
+            st.set_free(QRect(120, 20, 500, 300))                        # lo mismo: nada
+            self.assertEqual(len(fits), 1)
+            st.layout3d.cams[st.layout3d.main].yaw += 10
+            st.set_free(QRect(120, 20, 700, 300))
+            self.assertEqual(len(fits), 1)
+
     def test_the_rows_of_what_moves_are_painted(self):
         """Un fallo al pintar tira el programa: se pintan de verdad, y las filas nuevas tienen su color."""
         v = self.v

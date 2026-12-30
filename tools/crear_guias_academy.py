@@ -2092,7 +2092,8 @@ Para ir al rodaje desde Video, elige el trozo y pulsa **Editar en Cinematics**.
     dict(id="cinematics-mecanismo", title="Pon en marcha un mecanismo",
          envs=["cinematics", "forms"], categories=["fotografia.producto"], level="intermedio", minutes=6,
          techniques=["animación 3D", "mecanismos"], programs=["SolidWorks", "Fusion", "Blender"],
-         actions=["cinematics.bring.part", "cinematics.panel.motor", "cinematics.motor.add", "cinematics.panel.clash"],
+         actions=["cinematics.bring.part", "cinematics.panel.motor", "cinematics.motor.add", "cinematics.panel.clash", "cinematics.panel.joints", "cinematics.panel.limits",
+                  "cinematics.panel.trace", "cinematics.panel.measure"],
          summary="Tu ensamblaje de Forms, moviéndose de verdad: das vueltas a una pieza y las demás la siguen.",
          result="Un plano en el que tus engranajes, bisagras o bielas se mueven como en la realidad.",
          body_md="""## 1. Tráelo
@@ -2112,6 +2113,12 @@ En la línea de tiempo, arrastra la barra del motor para que empiece antes o des
 ## 4. Mira si algo choca
 Con un motor puesto, los choques se buscan solos. **Choques** te dice qué piezas se tocan y a qué hora, y en la línea de tiempo sale en rojo.
 **Ver** te lleva a ese momento; **Parar ahí** detiene el motor justo antes. Si no lo paras, el movimiento sigue: tú decides.
+
+## 5. Compruébalo
+- **Uniones** enseña cómo van unidas las piezas. Se cambian en Forms.
+- **Límites** acorta hasta dónde llega una pieza, solo en este rodaje.
+- **Recorrido** dibuja por dónde pasa la punta de una pieza.
+- **Medir** te da el hueco entre dos piezas, ahora y en el momento en que más se acercan.
 
 Es solo movimiento: no calcula fuerzas ni si la pieza aguanta.
 """),
