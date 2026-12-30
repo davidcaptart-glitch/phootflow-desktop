@@ -435,7 +435,7 @@ def paint_thumb(p, rect, env: str, minutes: int = 0, progress: float = 0.0, seen
     if minutes:
         pill(f"{minutes} min", "#0B0D14", T.WHITE)
     if seen:
-        pill("✓ Hecho", T.OK, "#FFFFFF")
+        pill("✓ Hecho", T.OK, T.WHITE)
     d = 54 if big else 38
     c = QRectF(r.center().x() - d / 2, r.center().y() - d / 2, d, d)
     p.setPen(Qt.NoPen)
@@ -447,7 +447,7 @@ def paint_thumb(p, rect, env: str, minutes: int = 0, progress: float = 0.0, seen
     tri = QPolygonF([QPointF(c.center().x() - 4 * k, c.center().y() - 6 * k),
                      QPointF(c.center().x() - 4 * k, c.center().y() + 6 * k),
                      QPointF(c.center().x() + 6 * k, c.center().y())])
-    p.setBrush(QColor("#FFFFFF"))
+    p.setBrush(QColor(T.WHITE))
     p.drawPolygon(tri)
     if seen or progress > 0:
         bar = QRectF(r.left(), r.bottom() - 3, r.width() * (1.0 if seen else min(1.0, progress)), 3)
@@ -645,7 +645,7 @@ def _logo_pixmap(size: int) -> QPixmap:
     path.addRoundedRect(0, 0, size, size, 6, 6)
     p.fillPath(path, QBrush(g))
     k = int(size * 0.64)
-    p.drawPixmap((size - k) // 2, (size - k) // 2, I.pixmap("academy", k, "#FFFFFF"))
+    p.drawPixmap((size - k) // 2, (size - k) // 2, I.pixmap("academy", k, T.WHITE))
     p.end()
     return pm
 

@@ -50,18 +50,28 @@ class Window2(FrameCase):
         pump()
         self.assertTrue(f.b_export.isVisible())
 
-    def test_p_menu_has_all_the_old_menus_and_the_account(self):
+    def test_p_menu_has_all_the_old_menus_and_the_circle_the_account(self):
         s, f = self.sh, self.on()
         f.toggle("p")
         pump()
         old = [a.text() for a in s.menus.menubar.actions() if a.isVisible()]
         self.assertEqual(list(f.menu_rows), old)
-        self.assertTrue(f.pop.isAncestorOf(s.user.button))
+        b = s.user.button                                     # D-537: el usuario, en su círculo de arriba a la izquierda y no en este menú
+        self.assertFalse(f.pop.isAncestorOf(b))
+        self.assertTrue(f.left.isAncestorOf(b))
         f.menu_rows["Archivo"].click()
         m = QApplication.activePopupWidget()
         self.assertIsNotNone(m)
         self.assertIn("Salir", [a.text() for a in m.actions()])
         m.close()
+        f.close_pop()
+        pump()
+        self.assertTrue(b.isVisible())
+        b.click()
+        pump()
+        self.assertTrue(s.user.menu.isVisible())
+        self.assertIn("picture", s.user.menu.items)           # «Cambiar foto o logo…»
+        s.user.menu.close()
 
     def test_name_lists_open_work_and_next_steps(self):
         s, f = self.sh, self.on()
