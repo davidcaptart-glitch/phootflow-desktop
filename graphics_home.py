@@ -85,6 +85,7 @@ def _grad(r: QRectF, a: str, b: str) -> QLinearGradient:
     return g
 
 
+@T.picture
 def size_mockup(w: float, h: float, group: str, side: int = 150) -> QPixmap:
     """Miniatura de un tamaño: una hoja a su proporción, con sombra y un contenido abstracto (bloque de foto,
     título y líneas) en el color del grupo. Las hojas de impresión y documentos llevan la esquina doblada."""
@@ -153,6 +154,7 @@ def size_mockup(w: float, h: float, group: str, side: int = 150) -> QPixmap:
     return pm
 
 
+@T.picture
 def quick_icon(name: str, group: str, side: int = 46) -> QIcon:
     """Círculo de color del grupo con un icono blanco (accesos rápidos del inicio)."""
     dpr = 2.0

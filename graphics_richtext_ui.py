@@ -127,10 +127,8 @@ class RichTextBox(_Formatting, QTextEdit):
         self.el = el
         self.setAcceptRichText(False)   # lo pegado entra sin formato: el formato se da con los botones
         self.setTabChangesFocus(True)
-        col = G.qcolor(el.get("color", "#000000"))
-        bg = "#F2F2F4" if col.lightness() < 140 else "#16181F"
-        self.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE_HOVER}; "
-                           "border-radius: 4px; padding: 2px; }")
+        self.setProperty("ownColors", True)
+        self.theme_changed()
         f = QFont(el.get("font", "Segoe UI"))
         f.setPointSizeF(BASE_PT)
         f.setBold(bool(el.get("bold")))
@@ -138,6 +136,13 @@ class RichTextBox(_Formatting, QTextEdit):
         self.document().setDefaultFont(f)
         self.load()
         self.textChanged.connect(self.edited.emit)
+
+    def theme_changed(self) -> None:
+        """La letra, con el color del texto del diseño; solo el borde es de la ventana."""
+        col = G.qcolor(self.el.get("color", "#000000"))
+        bg = "#F2F2F4" if col.lightness() < 140 else "#16181F"
+        self.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE_HOVER}; "
+                           "border-radius: 4px; padding: 2px; }")
         # Ctrl+B/I/U: los atajos del editor (GraphicsView.text_style) los pasan aquí si el foco está en el cuadro
 
     def _doc_cursor(self):

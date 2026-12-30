@@ -127,12 +127,13 @@ def _label(text, name="glLbl") -> QLabel:
     return lb
 
 
-def _svg_icon(body: str, size: int = 20, color: str = T.TEXT):
+@T.picture
+def _svg_icon(body: str, size: int = 20, color: str = ""):
     from PySide6.QtCore import QByteArray
     from PySide6.QtGui import QIcon, QPainter, QPixmap
     from PySide6.QtSvg import QSvgRenderer
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="1.8" '
-           'stroke-linecap="round" stroke-linejoin="round">%s</svg>') % (color, body)
+           'stroke-linecap="round" stroke-linejoin="round">%s</svg>') % (color or T.TEXT, body)
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.transparent)
     p = QPainter(pm)

@@ -157,14 +157,15 @@ QPushButton#gTextBtn:hover {{ background: {T.SURFACE_3}; }}
 """
 
 
-def vc_icon(name: str, size: int = 22, color: str = T.ICON) -> QIcon:
+@T.picture
+def vc_icon(name: str, size: int = 22, color: str = "") -> QIcon:
     """Iconos de línea dibujados (estilo VectorCraft), sin archivos ni fuentes de iconos."""
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(size * 2 / 24, size * 2 / 24)
-    col = QColor(color)
+    col = QColor(color or T.ICON)
     pen = QPen(col, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
@@ -291,16 +292,22 @@ def _btn(text, kind="", tip="", cb=None):
 
 
 def _swatch_icon(col: str, size=16) -> QIcon:
+    """Una muestra de color. El color va como número: es del diseño y no cambia con el aspecto; solo su borde."""
+    return _swatch(None if len(col) == 9 and col.endswith("00") else G.qcolor(col).rgba(), size)
+
+
+@T.picture
+def _swatch(rgba: int | None, size: int) -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
-    if len(col) == 9 and col.endswith("00"):
+    if rgba is None:
         p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
         p.drawRect(0, 0, size - 1, size - 1)
         p.setPen(QPen(QColor(T.DANGER), 2))
         p.drawLine(1, size - 2, size - 2, 1)
     else:
-        p.fillRect(0, 0, size, size, G.qcolor(col))
+        p.fillRect(0, 0, size, size, QColor.fromRgba(rgba))
         p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
         p.drawRect(0, 0, size - 1, size - 1)
     p.end()

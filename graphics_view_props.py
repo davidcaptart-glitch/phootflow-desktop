@@ -596,14 +596,15 @@ class PropsMixin:
         """Miniatura del elemento para Capas (en caché mientras no cambie, salvo de sitio)."""
         cache = self.__dict__.setdefault("_lthumbs", {})
         paper = self.d.get("bg") if isinstance(self.d.get("bg"), str) else ""      # sobre el color de su página: un texto oscuro se ve también de noche
-        sig = paper + json.dumps({k: v for k, v in el.items() if k not in ("x", "y", "locked", "hidden", "name")},
+        ground = paper or T.SURFACE_3
+        sig = ground + json.dumps({k: v for k, v in el.items() if k not in ("x", "y", "locked", "hidden", "name")},
                                  sort_keys=True, default=str)
         hit = cache.get(el["id"])
         if hit and hit[0] == sig:
             return hit[1]
         S = 36
         pm = QPixmap(S, S)
-        pm.fill(G.qcolor(paper) if paper else QColor(T.SURFACE_3))
+        pm.fill(G.qcolor(ground))
         p = QPainter(pm)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
         k = (S - 4) / max(el["w"], el["h"], 1e-6)

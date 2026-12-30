@@ -72,13 +72,14 @@ def thumb(d: dict, side: int = THUMB) -> QPixmap:
     if holes:
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QColor, QFont, QPainter, QPen
-        import theme as T
         p = QPainter(img)
         p.setRenderHint(QPainter.Antialiasing)
         k = img.width() / page["w"]
         for e in holes:
             r = QRectF(e["x"] * k, e["y"] * k, e["w"] * k, e["h"] * k)
-            c = QColor(T.MUTED)
+            at = r.center().toPoint()                     # se lee sobre el papel del diseño, sin mirar si es de noche o de día: se guarda en el disco
+            paper = img.pixelColor(max(0, min(at.x(), img.width() - 1)), max(0, min(at.y(), img.height() - 1)))
+            c = QColor(Qt.darkGray if paper.lightness() > 110 else Qt.lightGray)
             p.fillRect(r, QColor(c.red(), c.green(), c.blue(), 70))
             pen = QPen(c, 1, Qt.DashLine)
             p.setPen(pen)
@@ -86,7 +87,7 @@ def thumb(d: dict, side: int = THUMB) -> QPixmap:
             f = QFont("Segoe UI")
             f.setPixelSize(max(7, int(min(r.width(), r.height()) * 0.22)))
             p.setFont(f)
-            p.setPen(QColor(T.TEXT_STRONG))
+            p.setPen(QColor(Qt.black if paper.lightness() > 110 else Qt.white))
             p.drawText(r, Qt.AlignCenter | Qt.TextWordWrap, slot_label(e))
         p.end()
     return QPixmap.fromImage(img)

@@ -47,6 +47,14 @@ def register_fonts(store: O.Store, files: list[str] | None = None) -> list[str]:
     return sorted(set(fams))
 
 
+@T.picture
+def _blank(w: int, h: int) -> QIcon:
+    pm = QPixmap(w, h)
+    pm.fill(QColor(T.SURFACE_3))
+    return QIcon(pm)
+
+
+@T.picture
 def _name_pixmap(name: str, font: QFont | None = None, data: bytes | None = None) -> QPixmap:
     """Nombre de la fuente escrito con ella misma (con una QFont instalada o con el TTF de muestra sin instalar)."""
     pm = QPixmap(SAMPLE_W * 2, SAMPLE_H * 2)
@@ -412,10 +420,15 @@ class ElementsPanel(QWidget):
             self.info.setText("No se pudo conectar. Lo que ya usaste está en «Recientes».")
             self.info.setToolTip(msg[:200])
 
+    THEMED = ("_samples",)                                 # los nombres de letra ya pintados
+
+    def theme_changed(self):
+        """De noche a día: los iconos de un color se pintan otra vez con la tinta de ahora (están en la caché: sin red)."""
+        self._icon_thumbs(self.gen, [k for k, it in self.items_by_key.items()
+                                     if (it.data(Qt.UserRole) or {}).get("kind") == "icon"])
+
     def _placeholder(self, w=64, h=64):
-        pm = QPixmap(w, h)
-        pm.fill(QColor(T.SURFACE_3))
-        return QIcon(pm)
+        return _blank(w, h)
 
     def _add_icon_items(self, gen, ids):
         ph = self._placeholder()
@@ -428,6 +441,11 @@ class ElementsPanel(QWidget):
             it.setSizeHint(QSize(76, 76))
             self.list.addItem(it)
             self.items_by_key[i] = it
+        self._icon_thumbs(gen, ids)
+
+    def _icon_thumbs(self, gen, ids):
+        if not ids:
+            return
 
         def job():
             try:
