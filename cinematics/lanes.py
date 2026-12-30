@@ -27,10 +27,12 @@ class CinemaLanes(Lanes):
         y = RULER - self.down
         if not self.view.doc["shots"]:
             return []
-        out = [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)]
+        out = [("shots", "", 0, y, PATH)] if self.view.MECH else [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)]
         for tr in self.view.doc["tracks"]:
+            if self.view.MECH and tr["what"] != "motor":                       # lo demás sigue ahí, y se cambia en CINEMATICS
+                continue
             out.append((tr["what"], tr["id"], 0, out[-1][3] + out[-1][4] + GAP, PATH))
-            if tr["what"] == "motor" and self.view.part == "mech":            # lo que va con él, debajo
+            if tr["what"] == "motor" and self.view.MECH:            # lo que va con él, debajo
                 for i, _n, _w in self.behind(tr):
                     out.append(("behind", tr["id"] + "|" + i, 0, out[-1][3] + out[-1][4] + GAP, PATH))
         return out
@@ -41,7 +43,7 @@ class CinemaLanes(Lanes):
 
     def behind(self, tr: dict) -> list[tuple]:
         """[(objeto, nombre, cómo lo sigue)] de las primeras piezas que lleva un motor; todas están en su panel."""
-        import cinematics.mech as X
+        import engineering.mech as X
         mid, cid, m = X.find(self.view.doc, tr["on"])
         did = X.driver_of(self.view.doc, tr["on"])["id"]
         ratio, out = m.ratios(did), []
@@ -133,7 +135,7 @@ class CinemaLanes(Lanes):
         p.setBrush(QColor(T.SURFACE_2))
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 8, 8)
         n = len(self.view.doc["shots"])
-        name, more = ("Planos", str(n)) if what == "shots" else (tr.get("name") or A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
+        name, more = ("Ensayo", "") if self.view.MECH and what == "shots" else ("Planos", str(n)) if what == "shots" else (tr.get("name") or A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
         p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "motor": "motor", "behind": "engranajes", "light": "luces"}[what], 18, self.tone))
         p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
         p.setPen(QColor(T.TEXT_STRONG))
@@ -159,7 +161,7 @@ class CinemaLanes(Lanes):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(BLUE))
         p.drawRoundedRect(q, 7, 7)
-        pm, x = self.view.thumb_of(s), max(r.left(), HEAD) + 10
+        pm, x = None if self.view.MECH else self.view.thumb_of(s), max(r.left(), HEAD) + 10
         if pm is not None and r.width() > 60:
             z = pm.deviceIndependentSize()
             p.save()
@@ -177,7 +179,7 @@ class CinemaLanes(Lanes):
         if room > 20:
             p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
             p.setPen(QColor(T.WHITE))
-            words = f"{i + 1} · {s['name'] or M.MOVES[s['move']]}" if room > 48 else str(i + 1)
+            words = f"{float(s['dur']):g} s".replace(".", ",") if self.view.MECH else f"{i + 1} · {s['name'] or M.MOVES[s['move']]}" if room > 48 else str(i + 1)
             p.drawText(QRectF(x, r.y(), room, r.height()), Qt.AlignVCenter, p.fontMetrics().elidedText(words, Qt.ElideRight, int(room)))
 
     def _route(self, p, _i, s, t, r, on) -> None:
@@ -219,7 +221,7 @@ class CinemaLanes(Lanes):
 
     def _hits(self, p, nid, y, h) -> None:
         """En rojo, mientras esa pieza se mete en otra."""
-        for x in (self.view.clash or {"hits": []})["hits"] if self.view.part == "mech" else ():
+        for x in (self.view.clash or {"hits": []})["hits"]:
             if x["a"] != nid:
                 continue
             r = QRectF(self.x(x["t0"]), y + 1, max(5.0, self.x(x["t1"]) - self.x(x["t0"])), h - 2)
@@ -356,7 +358,7 @@ class CinemaLanes(Lanes):
         if what == "lane":
             self.seeked.emit(self.time(e.position().x()))
             self.view.add_key()
-        elif what == "body":
+        elif what == "body" and not self.view.MECH:
             self.view.rename_shot(s["id"])
         elif what == "move":
             self.seeked.emit(self.time(e.position().x()))

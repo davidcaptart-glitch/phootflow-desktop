@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 import cinematics.anim as A
-import cinematics.mech as X
+import engineering.mech as X
 import cinematics.model as M
 from render3d import scene as SC
 

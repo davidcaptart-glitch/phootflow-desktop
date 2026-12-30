@@ -759,8 +759,8 @@ class MotionAdapter(RenderAdapter):
 
 
 class CinematicsAdapter(RenderAdapter):
-    """Los rodajes de CINEMATICS (`cinematics.store`): solo con su interruptor. Lo que se ha traído de otros módulos «se usa en» ellos."""
-    name, module, editable_in = "cinematics", "cinematics", "env:cinematics"
+    """Los proyectos de CINEMATICS y ENGINEERING (`cinematics.store`): solo con su interruptor. Lo que se ha traído de otros módulos «se usa en» ellos."""
+    name, module, editable_in = "cinematics", "cinematics", "ws:cinematics"
     folder, ext, doc_type = ("cinematics", "proyectos"), ".pfcinema", "model3d.film"
 
     def load(self, path):

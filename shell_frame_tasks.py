@@ -25,7 +25,7 @@ tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
 NAME_MIN = 100                        # px: del nombre de lo abierto, su icono, unas letras con «…» y la flecha
-ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "sculpt", "forms", "library", "video", "motion", "cinematics")   # los módulos ya repartidos (Video, Motion y Cinematics, solo si están encendidos)
+ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "sculpt", "forms", "library", "video", "motion")   # los módulos ya repartidos (Video, Motion y Cinematics, solo si están encendidos)
 DASH = "–"
 AIR = 7                               # lo que se separan los números del borde de su campo
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch", "touch_slim")}
@@ -1011,7 +1011,7 @@ def _makers() -> dict:
     import studio_frame as SF
     import vector_frame as CF
     import video_frame as VF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "render": RF.RenderDeck, "sculpt": UF.SculptDeck, "forms": OF.FormsDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck, "motion": VF.MotionDeck, "cinematics": VF.CinemaDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "render": RF.RenderDeck, "sculpt": UF.SculptDeck, "forms": OF.FormsDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck, "motion": VF.MotionDeck}
 
 
 def _view(shell, env: str):
@@ -1021,13 +1021,13 @@ def _view(shell, env: str):
 
 def _mounted(env: str, v) -> bool:
     """Su distribución ya está puesta (Graphics no lleva `st_ready`: se le conoce por sus últimas piezas)."""
-    return getattr(v, "st_ready", False) or env in ("video", "motion", "cinematics", "library", "render", "sculpt", "forms") or \
+    return getattr(v, "st_ready", False) or env in ("video", "motion", "library", "render", "sculpt", "forms") or \
         hasattr(v, "refs_fold") and (env == "graphics" and hasattr(v, "gl_left") or env == "vector" and hasattr(v, "vx_fold") or env == "fashion" and hasattr(v, "fa_events"))
 
 
 def decks(shell) -> list:
     import space_frame as WF
-    return [v.mc for v in (*(_view(shell, k) for k in ENVS), *WF.views(shell).values()) if v is not None and getattr(v, "mc", None) is not None]
+    return [v.mc for v in (*(_view(shell, k) for k in ENVS), *WF.views(shell).values(), *WF.films(shell)) if v is not None and getattr(v, "mc", None) is not None]
 
 
 def _seen(fc, v) -> bool:
@@ -1046,6 +1046,13 @@ def sync(fc) -> None:
         if new or _seen(fc, v):
             v.mc.sync()
     import space_frame as WF
+    for v in WF.films(fc.shell):
+        new = getattr(v, "mc", None) is None
+        if new:
+            import video_frame as VF
+            VF.CinemaDeck(fc, v)
+        if new or _seen(fc, v):
+            v.mc.sync()
     for k, v in WF.views(fc.shell).items():
         new = getattr(v, "mc", None) is None
         if new:

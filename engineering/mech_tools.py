@@ -11,8 +11,8 @@ import numpy as np
 
 import cinematics.anim as A
 import cinematics.camera as C
-import cinematics.clash as CL
-import cinematics.mech as X
+import engineering.clash as CL
+import engineering.mech as X
 import cinematics.model as M
 from render3d import scene as SC
 

@@ -84,7 +84,7 @@ class Stage(SceneViewer):
 
     def inset(self) -> QRectF | None:
         """El recuadro «Lo que ve la cámara», abajo a la derecha del hueco."""
-        if self.through or self.free.isNull() or not self.view.doc["shots"]:
+        if self.through or self.free.isNull() or self.view.MECH or not self.view.doc["shots"]:
             return None
         w, h = self.view.shape()
         part, lo, hi = INSET
@@ -202,7 +202,7 @@ class Stage(SceneViewer):
     def route(self):
         """El recorrido del plano de ahora; se recalcula solo si cambia."""
         got = self.view.here()
-        if got is None or self.sc is None:
+        if got is None or self.sc is None or self.view.MECH:                   # en ENGINEERING la cámara no se enseña
             return None
         key = (got[0], self.view.serial)
         if self._path is None or self._path_of is None or self._path_of[0] is not key[0] or self._path_of[1] != key[1]:
@@ -212,7 +212,7 @@ class Stage(SceneViewer):
     def marks(self) -> list[tuple]:
         """[(punto de cámara, px)] de los que se ven."""
         got = self.view.here()
-        if got is None or self.through:
+        if got is None or self.through or self.view.MECH:
             return []
         s = got[0]
         eyes = [SH.camera(C.as_shot(self.view.doc, s, k)).eye() for k in s["keys"]]
@@ -248,8 +248,9 @@ class Stage(SceneViewer):
             p.drawPath(line)
         self._trail(p, cam, w, h)
         self.view.paint_mech(p, cam, w, h, tone, self.inset())
-        self._pyramid(p, cam, w, h, tone)
-        self._cameras(p)
+        if not self.view.MECH:
+            self._pyramid(p, cam, w, h, tone)
+            self._cameras(p)
         self._clashes(p, cam, w, h)
         if not self.free.isNull():
             p.restore()

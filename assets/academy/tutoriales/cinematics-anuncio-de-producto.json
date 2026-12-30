@@ -17,10 +17,11 @@
   "fotografia.producto"
  ],
  "envs": [
-  "cinematics",
   "render"
  ],
- "workspaces": [],
+ "workspaces": [
+  "cinematics"
+ ],
  "actions": [
   "cinematics.bring.scene",
   "cinematics.camera.around",

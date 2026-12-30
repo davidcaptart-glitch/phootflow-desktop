@@ -2025,7 +2025,7 @@ cambiada.
 Un rótulo se lee mejor si está quieto al menos dos segundos. Haz que entre y salga deprisa, y déjalo descansar en medio.
 """),
     dict(id="cinematics-anuncio-de-producto", title="Rueda tu producto en 3D",
-         envs=["cinematics", "render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         envs=["render"], workspaces=["cinematics"], categories=["fotografia.producto"], level="inicial", minutes=8,
          techniques=["cámara", "animación 3D", "vídeo de producto"], programs=["Blender", "Cinema 4D", "KeyShot"],
          actions=["cinematics.bring.scene", "cinematics.camera.around", "cinematics.camera.in", "cinematics.shot.add", "cinematics.view.through",
                   "cinematics.camera.key", "cinematics.panel.anim", "cinematics.anim.turn", "cinematics.panel.lights", "cinematics.light.on", "cinematics.file.export"],
@@ -2071,7 +2071,7 @@ Puedes seguir trabajando mientras se hace. Si cierras a medias, al volver te ofr
 Un movimiento lento y corto queda mejor que uno grande. Entre tres y cinco segundos por plano suele bastar.
 """),
     dict(id="cinematics-planos-a-video", title="Lleva tus planos 3D a Video",
-         envs=["cinematics", "video"], categories=["fotografia.producto"], level="inicial", minutes=4,
+         envs=["video"], workspaces=["cinematics"], categories=["fotografia.producto"], level="inicial", minutes=4,
          techniques=["montaje de vídeo", "animación 3D"], programs=["Blender", "Premiere", "DaVinci Resolve"],
          actions=["cinematics.file.to_video", "video.file.export"],
          summary="Los planos de Cinematics, en orden, dentro del vídeo que estás montando.",
@@ -2089,20 +2089,19 @@ llevarlo, cambia en su sitio. Si no te convence, deshacer vuelve al anterior.
 
 Para ir al rodaje desde Video, elige el trozo y pulsa **Editar en Cinematics**.
 """),
-    dict(id="cinematics-mecanismo", title="Pon en marcha un mecanismo",
-         envs=["cinematics", "forms"], categories=["fotografia.producto"], level="intermedio", minutes=6,
-         techniques=["animación 3D", "mecanismos"], programs=["SolidWorks", "Fusion", "Blender"],
-         actions=["cinematics.bring.part", "cinematics.panel.motor", "cinematics.motor.add", "cinematics.panel.clash", "cinematics.panel.joints", "cinematics.panel.limits",
-                  "cinematics.panel.trace", "cinematics.panel.measure"],
+    dict(id="engineering-mecanismo", title="Pon en marcha un mecanismo",
+         envs=["forms"], workspaces=["engineering"], categories=["produccion"], level="intermedio", minutes=6,
+         techniques=["mecanismos", "ensamblajes"], programs=["SolidWorks", "Fusion", "Blender"],
+         actions=["engineering.bring.part", "engineering.panel.motor", "engineering.motor.add", "engineering.panel.clash", "engineering.panel.joints",
+                  "engineering.panel.limits", "engineering.panel.trace", "engineering.panel.measure"],
          summary="Tu ensamblaje de Forms, moviéndose de verdad: das vueltas a una pieza y las demás la siguen.",
-         result="Un plano en el que tus engranajes, bisagras o bielas se mueven como en la realidad.",
+         result="Sabes cómo se mueven tus engranajes, bisagras o bielas, si algo choca y cuánto hueco queda.",
          body_md="""## 1. Tráelo
-En Forms, monta el ensamblaje con sus uniones y déjale libre lo que tenga que moverse. En Cinematics, usa **Traer** y elígelo. Al llegar, arriba
-aparece **Mechanics**.
+En Forms, monta el ensamblaje con sus uniones y déjale libre lo que tenga que moverse. En Engineering, pulsa **Proyecto nuevo**, usa **Traer** y
+elígelo.
 
 ## 2. Pon el motor
-Entra en **Mechanics** y pulsa **Motor**. Elige la pieza en la lista, o tócala en la escena, y pulsa **Poner el motor**. Funciona durante el plano
-en el que está el cursor.
+Pulsa **Motor**. Elige la pieza en la lista, o tócala en la escena, y pulsa **Poner el motor**.
 
 ## 3. Ajústalo
 Cambia la **Velocidad** y el **Sentido**. En **Lo que mueve** ves cada pieza que va con él y a qué velocidad: la reducción sale de los dientes. Si
@@ -2116,9 +2115,12 @@ Con un motor puesto, los choques se buscan solos. **Choques** te dice qué pieza
 
 ## 5. Compruébalo
 - **Uniones** enseña cómo van unidas las piezas. Se cambian en Forms.
-- **Límites** acorta hasta dónde llega una pieza, solo en este rodaje.
+- **Límites** acorta hasta dónde llega una pieza, solo en este proyecto.
 - **Recorrido** dibuja por dónde pasa la punta de una pieza.
 - **Medir** te da el hueco entre dos piezas, ahora y en el momento en que más se acercan.
+
+## 6. Grábalo
+En **Más**, **Rodarlo en Cinematics** lo abre allí con sus motores, para ponerle cámara y luces.
 
 Es solo movimiento: no calcula fuerzas ni si la pieza aguanta.
 """),

@@ -4,7 +4,7 @@
       punto de un objeto   {id, t, at: [mm], turn: [grados], size: [veces], ease}     lo que se aparta de su sitio, en los ejes del mundo; gira y crece
                                                                                     desde el centro del objeto
       punto de una luz     {id, t, level, ease}                                     0 = apagada, 1 = como en Luces
-      punto de un motor    {id, t, amount, ease}                                    grados o mm desde como llegó de FORMS (`cinematics.mech`)
+      punto de un motor    {id, t, amount, ease}                                    grados o mm desde como llegó de FORMS (`engineering.mech`)
       ease                 la curva hasta el punto siguiente (`motion.moves`)
 
 `t` es la hora en el rodaje entero, no en un plano: un objeto se sigue moviendo aunque cambie el plano. Los giros son grados y no posturas, así que dos
@@ -162,7 +162,7 @@ def pushed(doc: dict, t) -> dict:
     run = {tr["on"]: value(tr, t)["amount"] for tr in doc["tracks"] if tr["what"] == "motor"}
     if not any(run.values()):
         return {}
-    import cinematics.mech as X
+    import engineering.mech as X
     return X.matrices(doc, run)
 
 
@@ -387,11 +387,11 @@ def switch(doc: dict, on: str, t, yes: bool) -> dict:
     return tr
 
 
-# ------------------------------------------------------------------ motores (`cinematics.mech`)
+# ------------------------------------------------------------------ motores (`engineering.mech`)
 def set_motor(doc: dict, on: str, t0, t1, speed: float | None = None, way: int = 1) -> dict:
     """Un motor en esa pieza entre esas horas, a velocidad constante (vueltas por minuto, o mm por segundo). Sin velocidad, la de fábrica, o la que
     llega justo a su tope."""
-    import cinematics.mech as X
+    import engineering.mech as X
     got, d = X.find(doc, on), X.driver_of(doc, on)
     if d is None:
         raise M.CinemaError("Esa pieza no tiene por dónde moverse: sus uniones de Forms no la dejan, o está suelta del todo.")
@@ -423,7 +423,7 @@ def per_second(d: dict, speed: float) -> float:
 
 def motor(doc: dict, tr: dict) -> dict | None:
     """{"way", "speed", "unit", "kind", "ends"} de un motor a velocidad constante; `speed` None si se ha hecho a mano."""
-    import cinematics.mech as X
+    import engineering.mech as X
     d = X.driver_of(doc, tr["on"])
     if d is None:
         return None
@@ -447,7 +447,7 @@ def set_speed(doc: dict, on: str, speed: float, way: int) -> None:
 
 def stops(doc: dict, tr: dict) -> tuple | None:
     """(hora, cuánto) en que un motor llega a donde ya no puede más. None si no llega."""
-    import cinematics.mech as X
+    import engineering.mech as X
     got, d = X.find(doc, tr["on"]), X.driver_of(doc, tr["on"])
     if d is None:
         return None

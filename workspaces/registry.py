@@ -183,6 +183,11 @@ def register(ws: Workspace) -> Workspace:
     return ws
 
 
+def unregister(wid: str) -> None:
+    """Quita un espacio con interruptor al apagarlo (`cinematics_shell`)."""
+    _REGISTRY.pop(wid, None)
+
+
 _CATALOG_FIELDS = ("description", "category", "optional_envs", "engines", "uses_workspaces", "features",
                    "proposed_products", "workflows", "integrations", "spec", "config_schema", "default_profile")
 

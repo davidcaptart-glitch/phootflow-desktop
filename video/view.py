@@ -931,7 +931,7 @@ class VideoView(Room):
     def shots(self) -> list[dict]:
         """Las fichas de los planos de CINEMATICS que se usan, solo si CINEMATICS está encendido."""
         import video_shell as VS
-        return [m for m in (self.doc["media"][i] for i in M.used_media(self.doc)) if m.get("shot")] if VS.has("cinematics") else []
+        return [m for m in (self.doc["media"][i] for i in M.used_media(self.doc)) if m.get("shot")] if VS.has("ws:cinematics") else []
 
     def edit_shot(self, orig: str, sids: list[str] | None = None) -> None:
         """Se abre su rodaje. Con `sids`, además, se ponen al día esos planos."""
@@ -940,8 +940,8 @@ class VideoView(Room):
             self.say("El rodaje ya no está. Aquí se queda el plano como estaba." if shell else "Para eso hay que abrir Video dentro de PhootFlow.")
             return
         self.player.stop()
-        if self.save() and shell.open_in("cinematics", orig, "video", True) and sids:
-            shell.made("cinematics").to_video(sids, next((m["quality"] for m in self.shots() if m["shot"] in sids and m.get("quality")), "normal"))
+        if self.save() and shell.open_in("ws:cinematics", orig, "video", True) and sids:
+            shell._ws_views()["ws:cinematics"].film.to_video(sids, next((m["quality"] for m in self.shots() if m["shot"] in sids and m.get("quality")), "normal"))
 
     def _old_motions(self) -> list[str]:
         return [o for o, s in self.motions.items() if s == "changed" and o not in self.later]

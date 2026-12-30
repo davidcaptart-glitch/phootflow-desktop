@@ -85,7 +85,7 @@ class ToVideo(V.Cinema):
         self.wait(lambda: v.job is None)
         self.assertEqual(v.films.asked, [a, b])
         self.assertEqual((v.l_notice.text(), v._said[1]), ("✓  2 planos listos.", "Ponerlos en Video"))
-        self.assertEqual(self.sh.env, "cinematics")                       # no te saca de donde estás
+        self.assertEqual(self.sh.env, "ws:cinematics")                       # no te saca de donde estás
         v._said[2]()
         w = self.sh.made("video")
         self.wait(lambda: self.clips())
@@ -94,7 +94,7 @@ class ToVideo(V.Cinema):
         w.save()
         self.assertEqual(self.clips(), [(m["shot"], 1) for m in (w.doc["media"][c["media"]] for c in VM.main_track(VM.normalize(json.loads(json.dumps(VM.to_json(w.doc)))))["clips"])])
         # el segundo cambia, y dura más
-        self.sh.switch("cinematics")
+        self.sh.switch("ws:cinematics")
         v.act("", O.set_dur, b, F(2))
         v.act("", O.rename_shot, a, "Otro nombre")                         # un nombre no es un cambio
         v.save()
@@ -102,7 +102,7 @@ class ToVideo(V.Cinema):
         self.assertEqual(w._old_motions(), [(STORE.path_of(v.cfg, v.doc["id"]), b)])
         self.assertIn("ha cambiado en Cinematics", w.l_notice.text())
         w.edit_shot(STORE.path_of(v.cfg, v.doc["id"]), [b])                # «Actualizar»
-        self.assertEqual(self.sh.env, "cinematics")
+        self.assertEqual(self.sh.env, "ws:cinematics")
         self.wait(lambda: v.job is None)
         self.assertEqual(v.films.asked, [a, b, b])                         # solo el que ha cambiado
         v._said[2]()

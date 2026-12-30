@@ -56,6 +56,8 @@ def _is_target(t) -> bool:
 
 def clean(d) -> dict | None:
     """Completo y con lo que vale; lo que no conoce se conserva. None si no dice a dónde lleva."""
+    if isinstance(d, dict) and d.get("target") == "cinematics":                 # fue un módulo (D-542)
+        d = {**d, "target": "ws:cinematics", "icon": "ws:cinematics" if d.get("icon") in (None, "", "cinematics") else d["icon"]}
     if not isinstance(d, dict) or not _is_target(d.get("target")):
         return None
     out = copy.deepcopy(d)
@@ -212,8 +214,8 @@ def choices(target: str, cfg: str = "") -> list[tuple[str, str, str]]:
     if target == "fashion":
         import fashion_garments as FG
         return [(g["id"], g["name"], "Prenda") for g in FG.catalog(cfg or None).values()]
-    if target in ("forms", "sculpt", "render", "video", "motion", "cinematics"):
-        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva", "video": "Vídeo nuevo", "motion": "Animación nueva", "cinematics": "Rodaje nuevo"}[target], "")]
+    if target in ("forms", "sculpt", "render", "video", "motion", "ws:cinematics", "ws:engineering"):
+        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva", "video": "Vídeo nuevo", "motion": "Animación nueva", "ws:cinematics": "Rodaje nuevo", "ws:engineering": "Proyecto nuevo"}[target], "")]
     return []
 
 
@@ -365,7 +367,7 @@ class Plan:
 
 def _access(target: str, ent) -> tuple[bool, str]:
     import video_shell as VS
-    if target == LIBRARY or VS.has(target):        # VIDEO: la licencia aún no lo conoce, manda su interruptor (como en `Shell._can_enter`)
+    if target == LIBRARY or VS.has(target) and not target.startswith("ws:"):        # VIDEO: la licencia aún no lo conoce, manda su interruptor (como en `Shell._can_enter`)
         return True, ""
     from workspaces import gate as WG
     if ent is None:

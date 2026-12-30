@@ -895,7 +895,7 @@ def view_built(shell, env: str, view) -> None:
     """Una vista recién creada (al arrancar o al entrar la primera vez en su módulo): lo que necesita del Shell."""
     if env in ("forms", "sculpt") and hasattr(view, "docChanged"):
         view.docChanged.connect(lambda env=env: shell.tabs.set_title(env, _doc_title(shell, env)))
-    if env in ("video", "motion", "cinematics"):
+    if env in ("video", "motion"):
         view.renamed.connect(lambda: shell.tabs.set_title(env, _doc_title(shell, env)))
     if getattr(view, "refs", None) is not None:      # el panel de Referencias, al tablero de esta sesión
         try:
@@ -922,7 +922,7 @@ def on_switch(shell, env: str, ws) -> None:
         shell.ws_btn.setText("  " + SS.nice_name(ws))
         shell.ws_btn.setIcon(QIcon(SS.badge(ws, 18)))
     if getattr(shell, "history_host", None) is not None:
-        shell.history_host.on_switch(env if ws is None else "")
+        shell.history_host.on_switch(env)
     if ws is None and env == "fashion" and getattr(getattr(shell, "fashion", None), "fa_ctx", None) is not None:
         import fashion_layout as FAL
         from PySide6.QtCore import QTimer
@@ -991,7 +991,7 @@ def _doc_title(shell, env: str) -> str:
             return "" if view.fresh else view.s.doc["name"]
         if env == "sculpt":
             return "" if view.fresh else view.model.doc["name"]
-        if env in ("video", "motion", "cinematics"):
+        if env in ("video", "motion"):
             import video_shell as VS
             return VS.title(view)
         if env in ("studio", "edits"):

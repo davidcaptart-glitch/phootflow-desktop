@@ -29,7 +29,6 @@ GRADIENT = {
     "render": ("#7A4A24", "#D9A679"),
     "video": ("#0B62B8", "#7CC8FF"),          # apagados de fábrica (`video_shell`): solo entran en MODULES encendidos
     "motion": ("#0B62B8", "#7CC8FF"),
-    "cinematics": ("#16855C", "#86E8BC"),     # D-515, también apagado de fábrica (`cinematics_shell`)
 }
 
 THEME_FIXED = ("GRADIENT", "ACCENT", "BY_ENV", "SPACE_GRADIENT")       # colores de marca: los mismos de noche y de día
@@ -38,7 +37,7 @@ THEME_FIXED = ("GRADIENT", "ACCENT", "BY_ENV", "SPACE_GRADIENT")       # colores
 ACCENT = {
     "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
     "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
-    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070", "video": "#4FB0FF", "motion": "#4FB0FF", "cinematics": "#8FF0C4",
+    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070", "video": "#4FB0FF", "motion": "#4FB0FF", "cinematics": "#8FF0C4", "engineering": "#FFC27A",
 }
 
 # el color por entorno (D-503): (acento, degradado oscuro, claro). Un tono por módulo dentro de la familia de su entorno; los comunes
@@ -57,8 +56,7 @@ BY_ENV = {
                "vector": ("#FDBCA6", "#DC6048", "#FDBDA1")},
     "PF-3D": {"forms": ("#B3E635", "#889A06", "#A5EA37"),
               "sculpt": ("#5DD972", "#2C9302", "#3FDB78"),
-              "render": ("#E3EA89", "#ADA203", "#DDEC84"),
-              "cinematics": ("#8FF0C4", "#16855C", "#86E8BC")},
+              "render": ("#E3EA89", "#ADA203", "#DDEC84")},
     "PF-VID": {"video": ("#4FB0FF", "#0B62B8", "#7CC8FF"),
                "motion": ("#4FB0FF", "#0B62B8", "#7CC8FF")},
 }
@@ -67,7 +65,7 @@ BY_ENV = {
 def tones(module: str, env: str = "") -> tuple[str, str, str]:
     """(acento, oscuro, claro) de un módulo, en un entorno si se da y lo trae."""
     got = BY_ENV.get(env, {}).get(module)
-    return got or (ACCENT[module], *GRADIENT[module])
+    return got or (ACCENT[module], *(GRADIENT.get(module) or SPACE_GRADIENT[module]))
 
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
@@ -75,8 +73,6 @@ _GLYPH = {
     "video": '<rect x="9" y="12" width="30" height="24" rx="4"/><path d="M21 19.5v9l7.5-4.5Z" fill="#fff"/>',
     "motion": '<path d="M12 34C16 16 28 14 36 14"/><g fill="#fff"><rect x="7.5" y="31" width="7" height="7" rx="1"/><circle cx="37" cy="14" r="3.6"/>'
               '<circle cx="20" cy="20.5" r="2.4"/></g>',
-    "cinematics": '<path d="M10 22H38V37H10Z"/><path d="M10 21.5 36.5 13.5"/><path d="M17 13.9 21 17.6M25 11.4 29 15.2" stroke-width="2.6"/>'
-                  '<path d="M20.5 26v7.2l6.4-3.6Z" fill="#fff" stroke-width="2"/>',
     "events": '<rect x="9" y="17" width="24" height="19" rx="3"/><circle cx="17" cy="25" r="2.6"/>'
               '<path d="M33 31l-6-5-9 8"/><path d="M15 12h21a3 3 0 0 1 3 3v15"/>',
     "studio": '<path d="M9 15h30M9 24h30M9 33h30"/><g fill="#fff"><circle cx="30" cy="15" r="4"/>'
@@ -147,8 +143,10 @@ SPACE_GRADIENT = {
     "automotive": ("#3A4C8F", "#8FA6FF"),
     "live": ("#D81B2A", "#FF6E5E"),          # PhootFlow en directo (D-243): rojo de grabación
     "print3d": ("#4F8A06", "#C8EC4E"),       # Impresión 3D (D-359): verde lima
+    "cinematics": ("#16855C", "#86E8BC"),    # D-515, D-542 (apagados de fábrica: `cinematics_shell`)
+    "engineering": ("#A35A12", "#FFC27A"),
 }
-SPACE_ACCENT = {"print3d": "#B7EE6A", "jewelry": "#8FEFFF"}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
+SPACE_ACCENT = {"print3d": "#B7EE6A", "jewelry": "#8FEFFF", "cinematics": ACCENT["cinematics"], "engineering": ACCENT["engineering"]}     # lo activo dentro del espacio, si no es el tono oscuro de su degradado
 SPACE_BASE = {
     "tattoo": "vector",
     "dtf": "graphics",
@@ -170,6 +168,8 @@ SPACE_BASE = {
     "automotive": "studio",
     "live": "events",
     "print3d": "forms",
+    "cinematics": "render",
+    "engineering": "forms",
 }
 _SPACE_GLYPH = {
     "tattoo": '<path d="M14 34 L30 18"/><path d="M27 15 l6 6"/><path d="M31 13 l4 4"/><path d="M14 34 l-3 3"/><path d="M20 28 l-4 -4"/>',
@@ -190,6 +190,11 @@ _SPACE_GLYPH = {
     "jewelry": '<path d="M16 13 h16 l5 7 -13 16 -13-16z"/><path d="M11 20 h26"/><path d="M20 13 l4 7 4-7"/>',
     "interior-design": '<path d="M12 26 v-6 a3 3 0 0 1 6 0 v4 h12 v-4 a3 3 0 0 1 6 0 v6 v6 H12z"/><path d="M14 32 v4"/><path d="M34 32 v4"/>',
     "automotive": '<path d="M10 30 v-5 l4-7 h18 l5 7 v5z"/><circle cx="17" cy="31" r="3"/><circle cx="31" cy="31" r="3"/><path d="M14 23 h21"/>',
+    "cinematics": '<path d="M10 22H38V37H10Z"/><path d="M10 21.5 36.5 13.5"/><path d="M17 13.9 21 17.6M25 11.4 29 15.2" stroke-width="2.6"/>'
+                  '<path d="M20.5 26v7.2l6.4-3.6Z" fill="#fff" stroke-width="2"/>',
+    # una rueda dentada con su medida
+    "engineering": '<circle cx="24" cy="21" r="8"/><circle cx="24" cy="21" r="2.4"/><path d="M24 13v-4M24 33v-4M16 21h-4M36 21h-4M18.3 15.3l-2.8-2.8M32.5 29.5l-2.8-2.8M29.7 15.3l2.8-2.8M15.5 29.5l2.8-2.8"/>'
+                   '<path d="M12 38h24M12 36v4M36 36v4" stroke-width="2.4"/>',
     # la boquilla sobre dos capas (D-359)
     "print3d": '<path d="M17 11 h14 v7 l-5 6 h-4 l-5-6z"/><path d="M13 30 h22"/><path d="M11 36 h26"/>',
     # «REC y ondas» (D-243): el punto lleno de grabar con dos ondas a cada lado

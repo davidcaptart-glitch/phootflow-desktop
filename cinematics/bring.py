@@ -9,7 +9,7 @@ import copy
 import numpy as np
 
 import cinematics.anim as A
-import cinematics.mech as ME
+import engineering.mech as ME
 import cinematics.model as M
 import cinematics.ops as O
 from render3d import lights as LT
@@ -61,7 +61,7 @@ def read(cfg: str, src: dict, progress=None) -> dict:
         return _read_scene(cfg, src)
     got = LNK.read(cfg, src, progress)
     if src["kind"] == "part" and str(src.get("path") or "").lower().endswith(".pfasm"):      # un ensamblaje llega con sus uniones
-        import cinematics.mech as X
+        import engineering.mech as X
         try:
             got["mech"] = X.card(cfg, src["project"], got)
         except (ValueError, LookupError, OSError, RuntimeError):
@@ -230,7 +230,7 @@ def _still_there(doc: dict, notes: list[str]) -> list[str]:
             if s[k] and s[k] not in have:
                 s[k] = ""
                 notes.append(f"El plano «{M.label(doc, s)}» {what} algo que ya no está.")
-    import cinematics.mech as X
+    import engineering.mech as X
     doc["mechs"] = {k: c for k, c in doc["mechs"].items() if k in doc["scene"]["models"]}
     for tr in [tr for tr in doc["tracks"] if tr["what"] == "motor" and X.driver_of(doc, tr["on"]) is None]:
         doc["tracks"].remove(tr)

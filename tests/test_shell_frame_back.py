@@ -9,7 +9,7 @@ import shell_open as SO
 import shell_shortcuts as K
 from tests.shell_frame_case import FrameCase, pump
 
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "forms", "sculpt", "render", "motion", "video", "cinematics")
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "forms", "sculpt", "render", "motion", "video")
 
 
 class Back(FrameCase):

@@ -328,10 +328,11 @@ def _open_env(shell, env: str, path: str, init: dict | None = None) -> bool:
     """Abre `path` en el módulo o workspace `env` (sin `path`: solo cambia a él con la carpeta de siempre)."""
     if env.startswith("ws:"):
         if path and os.path.isfile(path):
-            from workspaces import gate as WG
-            ws = WG.workspace_for_file(path)
-            if ws is not None and ws.env == env:
-                return bool(shell.open_workspace_file(path))
+            from workspaces import registry as R
+            ws, ext = R.get(env), os.path.splitext(path)[1].lower()
+            if ws is not None and ext in (ws.file_ext.lower(), ws.extra.get("shares")):      # en el espacio que se pide, aunque lo comparta con otro
+                view = shell._ws_views().get(env) if shell.switch(env) else None
+                return bool(view is not None and hasattr(view, "open_path") and view.open_path(path))
         return bool(shell.switch(env))
     if env not in ENVS:
         return False

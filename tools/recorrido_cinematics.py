@@ -44,7 +44,7 @@ def main(part: str = "cinema", size: str = "1366x768", only: str = "") -> None:
 
     import captura_cinematics as K
     import cinematics.bring as BR
-    import cinematics.mech as ME
+    import engineering.mech as ME
     import cinematics.ops as O
     import shell_inside as IN
     from tests.shell_frame_case import FrameCase
@@ -81,8 +81,11 @@ def main(part: str = "cinema", size: str = "1366x768", only: str = "") -> None:
     f.set_on(True)
     f.set_environment("PF-3D")
     sh.resize(*map(int, size.split("x")))
-    sh.switch("cinematics")
-    v = sh.made("cinematics")
+    space = "ws:engineering" if part == "mech" else "ws:cinematics"
+    sh.switch(space)
+    sp = sh._ws_views()[space]
+    v = sp.film
+    sp.go_scene()
     v._where = lambda *_a: (opened.append("elegir archivo"), "")[1]
     v.to_video = lambda *_a, **_k: opened.append("llevar a Video")       # calcula minutos: se prueba aparte
     v.open_source = lambda *_a: opened.append("abrir el original")
@@ -97,7 +100,6 @@ def main(part: str = "cinema", size: str = "1366x768", only: str = "") -> None:
     pick = {}
     if part == "mech":
         bring("part", "Reductor")
-        v.set_part("mech")
         nid = next(n for n, d in ME.movable(v.doc) if "20" in d["name"])
         v.stage.select([nid])
         v.add_motor()
@@ -165,14 +167,14 @@ def main(part: str = "cinema", size: str = "1366x768", only: str = "") -> None:
 
     def reset(page, who) -> None:
         if not v.isVisible():                             # se había ido a otro módulo
-            sh.switch("cinematics")
+            sh.switch(space)
+            sp.go_scene()
             wait(200)
         if getattr(v.player, "playing", False):
             v.player.toggle()
         if state() != base["state"]:
             v.open_doc(copy.deepcopy(base["doc"]))
             wait(200)
-        v.set_part(part)
         v.set_through(False)
         v.player.seek(F(1))
         v.stage.select(pick[who])

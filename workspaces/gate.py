@@ -128,5 +128,10 @@ def workspace_for_file(path: str):
         return None
     for ws in R.all_workspaces():
         if ws.file_ext and ws.file_ext.lower() == ext:
+            who = ws.extra.get("owner")                # dos espacios con el mismo proyecto: el archivo dice de cuál es
+            if who and os.path.isfile(path):
+                import importlib
+                mod, _, fn = who.partition(":")
+                return R.get(getattr(importlib.import_module(mod), fn)(path)) or ws
             return ws
     return None

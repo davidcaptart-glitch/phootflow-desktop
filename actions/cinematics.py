@@ -1,12 +1,14 @@
-"""Acciones de CINEMATICS. Las registra `actions.registry.optional`, solo con su interruptor. Las funciones las pone `cinematics_actions.attach(view)`;
-las teclas, la ventana (`via="host"`)."""
+"""Acciones de CINEMATICS y ENGINEERING. Las registra `actions.registry.optional`, solo con su interruptor. Las funciones las pone
+`cinematics_actions.attach(view)`; las teclas, la ventana (`via="host"`)."""
+from dataclasses import replace
+
 from actions.registry import Action
 
-E = "cinematics"
+E, NAME = "ws:cinematics", "cinematics"
 
 
 def _a(aid, name, keys=(), **kw):
-    return Action(f"{E}.{aid}", E, name, keys=tuple(keys), **{"via": "host", **kw})
+    return Action(f"{NAME}.{aid}", E, name, keys=tuple(keys), **{"via": "host", **kw})
 
 
 def _doc(aid, name, keys=(), **kw):
@@ -20,9 +22,7 @@ MOVES = (("still", "quieta", "fija tripode"), ("in", "acercar", "travelling zoom
          ("follow", "seguir a lo elegido", "mirar objeto"), ("hand", "a mano, por puntos", "recorrido libre"))
 FORMATS = (("wide", "16:9", "Medida: horizontal 16:9", "youtube televisor"), ("tall", "9:16", "Medida: vertical 9:16", "reel story movil"), ("square", "1:1", "Medida: cuadrado 1:1", "instagram"))
 ANIMS = (("turn", "que gire", "rotar vueltas"), ("slide", "que se desplace", "mover lado"), ("lift", "que suba", "bajar elevar"), ("show", "que aparezca", "crecer escala"))
-PANELS = (("joints", "Uniones del mecanismo", "forms juntas mechanics engrane bisagra"), ("limits", "Límites: hasta dónde llega una pieza", "tope mechanics grados"),
-          ("trace", "Recorrido: por dónde pasa una pieza", "trayectoria camino mechanics"), ("measure", "Medir el hueco entre dos piezas", "distancia holgura mechanics"),
-          ("clash", "Choques: qué piezas se tocan al moverse", "colision interferencia mechanics mecanismo"), ("motor", "Motor: qué mueve, velocidad y sentido", "mechanics mecanismo engranajes rpm"), ("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
+PANELS = (("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
           ("lights", "Luces", "iluminar encender"), ("env", "Entorno", "fondo ambiente"), ("scene", "Lo que hay en la escena", "objetos traido enlazado"))
 
 ACTIONS = [
@@ -43,8 +43,6 @@ ACTIONS = [
     *[_doc("anim." + k, f"Lo elegido: {n}", keywords="animar movimiento objeto " + w) for k, n, w in ANIMS],
     _doc("anim.point", "Poner un punto a lo elegido", keywords="fotograma clave keyframe animar"),
     _doc("anim.none", "Quitar el movimiento de lo elegido", keywords="quieto parar"),
-    _doc("motor.add", "Poner un motor a lo elegido", keywords="girar mecanismo engranajes ensamblaje mechanics"),
-    _doc("motor.none", "Quitar el motor de lo elegido", keywords="parar mecanismo mechanics"),
     _doc("light.on", "Encender la luz a esta hora", keywords="animar lampara"),
     _doc("light.off", "Apagar la luz a esta hora", keywords="animar lampara"),
     *[_doc("format." + k, n, keywords="forma tamaño proporcion " + w) for k, _v, n, w in FORMATS],
@@ -57,4 +55,27 @@ ACTIONS = [
     _a("view.start", "Ir al principio", ("Home",)),
     _a("view.end", "Ir al final", ("End",)),
     _a("view.full", "Pantalla completa", ("F",), keywords="ver grande vista previa"),
+]
+
+# ------------------------------------------------------------------ ENGINEERING
+MECH = (("joints", "Uniones del mecanismo", "forms juntas mechanics engrane bisagra"), ("limits", "Límites: hasta dónde llega una pieza", "tope mechanics grados"),
+          ("trace", "Recorrido: por dónde pasa una pieza", "trayectoria camino mechanics"), ("measure", "Medir el hueco entre dos piezas", "distancia holgura mechanics"),
+          ("clash", "Choques: qué piezas se tocan al moverse", "colision interferencia mechanics mecanismo"), ("motor", "Motor: qué mueve, velocidad y sentido", "mechanics mecanismo engranajes rpm"),
+        ("scene", "Lo que has traído", "objetos traido enlazado forms"))
+_SAME = ("file.save", "file.export", "bring.part", "edit.undo", "edit.redo", "edit.remove", "view.frame_all", "view.play", "view.previous", "view.next", "view.start", "view.end",
+         "view.full")
+_NAMES = {"file.save": "Guardar el proyecto", "file.export": "Exportar el vídeo del movimiento…", "bring.part": "Traer un ensamblaje de Forms…"}
+
+
+def _eng(aid, name, **kw):
+    return Action("engineering." + aid, "ws:engineering", name, **{"via": "host", **kw})
+
+
+ENGINEERING = [
+    _eng("file.new", "Proyecto nuevo", effect="disk", keywords="crear engineering"),
+    _eng("file.rename", "Cambiar el nombre del proyecto…", kind="panel", effect="document", undo="history", keywords="renombrar"),
+    *[replace(a, id=a.id.replace(NAME, "engineering", 1), env="ws:engineering", name=_NAMES.get(a.id[len(NAME) + 1:], a.name)) for a in ACTIONS if a.id[len(NAME) + 1:] in _SAME],
+    _eng("motor.add", "Poner un motor a lo elegido", effect="document", undo="history", keywords="girar mecanismo engranajes ensamblaje mechanics"),
+    _eng("motor.none", "Quitar el motor de lo elegido", effect="document", undo="history", keywords="parar mecanismo mechanics"),
+    *[_eng("panel." + k, n, kind="panel", keywords=w) for k, n, w in MECH],
 ]

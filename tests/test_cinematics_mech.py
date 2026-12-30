@@ -1,4 +1,4 @@
-"""El mecanismo de CINEMATICS (`cinematics.mech`), casi todo sin motor de sólidos: bisagra con topes, biela y manivela, y engranes."""
+"""El mecanismo de CINEMATICS (`engineering.mech`), casi todo sin motor de sólidos: bisagra con topes, biela y manivela, y engranes."""
 import json
 import math
 import time
@@ -9,9 +9,9 @@ import numpy as np
 
 import cinematics.anim as AN
 import cinematics.bring as BR
-import cinematics.clash as CL
+import engineering.clash as CL
 import cinematics.model as M
-from cinematics import mech as X
+from engineering import mech as X
 from cinematics.store import STORE
 from forms import assembly as A
 from forms import gear_asm as GA
@@ -145,7 +145,7 @@ class FromForms(Base):
 
     def test_joints_limits_trace_and_gap(self):
         """Lo que dicen Uniones, Límites, Recorrido y Medir de un ensamblaje de FORMS de verdad."""
-        import cinematics.mech_tools as MT
+        import engineering.mech_tools as MT
         gearbox(self.cfg)
         doc = M.new_project("Medidas")
         blobs = STORE.blobs(self.cfg, doc["id"])

@@ -15,10 +15,14 @@ import brand_icons as BI
 import cinematics.anim as A
 import cinematics.bring as BR
 import cinematics.film as X
-import cinematics.mech as ME
+import engineering.mech as ME
 import cinematics.model as M
 import cinematics.ops as O
 import cinematics_shell as CS
+import derechos as D
+import history.live as HL
+from actions import registry as AR
+from workspaces import registry as WR
 import shell_frame as SF
 import shell_open as SO
 import shell_panes as SP
@@ -46,32 +50,36 @@ class Switch(unittest.TestCase):
             VS.start(s)
 
             def named():
-                return [x for x in (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS, tuple(SF.environments().get("PF-3D", {}).get("modules", ()))) if "cinematics" in x]
-            before = (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS)
-            self.assertFalse(CS.on() or named() or VS.has("cinematics"))
-            self.assertIn("cinematics", VS.asleep())
+                return [w for w in ("cinematics", "engineering") if WR.get(w) or w in SF.environments()["PF-3D"]["espacios"] or w in D.ENTORNOS_APP["PF-3D"]["espacios"]
+                        or VS.has("ws:" + w) or AR.actions("ws:" + w) or "ws:" + w in HL.ENVS]
+            before = (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS, [w.id for w in WR.catalog()])
+            self.assertFalse(CS.on() or named())
+            self.assertIn("ws:engineering", VS.asleep())
             from academy.store import Store
             guides = Store(tempfile.mkdtemp())
-            self.assertFalse([t["id"] for t in guides.tutorials() if "cinematics" in t["envs"]])
+            self.assertFalse([t["id"] for t in guides.tutorials() if {"cinematics", "engineering"} & set(t["workspaces"])])
             s.setValue(CS.KEY, "true")
             VS.start(s)
             self.assertFalse(CS.on())                                    # sin el marco nuevo, tampoco
             s.setValue(SF.KEY, "true")
             VS.start(s)
-            self.assertTrue(CS.on() and all("cinematics" in x for x in (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS)))
+            self.assertTrue(CS.on() and WR.get("cinematics") and WR.get("engineering"))
+            self.assertEqual(SF.environments()["PF-3D"]["espacios"][-2:], ("cinematics", "engineering"))
+            self.assertNotIn("cinematics", BI.MODULES + D.ENTORNOS_APP["PF-3D"]["espacios"])            # espacio, no módulo; y el catálogo de licencias, igual
             self.assertFalse(VS.on() or "video" in BI.MODULES)           # cada uno con el suyo
-            mine = [t for t in guides.tutorials() if "cinematics" in t["envs"]]
+            mine = [t for t in guides.tutorials() if {"cinematics", "engineering"} & set(t["workspaces"])]
             self.assertTrue(mine)
             self.assertEqual([p for t in mine for p in guides.problems(t)], [])
-            self.assertEqual(SF.home_of("cinematics"), "PF-3D")
             s.setValue(CS.KEY, "false")
             VS.start(s)
-            self.assertEqual(before, (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS))
+            self.assertEqual(before, (BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS, [w.id for w in WR.catalog()]))
             self.assertFalse(named())
 
     def test_its_colour(self):
         import cinematics.view as CV
-        self.assertEqual(BI.ACCENT["cinematics"].lower(), CV.TONE.lower())
+        self.assertEqual(BI.SPACE_ACCENT["cinematics"].lower(), CV.TONE.lower())
+        from engineering.view import MechanicsView
+        self.assertEqual(BI.SPACE_ACCENT["engineering"].lower(), MechanicsView.TONE.lower())
 
 
 class Cinema(FrameCase):
@@ -81,8 +89,9 @@ class Cinema(FrameCase):
         cls.env.start()
         super().setUpClass()
         from tools.captura_cinematics import demo
-        cls.sh.switch("cinematics")
-        cls.v = v = cls.sh.made("cinematics")
+        cls.sh.switch("ws:cinematics")
+        cls.space = cls.sh._ws_views()["ws:cinematics"]
+        cls.v = v = cls.space.film
         cls.scene = demo(v.cfg)
         v.bring_row(BR.rows(v.cfg, "scene")[0])
         cls.work()
@@ -90,9 +99,10 @@ class Cinema(FrameCase):
         cls.sh.switch("events")
 
     @classmethod
-    def work(cls):
+    def work(cls, v=None):
+        v = v or cls.v
         for _ in range(600):
-            if cls.v.work is None and not cls.v.jobs:
+            if v.work is None and not v.jobs:
                 return
             QTest.qWait(20)
         raise AssertionError("no acaba")
@@ -106,7 +116,8 @@ class Cinema(FrameCase):
     def deck(self):
         f = self.on()
         f.set_environment("PF-3D")
-        self.assertTrue(self.sh.switch("cinematics"))
+        self.assertTrue(self.sh.switch("ws:cinematics"))
+        self.space.go_scene()
         QTest.qWait(120)
         self.v.show_page("")
         self.v.put_back(M.clone(self.start))
@@ -146,7 +157,7 @@ class Cinema(FrameCase):
     def test_icons_with_their_name(self):
         import shell_buttons as B
         d = self.deck()
-        self.assertEqual(set(d.icons) - {"video"}, set(d.bt) - {"video"})             # «A Video», solo con Video encendido
+        self.assertLessEqual(set(d.bt), set(d.icons))             # «A Video», solo con Video encendido
         self.assertFalse([n for n in d.icons.values() if not os.path.isfile(os.path.join(B.TASKS, n + ".svg"))])
         for mode in ("mouse", "pen", "touch"):
             self.sh.menus.input.set_mode(mode, emit=True)
@@ -390,8 +401,8 @@ class Cinema(FrameCase):
         from actions import registry as R
         v = self.v
         self.deck()
-        self.assertEqual({a.id for a in R.actions("cinematics")}, set(CA.handlers(v)))
-        h = AB.history("cinematics")
+        self.assertEqual({a.id for a in R.actions("ws:cinematics")}, set(CA.handlers(v)))
+        h = AB.history("ws:cinematics")
         t = h.token()
         v.set_move("side")
         after = M.clone(v.doc)
@@ -433,22 +444,71 @@ class Cinema(FrameCase):
         self.assertEqual((v.open_page, v.panel.isVisible()), ("camera", True))
 
     @unittest.skipUnless(P.HAS, P.WHY)
-    def test_a_mechanism(self):
-        """Sin mecanismo no hay Mechanics; con él, su selector, un motor, lo que lo sigue, y nada se mueve a mano por error."""
+    def test_the_ones_from_before(self):
+        """Un .pfcinema de cuando era un módulo, sin decir de qué espacio es: con mecanismo se abre en Engineering y vuelve a Cinematics con todo."""
         from tools.captura_cinematics import gearbox
-        d, v = self.deck(), self.v
-        self.assertFalse(d.has_sel() or d.sel.isVisible() or d.bt["motor"].isVisible())
-        v.show_page("motor")                                             # sin mecanismo no lleva a ninguna parte rara
-        self.assertEqual(v.part, "cinema")
-        v.show_page("")
+        import recent_works as RW
+        from library import link as LK
+        from library.catalog import Catalog
+        from workspaces import gate as WG
+        self.deck()
+        v, sh = self.v, self.sh
         gearbox(v.cfg)
         v.bring_row(next(r for r in BR.rows(v.cfg, "part") if r["name"] == "Reductor"))
         self.work()
+        v.set_move("around")
+        nid = next(n for n, x in ME.movable(v.doc) if "20" in x["name"])
+        v.act("Motor", A.set_motor, nid, 0, M.duration(v.doc))
+        old = M.clone(v.doc)
+        old.pop("home", None)
+        old["id"], old["name"], old["futuro"] = "deantes01", "De antes", {"x": 1}      # y algo que esta versión no conoce
+        STORE.save(v.cfg, old)
+        path = STORE.path_of(v.cfg, "deantes01")
+        was = STORE.load(v.cfg, "deantes01")
+        self.assertTrue(was["mechs"] and was["scene"]["lights"] and len(was["shots"]) > 1)
+        self.assertEqual(WG.workspace_for_file(path).id, "engineering")
+        cat = Catalog.for_cfg(v.cfg)
+        cat.refresh()
+        aid = next(a["id"] for a in cat.find() if a["path"] and os.path.normcase(a["path"]) == os.path.normcase(path))
+        self.assertEqual(LK.open_target(cat, aid).env, "ws:engineering")
+        cat.close()
+        self.assertEqual([w.target for w in RW.collect(v.cfg) if w.name == "De antes"], ["ws:engineering"])
+        self.addCleanup(sh.switch, "ws:cinematics")
+        self.assertTrue(sh.open_workspace_file(path))
+        eng = sh._ws_views()["ws:engineering"]
+        self.assertEqual((sh.env, eng.frame.current(), eng.doc["id"]), ("ws:engineering", "mech", "deantes01"))
+        same = ("name", "shots", "tracks", "mechs", "scene", "format", "futuro")
+        self.assertEqual([eng.doc.get(k) for k in same], [was.get(k) for k in same])
+        eng.film.to_other("cinematics")
         QTest.qWait(150)
-        self.assertTrue(d.has_sel() and d.sel.isVisible())
-        d.picks["mech"].click()
-        QTest.qWait(80)
-        self.assertEqual((v.part, d.bt["motor"].isVisible(), d.bt["camera"].isVisible()), ("mech", True, False))
+        self.assertEqual((sh.env, self.space.frame.current(), v.doc["id"]), ("ws:cinematics", "cinema", "deantes01"))
+        self.assertEqual([v.doc.get(k) for k in same], [was.get(k) for k in same])
+        self.assertIn("deantes01", {r["id"] for r in eng.projects()})
+        self.assertNotIn("deantes01", {r["id"] for r in self.space.projects()})
+
+    @unittest.skipUnless(P.HAS, P.WHY)
+    def test_a_mechanism(self):
+        """El ensamblaje, en Engineering: un motor, lo que lo sigue, y nada se mueve a mano por error."""
+        from tools.captura_cinematics import gearbox
+        d0, cinema = self.deck(), self.v
+        self.assertNotIn("motor", d0.bt)
+        self.assertTrue(self.sh.switch("ws:engineering"))
+        space = self.sh._ws_views()["ws:engineering"]
+        v = space.film
+        self.addCleanup(self.sh.switch, "ws:cinematics")
+        space.go_scene()
+        QTest.qWait(120)
+        d = v.mc
+        self.assertNotIn("camera", d.bt)
+        from actions import bind as AB
+        AB.run("engineering.panel.motor")                                # sin mecanismo no lleva a ninguna parte rara
+        self.assertEqual(v.open_page, "")
+        gearbox(v.cfg)
+        v.bring_row(next(r for r in BR.rows(v.cfg, "part") if r["name"] == "Reductor"))
+        self.work(v)
+        QTest.qWait(150)
+        self.assertEqual((v.doc["home"], len(v.doc["shots"]), d.bt["motor"].isVisible()), ("engineering", 1, True))
+        self.assertIsNot(v.doc, cinema.doc)
         d.press("motor")
         able = ME.movable(v.doc)
         self.assertEqual(v.motor_of.count(), len(able) + 1)
@@ -484,14 +544,14 @@ class Cinema(FrameCase):
         self.assertEqual(v.bt["joints"].value(), "3")
         for page in ("joints", "limits", "trace", "measure"):
             d.press(page)
-            self.assertEqual((v.open_page, v.part), (page, "mech"))
+            self.assertEqual(v.open_page, page)
         d.press("joints")
         v.joint_box.itemAt(0).widget().click()
         self.assertEqual(len(v.stage.nodes), 2)
         v.stage.select([nid])
         d.press("limits")
         v.rows["lim_hi"].changed.emit(90, True)
-        self.assertEqual((v.l_limit.text(), v.b_limit.isEnabled()), ("Límite puesto en este rodaje.", True))
+        self.assertEqual((v.l_limit.text(), v.b_limit.isEnabled()), ("Límite puesto en este ensayo.", True))
         v.undo()
         self.assertFalse(v.b_limit.isEnabled())
         d.press("trace")
@@ -518,7 +578,7 @@ class Cinema(FrameCase):
             if v.clash is not None:
                 break
             QTest.qWait(20)
-        self.assertEqual((v.clash["hits"], v.l_clash.text()), ([], "Nada se toca en todo el rodaje."))
+        self.assertEqual((v.clash["hits"], v.l_clash.text()), ([], "Nada se toca en todo el ensayo."))
         v.undo()
         v.stage.select([nid])
         v.show_page("motor")
@@ -539,8 +599,6 @@ class Cinema(FrameCase):
         v.stage.select([nid])
         v.remove_motor()
         self.assertFalse([t for t in v.doc["tracks"] if t["what"] == "motor"])
-        v.put_back(M.clone(self.start))                                  # al irse el mecanismo, se vuelve a Cinema
-        self.assertEqual((v.part, d.part), ("cinema", "cinema"))
 
 
 if __name__ == "__main__":

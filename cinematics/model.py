@@ -1,6 +1,6 @@
 """El proyecto de CINEMATICS (`.pfcinema`), sin Qt.
 
-    doc   = {id, name, w, h, fps: "25", scene, shots: [plano], tracks: [recorrido]}
+    doc   = {id, name, w, h, fps: "25", scene, shots: [plano], tracks: [recorrido], mechs, home}      `home`: en qué espacio se abre (`cinematics.home`)
       scene   la escena tal como la entiende RENDER (`render3d.scene_doc`): objetos, materiales, luces, entorno y de dónde salió cada cosa.
               Su geometría y sus texturas, en `geo` y `tex` del proyecto. Sus tomas no se usan: aquí hay planos
       plano   {id, name, dur, move, ease, aim, focus_on, look, keys: [punto]}      van seguidos, en orden
@@ -117,7 +117,7 @@ def normalize(d: dict) -> dict:
     ids, targets = set(), {n["id"] for n in sc["nodes"]}
     out["shots"] = [s for x in (d.get("shots") if isinstance(d.get("shots"), list) else []) if (s := _shot(x, ids, targets))]
     import cinematics.anim as A
-    import cinematics.mech as X
+    import engineering.mech as X
     out["mechs"] = X.clean(d.get("mechs"), sc["models"]) if d.get("mechs") else {}
     out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]})
     return out
@@ -170,4 +170,5 @@ def objects(doc: dict) -> list[dict]:
 
 
 def list_summary(d: dict) -> dict:
-    return {"shots": len(d["shots"]), "seconds": float(duration(d))}
+    import cinematics.home as H
+    return {"shots": len(d["shots"]), "seconds": float(duration(d)), "home": H.of(d), "mechs": len(d["mechs"])}

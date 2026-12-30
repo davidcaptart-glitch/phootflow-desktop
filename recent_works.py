@@ -53,6 +53,8 @@ def _read(path: str, check=None) -> dict | None:
                 if isinstance(w, (int, float)) and 0 < w <= time.time() + 86400:
                     out["when"] = float(w)
                 out["id"] = str(d.get("id") or "")
+                if path.endswith(".pfcinema"):
+                    out["home"], out["mechs"] = d.get("home"), bool(d.get("mechs"))
                 if path.endswith(".pfflow"):
                     out["shares"] = [str(s["id"]) for s in d.get("shares") or [] if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError, RecursionError):
@@ -79,6 +81,8 @@ def _docs(cfg: str) -> list[Recent]:
             a = cls(cfg)
             files = a.files()
         except Exception:  # noqa: BLE001 — un módulo que falla no deja sin lista
+            continue
+        if a.editable_in.startswith("ws:"):          # los de un espacio, en `_projects`
             continue
         env = a.module
         check = (lambda d: "elements" in d and "w" in d) if env == "graphics" else None
@@ -113,7 +117,11 @@ def _projects(cfg: str) -> list[Recent]:
             p = os.path.join(base, n, file)
             r = _read(p)
             if r:
-                out.append(_row(r["name"], "ws:" + ws.id.removeprefix("ws:"), r["when"], p, doc_id=r["id"]))
+                target = "ws:" + ws.id.removeprefix("ws:")
+                if "mechs" in r:                                 # CINEMATICS y ENGINEERING comparten carpeta
+                    from cinematics import home as HM
+                    target = HM.SPACES[HM.of(r)]
+                out.append(_row(r["name"], target, r["when"], p, doc_id=r["id"]))
     return out
 
 

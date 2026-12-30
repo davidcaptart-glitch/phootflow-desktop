@@ -570,7 +570,10 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def new_doc(self) -> None:
         if self.save():
-            self.open_doc(self.M.new_project())
+            self.open_doc(self.new_project())
+
+    def new_project(self) -> dict:
+        return self.M.new_project()
 
     def open_project(self, pid: str) -> bool:
         ok = self.save()

@@ -1,5 +1,5 @@
-"""CINEMATICS entero: entrar, traer, los planos, la cámara, mover, las luces, Mechanics con un reductor de Forms, exportar, llevarlo a Video y lo que avisa.
-Todo dibujado aquí: un frasco de muestra y un reductor de dos ruedas."""
+"""CINEMATICS entero: entrar, traer, los planos, la cámara, mover, las luces, exportar, llevarlo a Video y lo que avisa.
+Todo dibujado aquí: un frasco de muestra."""
 import os
 import sys
 import time
@@ -11,19 +11,17 @@ os.environ["PHOOTFLOW_CINEMATICS"] = os.environ["PHOOTFLOW_VIDEO"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def run(c) -> None:
+def enter(c, space: str):
+    """El espacio abierto y las herramientas de la receta: (ventana, espacio, escena, traer, abrir un panel, esperar)."""
     from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QLabel
 
-    import captura_cinematics as K
     import cinematics.bring as BR
-    import cinematics.mech as ME
-    import cinematics.mech_tools as MT
-    import cinematics.ops as O
     from tools.capturas import pump
     sh = c.start("PF-3D")
-    sh.switch("cinematics")
-    v = sh.made("cinematics")
+    sh.switch("ws:" + space)
+    sp = sh._ws_views()["ws:" + space]
+    v = sp.film
     grab = type(sh).grab
 
     def whole(*a):                                        # `grab` no recoge lo que se pinta encima de OpenGL: su imagen, en su sitio
@@ -56,8 +54,19 @@ def run(c) -> None:
         v.show_page(key)
         pump(.6)
         c.save(name, what, main)
+    return sh, sp, v, bring, page, until
+
+
+def run(c) -> None:
+    import captura_cinematics as K
+    import cinematics.ops as O
+    from tools.capturas import pump
+    sh, sp, v, bring, page, until = enter(c, "cinematics")
     pump(1)
-    c.save("inicio", "Entrar en Cinematics: de dónde traer lo que se va a rodar", True)
+    c.save("inicio", "El espacio: tus rodajes y lo que vendrá", True)
+    sp.go_scene()
+    pump(.6)
+    c.save("rodaje_vacio", "Un rodaje nuevo: de dónde traer lo que se va a rodar", True)
     v.bring("scene")
     pump(.4)
     c.save("nada_que_traer", "Pedir una escena de Render cuando no hay ninguna")
@@ -110,34 +119,6 @@ def run(c) -> None:
     pump(.5)
     c.save("aviso", "El original ha cambiado: se avisa y se decide")
 
-    v.new_doc()
-    bring("part", "Reductor")
-    v.doc["name"] = "Prueba de la palanca"
-    v.set_part("mech")
-    pump(.6)
-    c.save("mechanics", "Un ensamblaje de Forms recién traído", True)
-    nid = next(n for n, d in ME.movable(v.doc) if "20" in d["name"])
-    page("motor", "panel_motor_vacio", "Elegir qué pieza mueve el motor")
-    v.stage.select([nid])
-    v.add_motor()
-    until(lambda: v.clash is not None)
-    v.see_clash(v.clash["hits"][0])
-    v.stage.select([nid])
-    page("motor", "panel_motor", "Velocidad, sentido, lo que mueve y dónde choca", True)
-    page("clash", "panel_choques", "Qué piezas se tocan y cuándo; verlo o parar ahí", True)
-    page("joints", "panel_uniones", "Cómo van unidas las piezas", True)
-    v.act("Límite de la pieza", lambda d: MT.set_limits(d, nid, 0, 100))
-    until(lambda: v.clash is not None)
-    v.stage.select([nid])
-    page("limits", "panel_limites", "Hasta dónde llega una pieza en este rodaje", True)
-    v.undo()
-    lever, stop = (next(n["id"] for n in v.sc["nodes"] if n["name"] == k and n["mesh"]) for k in ("Palanca", "Tope"))
-    v.stage.select([lever])
-    v.player.seek(F(1, 5))
-    page("trace", "panel_recorrido", "Por dónde pasa la punta de una pieza", True)
-    v.stage.select([lever, stop])
-    v.show_page("measure")
-    until(lambda: v.gap is not None)
-    c.save("panel_medir", "El hueco entre dos piezas, ahora y en todo el rodaje", True)
-    v.show_page("")
-    until(lambda: v.clash is not None)
+    sp.frame.go("panel")
+    pump(.8)
+    c.save("tus_rodajes", "El inicio, con un rodaje guardado", True)

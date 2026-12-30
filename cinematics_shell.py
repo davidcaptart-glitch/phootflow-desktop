@@ -1,18 +1,24 @@
-"""CINEMATICS dentro de PhootFlow (D-476, D-515): **apagado de fábrica**, con su propio interruptor. Este es el único sitio que lo enciende.
+"""CINEMATICS y ENGINEERING dentro de PhootFlow (D-476, D-515, D-542): dos espacios de trabajo de 3D Design, **apagados de fábrica**, con un solo interruptor.
+Este es el único sitio que los enciende.
 
-Encendido (QSettings `cinematics/encendido` o la variable `PHOOTFLOW_CINEMATICS`; se mira al arrancar; lo guardado, solo con el marco nuevo), es un módulo más de
-3D Design. Apagado, el programa es el de siempre: ninguna lista lo nombra y nada de `cinematics/` se carga. El resto del programa no pregunta aquí:
-pregunta a `video_shell`, la puerta de los módulos que aún llevan interruptor."""
+Encendido (QSettings `cinematics/encendido` o la variable `PHOOTFLOW_CINEMATICS`; se mira al arrancar; lo guardado, solo con el marco nuevo), se dan de alta en
+el registro de espacios y salen donde los demás: «Espacios», la barra de 3D Design, Ctrl+K y los recientes. Apagado, el programa es el de siempre: ninguna lista
+los nombra y nada de `cinematics/` ni de `engineering/` se carga.
+
+El catálogo de licencias no los conoce: se abren como cualquier espacio en desarrollo (`workspaces.registry.reserved`). Los .pfcinema de cuando era un módulo se
+abren igual (`cinematics.home` dice en cuál de los dos)."""
 from __future__ import annotations
 
 import os
 
 KEY, ENV_VAR = "cinematics/encendido", "PHOOTFLOW_CINEMATICS"
-ENV, CODE = "cinematics", "PF-3D"
-ENVS = (ENV,)
-RAIL = [(ENV, "Cinematics", ENV, "Rodar tus piezas, figuras y escenas 3D: cámara, planos y movimiento")]
-TABLES = (("shell_open", "DOC_EXT", {".pfcinema": ENV}), ("library.link", "DOC_EXT_ENV", {".pfcinema": ENV}), ("library.link", "SUBTYPE_ENV", {"model3d.film": ENV}),
-          ("shell_bars", "NAMES", {ENV: "Cinematics"}), ("library.link", "ENV_NAME", {ENV: "Cinematics"}), ("shell_welcome", "MODULE_NAMES", {ENV: "Cinematics"}))
+CODE = "PF-3D"
+IDS = ("cinematics", "engineering")
+SPACES = tuple("ws:" + i for i in IDS)
+WAS = "cinematics"                     # como se llamaba cuando era un módulo: en LIBRARY, las guías y los atajos guardados
+LISTS = (("history.live", "ENVS"), ("history_ui", "TRACKED"))
+TABLES = (("library.link", "DOC_EXT_ENV", {".pfcinema": SPACES[0]}), ("library.link", "SUBTYPE_ENV", {"model3d.film": SPACES[0]}),
+          ("library.link", "ENV_NAME", {SPACES[0]: "Cinematics", SPACES[1]: "Engineering", WAS: "Cinematics"}))
 _on = False
 
 
@@ -27,7 +33,7 @@ def on() -> bool:
 
 
 def live() -> tuple:
-    return ENVS if _on else ()
+    return SPACES if _on else ()
 
 
 def start(settings) -> None:
@@ -38,24 +44,20 @@ def start(settings) -> None:
 def turn(yes: bool) -> None:
     global _on
     import video_shell as VS
+    from workspaces import registry as R
     _on = bool(yes)
-    VS.put(_on, ENVS, TABLES, ("CinematicsAdapter",))
+    if _on:
+        from cinematics.workspace import CINEMATICS
+        from engineering.workspace import ENGINEERING
+        R.load_builtin()
+        R.register(CINEMATICS)
+        R.register(ENGINEERING)
+    else:
+        for i in IDS:
+            R.unregister(i)
+    VS.put(_on, SPACES, TABLES, ("CinematicsAdapter",), LISTS)
 
 
 def environments(base: dict) -> dict:
-    """3D Design, con él al final."""
-    return {**base, CODE: {**base[CODE], "modulos": (*base[CODE]["modulos"], ENV)}} if _on else base
-
-
-def rail() -> list[tuple]:
-    return list(RAIL) if _on else []
-
-
-def palette(shell) -> list[tuple]:
-    """Ctrl+K."""
-    return [("play", "Ir a Cinematics", "modulo cinematics rodar camara plano pelicula animar 3d video", lambda: shell.switch(ENV))] if _on else []
-
-
-def build(cfg: str):
-    from cinematics.view import CinemaView
-    return CinemaView(cfg)
+    """3D Design, con los dos espacios al final. Solo lo que se ve: la tabla de `derechos` no se toca."""
+    return {**base, CODE: {**base[CODE], "espacios": (*base[CODE]["espacios"], *IDS)}} if _on else base

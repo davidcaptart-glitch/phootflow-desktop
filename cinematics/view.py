@@ -17,10 +17,7 @@ import cinematics.anim as A
 import cinematics.bring as BR
 import cinematics.camera as C
 import cinematics.film as X
-import cinematics.clash as CL
-import cinematics.mech as ME
-import cinematics.mech_tools as MT
-import cinematics.mech_view as MP
+import cinematics.home as HM
 import cinematics.model as M
 import cinematics.ops as O
 import cinematics.to_video as TV
@@ -28,6 +25,7 @@ import motion.moves as MV
 import shell_buttons as B
 import shell_inside as IN
 import theme as T
+import video_shell as VS
 from cinematics.lanes import CinemaLanes
 from cinematics.stage import Stage, when
 from cinematics.store import STORE
@@ -47,11 +45,8 @@ TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colo
          ("shots", "Planos", "Los planos del rodaje, en orden"), ("camera", "Cámara", "Cómo se mueve la cámara en este plano, su objetivo y cuánto dura"),
          ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"), None,
          ("preview", "Vista previa", "Ver el rodaje entero por la cámara"), ("format", "Formato", "La medida del vídeo")]
-SAMPLES = {**MP.SAMPLES, "clash": ("88",), "motor": ("88 rpm",), "anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
-PANELS = {**MP.PANELS, "clash": "Choques", "motor": "Motor", "anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
-MECH = [("motor", "Motor", "Que una pieza gire o corra y mueva lo que lleva unido"), ("clash", "Choques", "Qué piezas se meten una en otra al moverse, y cuándo"), *MP.TASKS[2:], None]
-MECH[1:1] = MP.TASKS[:2]
-PARTS = (("cinema", "Cinema", ("anim", "shots", "camera", "lights", "env", "format")), ("mech", "Mechanics", ("motor", "clash", *MP.PANELS)))      # el selector sale con el primer mecanismo
+SAMPLES = {"anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
+PANELS = {"anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
 TO_VIDEO = ("video", "A Video", "Los planos, en orden, al vídeo que montas en Video")
 CARDS = {"still": "camara_quieta", "in": "camara_acercar", "side": "camara_lado", "around": "camara_rodear", "follow": "camara_seguir", "hand": "camara_mano"}
 TIPS = {"still": "La cámara no se mueve", "in": "Se acerca a lo que mira, o se aleja", "side": "Se desliza hacia un lado", "around": "Da la vuelta alrededor",
@@ -114,20 +109,19 @@ class Card(QAbstractButton):
         p.end()
 
 
-class CinemaView(MP.MechPages, Room):
-    TASKS, PARTS, SAMPLES, PANELS, STORE, EDITOR, M = [*TASKS[:2], *MECH, *TASKS[2:]], PARTS, SAMPLES, PANELS, STORE, O.Editor, M
+class CinemaView(Room):
+    TASKS, SAMPLES, PANELS, STORE, EDITOR, M = TASKS, SAMPLES, PANELS, STORE, O.Editor, M
     TONE = TONE
     HEAD = ("El rodaje abierto: su nombre, traer algo más, otro nuevo o los de antes", "Exportar el vídeo (Ctrl+E)")
     MODULE = "cinematics"
+    NEW = "Rodaje nuevo"
     WHAT, TITLE, NAMING = "el rodaje", "Cinematics", "Nombre del rodaje"
     im_of = property(lambda self: self.doc)
 
     def __init__(self, cfg: str, doc: dict | None = None):
         super().__init__()
-        import video_shell as VS
         if VS.has("video"):
             self.TASKS = [*self.TASKS, TO_VIDEO]
-        self.part = PARTS[0][0]
         T.load_ui_fonts()
         self.cfg = cfg
         self.setObjectName("videoView")
@@ -143,8 +137,7 @@ class CinemaView(MP.MechPages, Room):
         self.light, self._steer, self._filling = "", False, False
         self.stamp, self._posed = 0, None              # cada cambio, un número; y la escena a la hora de ahora
         self._film_queue = None
-        self.clash, self._clash_key, self._clash_work, self._clash_stop = None, None, None, []      # lo que se toca, de qué rodaje es, y quien lo busca
-        self.ed = O.Editor(doc or M.new_project())
+        self.ed = O.Editor(doc or self.new_project())
         self.ed.on_change.append(self._changed)
         self.blobs = STORE.blobs(cfg, self.doc["id"])
         self.player = Player(lambda: self.ed.doc, self, M)
@@ -156,11 +149,9 @@ class CinemaView(MP.MechPages, Room):
         self.save_soon.timeout.connect(self._autosave)
         self.steady = QTimer(self, singleShot=True, interval=450)      # al dejar de mover la cámara (la rueda no avisa de que acaba)
         self.steady.timeout.connect(self._steered)
-        self.clash_soon = QTimer(self, singleShot=True, interval=500)
-        self.clash_soon.timeout.connect(self._find_clash)
         self.look_soon = QTimer(self, singleShot=True, interval=350)
         self.look_soon.timeout.connect(self._next_thumb)
-        self.stage = Stage(self, TONE)
+        self.stage = Stage(self, self.TONE)
         self.guard = QWidget(self)
         self.guard.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.guard.setAttribute(Qt.WA_NoSystemBackground)
@@ -172,7 +163,7 @@ class CinemaView(MP.MechPages, Room):
         self.stage.transformed.connect(self._placed)
         self.stage.toolChanged.connect(lambda _t: self._sync())
         self.stage.glFailed.connect(lambda e: self.say("⚠  Este equipo no puede enseñar la escena en 3D: " + e))
-        self.tl = CinemaLanes(self, TONE)
+        self.tl = CinemaLanes(self, self.TONE)
         self.tl.seeked.connect(self.player.seek)
         self.tl.picked.connect(self._sync)
         self._groups()
@@ -183,6 +174,27 @@ class CinemaView(MP.MechPages, Room):
         self.setFocus()
         import cinematics_actions as CA
         CA.attach(self)
+
+    # ------------------------------------------------------------- lo que suma ENGINEERING (`engineering.mech_view.MechPages`)
+    MECH, clash = False, None
+
+    def _own_pages(self) -> None:
+        pass
+
+    def _own_sync(self) -> tuple[dict, dict]:
+        return {}, {}
+
+    def _own_stop(self) -> tuple:
+        return ()
+
+    def paint_mech(self, *_a) -> None:
+        pass
+
+    def clashes_now(self) -> list:
+        return []
+
+    def red(self) -> set:
+        return set()
 
     # ------------------------------------------------------------- lo abierto
     fresh = property(lambda self: not self.has())
@@ -264,7 +276,7 @@ class CinemaView(MP.MechPages, Room):
 
     def _pages(self) -> None:
         self._panel()
-        IN.dress(self.stack, "cinematics", "PF-3D")
+        IN.dress(self.stack, self.MODULE, "PF-3D")
         # planos
         p = self._page("shots")
         self.shot_box = QVBoxLayout()
@@ -326,6 +338,8 @@ class CinemaView(MP.MechPages, Room):
         p = self._page("anim")
         self.l_none = IN.text("Toca algo en la escena. Otro toque en lo mismo coge solo esa parte.")
         p.addWidget(self.l_none)
+        self.b_eng = IN.button("Abrirlo en Engineering", lambda: self.to_other("engineering"), "inMain", tip="El mismo proyecto, con sus motores y sus uniones")
+        p.addWidget(self.b_eng)
         self.anim_box = QWidget()
         q = QVBoxLayout(self.anim_box)
         q.setContentsMargins(0, 0, 0, 0)
@@ -364,49 +378,7 @@ class CinemaView(MP.MechPages, Room):
         self.l_points = IN.text("")
         q.addWidget(self.l_points)
         p.addStretch(1)
-        # motor
-        p = self._page("motor")
-        self.motor_of = self._combo("Qué mueve el motor", self.pick_motor)
-        p.addWidget(IN.section("La pieza"))
-        p.addWidget(self.motor_of)
-        self.b_motor = IN.button("Poner el motor", self.add_motor, "inMain", tip="Durante el plano del cursor")
-        p.addWidget(self.b_motor)
-        self.motor_box = QWidget()
-        q = QVBoxLayout(self.motor_box)
-        q.setContentsMargins(0, 0, 0, 0)
-        q.setSpacing(p.spacing())
-        p.addWidget(self.motor_box)
-        q.addWidget(self._slider("speed", "Velocidad", 1, 240, 30, 1, lambda v: f"{v:g}".replace(".", ",") + " " + self._unit, self._speed, "Velocidad del motor"))
-        q.addWidget(IN.section("Sentido"))
-        self.m_way = IN.Segments((("1", "Izquierda"), ("-1", "Derecha")), "1")
-        self.m_way.changed.connect(lambda _k: self._filling or self.act("Sentido del motor", self._turn_round))
-        q.addWidget(self.m_way)
-        q.addWidget(IN.section("Lo que mueve"))
-        self.l_moves = IN.text("", "")
-        q.addWidget(self.l_moves)
-        self.l_stop = IN.text("", "inStrong")
-        q.addWidget(self.l_stop)
-        self.near_box = QVBoxLayout()
-        self.near_box.setSpacing(6)
-        q.addLayout(self.near_box)
-        self.b_nomotor = IN.button("Quitar el motor", self.remove_motor, "inQuiet")
-        q.addWidget(self.b_nomotor)
-        self.l_motor = IN.text("")
-        p.addWidget(self.l_motor)
-        p.addWidget(IN.text("Las uniones y los topes son los de Forms. Solo es movimiento: no calcula fuerzas ni si aguanta."))
-        p.addStretch(1)
-        # choques
-        p = self._page("clash")
-        self.l_clash = IN.text("", "")
-        p.addWidget(self.l_clash)
-        self.clash_box = QVBoxLayout()
-        self.clash_box.setSpacing(10)
-        p.addLayout(self.clash_box)
-        self.l_blind = IN.text("")
-        p.addWidget(self.l_blind)
-        p.addWidget(IN.text("Mira si las piezas del mecanismo se meten una en otra. No calcula fuerzas ni si aguantan."))
-        p.addStretch(1)
-        self._mech_pages()
+        self._own_pages()
         # luces
         p = self._page("lights")
         self.light_box = QVBoxLayout()
@@ -691,31 +663,17 @@ class CinemaView(MP.MechPages, Room):
         self._seen = s["id"] if s else ""
         self._path_serial()
         some, tool = self.has(), self.stage.tool
-        if self.part == "mech" and not self.doc["mechs"]:
-            self.set_part("cinema")
-            return
-        if self.mc is not None and self.mc.part != self.part:
-            self.mc.set_part(self.part)
-        away = [t for k, _w, ts in PARTS if k != self.part for t in ts]
-        for k, b in self.bt.items():
-            b.setVisible(k not in away)
-        for k, b in self.picks.items():
-            b.set_on(k == self.part)
         self._shield()
-        self.pick.setVisible(self.mc is None and bool(self.doc["mechs"]))
-        motors = [tr for tr in self.doc["tracks"] if tr["what"] == "motor"]
-        self.bt["motor"].set_value(A.say_speed(self.doc, motors[0]) if len(motors) == 1 else str(len(motors) or ""))
-        self._ask_clash()
-        self.bt["clash"].set_value(str(len(self.clash["hits"])) if self.clash and self.clash["hits"] else "")
-        self.bt["joints"].set_value(str(len(MT.joints(self.doc))) if self.doc["mechs"] else "")
-        can = {**dict.fromkeys(MP.PANELS, bool(self.doc["mechs"])), "clash": bool(motors), "motor": bool(self.doc["mechs"] and self.doc["shots"]), "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some, "video": bool(self.doc["shots"])}
+        can, says = self._own_sync()
+        can = {**can, "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some, "video": bool(self.doc["shots"])}
         for k, b in self.bt.items():
             b.setEnabled(can.get(k, True))
-        self.bt["shots"].set_value(str(len(self.doc["shots"]) or ""))
-        self.bt["anim"].set_value(str(sum(tr["what"] == "object" for tr in self.doc["tracks"]) or ""))
-        self.bt["camera"].set_value(f"{self.now()['focal']:.0f} mm" if s else "")
-        self.bt["lights"].set_value(str(len(self.doc["scene"]["lights"]) or ""))
-        self.bt["format"].set_value(next((k for k, z in M.FORMATS.items() if z == self.shape()), f"{self.doc['w']} × {self.doc['h']}"))
+        says = {**says, "shots": str(len(self.doc["shots"]) or ""), "anim": str(sum(tr["what"] == "object" for tr in self.doc["tracks"]) or ""),
+                "camera": f"{self.now()['focal']:.0f} mm" if s else "", "lights": str(len(self.doc["scene"]["lights"]) or ""),
+                "format": next((k for k, z in M.FORMATS.items() if z == self.shape()), f"{self.doc['w']} × {self.doc['h']}")}
+        for k, w in says.items():
+            if k in self.bt:
+                self.bt[k].set_value(w)
         if self.open_page and not some or self.open_page == "camera" and s is None:
             self.show_page("")
             return
@@ -822,8 +780,9 @@ class CinemaView(MP.MechPages, Room):
         self._title("anim")
         tr = A.track(self.doc, nid) if nid else None
         motor = tr is not None and tr["what"] == "motor"
-        self.l_none.setText("Esta pieza la mueve un motor: está en Mechanics." if motor else "Toca algo en la escena. Otro toque en lo mismo coge solo esa parte.")
+        self.l_none.setText("Esta pieza la mueve un motor: se cambia en Engineering." if motor else "Toca algo en la escena. Otro toque en lo mismo coge solo esa parte.")
         self.l_none.setVisible(not nid or motor)
+        self.b_eng.setVisible(motor)
         self.anim_box.setVisible(bool(nid) and not motor)
         if not nid or motor:
             return
@@ -857,169 +816,6 @@ class CinemaView(MP.MechPages, Room):
         self.l_points.setText("Elige cómo se mueve durante este plano, o pon un punto." if tr is None else
                               f"{len(tr['keys'])} puntos. Lleva el cursor a otra hora y colócalo: se pone otro solo." if many else
                               "Un punto. Lleva el cursor a otra hora y colócalo: se moverá de uno a otro.")
-
-    def _fill_motor(self) -> None:
-        able = ME.movable(self.doc)
-        nid = next((n for n, _d in able if n in self.picked()), "")
-        d, tr = next((d for n, d in able if n == nid), None), A.track(self.doc, nid) if nid else None
-        box = self.motor_of
-        if [box.itemData(i) for i in range(1, box.count())] != [n for n, _d in able]:
-            box.clear()
-            box.addItem("Elige una pieza…", "")
-            for n, e in able:
-                box.addItem(e["name"], n)
-        box.setCurrentIndex(max(0, box.findData(nid)))
-        on = tr is not None and tr["what"] == "motor"
-        self.b_motor.setVisible(d is not None and not on)
-        self.motor_box.setVisible(on)
-        self.l_motor.setVisible(not on)
-        self.l_motor.setText("Ninguna pieza puede girar ni correr: en Forms, déjale libre un giro o un movimiento." if not able else
-                             "Elígela aquí o tócala en la escena." if d is None else "Gira durante este plano." if d["kind"] == "turn" else "Corre durante este plano.")
-        if not on:
-            return
-        m, bar = A.motor(self.doc, tr), self.rows["speed"]
-        self._unit = m["unit"]
-        bar.setEnabled(m["speed"] is not None)
-        if self.ed._base is None:
-            bar.hi = max(240.0 if m["kind"] == "turn" else 200.0, m["speed"] or 0)
-        bar.set(m["speed"] or 0)
-        for k, w in (("1", "Izquierda"), ("-1", "Derecha")) if m["kind"] == "turn" else (("1", "Adelante"), ("-1", "Atrás")):
-            self.m_way.b[k].setText(w)
-        self.m_way.set(str(m["way"]))
-        self.l_moves.setText("\n".join(self.moves_words(tr)))
-        stop = A.stops(self.doc, tr) if self.ed._base is None else None
-        if self.ed._base is None:
-            self.l_stop.setVisible(stop is not None)
-        if stop:
-            self.l_stop.setText(f"Llega a su tope a {clock(stop[0])} y ahí se queda.")
-        self._cards_of_clash(self.near_box, [h for h in (self.clash or {"hits": []})["hits"] if h["motor"] == tr["on"]][:1])
-
-    # ------------------------------------------------------------- choques
-    def _ask_clash(self) -> None:
-        """Con un motor puesto y en Mechanics, se buscan solos; lo de antes deja de valer en cuanto cambia algo."""
-        moving = any(tr["what"] == "motor" for tr in self.doc["tracks"])
-        now = CL.key(self.doc, (self.doc["id"], self.serial)) if moving and self.sc is not None else None
-        if now == self._clash_key:
-            return
-        self._clash_key, self.clash = now, None
-        for s in self._clash_stop:
-            s.append(True)
-        if now is not None:
-            self.clash_soon.start()
-
-    def _find_clash(self) -> None:
-        if self.gone or self._clash_key is None or self.clash is not None or self._clash_work is not None:
-            return
-        if self.part != "mech":                        # en Cinema no se gasta en ello: al volver a Mechanics
-            self.clash_soon.start(1500)
-            return
-        doc, sc, key, stop = M.clone(self.doc), self.sc, self._clash_key, []
-        self._clash_stop = [stop]
-        w = self._clash_work = Work(lambda: CL.find(doc, sc, lambda: bool(stop)), self)
-        w.finished.connect(lambda: self._clash_found(w, key))
-        w.start()
-
-    def _clash_found(self, w, key) -> None:
-        self._clash_work = None
-        w.deleteLater()
-        if self.gone:
-            return
-        if key != self._clash_key:                     # ha cambiado mientras tanto: otra vez
-            self.clash_soon.start()
-            return
-        self.clash = w.out or {"hits": [], "blind": [], "why": w.error}
-        self._sync()
-
-    def _fill_clash(self) -> None:
-        got = self.clash
-        hits = got["hits"] if got else []
-        self.l_clash.setText("Buscando si algo se toca…" if got is None else got.get("why") or
-                             ("Nada se toca en todo el rodaje." if not hits else "Un choque" if len(hits) == 1 else f"{len(hits)} choques"))
-        self._cards_of_clash(self.clash_box, hits)
-        blind = got["blind"] if got else []
-        self.l_blind.setVisible(bool(blind))
-        self.l_blind.setText("No se ha podido comparar, porque su forma no está cerrada: " + ", ".join(blind))
-
-    def _cards_of_clash(self, lay, hits: list[dict]) -> None:
-        if getattr(lay, "of", None) == [id(h) for h in hits]:
-            return
-        self._empty(lay)
-        lay.of = [id(h) for h in hits]
-        for h in hits:
-            card = QFrame()
-            card.setObjectName("clash")
-            card.setStyleSheet(f"#clash {{ border: 1px solid {T.DANGER}; border-radius: 10px; background: {T.veil(T.DANGER, .15)}; }}")
-            v = QVBoxLayout(card)
-            v.setContentsMargins(12, 10, 12, 10)
-            v.addWidget(IN.text(self.clash_words(h), ""))
-            row = QHBoxLayout()
-            row.addWidget(IN.button("Ver", lambda h=h: self.see_clash(h)))
-            row.addWidget(IN.button("Parar ahí", lambda h=h: self.stop_at_clash(h), tip="El motor se para justo antes de tocar"))
-            row.addStretch(1)
-            v.addLayout(row)
-            lay.addWidget(card)
-
-    def clash_words(self, h: dict) -> str:
-        d = ME.driver_of(self.doc, h["motor"])
-        how = "" if d is None else f", con el motor a {abs(h['amount']):.0f}" + ("°" if d["kind"] == "turn" else " mm")
-        return f"«{h['names'][0]}» toca «{h['names'][1]}» a {clock(h['t0'])}{how}."
-
-    def see_clash(self, h: dict) -> None:
-        self.player.stop()
-        self.set_through(False)
-        self.player.seek(h["t0"])
-
-    def stop_at_clash(self, h: dict) -> None:
-        self.player.stop()
-        self.act("Parar el motor antes del choque", CL.stop_at, h)
-
-    def clashes_now(self) -> list[dict]:
-        return [h for h in (self.clash or {"hits": []})["hits"] if h["t0"] <= self.player.t < h["t1"]] if self.part == "mech" else []
-
-    def moves_words(self, tr: dict) -> list[str]:
-        """Cada pieza que va con ese motor, y a qué velocidad si se sabe."""
-        _mid, cid, m = ME.find(self.doc, tr["on"])
-        did, speed = ME.driver_of(self.doc, tr["on"])["id"], A.motor(self.doc, tr)
-        ratio, out = m.ratios(did), []
-        for k in sorted(ME.moved(m, did), key=lambda k: (k != cid, k not in ratio, k not in m.card["wheels"], m.names[k])):
-            teeth = m.card["wheels"].get(k, {}).get("teeth")
-            name = m.names[k] + (f" · {teeth} dientes" if teeth and "dientes" not in m.names[k] else "")
-            if speed["speed"] and (k in ratio or k == cid):
-                r = ratio.get(k, 1.0)
-                name += f"  —  {speed['speed'] * abs(r):.3g} {speed['unit']}".replace(".", ",") + (" al revés" if r < 0 else "")
-            out.append(name)
-        return out
-
-    def pick_motor(self, nid: str) -> None:
-        if not self._filling:
-            self.stage.select([nid] if nid else [])
-
-    def _speed(self, d: dict, v: float) -> None:
-        A.set_speed(d, self._on, v, A.motor(d, A.track(d, self._on))["way"])
-
-    def _turn_round(self, d: dict) -> None:
-        nid = self.picked()[0]
-        m = A.motor(d, A.track(d, nid))
-        if m["speed"] is None:
-            raise M.CinemaError("Este motor está hecho a mano: cambia sus puntos.")
-        A.set_speed(d, nid, m["speed"], -m["way"])
-
-    def add_motor(self) -> None:
-        nid = next(iter(self.picked()), "")
-        if not nid or not self.doc["shots"]:
-            self.say("Toca antes la pieza que hará girar el motor.")
-            return
-        self.player.stop()
-        a = M.start(self.doc, self.shot()["id"])
-        self.act("Poner un motor", A.set_motor, nid, a, a + self.shot()["dur"])
-
-    def remove_motor(self) -> None:
-        nid = next(iter(self.picked()), "")
-        tr = A.track(self.doc, nid) if nid else None
-        if tr is None or tr["what"] != "motor":
-            self.say("Toca antes la pieza que lleva el motor.")
-            return
-        self.act("Quitar el motor", A.remove, nid)
 
     def _title(self, key: str) -> None:
         for w in (self.p_title, getattr(self.mc and self.mc.panel, "title", None)):
@@ -1123,26 +919,10 @@ class CinemaView(MP.MechPages, Room):
         self.b_video.setEnabled(self.job is None and bool(cards))
 
     # ------------------------------------------------------------- tareas
-    def set_part(self, part: str) -> None:
-        """Cinema o Mechanics: cambia la barra, y la línea de tiempo enseña lo que sigue a cada motor. Sin mecanismo no hay Mechanics."""
-        if part == "mech" and not self.doc["mechs"]:
-            part = "cinema"
-        if self.mc is not None and self.mc.part != part:
-            self.part = part
-            self.mc.set_part(part)
-        self.part = part
-        if self.open_page and any(self.open_page in ts for k, _w, ts in PARTS if k != part):
-            self.show_page("")
-        self._sync()
-        self.resizeEvent()
-
     def menu_of(self, key: str):
         return {"format": self.fill_format, "move": self.fill_place}.get(key)
 
     def show_page(self, key: str) -> None:
-        part = next((k for k, _w, ts in PARTS if key in ts), self.part)
-        if part != self.part:
-            self.set_part(part)
         self.open_page = key
         self.panel.setVisible(bool(key) and self.mc is None)
         if key:
@@ -1156,9 +936,9 @@ class CinemaView(MP.MechPages, Room):
     def page_title(self, key: str) -> str:
         if key == "anim" and len(self.picked()) == 1:
             n = SC.node(self.doc["scene"], self.picked()[0])
-            return n["name"] if n else PANELS[key]
+            return n["name"] if n else self.PANELS[key]
         s = self.shot() if key == "camera" else None
-        return f"Plano {self.doc['shots'].index(s) + 1}" if s else PANELS[key]
+        return f"Plano {self.doc['shots'].index(s) + 1}" if s else self.PANELS[key]
 
     def press(self, key: str) -> None:
         if not self.bt[key].isEnabled():
@@ -1344,7 +1124,7 @@ class CinemaView(MP.MechPages, Room):
         else:
             self.stage.select([tr["on"]])
             if self.open_page and tr["what"] != "behind":
-                self.show_page("motor" if tr["what"] == "motor" else "anim")
+                self.show_page("motor" if tr["what"] == "motor" and self.MECH else "anim")
 
     def _one(self) -> str:
         """El objeto elegido; sin ninguno, lo dice."""
@@ -1455,7 +1235,7 @@ class CinemaView(MP.MechPages, Room):
         m.exec(self.cursor().pos())
 
     def _choose(self, title: str, items: list[str]) -> int:
-        got, ok = QInputDialog.getItem(self, "Cinematics", title, items, 0, False)
+        got, ok = QInputDialog.getItem(self, self.TITLE, title, items, 0, False)
         return items.index(got) if ok else -1
 
     def bring(self, kind: str) -> None:
@@ -1581,7 +1361,27 @@ class CinemaView(MP.MechPages, Room):
         if shell is None:
             return self.say(f"Ábrelo en {BR.WHERE[s['kind']]}.")
         self.save()
-        shell.open_in(BR.OPENS[s["kind"]], s["path"], "cinematics", True)
+        shell.open_in(BR.OPENS[s["kind"]], s["path"], "ws:" + self.MODULE, True)
+
+    def to_other(self, space: str) -> None:
+        """El mismo proyecto, en el otro espacio: no se copia ni se convierte."""
+        shell = self._shell()
+        if shell is None or not VS.has("ws:" + space):
+            return self.say(f"Para eso hace falta {space.title()} dentro de PhootFlow.")
+        self.player.stop()
+        self._steered()
+        if self.save():
+            shell.open_in("ws:" + space, self.path, "ws:" + self.MODULE, True)
+
+    def look_disk(self) -> None:
+        """Si el otro espacio ha guardado este proyecto mientras tanto, se vuelve a leer. Con cambios propios a medias, no."""
+        if self.path and not self.ed.history.dirty() and self.ed._base is None:
+            try:
+                doc = STORE.load(self.cfg, self.doc["id"])
+            except (OSError, ValueError):
+                return
+            if M.to_json(doc) != M.to_json(self.doc):
+                self.open_doc(doc)
 
     def _shell(self):
         w = self.window()
@@ -1593,6 +1393,7 @@ class CinemaView(MP.MechPages, Room):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self.look_disk()
         self.look()
         self.look_soon.start()
 
@@ -1649,8 +1450,11 @@ class CinemaView(MP.MechPages, Room):
             self.fill_shot(m.addMenu("Este plano"))
         m.addSeparator()
         m.addAction("Cambiar el nombre…", self.rename)
-        m.addAction("Rodaje nuevo", self.new_doc)
-        old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]
+        m.addAction(self.NEW, self.new_doc)
+        other = "cinematics" if self.MECH else "engineering"
+        if self.has() and VS.has("ws:" + other):
+            m.addAction("Rodarlo en Cinematics" if self.MECH else "Ensayarlo en Engineering", lambda: self.to_other(other)).setEnabled(self.MECH or bool(self.doc["mechs"]))
+        old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"] and r["home"] == HM.of(self.new_project())][:12]
         if old:
             m.addSeparator()
             for r in old:
@@ -1857,13 +1661,12 @@ class CinemaView(MP.MechPages, Room):
         self.gone = True
         self.drop_job()
         self.save_now()
-        for s in self._clash_stop:
-            s.append(True)
-        for t in (self.save_soon, self.steady, self.look_soon, self.clash_soon):
+        wait = self._own_stop()
+        for t in (self.save_soon, self.steady, self.look_soon):
             t.stop()
         self.full_screen(False)
         self.jobs.clear()
-        for w in (self.work, self._clash_work):
+        for w in (self.work, *wait):
             if w is not None:
                 w.wait()
         self.stage.release_gl()

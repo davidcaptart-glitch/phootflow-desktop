@@ -123,7 +123,8 @@ def badge(w, size: int = 26, dim: bool = False, dpr: float = 2.0) -> QPixmap:
 def env_names(w) -> str:
     """En qué entornos se puede añadir (D-535): «Style o 3D Design»; "" = en ninguno todavía."""
     import derechos as D
-    ns = [e["nombre"] for e in D.ENTORNOS_APP.values() if short_id(w) in e["espacios"]]
+    import video_shell as VS
+    ns = [e["nombre"] for e in VS.environments(D.ENTORNOS_APP).values() if short_id(w) in e["espacios"]]
     return " o ".join(ns)
 
 
@@ -135,7 +136,8 @@ def included(w, code: str) -> bool:
 def of_env(ent, code: str, pins: list[str]) -> tuple[list, list]:
     """(los que tienes en ese entorno, los que puedes añadir): filas de `entries`. Los que aún no existen, fuera."""
     import derechos as D
-    ids = (D.ENTORNOS_APP.get(code) or {}).get("espacios", ())
+    import video_shell as VS
+    ids = (VS.environments(D.ENTORNOS_APP).get(code) or {}).get("espacios", ())
     rows = sorted((r for r in entries(ent) if short_id(r[0]) in ids and r[1] != "soon"), key=lambda r: ids.index(short_id(r[0])))
     mine = [r for r in rows if r[1] == "ok" and (r[0].id in pins or included(r[0], code))]
     return mine, [r for r in rows if r not in mine]

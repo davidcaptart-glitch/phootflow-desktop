@@ -118,6 +118,8 @@ def target(shell):
     import shell_wiring as SW
     v = shell.stack.currentWidget()
     if SW.current_space(shell):
+        if hasattr(v, "set_name"):                       # CINEMATICS y ENGINEERING: el nombre es de la escena abierta
+            return (v.doc["name"], v.set_name) if v.doc else None
         fr = getattr(v, "frame", None)
         ed = next((x for x in fr.header.findChildren(QLineEdit) if x.objectName() == "wsTitle"), None) if hasattr(fr, "header") else None
         return (ed.text(), lambda n: field(ed, n)) if ed is not None and ed.isEnabled() and ed.text().strip() else None
@@ -137,7 +139,7 @@ def target(shell):
         return (v.doc if hasattr(v, "doc") else v.s.doc)["name"], v.set_name
     if env == "sculpt":
         return v.model.doc["name"], v.set_name
-    if env in ("render", "video", "motion", "cinematics"):
+    if env in ("render", "video", "motion"):
         return v.doc["name"], v.set_name
     return None
 

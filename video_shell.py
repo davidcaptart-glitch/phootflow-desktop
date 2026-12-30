@@ -4,8 +4,8 @@ Encendido (QSettings `video/encendido` o la variable `PHOOTFLOW_VIDEO`; se mira 
 «Video»: sale en la barra, en las vistas divididas y en los atajos, y `shell.video` es su vista. Apagado, el programa es el de siempre: ninguna
 lista lo nombra y nada de `video/` se carga.
 
-CINEMATICS (`cinematics_shell`) tiene su propio interruptor y entra por la misma puerta: quien pregunta aquí (`has`, `live`, `rail`, `palette`, `build`)
-recibe también lo suyo.
+CINEMATICS y ENGINEERING (`cinematics_shell`) son espacios de trabajo con su propio interruptor: `has("ws:cinematics")` dice si están encendidos; lo demás les llega
+por el registro de espacios.
 
 La licencia aún no lo conoce (`derechos.ENVIRONMENTS`): mientras, quien enciende el interruptor lo abre. Al ponerlo a la venta, se da de alta
 allí y se quitan de aquí `has` en la puerta y `ENVIRONMENTS`."""
@@ -42,18 +42,18 @@ def on() -> bool:
 
 
 def has(target: str) -> bool:
-    """¿Es uno de los módulos con interruptor (VIDEO, MOTION, CINEMATICS), y está encendido?"""
-    return target in live()
+    """¿Es algo con interruptor (los módulos VIDEO y MOTION, o los espacios de CINEMATICS), y está encendido?"""
+    return target in live() or target in CS.live()
 
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return (*(ENVS if _on else ()), *CS.live())
+    return ENVS if _on else ()
 
 
 def asleep() -> tuple:
     """Los que están apagados: nada suyo se enseña."""
-    return tuple(e for e in (*ENVS, *CS.ENVS) if e not in live())
+    return (*(() if _on else ENVS), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
 
 
 def environments(base: dict) -> dict:
@@ -73,10 +73,10 @@ def turn(yes: bool) -> None:
     put(_on, ENVS, TABLES, ("VideoAdapter", "MotionAdapter"))
 
 
-def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple) -> None:
+def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = LISTS) -> None:
     """Mete unos módulos en las listas y tablas del programa, o los saca."""
     import importlib
-    for mod, name in LISTS:
+    for mod, name in lists:
         if not yes and mod not in sys.modules:
             continue
         m = importlib.import_module(mod)
@@ -99,14 +99,14 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple) -> None:
 
 
 def rail() -> list[tuple]:
-    return [*(RAIL if _on else ()), *CS.rail()]
+    return list(RAIL) if _on else []
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
     if not _on:
-        return CS.palette(shell)
-    return [*CS.palette(shell), ("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
+        return []
+    return [("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
             ("play", "Ir a Motion", "modulo motion animar animacion rotulo titulo logo movimiento", lambda: shell.switch("motion")),
             ("play", "Hacer un vídeo con esta sesión…", "video montar sesion fotos reel resumen", lambda: from_session(shell))]
 
@@ -122,10 +122,6 @@ def from_session(shell) -> bool:
 
 
 def build(cfg: str, stack, env: str = ENV):
-    if env in CS.ENVS:
-        v = CS.build(cfg)
-        stack.addWidget(v)
-        return v
     if env == ENV:
         from video.view import VideoView as View
     else:

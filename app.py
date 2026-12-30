@@ -3774,7 +3774,6 @@ class Shell(QMainWindow):
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
     video = property(lambda self: self.view("video"), lambda self, v: self._set_view("video", v))   # solo encendido (video_shell)
     motion = property(lambda self: self.view("motion"), lambda self, v: self._set_view("motion", v))
-    cinematics = property(lambda self: self.view("cinematics"), lambda self, v: self._set_view("cinematics", v))      # solo encendido (cinematics_shell)
 
     def _set_view(self, env: str, v) -> None:
         self.__dict__.setdefault("_made_views", {})[env] = v
@@ -3954,7 +3953,7 @@ class Shell(QMainWindow):
         elif env == ENV_SCULPT:
             import sculpt_view  # «Estudio de escultura» (SCULPT A)
             v = sculpt_view.SculptView(CFG_DIR, shell=self)
-        elif env in ("video", "motion", "cinematics"):
+        elif env in ("video", "motion"):
             import video_shell as VS
             return VS.build(CFG_DIR, self.stack, env)
         else:
@@ -3976,7 +3975,7 @@ class Shell(QMainWindow):
         licencia no da ese entorno o workspace (workspaces.gate), avisa (salvo `quiet`) y devuelve False."""
         import video_shell as VS
         ws = WS.get(env) if env.startswith("ws:") else None
-        env = env if (env in ENVS or ws is not None or VS.has(env)) else ENV_EVENTS
+        env = env if (env in ENVS or ws is not None or VS.has(env) and not env.startswith("ws:")) else ENV_EVENTS
         if not self._can_enter(ws.env if ws is not None else env, quiet):
             return False
         if env != self.env:
@@ -4000,7 +3999,7 @@ class Shell(QMainWindow):
             self.forms.save_now()
         if self.env == ENV_SCULPT and env != ENV_SCULPT:
             self.sculpt.save_now()
-        if VS.has(self.env) and env != self.env:
+        if VS.has(self.env) and not self.env.startswith("ws:") and env != self.env:
             self.view(self.env).save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
@@ -4047,7 +4046,7 @@ class Shell(QMainWindow):
         import video_shell as VS
         ent = self._entitlements()
         for cand in () if not self.remember_start else (str(self.s.value("start_env", "") or ""), str(self.s.value("env", "") or "")):
-            if cand in ENVS and WG.env_access(cand, ent).ok or VS.has(cand):
+            if cand in ENVS and WG.env_access(cand, ent).ok or VS.has(cand) and not cand.startswith("ws:"):
                 return cand
         return self._first_env()
 
@@ -4157,7 +4156,7 @@ class Shell(QMainWindow):
     def _can_enter(self, target: str, quiet: bool = False) -> bool:
         """La puerta de entornos y workspaces (workspaces.gate), con el mensaje de por qué no."""
         import video_shell as VS
-        if VS.has(target):               # la licencia aún no lo conoce: manda su interruptor
+        if VS.has(target) and not target.startswith("ws:"):      # la licencia aún no lo conoce: manda su interruptor
             return True
         acc = WG.target_access(target, self._entitlements())
         if not acc.ok and not quiet:
@@ -4293,8 +4292,8 @@ class Shell(QMainWindow):
         self.events.open_review(min(i + 1, len(photos) - 1) if use else i)
 
     def closeEvent(self, e):
-        for env in ("video", "motion", "cinematics"):
-            if (v := self.made(env)) is not None and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
+        for v in (self.made("video"), self.made("motion"), *self._ws_views().values()):
+            if hasattr(v, "may_close") and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
                 e.ignore()
                 return
         self.events.closeEvent(e)

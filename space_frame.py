@@ -16,7 +16,7 @@ tr = SL.tr
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
 
-SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d", "live", "product", "real-estate", "nightlife", "portrait", "food", "celebration", "sports"}       # sin segunda barra
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d", "live", "product", "real-estate", "nightlife", "portrait", "food", "celebration", "sports", "cinematics", "engineering"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:
@@ -54,6 +54,7 @@ ICONS = {
     "real_photo": "camara", "club": "escudo", "teams": "grupos", "athletes": "dorsal", "classify": "clasificar", "finder": "buscar", "sales": "precio",
     "body_mapping": "cuerpo", "client": "retrato", "styles": "estilos",
     "live.now": "camara", "live.review": "revisar", "live.wall": "presentar", "live.guests": "movil",
+    "cinema": "claqueta", "mech": "engranajes",
     "jewelry.design": "anillo", "jewelry.photos": "camara", "illustration.panel": "personas"}
 
 
@@ -313,6 +314,11 @@ class SpaceDeck(FT.Deck):
             m[0] = max(m[0], d["left"] - r.left())
         elif show:
             m[0 if self.pen_side() == "left" else 2] = self.side_w() + FT.EDGE_GAP + 8 + (d["left"] - r.left() if self.pen_side() == "left" else 0)
+
+
+def films(shell) -> list:
+    """Las escenas de CINEMATICS y ENGINEERING: van dentro de su espacio, con sus propias tareas (`video_frame.CinemaDeck`)."""
+    return [v.film for v in shell._ws_views().values() if hasattr(v, "film")]
 
 
 def views(shell) -> dict:

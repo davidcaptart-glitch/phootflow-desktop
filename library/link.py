@@ -64,6 +64,9 @@ def open_target(cat: C.Catalog, aid: str, prefer: str = "") -> Target | None:
         env = None                  # un STL o un FBX, RENDER no los abre
     if root == "photo" and (a["meta"].get("edits") or {}).get("edited"):
         env = "edits"               # ya tiene capas de Edits: se sigue allí
+    if env and env.startswith("ws:"):
+        from workspaces import gate as WG
+        env = getattr(WG.workspace_for_file(path), "env", env)      # de dos espacios que comparten proyecto, el suyo
     return Target("env", env, path) if env else Target("system", "", path)
 
 

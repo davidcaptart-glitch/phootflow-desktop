@@ -47,7 +47,7 @@ class Rename(FrameCase):
 
     def test_every_module_writes_in_place(self):
         s, fc = self.sh, self.sh.frame_c
-        for env in ("graphics", "vector", "flow", "fashion", "forms", "sculpt", "render", "video", "motion", "cinematics"):
+        for env in ("graphics", "vector", "flow", "fashion", "forms", "sculpt", "render", "video", "motion"):
             with self.subTest(env):
                 if not s.switch(env):
                     self.fail("no entra")

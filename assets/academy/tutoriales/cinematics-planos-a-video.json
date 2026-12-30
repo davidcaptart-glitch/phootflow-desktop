@@ -17,10 +17,11 @@
   "fotografia.producto"
  ],
  "envs": [
-  "cinematics",
   "video"
  ],
- "workspaces": [],
+ "workspaces": [
+  "cinematics"
+ ],
  "actions": [
   "cinematics.file.to_video",
   "video.file.export"
