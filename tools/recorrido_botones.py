@@ -272,12 +272,13 @@ class Walk:
 
     def controls(self) -> list:
         root = self.sh
+        top = getattr(getattr(self.v, "mc", None), "top", None)      # sin segunda barra, el menú de los trabajos va arriba, junto al nombre
         out = []
         for w in root.findChildren(QWidget):
             if not w.isVisible() or w.width() < 6:
                 continue
             if isinstance(w, QAbstractButton) and not w.objectName().startswith("qt_") and not isinstance(w.parentWidget(), (QLineEdit, QAbstractSpinBox)) or isinstance(w, QComboBox):
-                if self.v.isAncestorOf(w):
+                if self.v.isAncestorOf(w) or top is not None and top.isAncestorOf(w):
                     out.append(w)
         return out
 
