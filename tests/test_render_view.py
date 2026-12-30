@@ -88,6 +88,23 @@ class Escena(Base):
         v.save_now()
         self.assertEqual(v.scenes(), [])
 
+    def test_desde_esta_vista_dice_por_que_no_mueve_la_camara(self):
+        v, told = self.v, []
+        self.assertTrue(v.open_path(self.path))
+        v.ui.say = lambda t, *a: told.append(t)
+        steps = len(v.hist.undo_stack)
+        v.from_view()                                              # ya se mira por ella
+        v.look_through(False)
+        cam = v.viewer.layout3d.cams[v.viewer.layout3d.main]
+        cam.ortho = True
+        v.from_view()
+        self.assertEqual((len(told), len(v.hist.undo_stack)), (2, steps))
+        self.assertIn("cámara", told[0])
+        self.assertIn("plana", told[1])
+        cam.ortho = False
+        v.from_view()
+        self.assertEqual((len(told), len(v.hist.undo_stack), v.through), (2, steps + 1, True))
+
     def test_traer_un_modelo_prepara_la_escena_en_un_paso(self):
         v = self.v
         v.ready("sand")

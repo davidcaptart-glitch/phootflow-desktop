@@ -1183,7 +1183,11 @@ class RenderView(QWidget):
         cam = self.viewer.layout3d.cams[self.viewer.layout3d.main]
         if s is None:
             self.add_camera()
-        elif not self.through and not cam.ortho:
+        elif self.through:
+            self.ui.say("Ya estás mirando por la cámara: sal de ella y gira la escena para traerla a otro sitio")
+        elif cam.ortho:
+            self.ui.say("Esta vista es plana y la cámara necesita perspectiva: pulsa 3D arriba y vuelve a probar")
+        else:
             half, s["view"] = cam.half, cam.state()
             s["view"]["dist"] = half / math.tan(math.radians(SH.fov(s["focal"], s["size"])) / 2)
             self.through = True
