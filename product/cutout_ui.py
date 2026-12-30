@@ -316,6 +316,7 @@ class CutoutPage(VK.Page):
         self.bridge.done.connect(self._done)
         self.timer = QTimer(self, singleShot=True, interval=150, timeout=self.render)
 
+        self.fill()
         cw, sw = self.row("Vista previa", "Ajustes", stretches=(3, 2))
         top = QHBoxLayout()
         self.c_prod = QComboBox()

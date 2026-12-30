@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleS
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSlider, QToolButton, QVBoxLayout,
                                QWidget)
 
+import celebration.thumbs as CT
 import flow_history as FH
 import icons as I
 import perspective as PV
@@ -35,6 +36,7 @@ import stack as ST
 import shell_inside_old as OLD
 import theme as T
 import ui as UI
+import workspaces.photowall as PW
 import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from textos import claro, coma
@@ -42,6 +44,7 @@ import sistema
 
 APP = "PhootFlow"
 TITLE = "REAL ESTATE STUDIO"
+THUMB = 420                         # px de las miniaturas de Fotografías y Selección
 LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió.",
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 STATE_MARK = {"done": "✓", "next": "", "todo": "", "unavailable": ""}
@@ -351,18 +354,24 @@ class RealEstateView(QWidget):
         page = VK.Page("Real Estate Studio", "La propiedad abierta: en qué paso está, sus datos y sus archivos.")
         self.p_page = page
         page.primary("  Nueva propiedad", "plus").clicked.connect(self.new_property)
-        state, props = page.row("Estado", "Propiedades", stretches=(3, 2))
-        self.steps_row = UI.FlowLayout()                          # ocho pasos: en dos filas si no caben
-        state.add(self.steps_row)
+        state, props = VK.Card("El inmueble"), VK.Card("Tus propiedades")
+        self.p_state = state
+        self.p_steps = page.add(QWidget())
+        self.steps_row = UI.FlowLayout(self.p_steps)              # ocho pasos: en dos filas si no caben
         self.p_summary = VK.note("", "muted")
         state.add(self.p_summary)
-        self.p_empty = state.add(VK.note("Todavía no hay ninguna propiedad abierta. Una propiedad reúne sus datos "
-                                         "verificados, sus fotos (sin moverlas ni copiarlas) y todo lo que se hace "
-                                         "con ellas.", "empty"))
+        b_sheet = VK.button("Ver su ficha", "ghost", "info", "Los datos del inmueble y del cliente")
+        b_sheet.clicked.connect(lambda: self.show_section("property"))
+        state.lay.addWidget(b_sheet, 0, Qt.AlignLeft)
+        self.p_empty = VK.Card()
+        blank = self.p_empty.add(VK.Blank("real-estate", "", "", "", lambda: self.add_files() if self.doc else self.new_property()), 1)
+        self.p_blank_t, self.p_blank, self.b_blank = blank.title, blank.text, blank.button
+        self.big = PW.BigThumbs(self, lambda p, side: QImage.fromData(RP.thumb_jpeg(p, side)))
+        self.p_wall = PW.PhotoWall(self.big, VK.space_color(VK._ws("real-estate")), name="Las fotos de la casa")
+        self.p_wall.grid.opened.connect(self._from_panel)
         self.prop_list = QListWidget()
         self.prop_list.setObjectName("list")
-        self.prop_list.setMinimumHeight(220)
-        self.prop_list.setMinimumWidth(240)                       # los pasos de al lado no la estrechan
+        self.prop_list.setMinimumHeight(130)
         self.prop_list.setWordWrap(True)
         self.prop_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.prop_list.itemDoubleClicked.connect(lambda it: self.open_property(it.data(Qt.UserRole)))
@@ -372,7 +381,36 @@ class RealEstateView(QWidget):
                                self.open_property(self.prop_list.currentItem().data(Qt.UserRole)))
         VK.needs(self.prop_list, b_open)
         props.add(b_open)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.addWidget(self.p_wall, 1)
+        lv.addWidget(self.p_empty, 1)
+        PW.beside(page, (left, 5), (PW.column((state, 0), (props, 1)), 2))
         return page
+
+    def _from_panel(self, iid: str) -> None:
+        """Una foto del Panel, elegida en «Fotografías»."""
+        self.ph_filter.setCurrentIndex(0)
+        self.show_section("photos")
+        for r in range(self.ph_list.count()):
+            if self.ph_list.item(r).data(Qt.UserRole) == iid:
+                self.ph_list.setCurrentRow(r)
+                self.ph_list.scrollToItem(self.ph_list.item(r))
+
+    def _show_house(self) -> None:
+        """La casa, en grande: las elegidas (y lo corregido); sin ninguna elegida, todas menos las descartadas."""
+        has = self.doc is not None
+        photos = [x for x in RM.items(self.doc, "photo") if x["pick"] != "no"] if has else []
+        photos = [x for x in photos if x["pick"] == "yes"] or photos
+        self.p_wall.set_tiles([CT.Tile(x["id"], RM.item_path(self.doc, x), "plain", x["name"], RM.ROOMS[x["room"]] if x["room"] else "", tip="Verla en Fotografías",
+                                       actions=False) for x in photos])
+        self.p_wall.setVisible(bool(photos))
+        self.p_empty.setVisible(not photos)
+        self.p_blank_t.setText("¿Qué fotos tienes de la casa?" if has else "Tu primera propiedad")
+        self.p_blank.setText("Añade las fotos: se enlazan donde están, sin moverlas ni copiarlas." if has else
+                             "Una propiedad reúne sus datos verificados, sus fotos (sin moverlas ni copiarlas) y todo lo que se hace con ellas.")
+        self.b_blank.setText("  Añadir fotos…" if has else "  Nueva propiedad")
 
     def _property_page(self) -> QWidget:
         page = VK.Page("Propiedad", "Ficha del inmueble. Solo datos que da el cliente o un documento: lo que falta "
@@ -455,8 +493,7 @@ class RealEstateView(QWidget):
         grid.add(top)
         self.ph_list = QListWidget()
         self.ph_list.setViewMode(QListWidget.IconMode)
-        self.ph_list.setIconSize(QSize(170, 120))
-        self.ph_list.setGridSize(QSize(190, 160))
+        PW.fit_icons(self.ph_list, high=THUMB)
         self.ph_list.setResizeMode(QListWidget.Adjust)
         self.ph_list.setMovement(QListWidget.Static)
         self.ph_list.setMinimumHeight(260)
@@ -536,8 +573,7 @@ class RealEstateView(QWidget):
         grid.add(top)
         self.sel_list = QListWidget()
         self.sel_list.setViewMode(QListWidget.IconMode)
-        self.sel_list.setIconSize(QSize(170, 120))
-        self.sel_list.setGridSize(QSize(190, 170))
+        PW.fit_icons(self.sel_list, foot=54, high=THUMB)
         self.sel_list.setResizeMode(QListWidget.Adjust)
         self.sel_list.setMovement(QListWidget.Static)
         self.sel_list.setMinimumHeight(240)
@@ -1057,6 +1093,7 @@ class RealEstateView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
 
     def shutdown(self) -> None:
+        self.big.stop()
         self.save_now()
         for j in self.jobs:
             j.wait(5000)
@@ -1239,7 +1276,7 @@ class RealEstateView(QWidget):
         key = x["asset"]
         if key not in self._thumbs:
             pm = QPixmap()
-            data = RP.thumb_jpeg(RM.item_path(self.doc, x), 240) if x["kind"] == "photo" else b""
+            data = RP.thumb_jpeg(RM.item_path(self.doc, x), THUMB) if x["kind"] == "photo" else b""
             if data:
                 pm.loadFromData(data)
             self._thumbs[key] = pm
@@ -1907,14 +1944,16 @@ class RealEstateView(QWidget):
     def _refresh_panel(self) -> None:
         VK.clear_layout(self.steps_row)
         has = self.doc is not None
-        self.p_empty.setVisible(not has)
+        self._show_house()
+        self.p_state.setVisible(has)
+        self.p_steps.setVisible(has)
         if not has:
-            self.p_page.set_title("Real Estate Studio")
+            self.p_page.set_title("Real Estate Studio", "Una propiedad, sus datos y sus fotos.")
             self.p_summary.setText("")
             self._fill_properties()
             return
         d = self.doc
-        self.p_page.set_title(d["name"])
+        self.p_page.set_title(RM.TYPES[d["type"]], "  ·  ".join(x for x in (RM.STATUSES[d["status"]], d["address"]) if x))        # el nombre ya está arriba
         for st in RM.pipeline(d):
             b = QPushButton((STATE_MARK[st["state"]] + " " + st["label"]).strip())
             b.setObjectName(STEP_NAME[st["state"]])
@@ -1924,7 +1963,7 @@ class RealEstateView(QWidget):
             b.clicked.connect(lambda _=False, k=st["key"]: self.show_section(STEP_PAGE.get(k, "panel")))
             self.steps_row.addWidget(b)
         s = RM.summary(d)
-        lines = [f"{RM.TYPES[d['type']]} · {RM.STATUSES[d['status']]}" + (f" · {d['address']}" if d["address"] else "")]
+        lines = []
         facts = RM.fact_lines(d)
         lines.append(" · ".join(facts) if facts else "Sin datos verificados todavía.")
         lines.append(f"{RM.count(s['by_kind']['photo'], 'foto', 'fotos')}, {RM.count(s['by_kind']['video'], 'vídeo', 'vídeos')}, "

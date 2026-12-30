@@ -17,6 +17,7 @@ import nightlife.cull as NC
 import nightlife.model as NM
 import nightlife.photos as NP
 import theme
+import workspaces.photowall as PW
 import workspaces.view_kit as VK
 from celebration.gallery_view import NO_DRIVE, _Job
 from workspaces import registry as R
@@ -133,6 +134,8 @@ class Hub(QObject):
         self.again = False
         self.thumbs = CT.Thumbs()
         self.large = CT.Large(self)
+        self.previews: dict = {}                              # miniatura → vista previa de Events, más grande
+        self.big = PW.BigThumbs(self, self._look)
         self.photos: list[dict] = []
         self.by: dict = {}
         self.measures: dict = {}
@@ -146,6 +149,11 @@ class Hub(QObject):
     @property
     def cfg(self) -> str:
         return self.v.cfg
+
+    def _look(self, path: str, side: int):
+        """La vista previa de Events si está; si no, su miniatura o la propia foto (en un hilo)."""
+        img = CT.read_image(self.previews.get(path) or path, side)
+        return img if not img.isNull() else CT.large_image(path, side=side)
 
     def clear(self) -> None:
         self.photos, self.by, self.measures, self.day, self.doc_id = [], {}, {}, None, ""
@@ -185,6 +193,7 @@ class Hub(QObject):
             return
         self.doc_id, self.photos, self.measures, self.says = j.result
         self.by = {p["key"]: p for p in self.photos}
+        self.previews = {p["thumb"]: p["preview"] for p in self.photos if p["thumb"] and p["preview"]}
         self.day = NP.night(self.doc, self.photos)
         self.loaded.emit()
 
@@ -243,6 +252,7 @@ class Hub(QObject):
                 j.stop = True
                 j.wait(8000)
         self.thumbs.stop()
+        self.big.stop()
 
 
 def card_row(title, *rest) -> QVBoxLayout:

@@ -12,6 +12,8 @@ import celebration.thumbs as CT
 import nightlife.cull as NC
 import nightlife.hub as NH
 import theme
+import ui as UI
+import workspaces.photowall as PW
 import workspaces.view_kit as VK
 from textos import claro
 
@@ -76,8 +78,15 @@ class CullSection(QObject):
         row.addStretch(1)
         page.add(row)
         self.empty = page.add(VK.note("", "empty"))
-        self.nums = []
-        for c, color in zip(page.row("", "", ""), (theme.TEXT_STRONG, theme.OK, theme.WARN)):
+        self.filters = page.add(QWidget())
+        self.f_row = UI.FlowLayout(self.filters)
+        self.f_grp = QButtonGroup(self)
+        self.show_only = ""
+        self.wall = PW.PhotoWall(self.h.big, self.accent, name="Fotos de la noche")
+        self.wall.grid.opened.connect(lambda k: self.open_list(self.f_title, self.shown, k))
+        self.nums, parts = [], []
+        for color in (theme.TEXT_STRONG, theme.OK, theme.WARN):
+            c = VK.Card()
             n, t = NH.strong("", color, 24), VK.note("")
             n.setWordWrap(False)
             h = QHBoxLayout()
@@ -85,10 +94,13 @@ class CullSection(QObject):
             h.addWidget(t, 1)
             c.add(h)
             self.nums.append((c, n, t))
+            parts.append((c, 0))
         NH.frame(self.nums[2][0], theme.WARN)
-        self.t_why = page.add(self._over("Se quedan porque es de noche"))
+        self.t_why = self._over("Se quedan porque es de noche")
+        parts.append((self.t_why, 0))
         self.whys, self.b_why = {}, {}
-        for c, (k, t) in zip(page.row("", "", ""), NC.WHY.items()):
+        for k, t in NC.WHY.items():
+            c = VK.Card()
             sw = NH.Switch(f"Conservar: {t.lower()}", True)
             sw.toggled.connect(lambda on, k=k: self.set(k, on, "Conservar " + NC.WHY[k].lower()))
             b = VK.button(t, "flat", ICONS[k], "Verlas una a una")
@@ -96,17 +108,11 @@ class CullSection(QObject):
             h = NH.line(b)
             h.addWidget(sw)
             c.add(h)
-            g = NH.Strip(self.h.thumbs, self.accent, 3)
-            g.opened.connect(lambda key, k=k: self.open_why(k, key))
-            c.add(g)
             lab = c.add(VK.note(""))
-            self.whys[k] = (c, sw, g, lab)
+            self.whys[k] = (c, sw, b, lab)
             self.b_why[k] = b
-        self.t_out = page.add(self._over("Lo que propone descartar"))
-        self.outs = NH.Strip(self.h.thumbs, theme.WARN, len(NC.OUT), 22)
-        self.outs.opened.connect(self._open_out)
-        page.add(self.outs)
-        self.c_end = page.card()
+            parts.append((c, 0))
+        self.c_end = VK.Card()
         self.end = self.c_end.add(VK.note(""))
         self.b_doubt = VK.button("Ver las dudosas", "ghost", "eye")
         self.b_doubt.clicked.connect(lambda: self.open_list("Dudosas", self.doubtful()))
@@ -114,7 +120,12 @@ class CullSection(QObject):
         self.b_ok.clicked.connect(self.accept)
         self.b_undo = VK.button("Deshacer lo aceptado", "ghost", "undo", "La revisión de EVENTS vuelve a como estaba")
         self.b_undo.clicked.connect(self.undo_accept)
-        self.c_end.add(NH.line(self.b_doubt, self.b_ok, self.b_undo))
+        acts = UI.FlowLayout()
+        for b in (self.b_doubt, self.b_ok, self.b_undo):
+            acts.addWidget(b)
+        self.c_end.add(acts)
+        self.side = PW.column(*parts, (self.c_end, 0), (QWidget(), 1), width=300)
+        PW.beside(page, (self.wall, 5), (self.side, 2))
         return page
 
     @staticmethod
@@ -214,8 +225,7 @@ class CullSection(QObject):
         s = NC.summary(self.res)
         self.empty.setText("Todavía no hay fotos analizadas. Enlaza la sesión en «Fotos» y analízala en EVENTS.")
         self.empty.setVisible(not ps)
-        for w in (self.t_why, self.t_out, self.outs, self.c_end, *(c for c, *_x in self.nums),
-                  *(c for c, *_x in self.whys.values())):
+        for w in (self.filters, self.wall, self.side):
             w.setVisible(bool(ps))
         self.b_go.setText(f"Revisar {'la' if s['out'] == 1 else 'las'} {s['out']}" if s["out"] else "Nada que revisar")
         self.b_go.setEnabled(s["out"] > 0)
@@ -226,7 +236,7 @@ class CullSection(QObject):
             n.setText(str(v))
             t.setText(x)
         press = d["cull"]["kind"] == "press"
-        for k, (_c, sw, g, lab) in self.whys.items():
+        for k, (_c, sw, _b, lab) in self.whys.items():
             sw.blockSignals(True)
             sw.setChecked(d["cull"][k] and not (press and k == "motion"))
             sw.blockSignals(False)
@@ -234,16 +244,9 @@ class CullSection(QObject):
             ks = self.of_why(k)
             self.b_why[k].setEnabled(bool(ks))
             self.b_why[k].setToolTip("Verlas una a una" if ks else "No hay ninguna foto así")
-            g.set_tiles([CT.Tile(x, self.h.by[x]["thumb"], "chosen", actions=False) for x in ks[:3]])
             lab.setText(f"{len(ks)} se quedan. En EVENTS: «{NC.EVENTS_SAYS[k]}»." if ks else
                         "En prensa solo valen las nítidas." if press and k == "motion" else "Ninguna.")
-        self.first = {}
-        for c in NC.OUT:
-            self.first[c] = [p["key"] for p in ps if (r := self.res[p["key"]])["state"] == "out" and r["code"] == c and
-                             NC.goes(r)]
-        self.outs.set_tiles([CT.Tile(c, self.h.by[ks[0]]["thumb"], "plain", f"{len(ks)} {NC.OUT[c]}", actions=False)
-                             for c, ks in self.first.items() if ks])
-        self.t_out.setVisible(any(self.first.values()))
+        self._fill_wall()
         n = s["doubt"]
         self.b_doubt.setText(f"Ver {'la dudosa' if n == 1 else f'las {n} dudosas'}")
         self.b_doubt.setVisible(n > 0)
@@ -259,12 +262,52 @@ class CullSection(QObject):
             self.keys = [k for k in self.keys if k in self.res]
             self.go(self.i) if self.keys else self.back()
 
+    # ------------------------------------------------------------------ las fotos, a la vista
+    def groups(self) -> list[tuple[str, str, list[str]]]:
+        """(clave, nombre, fotos) de cada filtro; primero todas, con lo que hay que mirar delante."""
+        out, doubt = self.proposed(), self.doubtful()
+        why = {k: self.of_why(k) for k in NC.WHY}
+        first = dict.fromkeys([*out, *doubt, *(x for ks in why.values() for x in ks)])
+        rows = [("", "Todas", [*first, *(p["key"] for p in self.h.photos if p["key"] not in first)]), ("out", "Para descartar", out)]
+        rows += [("out." + c, t, [x for x in out if self.res[x]["state"] == "out" and self.res[x]["code"] == c]) for c, t in NC.OUT.items()]
+        rows += [("doubt", "Dudosas", doubt)] + [("why." + k, f"{t}: se quedan", why[k]) for k, t in NC.WHY.items()]
+        return [r for r in rows if r[2] or not r[0]]
+
+    def _badge(self, k: str) -> tuple[str, str] | None:
+        r = self.res[k]
+        if r["state"] == "hand":
+            return ("Ya la descartaste", theme.MUTED) if r["code"] == "mine" else None
+        if NC.goes(r):
+            return "Descartar" + (f" · {NC.OUT[r['code']]}" if r["state"] == "out" else ""), theme.WARN
+        if "mine" in r:
+            return "Se queda: lo has dicho tú", theme.OK
+        return {"doubt": ("Dudosa: se queda", theme.TEXT_STRONG), "why": (f"Se queda · {NC.WHY.get(r['code'], '')}", theme.OK)}.get(r["state"])
+
+    def _fill_wall(self) -> None:
+        gs = self.groups() if self.res else [("", "Todas", [])]
+        if self.show_only not in {g[0] for g in gs}:
+            self.show_only = ""
+        VK.clear_layout(self.f_row)
+        for key, name, ks in gs:
+            b = NH.chip(f"{name} · {len(ks)}", self.f_grp)
+            b.setChecked(key == self.show_only)
+            b.clicked.connect(lambda _=False, key=key: self.only(key))
+            self.f_row.addWidget(b)
+        _k, self.f_title, self.shown = next(g for g in gs if g[0] == self.show_only)
+        by = self.h.by
+        gone = lambda r: NC.goes(r) or r["state"] == "hand" and r["code"] == "mine"  # noqa: E731
+        self.wall.set_tiles([CT.Tile(k, by[k]["thumb"] or by[k]["path"], "out" if gone(self.res[k]) else "plain", by[k]["stem"],
+                                     f"{by[k]['time']:%H:%M}" if by[k]["time"] else "", tip="Verla en grande", actions=False) for k in self.shown],
+                            {k: b for k in self.shown if (b := self._badge(k))})
+
+    def only(self, key: str) -> None:
+        self.show_only = key
+        self._fill_wall()
+        self.wall.verticalScrollBar().setValue(0)
+
     # ------------------------------------------------------------------ una a una
     def open_why(self, k: str, key: str = "") -> None:
         self.open_list(NC.WHY[k], self.of_why(k), key)
-
-    def _open_out(self, code: str) -> None:
-        self.open_list(NC.OUT[code], self.first[code])
 
     def open_list(self, title: str, keys: list[str], key: str = "") -> None:
         if not keys:

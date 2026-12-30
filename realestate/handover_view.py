@@ -46,14 +46,25 @@ class OrderList(QListWidget):
         self.setViewMode(QListWidget.IconMode)
         self.setFlow(QListWidget.LeftToRight)
         self.setWrapping(False)
-        self.setIconSize(QSize(132, 88))
-        self.setGridSize(QSize(146, 122))
         self.setMovement(QListWidget.Snap)
         self.setDragDropMode(QAbstractItemView.InternalMove)
         self.setDefaultDropAction(Qt.MoveAction)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setFixedHeight(146)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setMinimumHeight(146)
+        self.setMaximumHeight(340)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.lay()
+
+    def lay(self):
+        """Las fotos, tan grandes como quepan todas; con muchas, se desplazan."""
+        n = max(1, self.count())
+        h = max(88, min(self.height() - 58, ((self.width() - 12) // n - 14) * 2 // 3))
+        self.setIconSize(QSize(h * 3 // 2, h))
+        self.setGridSize(QSize(h * 3 // 2 + 14, h + 34))
 
     def dropEvent(self, e):
         super().dropEvent(e)
@@ -94,11 +105,10 @@ class HandoverPage:
         order = VK.Card("Orden de las fotos · arrástralas para cambiarlo")
         self.order = OrderList(self._moved)
         self.order.customContextMenuRequested.connect(self._menu)
-        order.add(self.order)
+        order.add(self.order, 1)
         self.order_hint = VK.note("Clic derecho en una foto para marcar lo que no debe verse.", "faint")
         order.add(self.order_hint)
-        order.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-        v.addWidget(order)
+        v.addWidget(order, 1)
         row = QHBoxLayout()
         row.setSpacing(12)
         sizes = VK.Card("A qué tamaño")
@@ -143,7 +153,6 @@ class HandoverPage:
         right.addStretch(1)
         row.addLayout(right, 2)
         v.addLayout(row)
-        v.addStretch(1)
         pr = QHBoxLayout()
         self.path_lbl = VK.note("", "muted")
         self.path_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -525,6 +534,7 @@ class HandoverPage:
             it.setData(Qt.UserRole, x["id"])
             it.setToolTip(", ".join(HO.MARKS[m] for m in HO.marks(x)) or x["name"])
             self.order.addItem(it)
+        self.order.lay()
 
     def _fill_review(self, rv) -> None:
         self._clear(self.checks, self._check_widgets)

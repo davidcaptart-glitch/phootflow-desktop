@@ -364,7 +364,8 @@ class TestVista(Tmp):
         self.assertTrue(v.p_empty.isVisibleTo(v.p_page) or not v.doc)
         v._set_doc(NM.new_event("Noche"))
         self.assertTrue(v.nav.item(1).flags() & self.NV.Qt.ItemIsEnabled)
-        self.assertEqual(v.p_page.h1.text(), "Noche")
+        self.assertEqual(v.name.text(), "Noche")                       # arriba, y no se repite en el Panel
+        self.assertNotEqual(v.p_page.h1.text(), "Noche")
         v.show_section("event")
         self.assertEqual(v.frame.current(), "event")
 

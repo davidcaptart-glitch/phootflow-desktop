@@ -8,7 +8,7 @@ from __future__ import annotations
 import glob
 import os
 
-SIDE = 180
+SIDE = 360
 
 
 def cache_dir(cfg_dir: str) -> str:
@@ -44,7 +44,7 @@ def thumbnail(cfg_dir: str, rec: dict) -> str | None:
     if not os.path.isfile(path):
         return None
     try:
-        mt = f"{int(os.path.getmtime(path))}" + ("b" if path.lower().endswith(".png") else "")
+        mt = f"{int(os.path.getmtime(path))}g" + ("b" if path.lower().endswith(".png") else "")      # «g»: las de 360 px
     except OSError:
         return None
     d = cache_dir(cfg_dir)

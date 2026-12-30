@@ -218,7 +218,9 @@ class ShopPage(QStackedWidget):
         self.store_pics: dict[str, QLabel] = {}
         self.store_checks: dict[str, QCheckBox] = {}
         pg.add(VK.note("QUÉ FOTOS", "faint"))
-        self.roles_row = QHBoxLayout()
+        self.roles_row = QGridLayout()
+        self.roles_row.setSpacing(10)
+        self.role_cards = []
         pg.add(self.roles_row)
         self.role_checks: dict[str, QCheckBox] = {}
         self.role_pics: dict[str, QLabel] = {}
@@ -237,7 +239,7 @@ class ShopPage(QStackedWidget):
             tx.addWidget(c)
             tx.addWidget(VK.note(sub, "muted"))
             h.addLayout(tx, 1)
-            self.roles_row.addWidget(card, 1)
+            self.role_cards.append(card)
         self.where = VK.note("", "muted")
         wrow = QHBoxLayout()
         wrow.addWidget(self.where, 1)
@@ -249,6 +251,7 @@ class ShopPage(QStackedWidget):
         pg.add(self.missing_note)
         pg.add(VK.note("Las medidas de cada tienda salen de su página oficial, con la fecha en que se comprobaron. "
                        "Cambian: compruébalas en la tuya. Lo que no se pudo confirmar dice «sin comprobar».", "faint"))
+        self.store_cards = []
         self.setup_page = pg
         self.addWidget(pg)
 
@@ -267,8 +270,8 @@ class ShopPage(QStackedWidget):
     def _fill_stores(self) -> None:
         VK.clear_layout(self.stores_grid)
         on = {k for k, c in self.store_checks.items() if c.isChecked()} or {"amazon", "shopify", "instagram"}
-        self.store_checks, self.store_pics = {}, {}
-        for i, (sid, s) in enumerate(SH.stores(self.cfg).items()):
+        self.store_checks, self.store_pics, self.store_cards = {}, {}, []
+        for sid, s in SH.stores(self.cfg).items():
             card = QFrame()
             card.setObjectName("wsCard")
             v = QVBoxLayout(card)
@@ -286,7 +289,21 @@ class ShopPage(QStackedWidget):
             n = VK.note(chk if len(chk) < 70 else chk[:68] + "…", "warn" if SH.unverified(s) else "faint")
             n.setToolTip(chk + (f"\n{s['url']}" if s.get("url") else ""))
             v.addWidget(n)
-            self.stores_grid.addWidget(card, i // 4, i % 4)
+            self.store_cards.append(card)
+        self._reflow()
+
+    def _reflow(self) -> None:
+        """En una pantalla pequeña, tres tiendas por fila y las fotos de dos en dos: nada queda fuera."""
+        wide = self.width() >= 900
+        for grid, cards, n in ((self.stores_grid, self.store_cards, 4 if wide else 3), (self.roles_row, self.role_cards, 4 if wide else 2)):
+            for i, c in enumerate(cards):
+                grid.addWidget(c, i // n, i % n)
+            for k in range(4):
+                grid.setColumnStretch(k, int(k < n))
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._reflow()
 
     def _fill_setup(self) -> None:
         self.which.setText(self.c_prod.currentText())

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
+import celebration.thumbs as CT
 import flow_history as FH
 import icons as I
 import nightlife.cull_view as NCV
@@ -36,6 +37,7 @@ import nightlife.share_view as NSV
 import ui as UI
 from nightlife.store import STORE
 from workspaces import photo_sessions as PS
+import workspaces.photowall as PW
 import workspaces.space_help as SHELP
 from workspaces import view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank, fit_to_current
@@ -101,6 +103,7 @@ class NightlifeView(QWidget):
         self.doc: dict | None = None
         self.hist: FH.History | None = None
         self._loading = False
+        self._read_of = None
         self._stats: list[dict] = []
         self._cur_slot = ""
         self._slot_photos: dict[str, int] = {}
@@ -114,10 +117,10 @@ class NightlifeView(QWidget):
         v.addWidget(self.frame)
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.hub = NH.Hub(self)
         self.frame.add_page("panel", "Panel", "party", self._panel_page())
         self.frame.add_page("event", "Evento", "info", self._event_page())
         self.frame.add_page("photos", "Fotos", "image", self._photos_page())
-        self.hub = NH.Hub(self)
         self.cull, self.share, self.priv = (NCV.CullSection(self, self.hub), NSV.ShareSection(self, self.hub),
                                             NPV.PrivacySection(self, self.hub))
         self.frame.add_page("cull", "Descarte", "check", self.cull.page)
@@ -184,6 +187,7 @@ class NightlifeView(QWidget):
         for t in (self.t_art, self.t_sched):
             t.itemSelectionChanged.connect(lambda t=t: self._slot_changed(t))
         self.hub.loaded.connect(self._refresh_sides)
+        self.hub.loaded.connect(self._show_photos)
         self.props = fr.props()
         for key, title in (("slot", "Franja"), ("stage", "Escenario"), ("photos", "Fotos"), ("session", "Sesión")):
             self.props.fact(key, title)
@@ -313,9 +317,10 @@ class NightlifeView(QWidget):
         self.p_title, self.p_meta = page.h1, page.sub
         b_new = page.primary("  Nuevo evento", "plus")
         b_new.clicked.connect(self.new_event)
-        main, side = page.row("Estado", "Eventos", stretches=(3, 2))
-        self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
-        main.add(self.steps_row)
+        main, side = VK.Card("La noche"), VK.Card("Tus eventos")
+        self.p_main = main
+        self.p_steps = page.add(QWidget())
+        self.steps_row = UI.FlowLayout(self.p_steps)        # si no caben en una línea, siguen debajo
         self.p_summary = _label("", "muted")
         main.add(self.p_summary)
         self.p_warn = VK.note("", "warn")
@@ -330,11 +335,11 @@ class NightlifeView(QWidget):
         acts.setContentsMargins(0, 10, 0, 0)
         self.p_actions.setLayout(acts)
         main.add(self.p_actions)
-        self.p_empty = VK.note("Todavía no hay ningún evento abierto. Un evento reúne la noche entera: recinto, "
-                               "artistas y DJs, horario y las sesiones de fotos de cada fotógrafo. Las fotos se "
-                               "analizan, revisan y exportan en EVENTS, como siempre; aquí se organizan.", "empty")
-        main.add(self.p_empty)
-        main.lay.addStretch(1)
+        self.p_empty = VK.Card()
+        blank_ = self.p_empty.add(VK.Blank("nightlife", "", "", "", lambda: self.link_session() if self.doc else self.new_event()), 1)
+        self.p_blank_t, self.p_blank, self.b_blank = blank_.title, blank_.text, blank_.button
+        self.p_wall = PW.PhotoWall(self.hub.big, NH.color(), name="Las fotos de la noche")
+        self.p_wall.grid.opened.connect(self._from_panel)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar por nombre, recinto, tipo o fecha")
         self.search.setClearButtonEnabled(True)
@@ -342,13 +347,58 @@ class NightlifeView(QWidget):
         side.add(self.search)
         self.ev_list = QListWidget()
         self.ev_list.setObjectName("list")
+        self.ev_list.setMinimumHeight(130)
         self.ev_list.itemDoubleClicked.connect(lambda it: self.open_event(it.data(Qt.UserRole)))
         side.add(self.ev_list, 1)
         row = side.add(_buttons(("Abrir", "open", lambda: self.ev_list.currentItem() and
                            self.open_event(self.ev_list.currentItem().data(Qt.UserRole)), ""),
                           ("Nuevo", "plus", self.new_event, "")))
         VK.needs(self.ev_list, row.itemAt(0).widget())
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.addWidget(self.p_wall, 1)
+        lv.addWidget(self.p_empty, 1)
+        PW.beside(page, (left, 5), (PW.column((main, 0), (side, 1)), 2))
         return page
+
+    def _from_panel(self, key: str) -> None:
+        """Una foto del Panel, en grande, en «Descarte» (con lo que se propone para ella)."""
+        self.show_section("cull")
+        self.cull.open_list("La noche", [t.key for t in self.p_wall.grid.tiles], key)
+
+    def _tiles(self, sid: str = "") -> list:
+        """Las fotos leídas de este evento (o de una de sus sesiones), sin las que ya descartaste."""
+        if self.doc is None or self.hub.doc_id != self.doc["id"]:
+            return []
+        have = {s["id"] for s in self.doc["sessions"]}
+        return [CT.Tile(p["key"], p["thumb"] or p["path"], "plain" if p["keep"] else "out", p["stem"], f"{p['time']:%H:%M}" if p["time"] else "", fav=p["fav"],
+                        tip="Verla en grande", actions=False) for p in self.hub.photos if p["session"]["id"] in have and (p["session"]["id"] == sid if sid else p["keep"])]
+
+    def _show_photos(self) -> None:
+        """Lo grande del Panel y de «Fotos», con lo que se sabe ahora."""
+        tiles = self._tiles()
+        self.p_wall.set_tiles(tiles)
+        self.p_wall.setVisible(bool(tiles))
+        self.p_empty.setVisible(not tiles)
+        has, some = self.doc is not None, bool(self.doc and self.doc["sessions"])
+        wait = some and self.hub.reader is not None
+        self.p_blank_t.setText("Leyendo las fotos…" if wait else "Aún no hay fotos analizadas" if some else "¿Dónde están las fotos?" if has else "Tu primera noche")
+        self.p_blank.setText("" if wait else "Analiza la sesión en EVENTS y aquí se verán." if some else "Enlaza la sesión de cada fotógrafo: no se copia ni se mueve nada." if has else
+                             "Un evento reúne la noche entera: recinto, artistas y DJs, horario y las sesiones de cada fotógrafo. Las fotos se analizan, "
+                             "revisan y exportan en EVENTS; aquí se organizan.")
+        self.b_blank.setText("  Enlazar una sesión…" if has else "  Nuevo evento")
+        self.b_blank.setVisible(not some)
+        s = self._cur_session()
+        self.s_wall.set_tiles(self._tiles(s["id"]) if s else tiles)
+        self.s_wall.setVisible(bool(self.s_wall.grid.tiles))
+
+    def _read_photos(self) -> None:
+        """Las fotos, en su hilo, si aún no se han leído las de estas sesiones."""
+        d = self.doc
+        if d is not None and d["sessions"] and self._read_of != (now := (d["id"], [s["folder"] for s in d["sessions"]])):
+            self._read_of = now
+            self.hub.reload()
 
     def _event_page(self) -> QWidget:
         page = VK.Page("Evento", "La ficha de la noche: lo que sirve para nombrar sesiones, galerías y entregas.")
@@ -425,7 +475,7 @@ class NightlifeView(QWidget):
                                 "origen. El análisis, la revisión y la exportación se hacen en EVENTS.")
         b = page.primary("  Importar fotos…", "down", "Copiar desde una tarjeta o carpeta")
         b.clicked.connect(self.import_photos)
-        card = page.card("Sesiones de fotos", 1)
+        card = page.card("Sesiones de fotos")
         self.t_sess = QTableWidget(0, len(SESSION_COLS))
         self.t_sess.setHorizontalHeaderLabels(SESSION_COLS)
         self.t_sess.verticalHeader().setVisible(False)
@@ -435,9 +485,10 @@ class NightlifeView(QWidget):
         self.t_sess.setTextElideMode(Qt.ElideLeft)            # de la carpeta importa el final
         self.t_sess.horizontalHeader().setMinimumSectionSize(84)
         self.t_sess.horizontalHeader().setSectionResizeMode(len(SESSION_COLS) - 1, QHeaderView.Stretch)
-        self.t_sess.setMinimumHeight(240)
+        self.t_sess.setMinimumHeight(110)
+        self.t_sess.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.t_sess.doubleClicked.connect(lambda _: self.open_in_events())
-        card.add(self.t_sess, 1)
+        card.add(self.t_sess)
         self.s_total = _label("", "muted")
         card.add(self.s_total)
         row = card.add(_buttons(
@@ -459,7 +510,17 @@ class NightlifeView(QWidget):
         row.addWidget(self.b_find)
         self.t_sess.itemSelectionChanged.connect(self._find_button)
         self.s_lost = card.add(VK.note("", "warn"))
+        self.s_wall = page.add(PW.PhotoWall(self.hub.big, NH.color(), name="Las fotos de la sesión elegida, o todas"), 1)
+        self.s_wall.grid.opened.connect(self._from_photos)
+        self.t_sess.itemSelectionChanged.connect(self._show_photos)
+        page.fill()
         return page
+
+    def _from_photos(self, key: str) -> None:
+        keys = [t.key for t in self.s_wall.grid.tiles]
+        s = self._cur_session()
+        self.show_section("cull")
+        self.cull.open_list(s["label"] if s else "La noche", keys, key)
 
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
@@ -469,9 +530,10 @@ class NightlifeView(QWidget):
             self._refresh_stats()
         elif key in PHOTO_PAGES and self.doc is not None:
             self.hub.reload()
+        if key in ("panel", "photos"):
+            self._read_photos()                          # en su hilo: las horas y las miniaturas de cada actuación
+            self._show_photos()
         if key in ("event", "photos"):
-            if key == "photos" and self.doc and self.doc["sessions"] and self.hub.doc_id != self.doc["id"]:
-                self.hub.reload()                    # en su hilo: las horas y las miniaturas de cada actuación
             self._refresh_sides()
 
     def show_section(self, key: str) -> None:
@@ -954,6 +1016,9 @@ class NightlifeView(QWidget):
         self._refresh_actions()
         if has and self.frame.current() in PHOTO_PAGES:
             self.hub.reload()
+        elif has and self.frame.current() in ("panel", "photos"):
+            self._read_photos()
+        self._show_photos()
 
     def _refresh_actions(self) -> None:
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
@@ -964,8 +1029,8 @@ class NightlifeView(QWidget):
 
     def _refresh_panel(self) -> None:
         has = self.doc is not None
-        self.p_actions.setVisible(has)
-        self.p_empty.setVisible(not has)
+        self.p_main.setVisible(has)
+        self.p_steps.setVisible(has)
         VK.clear_layout(self.steps_row)
         if not has:
             self.p_page.set_title(PANEL_TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
@@ -976,7 +1041,7 @@ class NightlifeView(QWidget):
         d = self.doc
         when = d["date"] + (f" → {d['end_date']}" if d["end_date"] else "")
         place = ", ".join(x for x in (d["venue"]["name"], d["venue"]["room"], d["venue"]["location"]) if x)
-        self.p_page.set_title(d["name"], "  ·  ".join(x for x in (NM.EVENT_TYPES[d["type"]], when, place) if x))
+        self.p_page.set_title(NM.EVENT_TYPES[d["type"]], "  ·  ".join(x for x in (when, place) if x))        # el nombre ya está arriba
         for i, step in enumerate(NM.pipeline(d, self._stats)):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
@@ -1090,6 +1155,8 @@ class NightlifeView(QWidget):
                 if c == 6:
                     it.setToolTip(f"Fotos: {s['folder']}\nEditadas: {st['out']}")
                 self.t_sess.setItem(r, c, it)
+        head = self.t_sess.horizontalHeader().sizeHint().height()
+        self.t_sess.setFixedHeight(head + 26 + max(1, min(5, len(sessions))) * self.t_sess.verticalHeader().defaultSectionSize())
         t = NM.totals(stats)
         self._find_button()
         lost = [s["label"] for s, st in zip(sessions, stats) if not st["exists"]]

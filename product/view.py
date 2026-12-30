@@ -35,7 +35,9 @@ import product.workflows as W
 import theme
 import ui as UI
 import workspaces.space_help as SHELP
+import workspaces.photowall as PW
 import workspaces.view_kit as VK
+import workspaces.wall as WL
 from product.work import TITLE, WorkMixin
 from workspaces import photo_sessions as PSS
 from workspaces.strip_icons import LazyIcons, blank
@@ -47,6 +49,7 @@ LINK_TEXT = {"ok": "", "modified": "La foto ha cambiado desde que se importó.",
 PHOTO_FILTER = "Fotos (" + " ".join("*" + e for e in sorted(FA.PHOTO_EXT | FA.IMAGE_EXT)) + ");;Todos los archivos (*)"
 # claves antiguas de sección → páginas del kit
 SECTION_KEYS = {"dashboard": "panel", "project": "panel"}
+PATH = WL.PAPER + 1                 # la foto de cada hoja del Panel
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -317,16 +320,18 @@ class ProductView(QWidget, WorkMixin):
         self.p_title = page.h1
         b_new = page.primary("  Nuevo proyecto", "plus")
         b_new.clicked.connect(self.new_project)
-        main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
+        main, side = VK.Card("De quién es"), VK.Card("Tus proyectos")
+        self.p_main = main
         self.p_lost = VK.Notice("warn", "Decir dónde está…", self._change_folder)
-        main.add(self.p_lost)
-        self.steps_row = UI.FlowLayout()        # a 1366 px los pasos siguen en otra línea
-        main.add(self.steps_row)
+        page.add(self.p_lost)
+        self.p_steps = page.add(QWidget())
+        self.steps_row = UI.FlowLayout(self.p_steps)        # a 1366 px los pasos siguen en otra línea
         self.p_summary = _label("", "muted")
         main.add(self.p_summary)
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
-        f.setContentsMargins(0, 12, 0, 0)
+        f.setContentsMargins(0, 6, 0, 0)
+        f.setRowWrapPolicy(QFormLayout.WrapAllRows)
         self.p_fields = {}
         for key, label, hint in (("brand", "Marca", "Marca del producto"), ("client", "Cliente", "Quién encarga"),
                                  ("collection", "Colección", "Temporada, campaña o línea")):
@@ -348,16 +353,21 @@ class ProductView(QWidget, WorkMixin):
         f.addRow("Carpeta de fotos", frow)
         self.p_notes = QPlainTextEdit()
         self.p_notes.setPlaceholderText("Encargo, entregas, referencias del cliente…")
-        self.p_notes.setMaximumHeight(140)
+        self.p_notes.setFixedHeight(90)
         self.p_notes.textChanged.connect(lambda: self._set_field("notes", self.p_notes.toPlainText(), merge=True))
         f.addRow("Notas", self.p_notes)
         main.add(self.p_form)
-        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne los productos de una marca, "
-                               "un cliente o una colección con sus fotos: créalo y registra el primer producto.",
-                               "empty")
-        main.add(self.p_empty)
-        main.lay.addStretch(1)
+        self.p_empty = VK.Card()
+        blank_ = self.p_empty.add(VK.Blank("product", "", "", "", lambda: self.new_product() if self.doc else self.new_project()), 1)
+        self.p_blank_t, self.p_blank, self.b_blank = blank_.title, blank_.text, blank_.button
+        self.big = PW.BigThumbs(self)
+        self.big.ready.connect(self._big_ready)
+        self.p_wall = WL.Wall(VK.space_color(VK._ws("product")))
+        self.p_wall.setToolTip("Clic: verlo en Productos")
+        self.p_wall.itemClicked.connect(lambda it: self._from_panel(it.data(Qt.UserRole)))
+        self.p_wall.itemActivated.connect(lambda it: self._from_panel(it.data(Qt.UserRole)))
         self.proj_list = QListWidget()
+        self.proj_list.setMinimumHeight(130)
         self.proj_list.setObjectName("list")
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
         side.add(self.proj_list, 1)
@@ -372,7 +382,47 @@ class ProductView(QWidget, WorkMixin):
         row.addWidget(b_new2)
         row.addStretch(1)
         side.add(row)
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.addWidget(self.p_wall, 1)
+        lv.addWidget(self.p_empty, 1)
+        PW.beside(page, (left, 5), (PW.column((main, 0), (side, 1)), 2))
         return page
+
+    def _from_panel(self, pid: str) -> None:
+        self.pick_product(pid)
+        self.show_section("products")
+
+    def _show_products(self) -> None:
+        """Los productos, en grande, cada uno con su foto principal."""
+        has, ps = self.doc is not None, self.doc["products"] if self.doc else []
+        self.p_wall.clear()
+        for p in ps:
+            im = next((x for x in p["images"] if x["role"] == "principal"), p["images"][0] if p["images"] else None)
+            path = self.doc["assets"][im["asset"]]["path"] if im else ""
+            n = sum(not x["process"] for x in p["images"])
+            it = QListWidgetItem(I.icon("image", 64), p["name"])
+            it.setData(Qt.UserRole, p["id"])
+            it.setData(WL.NOTE, p["sku"] or "Sin referencia")
+            it.setData(WL.TAG, "Sin fotos" if not n else "1 foto" if n == 1 else f"{n} fotos")
+            it.setData(PATH, path)
+            it.setData(WL.PAPER, theme.SURFACE)
+            pm = self.big.get(path) if path else None
+            if pm is not None:
+                it.setData(WL.PIC, pm)
+            self.p_wall.addItem(it)
+        self.p_wall.setVisible(bool(ps))
+        self.p_empty.setVisible(not ps)
+        self.p_blank_t.setText("El primer producto" if has else "Tu primer proyecto de producto")
+        self.p_blank.setText("Regístralo con su nombre y su referencia, y añade sus fotos." if has else
+                             "Un proyecto reúne los productos de una marca, un cliente o una colección con sus fotos.")
+        self.b_blank.setText("  Añadir un producto" if has else "  Nuevo proyecto")
+
+    def _big_ready(self, path: str) -> None:
+        for n in range(self.p_wall.count()):
+            if (it := self.p_wall.item(n)).data(PATH) == path:
+                it.setData(WL.PIC, self.big.get(path))
 
     def _products_page(self) -> QWidget:
         page = VK.Page("Productos", "Cada producto con su SKU, atributos y variantes, y sus fotos. Las fotos se copian a "
@@ -478,8 +528,7 @@ class ProductView(QWidget, WorkMixin):
         self.im_list = QListWidget()
         self.im_list.setObjectName("grid")
         self.im_list.setViewMode(QListWidget.IconMode)
-        self.im_list.setIconSize(QSize(PT.SIDE * 2 // 3, PT.SIDE * 2 // 3))
-        self.im_list.setGridSize(QSize(PT.SIDE * 2 // 3 + 26, PT.SIDE * 2 // 3 + 40))
+        PW.fit_icons(self.im_list, low=146, ratio=1.0, foot=22, high=PT.SIDE + 18)
         self.im_list.setResizeMode(QListWidget.Adjust)
         self.im_list.setMovement(QListWidget.Static)
         self.im_list.setWordWrap(True)
@@ -573,7 +622,7 @@ class ProductView(QWidget, WorkMixin):
         self.c_list = QListWidget()
         self.c_list.setObjectName("list")
         self.c_list.currentItemChanged.connect(lambda *_: self._load_category())
-        self.c_list.setMinimumHeight(360)
+        page.fill()
         lv.add(self.c_list, 1)
         self.c_detail = _label("", "")
         self.c_detail.setTextFormat(Qt.RichText)
@@ -809,6 +858,7 @@ class ProductView(QWidget, WorkMixin):
 
     def shutdown(self) -> None:
         self.shop.shutdown()
+        self.big.stop()
         if self.running():
             self.stop_background()
             self._changed("Trabajo en marcha")
@@ -1168,16 +1218,17 @@ class ProductView(QWidget, WorkMixin):
         self._steps = PM.pipeline(self.doc) if has else []
         self._refresh_strip()
         self._refresh_props()
-        self.p_form.setVisible(has)
+        self._show_products()
+        self.p_main.setVisible(has)
+        self.p_steps.setVisible(has)
         self.p_lost.setVisible(False)
-        self.p_empty.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
-            self.p_title.setText("Product Studio")
+            self.p_page.set_title("Product Studio", "Los productos de una marca, con sus fotos.")
             self.p_summary.setText("")
             return
         self._loading = True
-        self.p_title.setText(self.doc["name"])
+        self.p_page.set_title("Los productos", "En qué paso está el proyecto y de quién es.")        # el nombre ya está arriba
         for i, step in enumerate(self._steps):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
