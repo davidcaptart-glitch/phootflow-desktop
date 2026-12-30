@@ -76,10 +76,26 @@ def read(path: str) -> dict:
     return TM.normalize(d)
 
 
+def _out(doc: dict) -> dict:
+    """Como va al disco: el cuerpo de un cliente nunca se escribe en el proyecto, que puede ir a la nube (`tattoo.clients`, D-533)."""
+    if not any(m.get("client") for m in doc.get("bodymaps") or []):
+        return doc
+    from tattoo import clients as CL
+    return CL.without(doc)
+
+
+def _in(cfg_dir: str, doc: dict) -> dict:
+    """Al abrirlo aquí, con su cuerpo, si su ficha sigue en este equipo."""
+    if any(m.get("client") for m in doc["bodymaps"]):
+        from tattoo import clients as CL
+        CL.within(cfg_dir, doc)
+    return doc
+
+
 def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
     doc["modified"] = time.time()
     path = path_of(cfg_dir, doc["id"])
-    FS._write_json(path, doc, compact=False)
+    FS._write_json(path, _out(doc), compact=False)
     try:
         os.remove(path + AUTOSAVE)
     except OSError:
@@ -96,7 +112,7 @@ def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
 
 def autosave(cfg_dir: str, doc: dict) -> str:
     path = path_of(cfg_dir, doc["id"]) + AUTOSAVE
-    FS._write_json(path, dict(doc, autosaved=time.time()))
+    FS._write_json(path, dict(_out(doc), autosaved=time.time()))
     return path
 
 
@@ -111,7 +127,7 @@ def recovery(cfg_dir: str, pid: str) -> dict | None:
     except (OSError, ValueError):
         return None
     doc.pop("autosaved", None)
-    return doc
+    return _in(cfg_dir, doc)
 
 
 def discard_recovery(cfg_dir: str, pid: str) -> None:
@@ -122,7 +138,7 @@ def discard_recovery(cfg_dir: str, pid: str) -> None:
 
 
 def load(cfg_dir: str, pid: str) -> dict:
-    return read(path_of(cfg_dir, pid))
+    return _in(cfg_dir, read(path_of(cfg_dir, pid)))
 
 
 def list_projects(cfg_dir: str) -> list[dict]:
@@ -177,7 +193,7 @@ def repair(cfg_dir: str, pid: str) -> dict:
     if os.path.exists(p):
         os.replace(p, f"{p}.dañado-{time.strftime('%Y%m%d-%H%M%S')}")
     save(cfg_dir, doc, version=False)
-    return doc
+    return _in(cfg_dir, doc)
 
 
 def import_file(cfg_dir: str, path: str) -> dict:
@@ -185,7 +201,7 @@ def import_file(cfg_dir: str, path: str) -> dict:
     hay junto al archivo o, si es otro ejemplar de un proyecto de aquí, los de ese proyecto. Lo enlazado de otras carpetas sigue enlazado."""
     doc = read(path)
     if os.path.normcase(os.path.abspath(path)) == os.path.normcase(path_of(cfg_dir, doc["id"])):
-        return doc
+        return _in(cfg_dir, doc)
     old = os.path.normcase(os.path.abspath(designs_dir(cfg_dir, doc["id"]))) + os.sep
     if os.path.exists(path_of(cfg_dir, doc["id"])):
         doc["id"] = TM.new_id("tp")
@@ -211,7 +227,7 @@ def import_file(cfg_dir: str, path: str) -> dict:
         for d in made:
             shutil.rmtree(d, True)
         raise
-    return doc
+    return _in(cfg_dir, doc)
 
 
 def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
@@ -417,7 +433,7 @@ def snapshot(cfg_dir: str, doc: dict, label: str = "", min_gap: float = 0.0) -> 
         if not os.path.exists(path):
             break
         time.sleep(0.001)                                  # dos en la misma milésima: la segunda no pisa a la primera
-    FS._write_json(path, dict(doc, version_label=label))
+    FS._write_json(path, dict(_out(doc), version_label=label))
     for old in names[: max(0, len(names) + 1 - KEEP_VERSIONS)]:
         try:
             with open(os.path.join(d, old), encoding="utf-8") as f:
@@ -450,7 +466,8 @@ def versions(cfg_dir: str, pid: str) -> list[dict]:
     return out
 
 
-def restore_version(path: str) -> dict:
+def restore_version(path: str, cfg_dir: str = "") -> dict:
+    """Con `cfg_dir`, para abrirla: el cuerpo de un cliente es el que tiene hoy en su ficha."""
     doc = read(path)
     doc.pop("version_label", None)
-    return doc
+    return _in(cfg_dir, doc) if cfg_dir else doc

@@ -209,6 +209,14 @@ def measures(spec: dict, folder: str | None = None) -> dict:
     return {"height": s["height_mm"], **f.measure(f.points(s["height_mm"], s["weight"], s["muscle"], s["shape"]))}
 
 
+def levels(spec: dict, folder: str | None = None) -> dict:
+    """{contorno del torso: a qué altura se pone la cinta, de 0 (la ingle) a 1 (la clavícula)}."""
+    s, at = F.clean(spec), {}
+    f = _of(s, folder)
+    f.measure(f.points(s["height_mm"], s["weight"], s["muscle"], s["shape"]), tuple(BAND), at)
+    return {k: at[k] / 89 for k in BAND}
+
+
 def _asked(want: dict) -> dict:
     out = {}
     for k, v in want.items():

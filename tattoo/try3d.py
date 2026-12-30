@@ -31,7 +31,10 @@ import vector_live as VL
 import workspaces.view_kit as VK
 from body3d import bodies as BB
 from body3d import figure as BF
+from body3d.fit import NAMES as BF_NAMES
 from tattoo import body_ui as BU
+from tattoo import client_ui as CU
+from tattoo import clients as CL
 from tattoo import ink as INK
 from tattoo import joints as J
 from tattoo import placement as PL
@@ -152,6 +155,8 @@ class Try3DPage(QStackedWidget):
         self._busy_fill, self._refit, self._look_at = False, False, 0.0
         self._was_open = ""
         self._pull, self._fits, self._low = None, "", 0
+        self.for_client = ""                                                                 # se viene de la ficha de un cliente que aún no tiene su cuerpo
+        self._fit_on, self._mark, self._kept, self._first_want = False, False, {}, {}
         self.engine = Engine(self)
         self.engine.ready.connect(self._show, Qt.QueuedConnection)
         self.engine.failed.connect(self._failed, Qt.QueuedConnection)
@@ -190,7 +195,7 @@ class Try3DPage(QStackedWidget):
         self.panel.setFixedWidth(SIDE_W)
         self.panel.setProperty("assistantAvoid", True)                                       # la mascota no lo tapa
         self.panels = {}
-        for k, make in (("list", self._p_list), ("look", self._p_look), ("body", self._p_body), ("setup", self._p_setup)):
+        for k, make in (("list", self._p_list), ("look", self._p_look), ("body", self._p_body), ("setup", self._p_setup), ("fit", self._p_fit)):
             s = QScrollArea()
             s.setWidgetResizable(True)
             s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -242,6 +247,10 @@ class Try3DPage(QStackedWidget):
         self.b_sheet = VK.button("Hoja para el stencil…", "primary")
         self.b_sheet.clicked.connect(self.open_sheet)
         h.addWidget(self.b_sheet)
+        self.b_client = VK.button("Guardar en el cliente…", "primary")
+        self.b_client.clicked.connect(self.save_client)
+        self.b_client.hide()
+        h.addWidget(self.b_client)
         return f
 
     def _left(self) -> QWidget:
@@ -369,6 +378,11 @@ class Try3DPage(QStackedWidget):
         _draw(self.b_body, "posturas")
         self.b_body.clicked.connect(self._body_pressed)
         self.b_panel["body"] = self.b_body
+        self.b_adjust = VK.button("Ajustar el cuerpo", "ghost", tip="Con lo que mide la cinta, hasta que se parezca a tu cliente. El tatuaje no cambia de sitio ni de tamaño")
+        self.b_adjust.setCheckable(True)
+        _draw(self.b_adjust, "cinta_metrica")
+        self.b_adjust.clicked.connect(lambda on: self._panel("fit" if on else ""))
+        self.b_panel["fit"] = self.b_adjust
         self.seg_dress, self.b_dress = _seg(DRESS, self.set_underwear)
         _draw(self.b_dress[True], "camiseta")
         _draw(self.b_dress[False], "cuerpo")
@@ -572,6 +586,108 @@ class Try3DPage(QStackedWidget):
         w.done.connect(lambda: self._panel(""))
         return w
 
+    def _p_fit(self) -> QWidget:
+        from tattoo.fit_ui import FitPanel
+        w = self.fit = FitPanel()
+        w.changed.connect(lambda s, k, how: self.set_body(s, "Ajustar el cuerpo", key=f"fit-{self.map_id}-{k}" if how == "eye" else None))
+        w.back.connect(self._fit_back)
+        w.other.connect(lambda: self._panel("setup"))
+        w.focus.connect(self._tape_on)
+        self.canvas.tugged.connect(self._tugged)
+        return w
+
+    # ------------------------------------------------------------------ ajustarlo al cliente (D-533)
+    def _fit_back(self) -> None:
+        self.fit.want = {}
+        self.fit._known[self.fit._id(self.fit.start)] = dict(self._first_want)
+        self.set_body(self.fit.start, "Volver al cuerpo de antes")
+        self.fit.show_spec(self.fit.start)
+
+    def _tape_on(self, k: str) -> None:
+        self.canvas.tape = k
+        self.canvas.update()
+
+    def _tugged(self, k: str, mm: float, done: bool) -> None:
+        from tattoo.fit_ui import cm
+        if done:
+            self.ask()
+        elif self.fit.put(k, mm, "eye"):
+            for t in self.canvas.tapes:
+                t.update(mm=self.fit.now[t["key"]], text=f"{BF_NAMES[t['key']]} {cm(self.fit.now[t['key']])} cm")
+
+    def _fitting(self, on: bool) -> None:
+        """Se ajusta con el cuerpo en su postura normal, que es como se mide; al salir vuelve la que tenía."""
+        c = self.canvas
+        if on == self._fit_on:
+            return
+        self._fit_on = on
+        self.b_sheet.setVisible(not on)
+        self.b_client.setVisible(on)
+        c.tapes, c.before = [], None
+        if on:
+            m = self.map()
+            want = {}
+            if m.get("client"):
+                try:
+                    want = (CL.load(self.view.cfg, m["client"])["body"] or {}).get("measured") or {}
+                except CL.ClientError:
+                    pass
+            self._kept, self.pose, self._mark = dict(self.pose), {}, True
+            self._first_want = want
+            self.fit.begin(m["body"], want)
+            c.tape = self.fit.key
+            self._client_button()
+        else:
+            self.pose, self._mark, self.for_client = self._kept, False, ""
+        self._sync_pose()
+        self.ask()
+
+    def _client_button(self) -> None:
+        m = self.map()
+        cid = m and (m.get("client") or self.for_client)
+        who = CU.name_of(self.view.cfg, cid) if cid else ""
+        self.b_client.setText(f"Guardar en {who}" if who else "Guardar en el cliente…")
+        self.fit.say_saved(f"Lo que cambies se guarda en la ficha de {who}, cifrado y solo en este equipo." if m and m.get("client") else
+                           "Hasta que lo guardes en un cliente, estas medidas no son de nadie.")
+
+    def save_client(self) -> None:
+        """El cuerpo ajustado pasa a la ficha del cliente, con sus medidas y los tatuajes que lleva colocados."""
+        m, cfg = self.map(), self.view.cfg
+        if m is None or not isinstance(m.get("body"), dict):
+            return
+        cid = m.get("client") or self.for_client or CU.pick(self, cfg)
+        if not cid:
+            return
+        try:
+            old = CL.load(cfg, cid)["body"]
+            if not m.get("client") and old and not self._sure(f"{CU.name_of(cfg, cid)} ya tiene su cuerpo guardado. ¿Lo cambias por este?", "Cambiarlo"):
+                return
+            b = BB.named(cfg, m["name"])                                                     # guardado antes con nombre: es el suyo y se borrará con lo demás
+            CL.save_body(cfg, cid, m["body"], self.fit.want, b["id"] if b and BF.clean(b["spec"]) == BF.clean(m["body"]) else "")
+            CL.wear(cfg, cid, self.doc, m["id"])
+        except (CL.ClientError, BF.BodyError, OSError) as e:
+            QMessageBox.warning(self, "TATTOO STUDIO", f"No se ha podido guardar en el cliente. {claro(e)}")
+            return
+        self.view.forget_history()                                                           # deshacer no puede devolver ese cuerpo al proyecto como si no fuera de nadie
+        self._client_button()
+        self.fit.say_saved(f"✓ Guardado en la ficha de {CU.name_of(cfg, cid)}, cifrado y solo en este equipo.")
+        self.fill()
+
+    def use_client(self, cid: str) -> None:
+        """El cuerpo guardado de un cliente, en este proyecto."""
+        from tattoo import body as TB
+        m = next((x for x in self.doc["bodymaps"] if x.get("client") == cid), None)
+        if m is None:
+            m = TB.add(self.doc, {}, "Cuerpo del cliente")
+            try:
+                CL.wear(self.view.cfg, cid, self.doc, m["id"])
+            except CL.ClientError as e:
+                self.doc["bodymaps"].remove(m)
+                QMessageBox.information(self, "TATTOO STUDIO", str(e))
+                return
+            self.view._changed("Añadir dónde probarlo")
+        self.open_map(m["id"])
+
     # ------------------------------------------------------------------ el modelo
     @property
     def doc(self) -> dict | None:
@@ -646,6 +762,11 @@ class Try3DPage(QStackedWidget):
             a = m.addAction(I.icon("check", 16) if x["id"] == self.map_id else QIcon(), self._model_name(x), lambda k=x["id"]: self.open_map(k))
             a.setData(x["id"])
         cur, mine = self.map(), BB.listing(self.view.cfg)
+        people = [x for x in CL.listing(self.view.cfg) if "error" not in x]
+        if people:
+            m.addSection("El cuerpo de un cliente")
+            for x in people:
+                m.addAction(I.icon("lock", 16), x["name"], lambda k=x["id"]: self.use_client(k))
         if mine:
             m.addSection("Tus cuerpos")
             for b in mine:
@@ -653,6 +774,7 @@ class Try3DPage(QStackedWidget):
         m.addSeparator()
         if cur and isinstance(cur.get("body"), dict):
             m.addAction(I.icon("sliders", 16), "Configurar el cuerpo…", lambda: self._panel("setup"))
+            m.addAction(I.icon("rulers", 16), "Ajustar el cuerpo a tu cliente…", lambda: self._panel("fit"))
         m.addAction(I.icon("lock", 16), "Usar un escaneo…", lambda: self.new_model("scan"))
         m.addAction(I.icon("plus", 16), "Otro modelo…", self.new_model)
         if mine:
@@ -662,14 +784,13 @@ class Try3DPage(QStackedWidget):
         if cur:
             m.addAction(I.icon("trash", 16), "Borrar este escaneo…" if cur["private"] else "Quitar este modelo…", self.forget_model)
 
-    @staticmethod
-    def _model_name(m: dict) -> str:
+    def _model_name(self, m: dict) -> str:
         s = m.get("body")
         if not isinstance(s, dict):
             return f"{m['name']} · {PL.KINDS[m['kind']]}"
         from tattoo import body as TB
         s = BF.clean(s)
-        who = BF.SEX[s["sex"]].lower() if m["name"] == TB.auto_name(s) else m["name"]
+        who = CU.name_of(self.view.cfg, m["client"]) if m.get("client") else BF.SEX[s["sex"]].lower() if m["name"] == TB.auto_name(s) else m["name"]
         return f"Cuerpo · {who}, {s['height_mm'] / 10:.0f} cm"
 
     # ------------------------------------------------------------------ configurar el cuerpo
@@ -720,8 +841,9 @@ class Try3DPage(QStackedWidget):
         """Los botones de la ropa, como está el proyecto."""
         from tattoo import body as TB
         moves = isinstance(m.get("body"), dict)
-        for w in (self.seg_dress, self.b_wear):
+        for w in (self.seg_dress, self.b_wear, self.b_adjust):
             w.setVisible(moves)
+        self.setup.b_save.setVisible(not m.get("client"))                                    # el de un cliente no se guarda con los demás, que no van cifrados
         self.b_body.setText("Mover el cuerpo" if moves else "Probarlo en el cuerpo")
         self.b_body.setToolTip("Dobla el brazo, la pierna, el torso o la cabeza: el tatuaje va con la piel" if moves else
                                "Esto es una forma fija: no se dobla. Para ver cómo se estira el dibujo, pruébalo en el cuerpo.")
@@ -740,6 +862,8 @@ class Try3DPage(QStackedWidget):
         from tattoo import body as TB
         m = self.map()
         if m is not None and isinstance(m.get("body"), dict):
+            if m.pop("client", None):                                                        # deja de ser el del cliente; su ficha no cambia
+                m["name"] = ""
             self.set_body(b["spec"], "Cambiar el cuerpo", b["name"])
             self.setup.show_spec(m["body"])
             return
@@ -834,7 +958,7 @@ class Try3DPage(QStackedWidget):
         self.b_lost.hide()
         self._place()
         self.engine.ask({"gen": self.gen, "map": m, "assets": copy.deepcopy(self.doc["assets"]), "folder": self.folder(), "pose": dict(self.pose), "tone": self.tone,
-                         "pick": self.draft["id"] if self.draft else self.pick, "colors": self.colors, "live": dict(self.live)})
+                         "pick": self.draft["id"] if self.draft else self.pick, "colors": self.colors, "live": dict(self.live), "tape": self._fit_on})
 
     def _failed(self, mid: str, why: str) -> None:
         if mid == self.map_id:
@@ -887,6 +1011,7 @@ class Try3DPage(QStackedWidget):
         hid = rep.get("covered", 0) if rep else 0
         c.warn = ("Aproximado. Comprueba el tamaño sobre la piel" if self.map()["kind"] == "scan" else
                   f"La prenda tapa un {hid * 100:.0f} % del tatuaje" if hid >= 0.01 else r["notes"].get(self.pick, "").split(":")[0] if rep is None else "")
+        self._tape(r)
         c.show_result(r["scene"], r["surface"], r["layers"], first, (r["pose"], r["stage"]) != getattr(self, "_seen", None) and self._pull is None)
         self._seen = (r["pose"], r["stage"])
         if first:
@@ -899,7 +1024,7 @@ class Try3DPage(QStackedWidget):
         self._inset()
         if r["gen"] == self.gen and not r["quick"]:
             m = self.map()
-            if isinstance(m.get("body"), dict) and (m.get("pose") or {}) != self.pose:       # se guarda con el proyecto; no es un paso de Ctrl+Z
+            if isinstance(m.get("body"), dict) and not self._fit_on and (m.get("pose") or {}) != self.pose:       # se guarda con el proyecto; no es un paso de Ctrl+Z
                 m["pose"] = dict(self.pose)
                 self.view.quiet_change()
             if self.settle:
@@ -907,6 +1032,20 @@ class Try3DPage(QStackedWidget):
             for t in self.timing:
                 if t.get("shown") is None:
                     t["shown"] = time.perf_counter()
+
+    def _tape(self, r: dict) -> None:
+        """La cinta, donde cae en el cuerpo que se ve, y el perfil del de antes."""
+        c = self.canvas
+        if not self._fit_on or not r.get("tape"):
+            return
+        from tattoo import tape as TA
+        from tattoo.fit_ui import cm
+        c.tapes = [{"key": k, "p": q, "mm": self.fit.now[k], "both": k in TA.SIDES, "text": f"{BF_NAMES[k]} {cm(self.fit.now[k])} cm"} for k, q in r["tape"].items()]
+        s = r["surface"]
+        if self._mark and not r["pose"] and self.fit._id(r["stage"].map["body"]) == self.fit._id(self.fit.start):
+            self._mark, c.before = False, (s.p, s.wt, TA.edges(s.wt))
+            if c.current() is None:
+                c.see_all()
 
     def _say(self, r: dict) -> None:
         rep, p = r["report"], self.draft or self.placed()
@@ -1161,12 +1300,14 @@ class Try3DPage(QStackedWidget):
         self.private.setVisible(m["private"])
         self.b_list.setText(f"Tatuajes · {len(m['placements'])}")
         moves = isinstance(m.get("body"), dict)
-        if not moves and self.panel_key == "body":                                            # se ha deshecho el cuerpo: aquí no hay nada que doblar
+        if not moves and self.panel_key in ("body", "fit"):                                            # se ha deshecho el cuerpo: aquí no hay nada que doblar
             self._panel("")
         self.fixed.setVisible(not moves)
         self.b_onbody.setVisible(not moves)
         self.bend.setVisible(moves)
         self.setup.show_spec(m["body"] if moves else None, self.setup.say.text(), m.get("underwear") is not False)
+        if self.panel_key == "fit":
+            self.fit.show_spec(m["body"])
         self._dress(m)
         self._busy_fill = True
         self.lst.clear()
@@ -1215,7 +1356,10 @@ class Try3DPage(QStackedWidget):
             m.addAction("Este proyecto aún no tiene diseños").setEnabled(False)
 
     def _panel(self, key: str) -> None:
+        if key == "fit" and (self.map() is None or not isinstance(self.map().get("body"), dict)):
+            key = ""
         self.panel_key = key
+        self._fitting(key == "fit")
         for k, b in self.b_panel.items():
             b.setChecked(k == key)
         self.panel.setVisible(bool(key))
@@ -1226,7 +1370,7 @@ class Try3DPage(QStackedWidget):
         if key == "body" and self.canvas.stage is not None and self.canvas.current() is not None:
             self.canvas.look_at_tattoo(FAR)
         self._joints()
-        if key == "setup" and self.canvas.stage is not None and self.canvas.current() is not None:
+        if key in ("setup", "fit") and self.canvas.stage is not None and self.canvas.current() is not None:
             self.canvas.look_at_tattoo(FAR)                                                  # que se vea el cuerpo cambiar
         if self.last and self.map() is not None:
             self._say(self.last)
@@ -1671,11 +1815,11 @@ class Try3DPage(QStackedWidget):
     def _place(self) -> None:
         w, h = self.canvas.width(), self.canvas.height() - self._low
         self.views.adjustSize()
-        one = sum(x.sizeHint().width() + 8 for x in (self.b_body, self.seg_dress, self.b_wear) if not x.isHidden()) + 16
+        one = sum(x.sizeHint().width() + 8 for x in (self.b_body, self.b_adjust, self.seg_dress, self.b_wear) if not x.isHidden()) + 16
         stack = one > w - 28
         if stack != self._stack:                                                             # en media ventana, en dos filas
             self._stack = stack
-            for x, at in ((self.b_body, (0, 0)), (self.b_wear, (0, 1) if stack else (0, 2)), (self.seg_dress, (1, 0, 1, 2) if stack else (0, 1))):
+            for x, at in ((self.b_body, (0, 0)), (self.b_adjust, (0, 1)), (self.b_wear, (1, 1) if stack else (0, 3)), (self.seg_dress, (1, 0) if stack else (0, 2))):
                 self.tools_lay.addWidget(x, *at)
         self.tools_lay.activate()
         self.tools.adjustSize()

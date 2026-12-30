@@ -10,12 +10,14 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 
 from PySide6.QtCore import QObject, Signal
 
 import vector_live as VL
 from tattoo import placement as PL
 from tattoo import stage as S
+from tattoo import tape as TA
 
 KEEP = 48
 FAR = 0.05                                   # parte del dibujo sin piel debajo con la que ya no hace falta afinar
@@ -41,6 +43,15 @@ class Engine(QObject):
     def idle(self) -> bool:
         with self._cv:
             return self._job is None and not self._busy
+
+    def forget(self) -> None:
+        """Nada de lo preparado se queda en memoria (lo de una persona que se ha borrado)."""
+        with self._cv:
+            self._job = None
+        end = time.monotonic() + 20
+        while not self.idle() and time.monotonic() < end:
+            time.sleep(0.01)
+        self._stage, self._key, self._memo = None, None, {}
 
     def stop(self) -> None:
         with self._cv:
@@ -113,7 +124,8 @@ class Engine(QObject):
                 rep, bent = got["report"], got["bent"]
         sc = st.scene(layers, pose, job["tone"])
         return {"gen": job["gen"], "map": job["map"]["id"], "stage": st, "surface": posed, "scene": sc, "layers": shown, "notes": notes, "report": rep,
-                "bent": bent, "quick": quick, "pose": pose}
+                "bent": bent, "quick": quick, "pose": pose,
+                "tape": self._once(("tape", self._key), lambda: TA.of(st.body)) if job.get("tape") and st.moves and not quick else None}
 
     def _one(self, st, doc, p, job, quick, posed) -> dict:
         path = (doc["assets"].get(p["asset"]) or {}).get("path", "")

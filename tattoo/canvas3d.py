@@ -12,7 +12,7 @@ import math
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QLineF, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QInputDevice, QLinearGradient, QMouseEvent, QPainter, QPen, QPolygonF
 
 import theme as T
@@ -23,6 +23,7 @@ from render3d import scene as SC
 from render3d.viewer import DRAG, SceneViewer
 from tattoo import placement as PL
 from tattoo import stage as S
+from tattoo import tape as TA
 
 NEAR = 18                                    # px para coger un asa; con el dedo, `FINGER`
 FINGER = 28
@@ -37,6 +38,7 @@ class TattooCanvas(SceneViewer):
     chosen = Signal(str)                     # el tatuaje tocado, o "" si se ha tocado fuera
     dropped = Signal()                       # un clic mientras se lleva un dibujo nuevo
     cancelled = Signal()
+    tugged = Signal(str, float, bool)        # el contorno del que se tira, los mm que pasaría a medir, ¿ya se ha soltado?
     bent = Signal(object, object, bool)      # el punto agarrado, cuántos px se ha tirado de él (None al empezar), ¿ya se ha soltado?
 
     def __init__(self, parent=None):
@@ -56,6 +58,9 @@ class TattooCanvas(SceneViewer):
         self.yaw, self.power = 40.0, 0.7     # la luz
         self.joints: list[dict] = []         # los puntos que se agarran para doblar el cuerpo, si está encendido
         self.joint = ""
+        self.tapes: list[dict] = []          # la cinta en cada contorno: {"key", "p", "mm", "text", "both"} (D-533)
+        self.tape = ""
+        self.before: tuple | None = None     # el cuerpo de partida, en discontinua: (puntos, triángulos, aristas)
         self.person = False                  # en una persona, su izquierda es la nuestra al revés
         self.top, self.low, self._finger = 14, 42, False     # dónde van las frases de arriba y de abajo, debajo y encima de lo que flota
         self._own: dict | None = None
@@ -295,6 +300,28 @@ class TattooCanvas(SceneViewer):
                     break
         return q, out
 
+    def tape_spots(self) -> list[dict]:
+        """Los puntos de los que se tira: en los brazos y las piernas, por fuera; en el torso, por los dos lados. Los que se pisan, solo uno."""
+        if not self.tapes or self.surface is None:
+            return []
+        mid = self._screen(np.array([[0.0, self.surface.p[:, 1].mean(), 0.0]]))[0][0, 0]
+        out: list[dict] = []
+        for t in sorted(self.tapes, key=lambda t: t["key"] != self.tape):
+            q, c = self._screen(t["p"])[0], self._screen(t["p"].mean(axis=0)[None])[0][0]
+            for s in ((-1, 1) if t["both"] else (1 if c[0] >= mid else -1,)):
+                x, y = q[int(np.argmax(q[:, 0] * s))]
+                o = self._own
+                if o and o["kind"] == "tape" and o["moved"] and (o["key"], o["side"]) == (t["key"], s):     # el punto va con el ratón; la piel llega detrás
+                    x = self._mouse[0]
+                if 8 < x < self.width() - 8 and self.top < y < self.height() - 8 and all(math.hypot(x - a["x"], y - a["y"]) > 24 for a in out):
+                    out.append({"t": t, "side": s, "x": float(x), "y": float(y), "half": max(abs(float(x - c[0])), 4.0)})
+        return out
+
+    def _tape_at(self, x: float, y: float) -> dict | None:
+        got = [(math.hypot(s["x"] - x, s["y"] - y), i, s) for i, s in enumerate(self.tape_spots())]
+        d = min(got, default=None)
+        return d[2] if d and d[0] <= (FINGER if self._finger else 14) else None
+
     def _joint_at(self, x: float, y: float) -> dict | None:
         if not self.joints:
             return None
@@ -318,6 +345,12 @@ class TattooCanvas(SceneViewer):
             i = self.joints.index(j)
             self._own = {"kind": "joint", "j": j, "at": (x, y), "aside": shown[i] - q[i], "moved": False}
             self.bent.emit(j, None, False)
+            self.update()
+            return True
+        s = self._tape_at(x, y)
+        if s is not None:
+            self.tape = s["t"]["key"]
+            self._own = {"kind": "tape", **{k: s[k] for k in ("side", "half")}, "key": self.tape, "mm": s["t"]["mm"], "at": (x, y), "moved": False}
             self.update()
             return True
         k, hs = self._handle_at(x, y), self.knobs()
@@ -358,12 +391,12 @@ class TattooCanvas(SceneViewer):
         if self.carry and not self._press:
             self._soon.start()
         elif not self._press:
-            k = "joint" if self._joint_at(*self._mouse) else self._handle_at(*self._mouse)
+            k = "joint" if self._joint_at(*self._mouse) else "tape" if self._tape_at(*self._mouse) else self._handle_at(*self._mouse)
             if k != self._hot:
                 self._hot = k
                 self.update()
             if k:
-                self.setCursor(Qt.OpenHandCursor if k in ("rot", "joint") else Qt.SizeFDiagCursor if k in ("tl", "br") else Qt.SizeBDiagCursor)
+                self.setCursor(Qt.SizeHorCursor if k == "tape" else Qt.OpenHandCursor if k in ("rot", "joint") else Qt.SizeFDiagCursor if k in ("tl", "br") else Qt.SizeBDiagCursor)
 
     def _drag_now(self) -> None:
         o, (x, y) = self._own, self._mouse
@@ -376,6 +409,9 @@ class TattooCanvas(SceneViewer):
             return
         if o["kind"] == "joint":
             self.bent.emit(o["j"], (x - o["at"][0], y - o["at"][1]), False)
+            return
+        if o["kind"] == "tape":
+            self.tugged.emit(o["key"], TA.pulled(o["mm"], o["half"], (x - o["at"][0]) * o["side"]), False)
             return
         if o["kind"] == "move":
             a = self.under(x + o["off"][0], y + o["off"][1])
@@ -425,6 +461,10 @@ class TattooCanvas(SceneViewer):
             self._turn.stop()
             if o["kind"] == "joint":
                 self.bent.emit(o["j"], None, True)
+            elif o["kind"] == "tape":
+                if o["moved"]:
+                    self.tugged.emit(o["key"], 0.0, True)
+                self.update()
             elif o["moved"]:
                 self.moved.emit({}, True)
             return
@@ -481,7 +521,9 @@ class TattooCanvas(SceneViewer):
     def paint_over(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.Antialiasing)
         self._font(p, 12)
+        self._was(p)
         self._marks(p)
+        self._tapes(p)
         self._dots(p)
         self._cube(p)
         self._font(p, 12)
@@ -533,6 +575,45 @@ class TattooCanvas(SceneViewer):
             text = f"{a:.0f} × {b:.0f} mm · {la['rot'] if la['rot'] <= 180 else la['rot'] - 360:.0f}°"
             wide = p.fontMetrics().horizontalAdvance(text) + 22
             self._pill(p, min(x, self.width() - wide - 8), max(8.0, min(y, self.height() - 80)), text)
+
+    def _was(self, p: QPainter) -> None:
+        """El perfil del cuerpo de partida, en discontinua."""
+        if self.before is None:
+            return
+        e = TA.outline(*self.before, self.layout3d.cams[self.layout3d.main].eye())
+        q = self._screen(e.reshape(-1, 3))[0].reshape(-1, 2, 2)
+        m = q.mean(axis=1)
+        q = q[(np.floor((m[:, 0] + m[:, 1]) / 6) % 2 == 0) & (m > -20).all(1) & (m[:, 0] < self.width() + 20) & (m[:, 1] < self.height() + 20)]
+        p.setPen(QPen(QColor(T.WARN), 1.5))
+        p.drawLines([QLineF(*a, *b) for a, b in q.tolist()])
+
+    def _tapes(self, p: QPainter) -> None:
+        spots = self.tape_spots()
+        eye = self.layout3d.cams[self.layout3d.main].eye()
+        for t in {id(s["t"]): s["t"] for s in spots}.values():                               # la cinta, por delante
+            c = t["p"].mean(axis=0)
+            q, on = self._screen(t["p"])[0], np.sum((t["p"] - c) * (eye - c), axis=1) > 0
+            p.setPen(QPen(self.color if t["key"] == self.tape else QColor(T.WHITE), 2))
+            for i in range(len(q)):
+                j = (i + 1) % len(q)
+                if on[i] and on[j]:
+                    p.drawLine(QPointF(*q[i]), QPointF(*q[j]))
+        taken: list[QRectF] = []
+        for s in spots:
+            hot, x, y, d = s["t"]["key"] == self.tape, s["x"], s["y"], s["side"]
+            p.setBrush(QColor(T.WHITE))
+            p.setPen(QPen(self.color if hot else QColor(T.WHITE), 3))
+            p.drawEllipse(QPointF(x, y), 8, 8)
+            p.drawPolyline(QPolygonF([QPointF(x + d * 14, y - 5), QPointF(x + d * 19, y), QPointF(x + d * 14, y + 5)]))
+            if s["t"]["both"] and d > 0:                                                     # su nombre, al otro lado
+                continue
+            wide = p.fontMetrics().horizontalAdvance(s["t"]["text"]) + 22
+            r = QRectF(x + 26 if d > 0 else x - 26 - wide, y - 14, wide, 28)
+            r.moveLeft(max(8.0, min(r.x(), self.width() - wide - 8)))
+            while any(r.intersects(o) for o in taken):
+                r.translate(0, 30)
+            taken.append(r)
+            self._pill(p, r.x(), r.y(), s["t"]["text"], self.color.name() if hot else T.EDGE_HOVER)
 
     def _dots(self, p: QPainter) -> None:
         if not self.joints:

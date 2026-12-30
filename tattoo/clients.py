@@ -491,6 +491,32 @@ def within(cfg: str, doc: dict) -> dict:
     return doc
 
 
+def keep(cfg: str, doc: dict) -> None:
+    """Al guardar el proyecto: lo cambiado en el cuerpo de un cliente va a su ficha, porque al proyecto no puede ir. Lo medido con cinta es un
+    dato y se queda; lo puesto a ojo que ya no es así, no."""
+    for m in doc.get("bodymaps") or []:
+        if not (m.get("client") and isinstance(m.get("body"), dict)):
+            continue
+        _follow(cfg, m["client"], doc, m)
+        b, spec = load(cfg, m["client"])["body"], F.clean(m["body"])
+        if b and b["spec"] == spec:
+            continue
+        from body3d import fit as FT
+        now = FT.measures(spec)
+        save_body(cfg, m["client"], spec, {k: v for k, v in ((b or {}).get("measured") or {}).items() if v["how"] == "tape" or abs(now[k] - v["mm"]) < 1})
+
+
+def _follow(cfg: str, cid: str, doc: dict, m: dict) -> None:
+    """Lo colocado en su cuerpo está propuesto en su ficha; lo que se quita del proyecto sin haberse hecho deja de estarlo."""
+    src, here = [(t["id"], t["state"], t["source"]) for t in load(cfg, cid)["tattoos"] if t["source"]], {p["id"] for p in m["placements"]}
+    mine = {s["placement"]: (t, st) for t, st, s in src if s["project"] == doc["id"] and s["map"] == m["id"]}
+    for pid in here - set(mine):
+        propose(cfg, cid, doc, m["id"], pid)
+    for pid, (tid, st) in mine.items():
+        if pid not in here and st == "proposed":
+            forget(cfg, cid, tid)
+
+
 def wear(cfg: str, cid: str, doc: dict, mid: str) -> dict:
     """Pone el cuerpo del cliente en ese modelo del proyecto; los tatuajes siguen en su trozo de piel."""
     m = next(x for x in doc["bodymaps"] if x["id"] == mid)
@@ -498,9 +524,29 @@ def wear(cfg: str, cid: str, doc: dict, mid: str) -> dict:
     if m["kind"] != "body" or not b:
         raise ClientError("Este cliente todavía no tiene su cuerpo guardado.")
     link(cfg, cid, project=doc["id"], map=mid)
-    m["client"], m["adult"] = cid, True
+    m["client"], m["adult"], m["name"] = cid, True, "Cuerpo del cliente"
     m["body"] = copy.deepcopy(b["spec"])
+    _scrub(cfg, doc["id"], mid, cid)
     return m
+
+
+def _scrub(cfg: str, pid: str, mid: str, cid: str) -> None:
+    """Mientras se ajustaba, ese cuerpo aún no era de nadie y se guardaba con el proyecto. Desde que es de un cliente, tampoco en lo guardado antes."""
+    import flow_store as FS
+    for p in _files(cfg):
+        try:
+            with open(p, encoding="utf-8") as f:
+                doc = json.load(f)
+            mine = [m for m in doc.get("bodymaps") or [] if isinstance(m, dict) and m.get("id") == mid and m.get("client") != cid]
+        except (OSError, ValueError, AttributeError):
+            continue
+        if doc.get("id") != pid or not mine:
+            continue
+        for m in mine:
+            m["client"] = cid
+        when = os.path.getmtime(p)
+        FS._write_json(p, without(doc))
+        os.utime(p, (when, when))
 
 
 # ------------------------------------------------------------------ borrarlo todo

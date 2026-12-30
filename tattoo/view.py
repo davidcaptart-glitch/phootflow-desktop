@@ -27,6 +27,7 @@ from save_timer import SaveTimer
 import flow_history as FH
 import icons as I
 import tattoo.designer as TD
+import tattoo.clients as CL
 import tattoo.model as TM
 import tattoo.store as TS
 import tattoo.styles as ST
@@ -131,6 +132,9 @@ class TattooView(QWidget):
         import tattoo.try3d as T3
         self.try3d = T3.Try3DPage(self)
         self.frame.add_page("body_mapping", "Probar en 3D", "part3d", self.try3d)
+        from tattoo.client_ui import ClientPage
+        self.client = ClientPage(self)
+        self.frame.add_page("client", "Cliente", "lock", self.client)
         self.frame.add_page("styles", "Estilos", "palette", self._styles_page())
         self.frame.add_planned()
         self.designer = TD.DesignerPage()
@@ -499,6 +503,9 @@ class TattooView(QWidget):
         self._nav_width()
         if key == "panel":
             self._fill_projects()
+        if key == "client":
+            self.save_now()                    # lo recién colocado sale ya como propuesto
+            self.client.refresh()
         if key == "body_mapping":
             self.try3d.refresh()
             self.try3d.set_mode(self.try3d.mode)
@@ -541,8 +548,8 @@ class TattooView(QWidget):
         if doc is not None:
             self.qs.setValue("tattoo/last", doc["id"])
         self._refresh_all()
-        if doc is not None and self.frame.current() == "body_mapping":
-            self._go("body_mapping")
+        if doc is not None and self.frame.current() in ("body_mapping", "client"):
+            self._go(self.frame.current())
 
     def new_project(self) -> None:
         self.save_now()
@@ -671,7 +678,7 @@ class TattooView(QWidget):
             return
         self._settle()
         try:
-            doc = TS.restore_version(vs[names.index(choice)]["path"])
+            doc = TS.restore_version(vs[names.index(choice)]["path"], self.cfg)
             TS.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "TATTOO STUDIO", "No se pudo volver a esa versión.\n" + _why(e))
@@ -743,9 +750,14 @@ class TattooView(QWidget):
         if self.doc is None or self.hist is None or not self.hist.dirty():
             return
         try:
+            CL.keep(self.cfg, self.doc)
             TS.save(self.cfg, self.doc)
             self.hist.mark_saved()
             self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
+        except CL.ClientError as e:                                                          # el proyecto sí; el cuerpo de su cliente, no: se dice
+            TS.save(self.cfg, self.doc)
+            self.hist.mark_saved()
+            self.saved_lbl.setText(f"El cuerpo del cliente no se ha guardado. {e}")
         except OSError as e:
             TS.autosave(self.cfg, self.doc)
             self.saved_lbl.setText(f"No se pudo guardar: {claro(e)}")
@@ -753,6 +765,7 @@ class TattooView(QWidget):
     def shutdown(self) -> None:
         self._settle()
         self.try3d.shutdown()
+        self.client.shutdown()
         self.save_now()
 
     def showEvent(self, e) -> None:

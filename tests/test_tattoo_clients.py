@@ -280,6 +280,32 @@ class Privado(Base):
         C.erase(self.cfg, cid, sure=True)
         self.assertEqual(C.within(self.cfg, TM.normalize(out))["bodymaps"][0]["body"]["height_mm"], F.HEIGHT["male"])
 
+    def test_saving_never_writes_the_body(self):
+        """Guardado, versión, autoguardado y copia: su altura no está en claro en ninguno, y al abrirlo aquí vuelve."""
+        cid, doc, m = self.full()
+        C.save_body(self.cfg, cid, {"sex": "male", "height_mm": HEIGHT, "weight": 0.7}, {"arm": {"mm": 338, "how": "tape"}, "calf": {"mm": 999, "how": "eye"}})
+        TS.snapshot(self.cfg, doc, "Antes de ser suyo")
+        C.wear(self.cfg, cid, doc, m["id"])
+        self.assertEqual(self.seen(HEIGHT, [BB.folder(self.cfg)]), [])                       # tampoco en lo guardado mientras se ajustaba
+        TS.save(self.cfg, doc)
+        TS.snapshot(self.cfg, doc, "Con su cuerpo")
+        TS.autosave(self.cfg, doc)
+        dup = TS.duplicate(self.cfg, doc)
+        doc["client"] = {"alias": "", "notes": ""}
+        for p in C._files(self.cfg):
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+            if any(x.get("client") for x in d["bodymaps"]):
+                self.assertNotIn(str(HEIGHT), json.dumps(d["bodymaps"]))
+                self.assertNotIn("0.7", json.dumps([x["body"] for x in d["bodymaps"]]))
+        for got in (TS.load(self.cfg, doc["id"]), TS.load(self.cfg, dup["id"]), TS.recovery(self.cfg, doc["id"]),
+                    TS.restore_version(TS.versions(self.cfg, doc["id"])[0]["path"], self.cfg)):
+            self.assertEqual(got["bodymaps"][0]["body"]["height_mm"], HEIGHT)
+        m["body"]["weight"] = 0.4                                                            # lo que se cambia al trabajar va a su ficha
+        C.keep(self.cfg, doc)
+        b = C.load(self.cfg, cid)["body"]
+        self.assertEqual((b["spec"]["weight"], sorted(b["measured"])), (0.4, ["arm"]))
+
     def test_erase_everything(self):
         cid, doc, m = self.full()
         TS.save(self.cfg, doc)
