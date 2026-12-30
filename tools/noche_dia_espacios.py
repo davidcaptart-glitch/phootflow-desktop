@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from tools.noche_dia import LIMIT, MOVES, SHARE, compare  # noqa: E402
 
+SMALL = 18                                                    # diferencia media en 9 px: el suavizado de las letras no llega
 PHOTO = ("portrait", "celebration", "sports", "nightlife", "real-estate", "product", "food", "live")
 
 
@@ -117,6 +118,35 @@ def shoot(space: str, dest: str, start: str, live: bool, more: list) -> None:
     CP.main()
 
 
+def small(fresh: str, live: str) -> int:
+    """Lo que `compare` da por bueno por pequeño: un icono de 15 px con el color de antes. Cada zona, con su sitio; cuántas pantallas."""
+    import cv2
+    import numpy as np
+
+    def read(f):
+        return cv2.imdecode(np.fromfile(f, np.uint8), 1).astype(np.float32)
+    n = 0
+    for f in sorted(os.listdir(fresh)):
+        g = os.path.join(live, f)
+        if not f.endswith(".png") or not os.path.exists(g):
+            continue
+        a, b = read(os.path.join(fresh, f)), read(g)
+        h = min(len(a), len(b))
+        far = np.abs(cv2.blur(a[:h], (9, 9)) - cv2.blur(b[:h], (9, 9))).max(2)
+        try:
+            with open(re.sub(r"_(noche|dia)(_1366)?\.png$", ".json", g), encoding="utf-8") as j:
+                for c, _n, x, y, ww, hh in json.load(j):
+                    if c in MOVES:                                # la mascota, con el borde que coge el promedio
+                        far[max(0, y - 6):max(0, y + hh + 6), max(0, x - 6):max(0, x + ww + 6)] = 0
+        except OSError:
+            pass
+        k, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate((far > SMALL).astype(np.uint8), np.ones((9, 9), np.uint8)))
+        if k > 1:
+            n += 1
+            print("PEQUEÑO", f, f"{k - 1} zonas:", "; ".join(f"x {x} y {y} ({w}×{t})" for x, y, w, t, _ in st[1:7].tolist()))
+    return n
+
+
 def main() -> int:
     args = sys.argv[1:]
     if args and args[0] == "--vuelta":
@@ -144,6 +174,7 @@ def main() -> int:
     a, b = ({f for f in os.listdir(d) if f.endswith(".png") and "_DIF" not in f} for d in (fresh, live))
     for f in sorted(a ^ b):
         print("SOLO EN UNA", "abierta" if f in a else "cambiada", f)
+    print(f"{small(fresh, live)} pantallas con algo pequeño distinto (la hora de guardado y el cursor también cuentan)")
     print(f"{len(a & b)} comparadas, {bad} mal, {len(a ^ b)} sin pareja")
     return 1 if bad else 0
 
