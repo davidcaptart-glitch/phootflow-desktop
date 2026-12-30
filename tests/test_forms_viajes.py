@@ -178,8 +178,12 @@ class Viajes(unittest.TestCase):
         self.idle()
         v._choose_body = lambda r: (0, "new", False)
         self.addCleanup(v.__dict__.pop, "_choose_body", None)
+        asked = []
+        v._ask = lambda t: asked.append(t)                     # si se reconocen sus operaciones: no. Sin esto, la pregunta se queda esperando
+        self.addCleanup(v.__dict__.pop, "_ask", None)
         self.assertTrue(v.open_path(out))
         self.idle()
+        self.assertEqual(len(asked), 1)
         v.save_now()
         pid = v.s.doc["id"]
         folder = os.path.join(ST.STORE.project_dir(v.cfg, pid), "cuerpos")
@@ -204,6 +208,49 @@ class Viajes(unittest.TestCase):
             self.assertEqual([f["code"] for f in v.s.failed], ["lost"] if how == "sin original" else [], (how, self.said, v.part["sources"], IM.lost(v.part, v.s.files)))
             if how != "sin original":
                 self.assertAlmostEqual(v.s.shown["body"]["volume"], 60 * 40 * 20, delta=.01)
+        self.assertEqual(len(asked), 1)                        # recuperarlo no pregunta nada
+
+    def test_a_recognized_piece_loses_its_bodies(self):
+        """Reconocida y sin sus cuerpos guardados: se abre igual y, al quitar lo reconocido, vuelve la que se trajo."""
+        import shutil
+
+        from forms import recognize as RZ
+        v = self.v
+        self.block()
+        out = os.path.join(self.tmp.name, "bloque.step")
+        v.export(out)
+        self.idle()
+        v.new_doc()
+        self.idle()
+        v._choose_body, v._ask = (lambda r: (0, "new", False)), (lambda t: True)
+        for k in ("_choose_body", "_ask"):
+            self.addCleanup(v.__dict__.pop, k, None)
+        self.assertTrue(v.open_path(out))
+        self.idle()
+        self.assertTrue(RZ.found(v.part))
+        v.save_now()
+        pid = v.s.doc["id"]
+        v.new_doc()
+        self.idle()
+        v.engine.kill()
+        shutil.rmtree(os.path.join(ST.STORE.project_dir(v.cfg, pid), "cuerpos"))
+        self.assertTrue(v.open_id(pid))
+        self.idle()
+        self.assertEqual(v.s.failed, [])
+        self.assertAlmostEqual(v.s.shown["body"]["volume"], 60 * 40 * 20, delta=.01)
+        shutil.rmtree(os.path.join(ST.STORE.project_dir(v.cfg, pid), "cuerpos"), True)
+        v.unrecognize(next(f["id"] for f in v.part["features"] if f["type"] == "extrude"))      # una sola, también sin el cuerpo
+        self.idle()
+        self.assertEqual(([f["type"] for f in v.part["features"]], v.s.failed), (["import"], []))
+        v.undo()
+        self.idle()
+        self.assertTrue(RZ.found(v.part))
+        v.engine.kill()
+        shutil.rmtree(os.path.join(ST.STORE.project_dir(v.cfg, pid), "cuerpos"))
+        v.unrecognize()
+        self.idle()
+        self.assertEqual(([f["type"] for f in v.part["features"]], v.s.failed), (["import"], []))
+        self.assertAlmostEqual(v.s.shown["body"]["volume"], 60 * 40 * 20, delta=.01)
 
     def test_moved_original(self):
         """El STEP de partida se mueve: la pieza sigue entera y lo dice."""

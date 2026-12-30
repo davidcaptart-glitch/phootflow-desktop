@@ -30,9 +30,11 @@ class Abrir(V.Ventana):
         p = self.part()
         with open(p, "rb") as f:
             before = f.read()
+        asked = []
+        self.w._ask = lambda t: asked.append(t)               # si se reconocen sus operaciones: no
         self.assertTrue(self.w.open_path(p))
         self.idle()
-        self.assertEqual(self.types, ["import"])
+        self.assertEqual((self.types, len(asked)), (["import"], 1))      # se pregunta, y sin un sí no se toca nada
         self.assertGreater(self.vol, 0)
         self.assertEqual(self.w.s.doc["name"], "Soporte")
         s = self.w.part["sources"][0]

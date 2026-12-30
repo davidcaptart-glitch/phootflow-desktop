@@ -419,7 +419,7 @@ def undo(part: dict, fid: str) -> None:
         f.pop(k, None)
 
 
-def undo_one(engine, part: dict, one: str, folder: str, progress=None, cancel=None, common: dict | None = None) -> dict:
+def undo_one(engine, part: dict, one: str, folder: str, progress=None, cancel=None, common: dict | None = None, package: str = "") -> dict:
     """Como `propose`, sin esa operación: vuelve a ser forma y las demás siguen."""
     fid = found(part)
     f = D.get(part, one)
@@ -427,7 +427,8 @@ def undo_one(engine, part: dict, one: str, folder: str, progress=None, cancel=No
         raise ValueError("Esa no es una operación reconocida")
     skip = [*D.get(part, fid).get("skip", []), f["seen"]]
     new = copy.deepcopy(part)
-    undo(new, fid)                                             # como se trajo
+    undo(new, fid)                                             # como se trajo; si su cuerpo guardado se ha perdido, se recupera
+    I.mend(engine, new, folder, package, cancel=cancel)
     got = propose(engine, new, fid, folder, skip, progress, cancel, common)
     if got["part"] is None:                                    # era la única: queda la pieza como se trajo
         got["part"] = new

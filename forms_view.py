@@ -655,6 +655,10 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
                 out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used, "taken": f.get("taken", ""), "aux": AX.only_lines(f)}
         return out
 
+    def _outside(self) -> str:
+        """El archivo guardado fuera, si lo hay: lleva dentro los cuerpos importados."""
+        return (ST.STORE.outside(self.cfg, self.s.doc["id"]) or {}).get("path", "")
+
     def rebuild(self, refit: bool = False) -> None:
         if not self.has_engine or not (self.part["features"] or (self.part.get("weld") or {}).get("members")):      # una pieza vacía no necesita motor: no se arranca
             self.s.result = self.s.shown = None
@@ -666,7 +670,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             self.s.rebuild()
             if not any(f["code"] == "lost" for f in self.s.failed) or not (self.s.files and IM.lost(self.part, self.s.files)):
                 return 0
-            n = IM.mend(self.engine, self.part, self.s.files, (ST.STORE.outside(self.cfg, self.s.doc["id"]) or {}).get("path", ""), cancel=self.cancel)
+            n = IM.mend(self.engine, self.part, self.s.files, self._outside(), cancel=self.cancel)
             if n:
                 self._last = None                            # su archivo se llama de otra forma: hay que guardarlo
                 self.s.rebuild()
@@ -1650,10 +1654,11 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         if not self._keep_edits():
             return False
         if one:
-            return self._recognized("Devolver a la forma", lambda: RZ.undo_one(self.engine, self.part, one, self.s.files, self.bg.progress, self.cancel, self.s.doc.get("params")),
+            return self._recognized("Devolver a la forma", lambda: RZ.undo_one(self.engine, self.part, one, self.s.files, self.bg.progress, self.cancel, self.s.doc.get("params"), self._outside()),
                                     "Dejando esa parte como venía…", tr("Cada una, en su sitio y sin repetir" if RZ.is_repeat(D.get(self.part, one)) else "Vuelve a ser parte de la forma"))
         self.sel = ""
-        return self.change("Quitar lo reconocido", lambda p: RZ.undo(p, fid), text="Volviendo a la pieza como se trajo…")
+        return self.change("Quitar lo reconocido", lambda p: RZ.undo(p, fid), text="Volviendo a la pieza como se trajo…",
+                           then=lambda: IM.lost(self.part, self.s.files) and self.rebuild())      # su cuerpo guardado ya no está: se recupera
 
     def refresh_import(self, fid: str) -> None:
         """Lleva un cuerpo importado a como está ahora su original."""

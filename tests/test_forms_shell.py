@@ -51,6 +51,7 @@ class EnElShell(unittest.TestCase):
         assert not cls.v.engine.running                         # crear la ventana no arranca el motor
 
     def setUp(self):
+        self.v._ask = lambda t: False                          # sin nadie delante, una pregunta de verdad se quedaría esperando para siempre
         self.said.clear()
         self.v.engine.packages, self.v.own = self.pk, True
         self.v.new_doc()
