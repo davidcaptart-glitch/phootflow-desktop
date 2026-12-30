@@ -100,10 +100,14 @@ def head(text: str) -> QLabel:
     return lab
 
 
+class Cell(QLabel):
+    THEMED = ("short", "long")
+
+
 def cell(name: str, value: str, how: str = "", color: str = "") -> QLabel:
     """Una cifra del pie: su nombre, el valor y de dónde sale."""
     text = f"<span style='color:{T.MUTED}'>{name}</span><br><b style='color:{color or T.TEXT_STRONG}; font-size:15px'>{value}</b>"
-    w = QLabel(f"{text} <span style='color:{T.FAINT}'>{how}</span>" if how else text)
+    w = Cell(f"{text} <span style='color:{T.FAINT}'>{how}</span>" if how else text)
     w.setToolTip(how)
     w.short, w.long = text, w.text()                       # con poco sitio, de dónde sale va en la ayuda
     return w
@@ -111,6 +115,7 @@ def cell(name: str, value: str, how: str = "", color: str = "") -> QLabel:
 
 class Row(QAbstractButton):
     """Una fila que se elige: nombre, una línea debajo y un punto de color a la derecha."""
+    THEMED = ("dot",)
 
     def __init__(self, color: str, title: str, text: str, dot: str):
         super().__init__()
@@ -226,7 +231,7 @@ class Choice(QAbstractButton):
             write(self.text2, 13, T.MUTED)
             y += 18
         if self.big or self.more:
-            n = write(self.big, 17, T.either(self.color, "OK") if on else T.TEXT_STRONG, True)
+            n = write(self.big, 17, (self.color if T.THEME["id"] == T.NIGHT else T.OK) if on else T.TEXT_STRONG, True)
             x, w = x + n + 8, w - n - 8
             write(self.more, 12, T.MUTED, at=y + 3)
             x, w = r.x() + 14, r.width() - 28

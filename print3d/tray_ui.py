@@ -28,6 +28,7 @@ from .pages import StagePage, act, head
 MODES = (("move", "Mover"), ("turn", "Girar"), ("up", "Subir"), ("nest", "Meter en un hueco"), ("stack", "Apilar"))
 TINTS = ("#B7EE6A", "#7FC4DE", "#E2B56A", "#E59BB8", "#B9A5F0", "#8FD8B4")          # cada pieza, de un color en los dibujos de las propuestas
 SPLIT = "#F0A030"
+THEME_FIXED = ("TINTS", "SPLIT")      # cada pieza, de su color: igual de noche y de día
 
 
 class Slide(QWidget):

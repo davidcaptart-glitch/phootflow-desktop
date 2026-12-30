@@ -26,6 +26,7 @@ from sculpt import mesh as M
 GREY = "#DDE1EA"
 BED, LINE, BOLD = T.either("#39435C", "EDGE"), T.either("#5A6788", "FACE_3"), T.either("#7F8DB0", "SURFACE_4")      # la cama y sus rayas
 FAIL, HANG = "#F0503C", "#F0A030"
+THEME_FIXED = ("GREY", "FAIL", "HANG", "RINGS")                                                # el plástico, los avisos y los aros: igual de noche y de día
 KINDS = ("fine", "hang", "fail")
 MARK = 13
 RINGS = ("#FF6B6B", "#4FD18B", "#5B9DFF")                              # adelante, de lado, sobre sí
@@ -214,6 +215,19 @@ class Stage(SceneViewer):
         self._slide: dict | None = None
         self._bed = None
         self._sig = None
+
+    def theme_changed(self) -> None:
+        """De noche a día con las piezas puestas: el fondo y el dibujo de la cama, sin tocar nada más de la escena."""
+        self.set_option("bg", T.BG)
+        if self._bed:
+            keep = SC.new_scene()
+            bed_prim(keep, *self._bed[0])
+            new, tex = next(iter(keep["textures"].values())), self._bed[2]["textures"]
+            for k in tex:
+                tex[k] = new
+                if self.sc and k in self.sc["textures"]:
+                    self.sc["textures"][k] = new
+            self.set_scene(self.sc, refit=False)
 
     # ------------------------------------------------------------------ escena
     def show_pieces(self, items: list[dict], bed=None, lit: str = "", refit: bool | None = None) -> None:

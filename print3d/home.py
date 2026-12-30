@@ -151,6 +151,7 @@ class _Card(QStyledItemDelegate):
         return self.parent().gridSize()
 
 
+@T.picture
 def step_picture(k: int) -> QPixmap:
     """El dibujo de cada paso: 0 la impresora, 1 el material, 2 las piezas."""
     return U.pixmap(PI.draw(*_shapes(k), 560, 420, yaw=-30, pitch=22, bed=S.BED))
@@ -198,6 +199,8 @@ class Jobs(QListWidget):
 
 
 class _Pic(QWidget):
+    THEMED = ("pm",)
+
     def __init__(self, pm: QPixmap):
         super().__init__()
         self.pm = pm
@@ -215,7 +218,7 @@ class _Pic(QWidget):
 class HomePage(VK.Page):
     def __init__(self, view):
         super().__init__("Tus trabajos", "Prepara tus piezas y ábrelas en el programa de tu impresora. PhootFlow no la enciende ni habla con ella.")
-        self.v, self._pics = view, {}
+        self.v = view
         self.b_open = self.ghost("Abrir", "open", "Abre el trabajo elegido")
         self.primary("  Nuevo trabajo", "plus").clicked.connect(lambda: view.new_project())
         self.list = Jobs(view.color)
@@ -243,6 +246,9 @@ class HomePage(VK.Page):
         self.add(self.stack, 1)
         self.fill()
 
+    def theme_changed(self) -> None:
+        self.v.repaint_covers()
+
     def tell(self, any_job: bool, steps: list) -> None:
         """`steps`: [(hecho, título, frase, botón, función)]."""
         self.set_title("Tus trabajos" if any_job else "Tu primer trabajo")
@@ -258,15 +264,13 @@ class HomePage(VK.Page):
         self.side.addStretch(1)
 
     def _step(self, k: int, done: bool, title: str, text: str, label: str, fn) -> QFrame:
-        if k not in self._pics:
-            self._pics[k] = step_picture(k)
         f = QFrame()
         f.setObjectName("p3Step")
         f.setStyleSheet(f"QFrame#p3Step {{ background: {T.SURFACE}; border: 1px solid {T.OK if done else T.LINE}; border-radius: 12px; }}")
         v = QVBoxLayout(f)
         v.setContentsMargins(18, 14, 18, 16)
         v.setSpacing(6)
-        v.addWidget(_Pic(self._pics[k]), 1)
+        v.addWidget(_Pic(step_picture(k)), 1)
         t = QLabel(f"{k + 1} · {title}")
         t.setStyleSheet(f"color: {T.TEXT_STRONG}; font-size: 17px; font-weight: 700;")
         t.setWordWrap(True)

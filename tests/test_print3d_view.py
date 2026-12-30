@@ -905,6 +905,28 @@ class Kit(unittest.TestCase):
             r = S.rotation(b) @ S.rotation(a).T
             np.testing.assert_allclose(r @ S.ring_axes(a)[i], S.ring_axes(a)[i], atol=1e-9)
 
+    def test_day_and_night(self):
+        """Al ir de noche a día y volver, las piezas siguen de su color y las cifras del pie vuelven a los suyos (D-536)."""
+        import theme as T
+        import theme_live as TL
+        from print3d import tray_ui as TU
+        was, now = (S.GREY, S.FAIL, S.HANG, S.RINGS, TU.TINTS), T.THEME["id"]
+        w = U.cell("Coste", "2 €", "sin soportes")
+        first = w.short, w.long
+        c = U.Choice(TU.TINTS[0])
+        c.big = "2 €"
+        c.setChecked(True)
+        c.grab()
+        try:
+            TL.switch("dia" if now != "dia" else "noche")
+            self.assertEqual((S.GREY, S.FAIL, S.HANG, S.RINGS, TU.TINTS), was)
+            self.assertEqual(T.moved(c.color, now), c.color)                    # el color del espacio no es de ningún tema
+            self.assertIn(T.TEXT_STRONG, w.long)
+            self.assertIn(T.TEXT_STRONG, w.short)
+        finally:
+            TL.switch(now)
+        self.assertEqual((w.short, w.long, (S.GREY, S.FAIL, S.HANG, S.RINGS, TU.TINTS)), (*first, was))
+
     def test_numbers(self):
         self.assertEqual((U.num(1234.5), U.cm3(390), U.clock(4260), U.money(1.5)), ("1 234,5", "0,39 cm³", "1 h 11 min", "1,50 €"))
 

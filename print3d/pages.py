@@ -269,12 +269,18 @@ class PiecesPage(StagePage):
                        act("Revisar ›", lambda: v.frame.go("review"), "primary"))
 
 
+def _standing(p, t, q: dict, n: int):
+    """El dibujo de una postura de las `n` que se proponen."""
+    return PI.draw(P.drop(p, q["turn"]), t, 2 * STAND[0] * (2 if n == 1 else 1), 2 * STAND[1], yaw=-20, pitch=8, bed=S.BED)
+
+
 class ReviewPage(StagePage):
     """Avisos sobre la pieza, tres posturas y girarla a mano."""
 
     def __init__(self, view):
         super().__init__(view)
         self.at, self.poses, self.pose, self.shut = "look", {}, 0, ""
+        self._old: set[str] = set()                           # posturas dibujadas con el otro aspecto
         self.b_look = UI.chip("Avisos")
         self.b_pose = UI.chip("Posturas")
         self.b_hand = UI.chip("Girarla a mano")
@@ -444,6 +450,26 @@ class ReviewPage(StagePage):
         pr = self.v.printer()
         return json.dumps([x.get("fix") or x["src"], x.get("show"), {k: pr.get(k) for k in ("kind", "x_mm", "y_mm", "z_mm", "margin_mm", "overhang_deg")}])
 
+    def theme_changed(self) -> None:
+        self._old = {k for k, got in self.poses.items() if got}
+        x = self.v.piece() if self.at == "pose" and self.isVisible() else None
+        if x and self._key(x) in self._old:
+            self._draw_again(x, self._key(x))
+
+    def _draw_again(self, x: dict, key: str) -> None:
+        """Las mismas posturas, con la cama del aspecto de ahora: solo el dibujo, sin volver a probarlas."""
+        v, doc, y, props = self.v, self.v.doc, copy.deepcopy(x), [q for q, _pix in self.poses[key]]
+
+        def work():
+            p, t = J.stored(v.cfg, doc, y.get("fix") or y["src"])
+            return [_standing(p, t, q, len(props)) for q in props]
+
+        def end(res):
+            self._old.discard(key)
+            self.poses[key] = [(q, U.pixmap(img, 2.0)) for q, img in zip(props, res)]
+            v._show_page()
+        v.run.go("pose", work, end, "Dibujando las posturas", lambda e: self._old.discard(key), first=True)
+
     def _pose(self, x: dict) -> None:
         v, key = self.v, self._key(x)
         self.legend.setText("")
@@ -459,7 +485,7 @@ class ReviewPage(StagePage):
             def work():
                 p, t = J.stored(v.cfg, doc, y.get("fix") or y["src"])
                 props = O.propose(p, t, pr, y.get("show"))
-                return [(q, PI.draw(P.drop(p, q["turn"]), t, 2 * STAND[0] * (2 if len(props) == 1 else 1), 2 * STAND[1], yaw=-20, pitch=8, bed=S.BED)) for q in props]
+                return [(q, _standing(p, t, q, len(props))) for q in props]
 
             def end(res, key=key):
                 self.poses[key] = [(q, U.pixmap(img, 2.0)) for q, img in res]
@@ -473,6 +499,8 @@ class ReviewPage(StagePage):
             v.run.go("pose", work, end, "Probando posturas de " + x["name"], bad, first=True)
             self.side.fill(head("¿CÓMO LA PONGO?"), VK.note("Estoy probando muchas posturas. Con piezas grandes tarda un poco.", "muted"))
             return
+        if key in self._old:
+            self._draw_again(x, key)
         if not got:
             self.said.setText("No cabe en la impresora en ninguna postura de las probadas. Pártela o hazla más pequeña.")
         resin = v.printer().get("kind") == "resin"

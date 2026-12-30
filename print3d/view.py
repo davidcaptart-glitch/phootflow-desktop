@@ -239,6 +239,19 @@ class Print3DView(QWidget):
             (bool(mt), "Tu material", mt["name"] if mt else "Su precio y su densidad, para calcular lo que gastas.", "Ver su ficha" if mt else "Añadir mi material…", lambda: self.edit_card("material", mt or None)),
             (bool(self.doc and self.doc["pieces"]), "Tus piezas", "De un archivo, de FORMS o de SCULPT.", "Añadir piezas…", self.add_files)])
 
+    def repaint_covers(self) -> None:
+        """Con otro aspecto, los dibujos de los trabajos van llegando; hasta entonces se quedan los que había."""
+        if not self.list.isVisible():
+            return                                               # al volver a esta página se piden
+        rows = {r["id"]: r for r in J.STORE.list_projects(self.cfg)}
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            r = rows.get(it.data(Qt.UserRole))
+            if r and r.get("pieces", 0):
+                pm = self._cover(r)
+                if not isinstance(pm, str):
+                    it.setData(HM.PIC, pm)
+
     def _cover(self, r: dict):
         """El dibujo de un trabajo: el guardado o, si ha cambiado, uno nuevo que llega luego."""
         pm, pid = HM.read_cover(r), r["id"]
