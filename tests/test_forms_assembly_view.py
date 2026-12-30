@@ -442,6 +442,11 @@ class Empezar(Base):
             f.write(b"\0" * 200)                                              # como tras un corte de luz
         w.open_dialog()
         d = w.opener
+        top = w.window()                                                       # el velo tapa la ventana entera, y la sigue si cambia
+        for size in ((1366, 768), (1500, 900)):
+            top.resize(*size)
+            self.idle()
+            self.assertEqual((d.size(), d.pos()), (top.size(), top.mapToGlobal(top.rect().topLeft())))
         self.assertEqual(set(self.names(d.cards)), {"Ensamblaje sin título", "Tapa", "Caja"})
         self.assertEqual(d.cards.count(), 3)
         self.assertTrue(d.cards.warned)                                        # la dañada, a la vista y dicha

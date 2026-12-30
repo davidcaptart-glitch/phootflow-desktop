@@ -2,13 +2,14 @@
 con piezas y ensamblajes en la misma lista. Las fichas (`Cards`) son las mismas en los dos."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontInfo, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import forms_pictures as FP3
 import render_icons as RI
+import shell_buttons as B
 import shell_inside_old as OLD
 import theme as T
 from forms import importer as IM
@@ -84,7 +85,7 @@ class _Card(QStyledItemDelegate):
         p.setPen(Qt.NoPen)
         p.setBrush(back)
         p.drawRoundedRect(QRectF(x, y + 20, bw, 16), 4, 4)
-        p.setPen(QColor(ACCENT if good else T.TEXT_SOFT))
+        p.setPen(QColor(B.tone_of(ACCENT) if good else T.TEXT_SOFT))              # escrito, no relleno: de día, el tono oscuro
         p.drawText(QRectF(x, y + 20, bw, 16), Qt.AlignCenter, t)
         f.setBold(False)
         p.setFont(f)
@@ -317,15 +318,27 @@ class OpenDialog(QDialog):
         lay.addLayout(foot)
         self.fill()
         self._cover()
+        self.cards.setFocus()
+        v.window().installEventFilter(self)              # si la ventana se mueve o se maximiza, el velo va con ella
         OLD.wear(self, "forms")                          # con el marco nuevo, su letra, sus medidas y el color de FORMS
 
     def _cover(self) -> None:
-        """Ocupa la mesa de FORMS y la oscurece."""
-        v = self.v
+        """Ocupa la ventana entera, con el carril y las barras, y la oscurece."""
+        v = self.v.window()
         at = v.mapToGlobal(v.rect().topLeft())
         self.setGeometry(at.x(), at.y(), v.width(), v.height())
         self.box.setFixedSize(min(1010, v.width() - 30), min(546, v.height() - 30))
-        self.cards.setFocus()
+
+    def resizeEvent(self, e) -> None:
+        """El marco da a cada ventana un tamaño que deje aire en la pantalla (`OLD.fit`); esta tiene que taparla entera."""
+        super().resizeEvent(e)
+        if self.size() != self.v.window().size():
+            QTimer.singleShot(0, self, self._cover)
+
+    def eventFilter(self, o, e) -> bool:
+        if e.type() in (QEvent.Move, QEvent.Resize):
+            self._cover()
+        return False
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)

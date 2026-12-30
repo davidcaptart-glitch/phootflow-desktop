@@ -14,7 +14,8 @@ import forms_assembly_panels as FAP  # noqa: E402
 import forms_panels as FPN  # noqa: E402
 import forms_weld_view as FWV  # noqa: E402
 import PySide6.QtWidgets as QW  # noqa: E402
-from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QPainter  # noqa: E402
 
 KIND = {"piece": "Pieza", "sheet": "Chapa", "weld": "Soldada", "asm": "Ensamblaje", "croquis": "Croquis"}
 MAIN = {"inicio", "piece: parada", "piece: volume push", "piece: combine hole", "piece: dims section", "sheet: parada", "sheet: unfold unfold", "weld: parada", "weld: w_members wl_member",
@@ -38,6 +39,19 @@ class Shots(CS.Shots):
             for d in QW.QApplication.topLevelWidgets():
                 if self.want is not None and d is not self.st.sh and d.isVisible() and isinstance(d, QW.QDialog):
                     self.st.wait(ms)
+                    if d.windowFlags() & Qt.FramelessWindowHint:                  # tapa la ventana y trae su velo: se pone donde está, sin barra de Windows
+                        sh, real = self.st.sh, self.st.sh.grab
+                        full = real()
+                        p = QPainter(full)
+                        p.drawPixmap(d.mapToGlobal(QPoint(0, 0)) - sh.mapToGlobal(QPoint(0, 0)), d.grab())
+                        p.end()
+                        sh.grab = lambda pm=full: pm
+                        try:
+                            self.save(*self.want)
+                        finally:
+                            sh.grab = real
+                        d.close()
+                        continue
                     self.save(*self.want, over=[(d, QPoint((self.st.sh.width() - d.width()) // 2, max(30, (self.st.sh.height() - d.height()) // 2)))])
                     d.close()
         super().window(name, what, go, main, ms)
@@ -91,15 +105,20 @@ def run(s: Shots, w: FormsWalk) -> None:
     if only == "reconocer":
         s.n = 101
         recognize(s, docs["piece"])
-    if only:
+    if only and only != "ventanas":
         return
     from forms import doc as D
     from forms import store as ST
     from forms_materials_ui import OwnDialog
+    if only:                                                      # lo que habrían dejado guardado las de antes
+        for k in ("weld", "sheet"):
+            ST.STORE.save(v.cfg, copy.deepcopy(docs[k]))
+        st.assembly()
+        st.wait(900)
     plate = copy.deepcopy(docs["piece"])
     ST.STORE.save(v.cfg, plate)
     st.put(plate)
-    s.window("Abrir", "Tus piezas y ensamblajes, con su dibujo", v.open_dialog, True)
+    s.window("Abrir", "Tus piezas y ensamblajes, con su dibujo", v.open_dialog, True, 9000)                # los dibujos se hacen al abrirla
     s.window("Exportar", "Guardar para otros programas: qué es cada formato y qué se pierde", v.export_dialog, True)
     s.window("Materiales", "De qué está hecha", v.pick_material, True)
 
