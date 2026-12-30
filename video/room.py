@@ -521,9 +521,11 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
 
     def drop_job(self) -> None:
         if self.job is not None:
+            self.poll.stop()                           # si no, sigue mirando un trabajo que ya no está
             self.job.cancel()
             self.job.wait(20)
             self.job = None
+            self._job_state(False)
 
     @staticmethod
     def _show(folder: str) -> None:

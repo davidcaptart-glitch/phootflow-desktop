@@ -723,12 +723,12 @@ class MotionView(Room):
             self._show_notice(self.work.told, "Esconder", lambda: self.notice.hide())
         elif self._said:
             self._show_notice(*self._said)
+        elif lost:
+            self._show_notice(f"⚠  No se encuentra «{os.path.basename(lost[0])}»." if len(lost) == 1 else f"⚠  No se encuentran {len(lost)} fotos.", "Buscar…", self.relink)
         elif (old := self._old_links()):
             names = [M.layer_name(gs[0]) for gs in old.values()]
             self._show_notice(f"«{names[0]}» ha cambiado en su original." if len(old) == 1 else f"{len(old)} originales han cambiado.", "Actualizar", lambda: self.update_links(list(old)),
                               later=lambda: self._not_now(old))
-        elif lost:
-            self._show_notice(f"⚠  No se encuentra «{os.path.basename(lost[0])}»." if len(lost) == 1 else f"⚠  No se encuentran {len(lost)} fotos.", "Buscar…", self.relink)
         else:
             self._show_notice("")
 
