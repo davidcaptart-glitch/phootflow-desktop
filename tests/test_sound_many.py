@@ -121,5 +121,24 @@ class Mixing(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
 
+class Pieces(unittest.TestCase):
+    def test_comparing_by_pieces_is_the_same_as_at_once(self):
+        import sound_core.many as Y
+        r = np.random.default_rng(4)
+        old = Y.PIECE
+        try:
+            for a, b in ((1, 40), (300, 9000), (9000, 300), (700, 701)):
+                x, y = (r.normal(0, .1, n).astype(np.float32) for n in (a, b))
+                Y.PIECE = 1 << 20
+                whole, first = Y._lags(x, y)
+                Y.PIECE = 1
+                parts, again = Y._lags(x, y)
+                self.assertEqual((first, len(whole)), (again, len(parts)))
+                self.assertEqual(len(whole), a + b - 1)
+                self.assertLess(np.abs(whole - parts).max(), 1e-3 * np.abs(whole).max() + 1e-9)
+        finally:
+            Y.PIECE = old
+
+
 if __name__ == "__main__":
     unittest.main()

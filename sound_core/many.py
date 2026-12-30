@@ -20,6 +20,7 @@ from sound_core.clean import Cancelled
 HOP = RATE // 50                             # se decide cada 20 ms
 BLOCK = 10 * RATE                            # la distancia al micrófono cambia según quién habla: se afina cada 10 s
 FADE, CROSS = RATE // 20, RATE * 12 // 1000
+PIECE = 1 << 22                              # muestras de cada cuenta al comparar dos sonidos
 
 
 # ------------------------------------------------------------------ a la vez
@@ -38,9 +39,16 @@ def _lags(ref: np.ndarray, sig: np.ndarray) -> tuple[np.ndarray, int]:
     """El parecido de `sig` con `ref` en cada retraso; el sitio 0 es el retraso devuelto."""
     a, b = np.asarray(ref, np.float32), np.asarray(sig, np.float32)
     a, b = a - a.mean(), b - b.mean()
-    size = 1 << (len(a) + len(b)).bit_length()
-    c = np.fft.irfft(np.fft.rfft(b, size) * np.conj(np.fft.rfft(a, size)), size)
-    return np.concatenate([c[size - len(a) + 1:], c[:len(b)]]), 1 - len(a)
+    n = len(a) - 1
+    size = min(1 << (len(a) + len(b)).bit_length(), max(PIECE, 1 << (2 * len(a)).bit_length()))      # por tramos: una hora de golpe pedía 2 GB
+    fa, step, out = np.conj(np.fft.rfft(a, size)), size - len(a), np.zeros(n + len(b), np.float32)
+    for k in range(0, len(b), step):
+        x = b[k:k + step]
+        c = np.fft.irfft(np.fft.rfft(x, size) * fa, size)
+        if n:
+            out[k:k + n] += c[size - n:].astype(np.float32)
+        out[k + n:k + n + len(x)] += c[:len(x)].astype(np.float32)
+    return out, -n
 
 
 def _alike(a: np.ndarray, b: np.ndarray) -> float:

@@ -2,6 +2,7 @@
 
     python tools/medir_montaje.py montaje [carpeta]      # 30 minutos: 180 trozos, 40 textos, dos pistas de sonido
     python tools/medir_montaje.py charla [carpeta]       # 1 hora: tres cámaras y dos micrófonos
+    … --corta                                            # la charla, de 3 minutos
     … --exportar                                         # además, saca el vídeo entero (tarda)
 
 Todo dibujado y sonado aquí; nada de nadie. Con una carpeta se aprovecha el material ya hecho."""
@@ -20,6 +21,7 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["PHOOTFLOW_VIDEO"] = "1"
 RATE = 48000
+SECONDS = 180 if "--corta" in sys.argv else 3600      # lo que dura la charla
 
 
 def memory() -> tuple[int, int]:
@@ -154,6 +156,15 @@ def timed(fn) -> float:
     return (time.perf_counter() - t0) * 1000
 
 
+def unlike(a, b, where: str = "") -> str:
+    """El primer sitio en que no son iguales; "" = iguales."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return next((x for k in {**a, **b} if (x := unlike(a.get(k), b.get(k), f"{where}/{k}"))), "")
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return next((x for i, (p, q) in enumerate(zip(a, b)) if (x := unlike(p, q, f"{where}/{i}"))), "")
+    return "" if a == b else f"NO: {where} {a!r} → {b!r}"
+
+
 def common(v, cfg: str, where: str, out: bool) -> None:
     import video.export as X
     import video.model as M
@@ -170,7 +181,7 @@ def common(v, cfg: str, where: str, out: bool) -> None:
     v = view(cfg)
     say("Reabrir", f"{timed(lambda: v.open_path(path)):.0f} ms")
     same = M.to_json(v.doc)
-    say("Al reabrir está igual", "sí" if {k: same[k] for k in ("tracks", "media")} == {k: was[k] for k in ("tracks", "media")} else "NO")
+    say("Al reabrir está igual", unlike({k: was[k] for k in ("tracks", "media")}, {k: same[k] for k in ("tracks", "media")}) or "sí")
     if out:
         e = X.Export(v.doc, os.path.join(where, "salida.mp4"), cfg)
         t0, last = time.perf_counter(), 0
@@ -287,7 +298,7 @@ def talk(where: str, out: bool) -> None:
     import video.podcast as P
     cfg = os.path.join(where, "datos")
     os.makedirs(cfg, exist_ok=True)
-    say("Material", f"3 cámaras y 2 micrófonos, 1 hora ({timed(lambda: globals().__setitem__('rows', chat(where, cfg))) / 1000:.0f} s en hacerlo)")
+    say("Material", f"3 cámaras y 2 micrófonos, {SECONDS // 60} minutos ({timed(lambda: globals().__setitem__('rows', chat(where, cfg, SECONDS))) / 1000:.0f} s en hacerlo)")
     v = view(cfg)
     v.set_part("pod")
     pump(.3)
@@ -324,6 +335,7 @@ def talk(where: str, out: bool) -> None:
 if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     kind, folder = a[0] if a else "montaje", a[1] if len(a) > 1 else tempfile.mkdtemp()
+    folder = os.path.abspath(folder)
     os.makedirs(folder, exist_ok=True)
     import video.model  # noqa: F401
     if kind == "montaje":

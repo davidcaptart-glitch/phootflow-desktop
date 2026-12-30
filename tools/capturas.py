@@ -248,7 +248,10 @@ class Camera:
         for n in ("information", "warning", "question", "critical"):
             def say(_parent, title, text, *_a, n=n, **_k):
                 buttons = QMessageBox.Yes | QMessageBox.No if n == "question" else QMessageBox.Ok
-                dialog(QMessageBox({"question": QMessageBox.Question, "information": QMessageBox.Information}.get(n, QMessageBox.Warning), title, text, buttons, self.sh))
+                box = QMessageBox({"question": QMessageBox.Question, "information": QMessageBox.Information}.get(n, QMessageBox.Warning), title, text, _a[0] if _a else buttons, self.sh)
+                if len(_a) > 1:                          # el que pulsa Intro
+                    box.setDefaultButton(_a[1])
+                dialog(box)
                 return QMessageBox.Cancel
             setattr(QMessageBox, n, staticmethod(say))
         for n in ("getOpenFileName", "getSaveFileName"):
