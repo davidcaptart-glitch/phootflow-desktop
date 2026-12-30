@@ -30,6 +30,7 @@ TITLE_S = 5.0
 FRAME_MS = 33
 ZOOM = 0.06                     # «Acercar despacio»: de 94 % a 100 %; nunca recorta la foto
 BLACK = "#000000"
+ROOM = T.fixed(T.NIGHT)            # lo que ve la sala es igual con el programa de noche o de día
 
 
 def awake(on: bool) -> None:
@@ -291,7 +292,7 @@ class Stage(QObject):
         if wide > r.width() * .86:
             f.setPixelSize(max(8, int(size * r.width() * .86 / wide)))
         p.setFont(f)
-        p.setPen(QColor(T.WHITE))
+        p.setPen(QColor(ROOM["WHITE"]))
         p.drawText(r, Qt.AlignCenter, self.name)
 
     def _code(self, p, r) -> None:
@@ -315,7 +316,7 @@ class Stage(QObject):
                 p.setBrush(QColor(0, 0, 0, 150))
                 p.drawEllipse(b.adjusted(-k * .1, -k * .1, k * .1, k * .1))
                 p.setRenderHint(QPainter.SmoothPixmapTransform)
-                p.drawPixmap(b.adjusted(k * .15, k * .15, -k * .15, -k * .15).toRect(), I.pixmap(icon, 64, T.WHITE))
+                p.drawPixmap(b.adjusted(k * .15, k * .15, -k * .15, -k * .15).toRect(), I.pixmap(icon, 64, ROOM["WHITE"]))
         p.restore()
 
     def _logo(self, p, r) -> None:
@@ -323,7 +324,7 @@ class Stage(QObject):
         s = QSizeF(self.logo.size()).scaled(QSizeF(360 * k, 72 * k), Qt.KeepAspectRatio)
         pad = 14 * k
         box = QRectF(r.x() + 48 * k, r.bottom() - 40 * k - s.height() - 2 * pad, s.width() + 2 * pad, s.height() + 2 * pad)
-        bg = QColor(T.WHITE if self.logo_light else T.INK)
+        bg = QColor(ROOM["WHITE" if self.logo_light else "INK"])
         bg.setAlphaF(.92 if self.logo_light else .45)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)

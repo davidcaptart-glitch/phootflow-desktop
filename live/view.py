@@ -91,6 +91,7 @@ class _SetupHost(QWidget):
         pass
 
 
+@T.picture
 def _dot_icon(name: str) -> QIcon:
     """El icono de la sección con el punto rojo: el directo está en marcha."""
     pm = QPixmap(I.pixmap(name, 18))

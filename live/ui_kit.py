@@ -127,9 +127,12 @@ class Strip(QWidget):
 class BigButton(QPushButton):
     """Botón grande con su icono, el texto en el centro y la tecla al lado. Nunca toma el foco: Espacio es «Pausar»."""
 
+    THEMED = ("color",)
+
     def __init__(self, text: str, icon: str, key: str = "", color: str = T.TEXT_STRONG, height: int = 56, tip: str = ""):
         super().__init__(text)
         self.key, self.color, self.icon_name = key, color, icon
+        self.quiet = color == T.TEXT_STRONG                     # sin color propio: el borde, el de un botón cualquiera
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(height)
@@ -165,7 +168,7 @@ class BigButton(QPushButton):
         elif live and self.underMouse():
             bg = QColor(T.SURFACE_3)
         edge = QColor(c)
-        if not on and self.color == T.TEXT_STRONG:
+        if not on and self.quiet:
             edge = QColor(T.EDGE_HOVER if live else T.LINE)
         elif not on:
             edge.setAlphaF(0.65 if live else 0.3)
@@ -407,6 +410,7 @@ class Figure(QWidget):
 class Note(QWidget):
     """Aviso en su recuadro, como en las láminas: icono, título, una línea y sus botones. `kind`: ok, warn, no o plain."""
 
+    THEMED = ("color",)
     LOOK = {"ok": ("check", T.OK), "warn": ("warn", T.CROSS_WARN), "no": ("x", T.DANGER), "plain": ("info", T.MUTED)}
 
     def __init__(self, kind: str, title: str, text: str = "", *buttons):

@@ -28,6 +28,8 @@ STEPS = ("1. Conecta la cámara a la misma Wi-Fi que este PC.\n2. En su menú de
 
 
 class Bar(QWidget):
+    THEMED = ("color",)
+
     def __init__(self, part: float, color: str):
         super().__init__()
         self.part, self.color = part, color
