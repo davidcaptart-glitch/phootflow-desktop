@@ -259,6 +259,21 @@ class Pantalla(unittest.TestCase):
         self.assertTrue(lst.wordWrap())
         d.close()
 
+    def test_a_button_menu_is_not_dressed_twice(self):
+        """El menú de un botón de la pantalla: al repasarla no coge la letra de los títulos."""
+        self.fc.on = True
+        m = QMenu(self.own)
+        m.addAction("Proyectos")
+        OLD.wear(self.d)
+        OLD.menu(m)
+        was = m.styleSheet()
+        self.assertIn("font-size: 15px", was)
+        self.d.hide()
+        self.d.show()
+        pump()
+        next(k for k in OLD.KEPT if k.w is self.d).fresh()
+        self.assertEqual(m.styleSheet(), was)
+
     def test_a_menu_goes_and_comes_back(self):
         m = QMenu(self.win)
         m.addAction("Renombrar")

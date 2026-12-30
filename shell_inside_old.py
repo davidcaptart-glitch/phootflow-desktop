@@ -405,8 +405,9 @@ class _Keeper(QObject):
                     a.widget().setMinimumHeight(h)
 
     def _mine(self) -> list[QWidget]:
-        """Lo de dentro, menos lo que ya va vestido por su cuenta (Referencias dentro de un módulo): dos a la vez no acababan nunca."""
-        kids = self.w.findChildren(QWidget)
+        """Lo de dentro, menos lo que ya va vestido por su cuenta (Referencias dentro de un módulo): dos a la vez no acababan nunca. Los menús tampoco:
+        los viste `menu`, y vestidos dos veces salían con la letra de los títulos."""
+        kids = [c for c in self.w.findChildren(QWidget) if not isinstance(c, QMenu)]
         own = {c for c in kids if _own(c, "_in_old") is not None}
         if not own:
             return kids
