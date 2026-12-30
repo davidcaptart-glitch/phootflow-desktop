@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import time
 
 from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
@@ -63,6 +64,17 @@ NEXT_TEXT = {"club": ("Completar la ficha del club", "club"), "teams": ("Añadir
 CLASS_COLS = ("Foto", "Qué", "Origen", "Confianza", "Estado", "Secuencia", "Sesión")
 CONFIRM_FROM = 0.8
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
+
+
+_PATH = re.compile(r"(?<=\s)(?:[A-Za-z]:[\\/]|\\\\|/(?=[^\s/]+/)).*?(?=, \d+ quitadas?$|$)")
+
+
+def short_paths(text: str) -> str:
+    """El registro para leerlo: de cada carpeta, sus dos últimos nombres («… › Entrega › Lucía»), sea de Windows o de Mac."""
+    def cut(m) -> str:
+        ends = [x for x in re.split(r"[\\/]+", m.group(0)) if x]
+        return "… › " + " › ".join(ends[-2:])
+    return _PATH.sub(cut, text)
 
 
 class ImportThread(QThread):
@@ -1921,8 +1933,9 @@ class SportsView(QWidget):
         self.pr_state.setVisible(not SF.global_on())
         self.log_list.clear()
         for x in reversed(d["log"][-300:]):
-            self.log_list.addItem(time.strftime("%d/%m/%Y %H:%M", time.localtime(x["t"])) +
-                                  f"  ·  {x['action']}  ·  {x['detail']}")
+            it = QListWidgetItem(time.strftime("%d/%m/%Y %H:%M", time.localtime(x["t"])) + f"  ·  {x['action']}  ·  {short_paths(x['detail'])}")
+            it.setToolTip(x["detail"])                       # la carpeta entera, al pasar por encima
+            self.log_list.addItem(it)
 
     def _refresh_panel(self) -> None:
         has = self.doc is not None

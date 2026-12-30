@@ -67,6 +67,14 @@ class TestSports(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_el_registro_no_ensena_la_ruta_entera(self):
+        from sports.view import short_paths
+        for text, want in ((r"Lucía: 9 fotos copiadas a C:\Users\Ana Prueba\Mis fotos\Entrega\Lucía", "Lucía: 9 fotos copiadas a … › Entrega › Lucía"),
+                           (r"Lucía: 1 foto copiada a \\NAS\club\Entrega\Lucía, 2 quitadas", "Lucía: 1 foto copiada a … › Entrega › Lucía, 2 quitadas"),
+                           ("Infantil – Villar: enlazada /Users/ana/Fotos/Partido 1", "Infantil – Villar: enlazada … › Fotos › Partido 1"),
+                           ("Infantil / Cadete: 3 confirmadas con ≥ 80 %", "Infantil / Cadete: 3 confirmadas con ≥ 80 %")):
+            self.assertEqual(short_paths(text), want)
+
     def test_fichas_de_deporte(self):
         import sports.model as SM
         from sports.view import SportsView
