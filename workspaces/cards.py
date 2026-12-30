@@ -114,7 +114,7 @@ class _Paint(QStyledItemDelegate):
         f.setBold(True)
         small = QFontMetricsF(o.font)
         if x.tag:
-            t = QRectF(top.left() + 8, top.top() + 8, small.horizontalAdvance(x.tag) + 18, 24)
+            t = QRectF(top.left() + 8, top.bottom() - 32, small.horizontalAdvance(x.tag) + 18, 24)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T.SURFACE))
             p.drawRoundedRect(t, 6, 6)
@@ -270,9 +270,22 @@ class FloatList(_Holder):
         h.setContentsMargins(0, 0, 0, 0)
         h.addWidget(side)
         side.setAccessibleName(title)
-        self.need = lambda: side.layout().sizeHint().height() - lst.sizeHint().height() + sum(max(0, lst.sizeHintForRow(i)) for i in range(lst.count())) + 12
+        lay = side.layout()
+
+        def need() -> int:
+            m, rest = lay.contentsMargins(), 0
+            for i in range(lay.count()):
+                it = lay.itemAt(i)
+                if not it.isEmpty() and it.widget() is not lst:
+                    w = max(1, side.width() - m.left() - m.right())
+                    rest += (it.heightForWidth(w) if it.hasHeightForWidth() else it.sizeHint().height()) + lay.spacing()
+            return rest + m.top() + m.bottom() + sum(max(0, lst.sizeHintForRow(i)) for i in range(lst.count())) + 24
+        self.need = need
         for sig in (lst.model().rowsInserted, lst.model().rowsRemoved, lst.model().modelReset):
             sig.connect(lambda *_: shiboken6.isValid(self) and self.updateGeometry())
+
+    def heightForWidth(self, w: int) -> int:                    # noqa: N802
+        return self.sizeHint().height() if self.floating else super().heightForWidth(w)
 
     def follow(self, frame) -> None:
         """Flota si flotan los lados del espacio."""

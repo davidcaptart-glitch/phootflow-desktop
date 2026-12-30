@@ -30,10 +30,10 @@ import sports.model as SM
 import theme as T
 from sports.store import STORE
 from textos import claro
-from workspaces import view_kit as VK
+from workspaces import cards as WC, view_kit as VK
 
 ALL_CLUBS = "*"
-TILE_W, TILE_H = 196, 132
+TILE_W, TILE_H = 262, 176
 FILTERS = (("all", "Todas"), ("confirmed", "Confirmadas"), ("suggested", "Por confirmar"))
 ROW = Qt.UserRole + 1
 # color del punto del permiso (D-317): verde publicable, azul entrega privada, ámbar pendiente, rojo sin permiso
@@ -189,7 +189,8 @@ class FinderPage(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
-        h.addWidget(self._left())
+        self.side = WC.FloatList(self._left(), self.list, "Deportistas")
+        h.addWidget(self.side)
         self.stack = QStackedWidget()
         h.addWidget(self.stack, 1)
         self.page = VK.Page("Buscar fotos", "Las fotos de un deportista en todos los partidos del club, juntas.")

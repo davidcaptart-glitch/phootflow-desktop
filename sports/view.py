@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
                                QPushButton, QTableWidget, QTableWidgetItem,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget)
 
 import ai_core.ocr as OCR
 import flow_history as FH
@@ -36,13 +36,15 @@ import sports.assign as SA
 import sports.catalog as SC
 import sports.classify as SCL
 import sports.faces as SF
+import sports.kits as SK
 import sports.model as SM
 import sports.match as SMT
 import sports.roster as RO
 import ui as UI
 import workspaces.space_help as SHELP
-from workspaces import view_kit as VK
+from workspaces import cards as WC, view_kit as VK
 from workspaces.strip_icons import FitLabel
+import celebration.thumbs as CT
 from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
 from sports import store as PSTORE
 from sports.store import STORE, duplicate, expire_faces, export_copy
@@ -213,6 +215,8 @@ class SportsView(QWidget):
         self._cls_view: list = []
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.sports = SC.names(cfg_dir)
+        self.thumbs = CT.Thumbs(self, 640)
+        self._pics: dict = {}             # deportista, equipo o evento -> una foto suya
         self.spec = self._make_spec()
 
         v = QVBoxLayout(self)
@@ -287,9 +291,10 @@ class SportsView(QWidget):
     def _topbar(self) -> None:
         """Cabecera del kit: clubes, nombre editable, temporada, estado de guardado, deshacer y rehacer."""
         fr = self.frame
-        b = UI.icon_button("folder", "Clubes: nuevo, abrir, copiar a otro PC, versiones, eliminar")
-        b.setPopupMode(QToolButton.InstantPopup)
+        b = VK.button("Clubes", "ghost", "folder", "Clubes: nuevo, abrir otro, copiar a otro PC, versiones, eliminar")
         m = QMenu(b)
+        self.m_open = m.addMenu(I.icon("shield", 16), "Abrir otro club")
+        m.aboutToShow.connect(self._fill_open)
         m.addAction(I.icon("plus", 16), "Nuevo club", self.new_club)
         m.addAction(I.icon("open", 16), "Abrir un archivo de club…", self.open_file)
         a1 = m.addAction(I.icon("save", 16), "Guardar una copia para otro PC…", self.export_file)
@@ -333,7 +338,20 @@ class SportsView(QWidget):
         self.p_meta = page.sub
         self.b_new = page.primary("  Nuevo club", "plus")
         self.b_new.clicked.connect(self.new_club)
-        main, side = page.row("Estado", "Clubes", stretches=(3, 2))
+        color = VK.space_color(self.frame.ws)
+        hero = self.p_hero = page.card()
+        h = QHBoxLayout()
+        h.setSpacing(22)
+        self.p_cover = WC.Cover(self.thumbs, color, "Ver los partidos")
+        self.p_cover.setFixedHeight(230)
+        self.p_cover.setMaximumWidth(380)
+        self.p_cover.clicked.connect(lambda: self.show_section("events"))
+        h.addWidget(self.p_cover, 2)
+        main = VK.Card()
+        main.setObjectName("")
+        main.lay.setContentsMargins(0, 4, 0, 4)
+        h.addWidget(main, 5)
+        hero.add(h)
         self.steps_row = UI.FlowLayout()        # nueve pasos: a 1366 px siguen en otra línea
         main.add(self.steps_row)
         self.p_next = _label("", "")
@@ -351,12 +369,21 @@ class SportsView(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         main.add(self.p_actions)
-        self.p_empty = VK.note("Todavía no hay ningún club abierto. Cada club es un archivo propio con sus temporadas, "
-                               "equipos, deportistas (con su consentimiento) y eventos; los datos de clubes distintos "
-                               "no se mezclan y el archivo se puede llevar a otro PC. Las fotos se analizan, revisan y "
-                               "exportan en EVENTS, como siempre; aquí se organizan.", "empty")
-        main.add(self.p_empty)
         main.lay.addStretch(1)
+        self.p_first, self.p_games, self.p_teams, side = page.row("", "Partidos", "Equipos", "Clubes", stretches=(4, 5, 3, 2))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
+        self.p_empty = self.p_first.add(VK.Blank("sports", "Tu primer club", "Cada club es un archivo propio: temporadas, equipos, deportistas con "
+                                                 "su permiso y partidos. No se mezcla con otros y se puede llevar a otro PC. Las fotos siguen en "
+                                                 "Events.", "Nuevo club", self.new_club), 1)
+        self.w_games = self.p_games.add(WC.Cards(color, self.thumbs, "Partidos", empty="Añade el primer partido con «Añadir un evento»."), 1)
+        self.w_games.setToolTip("Doble clic: verlo en Eventos")
+        self.w_games.opened.connect(self._open_event)
+        self.w_teams = self.p_teams.add(WC.Cards(color, self.thumbs, "Equipos", empty="Aún no hay equipos en esta temporada."), 1)
+        self.w_teams.setToolTip("Doble clic: ver sus deportistas")
+        self.w_teams.opened.connect(self._team_athletes)
+        self.p_side = side
+        side.setMinimumWidth(230)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar por nombre, ciudad, tipo o temporada")
         self.search.setClearButtonEnabled(True)
@@ -381,7 +408,9 @@ class SportsView(QWidget):
 
     def _club_page(self) -> QWidget:
         page = VK.Page("Club", "La ficha del club y sus temporadas. Una temporada agrupa equipos y eventos.")
-        card = page.card("Ficha del club")
+        card, seasons = page.row("Ficha del club", "Temporadas", stretches=(3, 2))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
         f = QFormLayout()
         self.kind = QComboBox()
         for k, text in SM.ORG_KINDS.items():
@@ -399,32 +428,35 @@ class SportsView(QWidget):
         self.sports_box.list.itemChanged.connect(self._sports_changed)
         f.addRow("Deportes", self.sports_box)
         self.notes = QPlainTextEdit()
-        self.notes.setMaximumHeight(110)
+        self.notes.setMinimumHeight(110)
         self.notes.textChanged.connect(lambda: self._set("notes", self.notes.toPlainText(), "Notas", "notes"))
         f.addRow("Notas", self.notes)
-        card.add(f)
-        t = RecordTable(self, "seasons", "Temporadas", [
+        card.add(f, 1)
+        t = RecordTable(self, "seasons", "", [
             ("Temporada", lambda s: s["name"]), ("Empieza", lambda s: s["start"]), ("Termina", lambda s: s["end"]),
             ("Equipos", lambda s: sum(1 for x in self.doc["teams"] if x["season"] == s["id"])),
             ("Eventos", lambda s: sum(1 for x in self.doc["events"] if x["season"] == s["id"]))], add_text="Nueva")
         t.setMinimumHeight(180)
         self.tables["seasons"] = t
-        page.card("Temporadas").add(t)
+        seasons.add(t, 1)
         return page
 
     def _teams_page(self) -> QWidget:
         page = VK.Page("Equipos", "Los equipos de la temporada elegida arriba, con su deporte, categoría y plantilla.")
         card = page.card()
-        t = RecordTable(self, "teams", "Equipos de la temporada", [
+        t = RecordTable(self, "teams", "", [
             ("Equipo", lambda x: x["name"]), ("Deporte", lambda x: self.sports.get(x["sport"], x["sport"])),
             ("Categoría", lambda x: SC.categories().get(x["category"], "")),
             ("Género", lambda x: SM.GENDERS[x["gender"]] if x["gender"] else ""),
             ("Deportistas", lambda x: len(SM.athletes_of(self.doc, x["id"], active_only=True))),
             ("Entrenador/a", lambda x: x["coach"]), ("Colores", lambda x: x["colors"])],
-            rows=lambda: SM.teams_in(self.doc), add_text="Añadir equipo")
+            rows=lambda: SM.teams_in(self.doc), add_text="Añadir equipo", card=self._team_card, thumbs=self.thumbs,
+            empty="Añade el primer equipo: su categoría y los colores de su equipación.")
         t.setMinimumHeight(320)
         self.tables["teams"] = t
         card.add(t, 1)
+        page.fill()
+        page._cards.setStretch(0, 1)
         b = page.ghost("  Ver sus deportistas", "group")
         b.clicked.connect(lambda: self._team_athletes())
         VK.needs(t.t, b, tip="Elige antes un equipo de la tabla")
@@ -449,15 +481,18 @@ class SportsView(QWidget):
         self.f_inactive.toggled.connect(lambda _: self.tables["athletes"].refresh())
         row.addWidget(self.f_inactive)
         card.add(row)
-        t = RecordTable(self, "athletes", "Deportistas", [
+        t = RecordTable(self, "athletes", "", [
             ("Nombre", lambda a: a["name"] + ("" if a["active"] else "  (baja)")), ("Dorsal", lambda a: a["number"]),
             ("Posición", lambda a: a["position"]),
             ("Equipos", lambda a: ", ".join(x["name"] for x in self.doc["teams"] if x["id"] in a["teams"])),
             ("Menor", lambda a: _yes(a["minor"])), ("Consentimiento", lambda a: SM.CONSENT_TEXT[SM.consent_state(a)])],
-            rows=self._athlete_rows, add_text="Añadir deportista")
+            rows=self._athlete_rows, add_text="Añadir deportista", card=self._athlete_card, thumbs=self.thumbs,
+            empty="Nadie con ese filtro. «Importar plantilla…» trae la lista entera de un CSV o Excel.")
         t.setMinimumHeight(320)
         self.tables["athletes"] = t
         card.add(t, 1)
+        page.fill()
+        page._cards.setStretch(0, 1)
         b.clicked.connect(lambda: self.edit_consent(t.current()))
         VK.needs(t.t, b, tip="Elige antes un deportista de la tabla")
         return page
@@ -465,17 +500,19 @@ class SportsView(QWidget):
     def _events_page(self) -> QWidget:
         page = VK.Page("Eventos", "Partidos, torneos y entrenamientos de la temporada, con sus sesiones de fotos. "
                                   "Las fotos se analizan y exportan en EVENTS.")
-        t = RecordTable(self, "events", "Eventos de la temporada", [
+        t = RecordTable(self, "events", "", [
             ("Evento", lambda e: SM.event_title(self.doc, e)), ("Tipo", lambda e: SM.EVENT_KINDS[e["kind"]]),
             ("Fecha", lambda e: (e["date"] + " " + e["time"]).strip()), ("Lugar", lambda e: e["place"]),
             ("Competición", lambda e: " · ".join(x for x in (e["competition"], e["round"]) if x)),
             ("Estado", lambda e: SM.EVENT_STATUS[e["status"]] + (f"  {e['score']}" if e["score"] else "")),
             ("Sesiones", lambda e: len(e["sessions"]))], rows=lambda: SM.events_in(self.doc),
-            add_text="Añadir evento")
+            add_text="Añadir evento", card=self._event_card, thumbs=self.thumbs, empty="Añade el primer partido, torneo o entrenamiento.")
         t.setMinimumHeight(260)
         self.tables["events"] = t
         page.card().add(t, 1)
-        card = page.card("Sesiones de fotos")
+        card, pk = page.row("Sesiones de fotos", "Jornada de partido", stretches=(3, 1))
+        page.fill()
+        page._cards.setStretch(0, 1)
         self.s_title = card.title
         self.t_sess = QTableWidget(0, len(SESSION_COLS))
         self.t_sess.setHorizontalHeaderLabels(SESSION_COLS)
@@ -483,8 +520,9 @@ class SportsView(QWidget):
         self.t_sess.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.t_sess.setSelectionMode(QAbstractItemView.SingleSelection)
         self.t_sess.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.t_sess.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.t_sess.setMinimumHeight(180)
+        self.t_sess.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.t_sess.horizontalHeader().setStretchLastSection(True)
+        self.t_sess.setFixedHeight(130)
         self.t_sess.cellDoubleClicked.connect(lambda *_: self.open_in_events())
         card.add(self.t_sess, 1)
         row = UI.FlowLayout()                        # con el panel a la derecha no caben en una fila
@@ -508,13 +546,13 @@ class SportsView(QWidget):
         self.t_sess.itemSelectionChanged.connect(self._find_button)
         VK.needs(self.t_sess, *self.sess_btns[2:], when=lambda: self._cur_session() is not None,
                  tip="Elige antes un evento y una de sus sesiones")
-        pk = page.card("Jornada de partido")
         pk.add(VK.note("Previa, alineación, resultado, mejor jugador y resumen, en post, historia y cartel, con los "
                        "datos del partido ya puestos. Quien no puede publicarse sale solo con su dorsal.", "muted"))
         self.b_packs = VK.button("  Preparar las piezas", "primary", "grid",
                                  "Abre los packs de diseños con este partido (fútbol y baloncesto)")
         self.b_packs.clicked.connect(self.open_packs)
         pk.add(self.b_packs)
+        pk.lay.addStretch(1)
         VK.needs(self.tables["events"].t, self.b_packs, when=lambda: self._cur_event() is not None,
                  tip="Elige antes un partido")
         return page
@@ -586,8 +624,8 @@ class SportsView(QWidget):
         self.t_cls = QTableWidget(0, len(CLASS_COLS))
         self.t_cls.setHorizontalHeaderLabels(CLASS_COLS)
         self.t_cls.verticalHeader().setVisible(False)
-        self.t_cls.verticalHeader().setDefaultSectionSize(52)
-        self.t_cls.setIconSize(QSize(72, 48))
+        self.t_cls.verticalHeader().setDefaultSectionSize(108)
+        self.t_cls.setIconSize(QSize(150, 100))
         self.t_cls.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.t_cls.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t_cls.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -611,6 +649,8 @@ class SportsView(QWidget):
             row.addWidget(b)
             self.cls_btns[key] = b
         card.add(row)
+        page.fill()
+        page._cards.setStretch(1, 1)
         return page
 
     def _finder_page(self) -> QWidget:
@@ -621,7 +661,7 @@ class SportsView(QWidget):
     def _privacy_page(self) -> QWidget:
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
         import sports.faces_ui as FUI
-        card = page.card("Reconocimiento de caras")
+        card, log = page.row("Reconocimiento de caras", "Registro", stretches=(3, 2))
         import people
         card.add(VK.note(people.NOTICE, "muted"))
         self.c_faces = QCheckBox("Usar el reconocimiento de caras con este club")
@@ -629,26 +669,30 @@ class SportsView(QWidget):
         card.add(self.c_faces)
         self.pr_state = VK.note("", "warn")
         card.add(self.pr_state)
-        t = RecordTable(self, "consent", "Consentimientos", [
+        card.lay.addStretch(1)
+        t = RecordTable(self, "consent", "", [
             ("Deportista", lambda a: a["name"]), ("Menor", lambda a: _yes(a["minor"])),
             ("Imagen", lambda a: SM.CONSENT[a["consent"]["image"]]),
             ("Publicar", lambda a: SM.CONSENT[a["consent"]["publish"]]),
             ("Firma", lambda a: a["consent"]["by"]),
             ("Estado", lambda a: SM.CONSENT_TEXT[SM.consent_state(a)])],
-            rows=lambda: [a for a in SM.athletes_of(self.doc) if a["active"]], add_text="Añadir deportista")
+            rows=lambda: [a for a in SM.athletes_of(self.doc) if a["active"]], add_text="Añadir deportista", card=self._consent_card,
+            thumbs=self.thumbs, empty="Aún no hay deportistas.")
         t.b_add.hide()
         t.b_del.hide()
         t.setMinimumHeight(260)
         self.tables["consent"] = t
         self.permits = FUI.PermitsCard(self)
-        page.card().add(self.permits)
-        page.card("Consentimientos").add(t)
-        card = page.card("Registro")
-        card.add(VK.note("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "
+        left, right = page.row("", "Consentimientos", stretches=(4, 3))
+        left.add(self.permits, 1)
+        right.add(t, 1)
+        page.fill()
+        page._cards.setStretch(1, 1)
+        log.add(VK.note("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "
                          "sesiones, caras). Solo se añade; viaja con el archivo del club.", "muted"))
         self.log_list = QListWidget()
-        self.log_list.setMinimumHeight(160)
-        card.add(self.log_list)
+        self.log_list.setMinimumHeight(120)
+        log.add(self.log_list, 1)
         return page
 
     # ------------------------------------------------------------------ panel del espacio (a la derecha)
@@ -731,8 +775,14 @@ class SportsView(QWidget):
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
         self.side_timer.start()
+        self.finder.side.follow(self.frame)
         if key in ("panel", "events"):
             self._refresh_stats()
+        if key in ("panel", "teams", "athletes", "events", "privacy"):
+            self._find_pics()
+            for coll in ("teams", "athletes", "events", "consent"):
+                self.tables[coll].fill_cards()
+            self._fill_walls()
         if key == "classify":
             self._fill_cls_events()
             self.cl_how.setText("Caras: también se propone a quien ya tiene nombre en otro partido o fotos de referencia."
@@ -1097,6 +1147,7 @@ class SportsView(QWidget):
         if self._thread is not None:
             self._thread.cancel()
             self._thread.wait(5000)
+        self.thumbs.stop()
         self.save_now()
 
     # ------------------------------------------------------------------ ficha del club
@@ -1530,7 +1581,7 @@ class SportsView(QWidget):
                     tp = os.path.join(PS.out_dir(s), ".phootflow", a["photo"] + ".thumb.jpg")
                     if tp not in thumbs:
                         pm = QPixmap(tp)
-                        thumbs[tp] = QIcon(pm.scaled(72, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation)) \
+                        thumbs[tp] = QIcon(pm.scaled(150, 100, Qt.KeepAspectRatio, Qt.SmoothTransformation)) \
                             if not pm.isNull() else QIcon()
                     it.setIcon(thumbs[tp])
                 self.t_cls.setItem(r, c, it)
@@ -1693,6 +1744,102 @@ class SportsView(QWidget):
             self._refresh_panel()
             self._refresh_sessions()
 
+    # ------------------------------------------------------------------ fichas con su foto
+    def _find_pics(self) -> None:
+        """Una foto para cada partido, equipo y deportista: de lo ya confirmado en Clasificar, y sin abrir ningún original.
+        De un deportista, solo con el permiso en regla y mejor si sale solo."""
+        pics: dict = {}
+        alone: set = set()
+        d = self.doc
+        allowed = {a["id"] for a in d["athletes"] if SM.consent_state(a) == "ok"} if d else set()
+        for e in reversed(SM.events_in(d, "")) if d else []:
+            for s in e["sessions"]:
+                base = os.path.join(PS.out_dir(s), ".phootflow")
+                try:
+                    names = sorted(x for x in os.listdir(base) if x.endswith(".thumb.jpg"))
+                except OSError:                                   # sin analizar, o el disco no está
+                    continue
+                got = SA.load(PS.out_dir(s), d["id"], e["id"])
+                people: dict = {}
+                for a in got["assign"]:
+                    if a["state"] == "confirmed" and a["photo"] + ".thumb.jpg" in names:
+                        path = os.path.join(base, a["photo"] + ".thumb.jpg")
+                        if a["kind"] == "team":
+                            pics.setdefault(a["ref"], path)
+                        else:
+                            people.setdefault(path, set()).add(a["ref"])
+                for path, who in people.items():
+                    for ref in who & allowed:
+                        if ref not in pics or len(who) == 1 and ref not in alone:
+                            pics[ref] = path
+                            if len(who) == 1:
+                                alone.add(ref)
+                if names:
+                    pics.setdefault(e["id"], next(iter(people), os.path.join(base, names[len(names) // 2])))
+            for ref in e["teams"] if e["id"] in pics else ():     # sin una suya confirmada, la de su partido
+                pics.setdefault(ref, pics[e["id"]])
+        self._pics = pics
+
+    def _kit(self, t: dict | None) -> str:
+        """El color principal de la equipación de un equipo, o el del club."""
+        return next(iter(SK.hex_colors((t or {}).get("colors") or self.doc["colors"])), "")
+
+    def _team_card(self, t: dict) -> WC.Item:
+        n = len(SM.athletes_of(self.doc, t["id"], active_only=True))
+        return WC.Item(t["id"], t["name"], " · ".join(x for x in (self.sports.get(t["sport"], t["sport"]), SC.categories().get(t["category"], "")) if x),
+                       pic=self._pics.get(t["id"], ""), who=(t["name"],), color=self._kit(t),
+                       mark=" · ".join(x for x in (SM.count(n, "deportista"), t["coach"]) if x))
+
+    def _athlete_card(self, a: dict) -> WC.Item:
+        teams = [t for t in self.doc["teams"] if t["id"] in a["teams"]]
+        here = next((t for t in teams if t["season"] == self.doc["current"]), teams[0] if teams else None)
+        pic, state = self._pics.get(a["id"], ""), SM.consent_state(a)
+        tag = " · ".join(x for x in (a["number"] if pic else "", "" if a["active"] else "Baja", "Menor" if a["minor"] else "") if x)
+        return WC.Item(a["id"], a["name"], " · ".join(x for x in (a["position"], ", ".join(t["name"] for t in teams)) if x), tag, pic, (a["name"],),
+                       a["number"], self._kit(here), SM.CONSENT_TEXT[state], "ok" if state == "ok" else "warn", not a["active"])
+
+    def _consent_card(self, a: dict) -> WC.Item:
+        c, k = self._athlete_card(a), a["consent"]
+        c.note = f"Imagen: {SM.CONSENT[k['image']].lower()} · Publicar: {SM.CONSENT[k['publish']].lower()}"
+        return c
+
+    def _event_card(self, e: dict) -> WC.Item:
+        t = next((t for t in self.doc["teams"] if t["id"] in e["teams"]), None)
+        day = dt.date.fromisoformat(e["date"]).strftime("%d/%m/%Y") if e["date"] else "Sin fecha"
+        n = sum((self._stats.get(s["id"]) or {}).get("photos", 0) for s in e["sessions"])
+        sides = [t["name"] if t else self.doc["name"], e["rival"]]
+        return WC.Item(e["id"], SM.event_title(self.doc, e), " · ".join(x for x in (e["competition"] or SM.EVENT_KINDS[e["kind"]], e["round"], e["place"]) if x),
+                       f"{day} {e['time']}".strip(), self._pics.get(e["id"], ""), tuple(x for x in (sides if e["home"] else sides[::-1]) if x),
+                       e["score"], self._kit(t) if e["score"] else "",
+                       " · ".join(x for x in (SM.EVENT_STATUS[e["status"]], e["score"], SM.count(n, "foto") if n else "") if x),
+                       "ok" if n else "", e["status"] == "cancelado")
+
+    def _fill_walls(self) -> None:
+        """El panel: la foto grande, los partidos (primero los que vienen) y los equipos."""
+        d = self.doc
+        today = dt.date.today().isoformat()
+        es = SM.events_in(d) if d else []
+        coming = [e for e in es if e["date"] >= today]
+        es = coming + [e for e in reversed(es) if e not in coming]
+        self.w_games.fill([self._event_card(e) for e in es])
+        self.w_teams.fill([self._team_card(t) for t in SM.teams_in(d)] if d else [])
+        pic = next((self._pics[e["id"]] for e in es if self._pics.get(e["id"])), "")
+        self.p_cover.show_photo(pic, (d["name"],) if d else ())
+
+    def _open_event(self, iid: str) -> None:
+        self.show_section("events")
+        self.tables["events"]._picked(iid)
+
+    def _fill_open(self) -> None:
+        """Los clubes guardados, con el abierto señalado."""
+        self.m_open.clear()
+        ps = STORE.list_projects(self.cfg)
+        for p in ps:
+            a = self.m_open.addAction(p["name"], lambda i=p["id"]: self.open_club(i))
+            a.setCheckable(True)
+            a.setChecked(self.doc is not None and p["id"] == self.doc["id"])
+        self.m_open.setEnabled(bool(ps))
+
     def _refresh_all(self, select: dict | None = None) -> None:
         select = select or {}
         has = self.doc is not None
@@ -1721,8 +1868,10 @@ class SportsView(QWidget):
             self._refresh_privacy()
         finally:
             self._loading = False
+        self._find_pics()
         for coll, t in self.tables.items():
             t.refresh(select.get(coll))
+        self._fill_walls()
         self._refresh_panel()
         self._refresh_sessions()
         if self.frame.current() == "classify":
@@ -1776,7 +1925,10 @@ class SportsView(QWidget):
     def _refresh_panel(self) -> None:
         has = self.doc is not None
         self.p_actions.setVisible(has)
-        self.p_empty.setVisible(not has)
+        self.b_new.setVisible(has)
+        self.p_first.setVisible(not has)
+        for w in (self.p_hero, self.p_games, self.p_teams):
+            w.setVisible(has)
         VK.clear_layout(self.steps_row)
         if not has:
             self.p_title.setText(TITLE)
@@ -1853,3 +2005,4 @@ class SportsView(QWidget):
                 f.setBold(True)
                 it.setFont(f)
             self.club_list.addItem(it)
+        self.p_side.setVisible(len(rows) > (1 if self.doc else 0))

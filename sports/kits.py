@@ -54,8 +54,8 @@ def hex_to_lab(h: str) -> np.ndarray:
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[0, 0]
 
 
-def parse_colors(text: str) -> list[np.ndarray]:
-    """Colores Lab del texto de la ficha, en el orden en que se escriben (el primero = el principal)."""
+def hex_colors(text: str) -> list[str]:
+    """Colores «#RRGGBB» del texto de la ficha, en el orden en que se escriben (el primero = el principal)."""
     t = _plain(text)
     found: list[tuple[int, str]] = []
     for m in _HEX.finditer(str(text or "")):
@@ -76,8 +76,13 @@ def parse_colors(text: str) -> list[np.ndarray]:
     for _, h in sorted(found):
         if h.upper() not in seen:
             seen.add(h.upper())
-            out.append(hex_to_lab(h))
+            out.append(h)
     return out
+
+
+def parse_colors(text: str) -> list[np.ndarray]:
+    """Los mismos colores, en Lab."""
+    return [hex_to_lab(h) for h in hex_colors(text)]
 
 
 def distance(a: np.ndarray, b: np.ndarray) -> float:
