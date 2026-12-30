@@ -233,7 +233,7 @@ class Graphics(RB.Walk):
             w.setFocus()
             pump(.03)
         for t in self.sh.findChildren(QLabel):                       # un aviso que sigue puesto taparía que ahora se dice lo mismo
-            if t.objectName().lower().endswith(("toast", "aviso")) and t.isVisible():
+            if (t.objectName().lower().endswith(("toast", "aviso")) or t.objectName() == "gSay") and t.isVisible():
                 t.hide()
         self.found, before, look, opened = [], self.doc(), self.look(), len(aislar.OPENED)
         tops = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
