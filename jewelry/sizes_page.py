@@ -179,7 +179,7 @@ class SizesPage(QWidget):
             if not st or st[1] or self._row(mm)["stop"]:
                 skip.append(self.label(mm))
             else:
-                jobs.append((mm, MK.Job(v.engine, doc, copy.deepcopy(v.shop)).take(st)))
+                jobs.append((mm, MK.Job(v.engine, doc, copy.deepcopy(v.shop), cfg=v.cfg).take(st)))
         if not jobs:
             v._warn("Ninguna de esas tallas sale entera: mira la columna de las gemas.")
             return

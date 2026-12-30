@@ -55,7 +55,7 @@ def folder(cfg: str, aid: str) -> str:
 
 
 def _bodies(parts: list[dict]) -> list[str]:
-    return [x for p in parts for f in p.get("features", ()) if f.get("type") == "import" for x in IM.files(f)]
+    return [x for p in parts for f in p.get("features", ()) if f.get("type") in ("import", "stick") for x in IM.files(f)]
 
 
 def _bring(names: list[str], src: str, dst: str) -> None:

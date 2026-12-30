@@ -49,7 +49,11 @@ def main() -> int:
     def recognize(k, *a):                              # solo si se pide: no retrasa el arranque
         from forms.occt_recognize import OPS as K_
         return K_[k](*a)
-    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS, **{k: functools.partial(recognize, k) for k in ("recognize", "compare")}}
+
+    def stick(k, *a):
+        from forms.occt_stick import OPS as K_
+        return K_[k](*a)
+    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS, **{k: functools.partial(recognize, k) for k in ("recognize", "compare")}, **{k: functools.partial(stick, k) for k in ("solidify", "solid_of")}}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:

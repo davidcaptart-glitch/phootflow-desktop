@@ -80,7 +80,7 @@ def applied(ring: dict, shop: dict) -> list[str]:
            "El encogimiento de la resina no está aplicado: es de la impresora"]
     r = R.clean(ring)
     kinds = {r["setting"]["type"], *(g.get("setting", {"type": "beads"})["type"] for g in r["groups"]), *(g["hold"] for g in r.get("extra") or ())}
-    what = [t for k, t in (("prongs", "garras"), ("bezel", "chatón"), ("beads", "granos")) if k in kinds]
+    what = [t for k, t in (("prongs", "garras"), ("bezel", "chatón"), ("beads", "granos"), ("rail", "carriles")) if k in kinds]
     if HD.bent(r):
         what = []
         out.insert(1, "Su engaste está cambiado a mano en FORMS: lleva el metal de más por todas partes, y las garras no van rectas ni con largo de más")
@@ -89,6 +89,6 @@ def applied(ring: dict, shop: dict) -> list[str]:
         out.insert(1, f"{SH.SEATS[c['seat']]}. {text[0].upper() + text[1:]} sin doblar, con {mm(c['extra'])} de más")
     if HD.relief(r):
         out.append("El relieve va como se esculpió, sin metal de más: al pulir se suaviza")
-    if [x for x in HD.form(r).get("extras", ()) if x["type"] not in ("gems", "sketch")]:
+    if [x for x in HD.form(r).get("extras", ()) if x["type"] not in ("gems", "sketch", "stick")]:
         out.append("Lo añadido en FORMS que no son gemas (cortes, agujeros, volúmenes) va con sus medidas tal cual, sin metal de más para pulir")
     return out

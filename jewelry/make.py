@@ -95,7 +95,7 @@ class Job:
         return self._one(R.build(self.ring, cast=cast, sink=sink), mesh)
 
     def _one(self, part: dict, mesh: dict) -> Solid:
-        r = self.engine.call("rebuild", {**D.plan(part), "topology": False, "mesh": mesh}, None, self.progress, self.cancel, self.soft)
+        r = self.engine.call("rebuild", {**D.plan(part, files=HD.bodies(self.cfg)), "topology": False, "mesh": mesh}, None, self.progress, self.cancel, self.soft)
         bad = C.solid(r)
         if bad:
             raise MakeError("El motor no ha podido hacer la pieza: " + "; ".join(i.text for i in bad))

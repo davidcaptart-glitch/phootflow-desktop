@@ -14,6 +14,7 @@ import time
 
 import flow_history as FH
 from forms import doc as D
+from forms import stick_copy as SC
 from forms import store as FST
 from textos import claro
 
@@ -141,6 +142,7 @@ class Trips:
     def _save(self, d: dict) -> bool:
         try:
             FST.STORE.save(self.v.cfg, d)
+            SC.copy_bodies(D.first(d), HD.bodies(self.v.cfg), os.path.dirname(FST.STORE.path_of(self.v.cfg, d["id"])))
             return True
         except OSError as e:
             self.v._warn("No se ha podido guardar la pieza para FORMS: " + claro(e))
@@ -328,7 +330,7 @@ class Trips:
         if r is None and any(f["type"] == "gems" and not f.get("off") for f in part["features"]):
             if not v.need_engine():
                 return
-            plan = D.plan(copy.deepcopy(part))
+            plan = D.plan(copy.deepcopy(part), files=os.path.dirname(FST.STORE.path_of(v.cfg, d["id"])))
             v.work.go("take", lambda stop: v.engine.call("rebuild", {**plan, "topology": False}, soft=stop), lambda r: self._put(part, sig, r), "Trayendo lo de FORMS")
             v.toast("Trayendo lo de FORMS…")
             return
@@ -336,6 +338,11 @@ class Trips:
 
     def _put(self, part: dict, sig: str, r: dict | None) -> None:
         v, a = self.v, self.v.doc["away"]["forms"]
+        try:
+            SC.copy_bodies(part, os.path.dirname(FST.STORE.path_of(v.cfg, a["id"])), HD.bodies(v.cfg))
+        except OSError as e:
+            v._warn("No se han podido copiar a la joya los diseños añadidos: " + claro(e))
+            return
         start = R.clean(a["ring"])
         if v.ring != start:                                    # se tocó aquí mientras estaba en FORMS: manda FORMS, pero eso tampoco se pierde
             self.keep()

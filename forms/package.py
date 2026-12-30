@@ -59,7 +59,7 @@ def needs(doc: dict, folder: str) -> list[str]:
                 raise ValueError(f"Lo guardado de «{p.get('name')}» falta o está dañado: actualízala desde su original.") from None
     from . import importer as IM
     for f in todo:
-        if f.get("type") == "import":
+        if f.get("type") in ("import", "stick"):
             out.update(dict.fromkeys(IM.files(f), 1))
     for name in out:
         path = os.path.join(folder, *name.split("/"))

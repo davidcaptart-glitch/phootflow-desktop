@@ -13,12 +13,14 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import re
 
 import numpy as np
 
 from forms import doc as D
 from forms import gems as GM
+from forms import stick as SK
 
 from . import gems as G
 from . import heads as H
@@ -33,6 +35,11 @@ HEAD = {"piedra": ("stone", "w"), "largo": ("stone", "l"), "lejos": ("far",), "a
         "inclina": ("setting", "tilt"), "corte": ("setting", "cut"), "cubre": ("setting", "cover"), "garras": ("setting", "count"),
         "sitio": ("at",), "cuantas": ("count",), "hueco": ("gap",)}
 LOOK = ("paint", "groups", "color")
+
+
+def bodies(cfg: str) -> str:
+    """La carpeta de Joyería donde están las copias de otros diseños añadidas a las joyas (`cuerpos/<huella>.brep`)."""
+    return os.path.join(cfg, "joyeria") if cfg else ""
 
 
 def made(ring: dict | None) -> bool:
@@ -123,7 +130,7 @@ def marks(ring: dict) -> list[dict]:
     def one(gid, stone, n, turn, z="alto", w="piedra"):
         s = ST.clean(stone)
         return {"id": gid, "gem": s["gem"], "stone": {k: s[k] for k in ("table", "crown", "pavilion", "girdle")}, "w": n(w), "z": n(z), "turn": n(turn),
-                **({"l": n("largo"), "along": not ring["setting"]["across"]} if s["cut"] == "oval" else {})}
+                **({"cut": "oval", "l": n("largo"), "along": not ring["setting"]["across"]} if s["cut"] == "oval" else {})}
     from .heads import Names
     pre, out = G.prefixes(ring), []
     if ring["stone"]:
@@ -163,6 +170,8 @@ def apply(part: dict, ring: dict, cast: dict | None = None) -> dict:
         y = {k: v for k, v in _unpack(x, ids).items() if k not in ("id", "type")}
         if x["type"] == "gems" and cast:
             y["make"] = {"polish": cast["out"], "extra": cast["extra"], "seat": cast["seat"]}
+        if x["type"] == "stick" and cast:
+            y["make"] = {"polish": cast["out"]}
         if x["type"] == "relief" and cast and x.get("deep", True):         # al pulir se va la cara y el fondo se queda: se hunde eso de más
             y["depth"] = _deeper(y["depth"], "pulido_dentro" if not PC.ours(ring) and inside(ring, x["p"]) else "pulido")
         D.add(part, x["type"], **y)
@@ -223,6 +232,13 @@ def take(ring: dict, part: dict, gems: dict | None, sink: float) -> tuple[dict, 
     return _rest(ring, R.clean(now), sent, part, gems, sink, named)
 
 
+def _stone(g: dict, a: dict) -> dict:
+    """La piedra de una gema que ha puesto el motor, con su talla y su largo."""
+    cut = a.get("cut") or "brilliant"
+    return {**{k: g["stone"][k] for k in ("table", "crown", "pavilion", "girdle") if k in g["stone"]}, "cut": cut, "gem": g["gem"], "w": a["w"],
+            **({"l": max(a.get("l", a["w"]), a["w"])} if cut != "brilliant" else {})}
+
+
 def _rest(ring: dict, now: dict, sent: dict, part: dict, gems, sink: float, named: list) -> tuple[dict, dict]:
     """Lo que no son mandos. Las operaciones se comparan con las que se mandaron; las medidas, con las del anillo de ahora."""
     from . import rings as R
@@ -248,7 +264,7 @@ def _rest(ring: dict, now: dict, sent: dict, part: dict, gems, sink: float, name
             continue
         name = ids.get(fid, fid)
         for i, a in enumerate(g["at"]):
-            new["extra"].append({"id": f"{name}-{i}", "of": name, "stone": {"cut": "brilliant", "gem": g["gem"], "w": a["w"], **g["stone"]}, "o": a["o"], "n": a["n"],
+            new["extra"].append({"id": f"{name}-{i}", "of": name, "stone": _stone(g, a), "o": a["o"], "n": a["n"],
                                  "x": a["x"], "hold": g["hold"], "under": a["under"], "gap": g["gap"]})
     return R.clean(new), {"named": named, "extras": len(extras), "changed": len(out["changed"]) + len(out["gone"])}
 
@@ -279,6 +295,8 @@ def moved(old: dict, new: dict) -> dict:
     for x in form(out).get("extras", ()):
         if x["type"] == "gems":
             x["start"], x["d"] = spin(x["start"]), spin(x["start"], x["d"])
+        elif x["type"] == "stick":
+            x["p"], x["d"] = spin(x["p"]), spin(x["p"], x["d"])
         elif x["type"] == "relief":                            # lo grabado, a la misma distancia por fuera, y por dentro si estaba dentro
             q = spin(x["p"])
             if inside(old, x["p"]):
@@ -333,7 +351,7 @@ def called(items: list[dict]) -> str:
 
 def apart(a: dict, b: dict) -> float:
     """Metal entre dos gemas, de filetín a filetín; negativo = se tocan."""
-    return GM.between(*({"o": g["o"], "x": g.get("x", (1, 0, 0)), "w": g["stone"]["w"], "l": g["stone"].get("l", g["stone"]["w"])} for g in (a, b)))
+    return GM.between(*({"o": g["o"], "x": g.get("x", (1, 0, 0)), "w": g["stone"]["w"], "l": g["stone"].get("l", g["stone"]["w"]), "cut": g["stone"].get("cut")} for g in (a, b)))
 
 
 def ours(ring: dict) -> list[dict]:
@@ -374,7 +392,12 @@ def rows(ring: dict) -> list[tuple[str, str, str]]:
         m[k] = m.get(k, 0) + 1
     out += [(f"{k} {plural(name, k)}", "FORMS", "forms") for name, k in m.items()]
     f = form(ring)
-    others = [x for x in f.get("extras", ()) if x["type"] not in ("gems", "sketch")]
+    others = [x for x in f.get("extras", ()) if x["type"] not in ("gems", "sketch", "stick")]
+    n = {}
+    for x in f.get("extras", ()):
+        if x["type"] == "stick":
+            n[SK.name(x)] = n.get(SK.name(x), 0) + 1
+    out += [(f"{t} (×{k})" if k > 1 else t, "FORMS", "forms") for t, k in n.items()]
     if others:
         out.append((", ".join(dict.fromkeys(x.get("name") or D.NAMES[x["type"]] for x in others)), "FORMS", "forms"))
     if f.get("changed") or f.get("gone") or f.get("params"):

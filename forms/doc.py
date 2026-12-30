@@ -56,6 +56,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 
 - `gems`: engasta gemas en una cara, con su asiento y sus granos, chatón o garras (`forms.gems`). La gema se ve, pero no es metal. `part["gems"]` = las que ya traía la pieza.
 
+- `stick`: una forma (bola, gota, corazón…) o una copia de otro diseño, pegada a una cara y unida a la pieza (`forms.stick`).
+
 - `helper`: un plano, un eje o un punto para apoyarse (`forms.helpers`). No es pieza. Vale de plano para un croquis o una simetría y de eje para una revolución o
   un patrón: {"helper": id}.
 
@@ -114,7 +116,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold", "thread", "cap")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold", "thread", "cap", "stick")
 MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold", "cap")             # lo que hace material y puede empezar un cuerpo
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear", "fold")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
@@ -123,7 +125,7 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas",
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas", "stick": "Añadido",
          "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada", "thread": "Rosca por fuera", "cap": "Tapa de rosca"}
 MAX_COPIES = 500
 
@@ -678,6 +680,9 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
     elif t == "gems":
         from . import gems
         s.update(gems.resolve(f, vals))
+    elif t == "stick":
+        from . import stick
+        s.update(stick.resolve(f, vals))
     elif t == "relief":
         from . import relief
         s.update(relief.resolve(f, vals))
@@ -907,6 +912,10 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                 if s["type"] == "gems" and part.get("gems"):
                     from . import gems
                     s["others"] = gems.standing(part, vals)
+                if s["type"] == "stick" and s.get("file"):
+                    if not files:
+                        raise _Lost("Falta la carpeta del documento, donde está la copia de ese diseño")
+                    s["path"] = os.path.join(files, *s.pop("file").split("/"))
             else:
                 raise ValueError(f"Esta versión no conoce la operación «{s['type']}»")
         except (ValueError, KeyError, TypeError) as e:

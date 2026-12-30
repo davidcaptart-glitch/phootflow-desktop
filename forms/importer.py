@@ -144,7 +144,7 @@ def bring(part: dict, r: dict, i: int, folder: str, op: str | None = None, ref: 
 
 def files(f: dict) -> list[str]:
     """Los cuerpos guardados que usa una operación «import»: el de ahora y, si se han reconocido sus operaciones, el que se trajo."""
-    return [str(x.get("file")) for x in (f, f.get("original")) if x]
+    return [str(x.get("file")) for x in (f, f.get("original")) if x and x.get("file")]
 
 
 def _keep(r: dict, b: dict, folder: str) -> str:

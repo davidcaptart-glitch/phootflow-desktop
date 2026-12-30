@@ -99,17 +99,17 @@ def version() -> str:
     return "?"
 
 
-def volume(shape) -> float:
+def volume(shape, eps: float = 1e-9) -> float:
     """Con Gauss–Kronrod por tramos: `VolumeProperties` se equivoca hasta un 0,2 % en paredes de B-spline con esquinas
     (letras, dibujos a mano), también pidiéndole más precisión; esta da el área del contorno × el alto a 1e-9."""
     g = GProp_GProps()
-    if BRepGProp.VolumePropertiesGK_s(shape, g, 1e-9, False, True, False, False) < 0:
+    if BRepGProp.VolumePropertiesGK_s(shape, g, eps, False, True, False, False) < 0:
         g = GProp_GProps()
         BRepGProp.VolumeProperties_s(shape, g, 1e-6)
     return g.Mass()
 
 
-def center(shape, vol: float) -> tuple:
+def center(shape, vol: float, eps: float = 1e-9) -> tuple:
     """El centro de gravedad de un sólido cuyo volumen bueno es `vol`. El cálculo rápido vale si da ese mismo volumen (con superficies
     libres, a la millonésima: en las letras se va mucho más); si no, el de Gauss–Kronrod, que en un cono entero tarda segundos y en una pared oval, un minuto."""
     fs = subshapes(shape, FACE)
@@ -122,7 +122,7 @@ def center(shape, vol: float) -> tuple:
     BRepGProp.VolumeProperties_s(shape, g, 1e-6)
     if abs(g.Mass() - vol) > (1e-6 if free else 1e-7) * abs(vol):
         k = GProp_GProps()
-        if BRepGProp.VolumePropertiesGK_s(shape, k, 1e-9, False, True, True, False) >= 0 and abs(k.Mass() - vol) <= 1e-6 * abs(vol):
+        if BRepGProp.VolumePropertiesGK_s(shape, k, eps, False, True, True, False) >= 0 and abs(k.Mass() - vol) <= max(1e-6, eps) * abs(vol):
             g = k
     c = g.CentreOfMass()
     return c.X(), c.Y(), c.Z()
@@ -639,6 +639,7 @@ class State:
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
         self.seams: dict[str, list] = {}                        # {cordón: sus líneas}
         self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
+        self.sticks: dict[str, dict] = {}                       # {añadido: cuántos y cuánto metal suman} (`occt_stick`)
         self.gems: dict[str, dict] = {}                         # {engaste: sus gemas en su sitio} (`occt_gems`)
         self.reliefs: dict[str, dict] = {}                      # {grabado o relieve: lo que ocupa y lo que queda debajo} (`occt_relief`)
         self.helpers: dict[str, dict] = {}                      # {auxiliar: dónde está, su cuerpo y si ha perdido el apoyo} (`occt_helpers`)
@@ -692,7 +693,7 @@ class State:
         s.kin.up = dict(self.kin.up)
         s.refs, s.seams, s.gems = self.refs, dict(self.seams), dict(self.gems)
         s.reliefs, s.helpers, s.pegs, s.starts = dict(self.reliefs), dict(self.helpers), dict(self.pegs), dict(self.starts)
-        s.gears = dict(self.gears)
+        s.gears, s.sticks = dict(self.gears), dict(self.sticks)
         return s
 
 
@@ -715,7 +716,7 @@ def _target(st: State, s: dict) -> str:
         ids = [k] if (k := _plane_home(st, s["plane"])) else []
     if t == "draft" and not ids:
         ids = [r.get("body") or st.first for r in s["faces"]] if s["faces"] != "sides" else [k] if (k := _plane_home(st, s["plane"])) else []
-    if t == "relief":
+    if t in ("relief", "stick"):
         ids = [s["face"].get("body") or st.first]
     if t in ("hole", "slot", "extrude", "revolve", "tube", "bend", "fold") and s.get("sketch") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
@@ -1533,8 +1534,9 @@ def _moved(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
     return n
 
 
-def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]], must: bool = True) -> None:
-    """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una. `must` = cada una tiene que cortar algo."""
+def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]], must: bool = True, cores: bool = False) -> None:
+    """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una. `must` = cada una tiene que cortar algo.
+    `cores` = con todos los núcleos."""
     if st.loose is not None:
         for _, t in tools:
             st.body = _join(st, t, op, fid)
@@ -1546,6 +1548,9 @@ def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]], must: bo
         b.Append(t.shape)
     mk.SetArguments(a)
     mk.SetTools(b)
+    if cores:
+        mk.SetRunParallel(True)
+        mk.SetUseOBB(True)
     mk.Build()
     if not mk.IsDone():
         raise ValueError("OCCT no ha podido hacer las copias")
@@ -1736,6 +1741,11 @@ def op_gems(st: State, s: dict) -> None:
     go(st, s)
 
 
+def op_stick(st: State, s: dict) -> None:
+    from .occt_stick import op_stick as go
+    go(st, s)
+
+
 def op_relief(st: State, s: dict) -> None:
     from .occt_relief import op_relief as go
     go(st, s)
@@ -1806,7 +1816,7 @@ def op_cap(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"thread": op_thread, "cap": op_cap, "bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"stick": op_stick, "thread": op_thread, "cap": op_cap, "bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -2083,12 +2093,12 @@ def _polyline(e, deflection: float) -> list:
     return [_xyz(q.Value(i)) for i in range(1, q.NbPoints() + 1)]
 
 
-def _sum(shape, mass: bool = True, ok: bool | None = None, v: float | None = None) -> dict:
+def _sum(shape, mass: bool = True, ok: bool | None = None, v: float | None = None, eps: float = 1e-9) -> dict:
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
     v = volume(shape) if v is None else v
     fs = subshapes(shape, FACE)
-    return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v)} if mass else {}), "area": area(shape)[0] if len(fs) <= RU.MANY else sum(RU.area(f)[0] for f in fs),
+    return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v, eps)} if mass else {}), "area": area(shape)[0] if len(fs) <= RU.MANY else sum(RU.area(f)[0] for f in fs),
             "solids": len(subshapes(shape, SOLID)),
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
@@ -2126,6 +2136,8 @@ def _rebuild(data, d, progress) -> dict:
     out["frames"] = {k: fr.as_list() for k, (fr, _) in st.sketches.items()}
     if st.seams:
         out["seams"] = st.seams
+    if st.sticks:
+        out["sticks"] = st.sticks
     if st.gems:
         out["gems"] = st.gems
     if st.reliefs:
@@ -2167,7 +2179,11 @@ def _rebuild(data, d, progress) -> dict:
         marks += [{**m, "body": k} for m in ms]
     out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
     out["simple"] = simple
-    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok(), b.volume()), "faces": len(b.names)} for k, one, b in done]
+    eps = 1e-5 if st.gems or st.sticks else 1e-9               # con piedras ovales, a la millonésima tarda un minuto; así, un segundo y sale igual hasta la quinta cifra
+    if eps > 1e-9:
+        for _k, _one, b in done:
+            b._vol = volume(b.shape, eps) if b._vol is None else b._vol
+    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok(), b.volume(), eps), "faces": len(b.names)} for k, one, b in done]
     lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
     out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
                    "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}
