@@ -10,5 +10,8 @@ if __name__ == "__main__":
     if "--video-sacar" in sys.argv:        # el proceso que saca un vídeo (video/export.py): sin ventana
         from video.export_child import main
         sys.exit(main(sys.argv[sys.argv.index("--video-sacar") + 1]))
+    if "--music-tocar" in sys.argv:        # el proceso que suena al tocar en Compose (music/live.py): sin ventana
+        from music.live_child import main
+        sys.exit(main())
     import app
     app.main()

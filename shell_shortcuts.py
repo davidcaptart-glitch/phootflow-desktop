@@ -214,8 +214,8 @@ def choices(target: str, cfg: str = "") -> list[tuple[str, str, str]]:
     if target == "fashion":
         import fashion_garments as FG
         return [(g["id"], g["name"], "Prenda") for g in FG.catalog(cfg or None).values()]
-    if target in ("forms", "sculpt", "render", "video", "motion", "ws:cinematics", "ws:engineering"):
-        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva", "video": "Vídeo nuevo", "motion": "Animación nueva", "ws:cinematics": "Rodaje nuevo", "ws:engineering": "Proyecto nuevo"}[target], "")]
+    if target in ("forms", "sculpt", "render", "video", "motion", "music", "ws:cinematics", "ws:engineering"):
+        return [("blank", {"forms": "Pieza nueva", "sculpt": "Figura nueva", "render": "Escena nueva", "video": "Vídeo nuevo", "motion": "Animación nueva", "music": "Canción nueva", "ws:cinematics": "Rodaje nuevo", "ws:engineering": "Proyecto nuevo"}[target], "")]
     return []
 
 

@@ -29,6 +29,7 @@ GRADIENT = {
     "render": ("#7A4A24", "#D9A679"),
     "video": ("#0B62B8", "#7CC8FF"),          # apagados de fábrica (`video_shell`): solo entran en MODULES encendidos
     "motion": ("#0B62B8", "#7CC8FF"),
+    "music": ("#158F88", "#7FEFE0"),
 }
 
 THEME_FIXED = ("GRADIENT", "ACCENT", "BY_ENV", "SPACE_GRADIENT")       # colores de marca: los mismos de noche y de día
@@ -37,7 +38,7 @@ THEME_FIXED = ("GRADIENT", "ACCENT", "BY_ENV", "SPACE_GRADIENT")       # colores
 ACCENT = {
     "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
     "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
-    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070", "video": "#4FB0FF", "motion": "#4FB0FF", "cinematics": "#8FF0C4", "engineering": "#FFC27A",
+    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070", "video": "#4FB0FF", "motion": "#4FB0FF", "music": "#3ADBC8", "cinematics": "#8FF0C4", "engineering": "#FFC27A",
 }
 
 # el color por entorno (D-503): (acento, degradado oscuro, claro). Un tono por módulo dentro de la familia de su entorno; los comunes
@@ -59,6 +60,7 @@ BY_ENV = {
               "render": ("#E3EA89", "#ADA203", "#DDEC84")},
     "PF-VID": {"video": ("#4FB0FF", "#0B62B8", "#7CC8FF"),
                "motion": ("#4FB0FF", "#0B62B8", "#7CC8FF")},
+    "PF-MUS": {"music": ("#3ADBC8", "#158F88", "#7FEFE0")},
 }
 
 
@@ -70,6 +72,7 @@ def tones(module: str, env: str = "") -> tuple[str, str, str]:
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
 _GLYPH = {
+    "music": '<path d="M18 34V12l19-3.500v21"/><circle cx="13.500" cy="34" r="4.500" fill="#fff"/><circle cx="32.500" cy="29.500" r="4.500" fill="#fff"/>',
     "video": '<rect x="9" y="12" width="30" height="24" rx="4"/><path d="M21 19.5v9l7.5-4.5Z" fill="#fff"/>',
     "motion": '<path d="M12 34C16 16 28 14 36 14"/><g fill="#fff"><rect x="7.5" y="31" width="7" height="7" rx="1"/><circle cx="37" cy="14" r="3.6"/>'
               '<circle cx="20" cy="20.5" r="2.4"/></g>',

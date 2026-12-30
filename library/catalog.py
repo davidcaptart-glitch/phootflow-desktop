@@ -929,11 +929,10 @@ class Catalog:
     def _private(self) -> tuple[str, ...]:
         """Las carpetas que no salen en listas ni búsquedas: las de sesiones sensibles (`library.private`) y las de un módulo apagado (VIDEO,
         CINEMATICS, MUSIC), aunque lo suyo ya estuviera apuntado."""
-        import music as MU
         import video_shell as VS
         from library import private as PV
         cfg = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
-        return (*PV.roots(cfg), *(norm_path(os.path.join(cfg, env, "proyectos")) for env in (*VS.asleep(), *MU.asleep())))
+        return (*PV.roots(cfg), *(norm_path(os.path.join(cfg, env, "proyectos")) for env in VS.asleep()))
 
     def _private_ids(self) -> set[str]:
         out: set[str] = set()

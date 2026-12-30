@@ -5,7 +5,7 @@ Encendido (QSettings `video/encendido` o la variable `PHOOTFLOW_VIDEO`; se mira 
 lista lo nombra y nada de `video/` se carga.
 
 CINEMATICS y ENGINEERING (`cinematics_shell`) son espacios de trabajo con su propio interruptor: `has("ws:cinematics")` dice si están encendidos; lo demás les llega
-por el registro de espacios.
+por el registro de espacios. MUSIC (`music`) también tiene el suyo, y entra en el programa por las mismas listas.
 
 La licencia aún no lo conoce (`derechos.ENVIRONMENTS`): mientras, quien enciende el interruptor lo abre. Al ponerlo a la venta, se da de alta
 allí y se quitan de aquí `has` en la puerta y `ENVIRONMENTS`."""
@@ -15,6 +15,7 @@ import os
 import sys
 
 import cinematics_shell as CS
+import music as MU
 
 KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"       # los mismos de `video.view` (aquí, sin cargarla)
 ENV, CODE = "video", "PF-VID"
@@ -48,22 +49,23 @@ def has(target: str) -> bool:
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return ENVS if _on else ()
+    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()))
 
 
 def asleep() -> tuple:
     """Los que están apagados: nada suyo se enseña."""
-    return (*(() if _on else ENVS), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
+    return (*(() if _on else ENVS), *MU.asleep(), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
 
 
 def environments(base: dict) -> dict:
     """Los entornos del programa, con lo que esté encendido."""
-    return CS.environments({**base, **ENVIRONMENTS} if _on else base)
+    return CS.environments({**base, **(ENVIRONMENTS if _on else {}), **(MU.ENVIRONMENTS if MU.on() else {})})
 
 
 def start(settings) -> None:
     """Al crear la ventana, antes de montar la barra."""
     turn(wanted(settings))
+    MU.turn(MU.wanted(settings))
     CS.start(settings)
 
 
@@ -99,14 +101,15 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = L
 
 
 def rail() -> list[tuple]:
-    return list(RAIL) if _on else []
+    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ())]
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
+    out = [("play", "Ir a Music", "modulo compose cancion musica componer piano bateria acordes", lambda: shell.switch(MU.ENV))] if MU.on() else []
     if not _on:
-        return []
-    return [("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
+        return out
+    return [*out, ("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
             ("play", "Ir a Motion", "modulo motion animar animacion rotulo titulo logo movimiento", lambda: shell.switch("motion")),
             ("play", "Hacer un vídeo con esta sesión…", "video montar sesion fotos reel resumen", lambda: from_session(shell))]
 
@@ -124,6 +127,8 @@ def from_session(shell) -> bool:
 def build(cfg: str, stack, env: str = ENV):
     if env == ENV:
         from video.view import VideoView as View
+    elif env == MU.ENV:
+        from music.view import ComposeView as View
     else:
         from motion.view import MotionView as View
     v = View(cfg)
@@ -132,5 +137,5 @@ def build(cfg: str, stack, env: str = ENV):
 
 
 def title(view) -> str:
-    """El nombre del vídeo abierto; nada mientras está vacío y sin nombre."""
+    """El nombre de lo que tiene abierto; nada mientras está vacío y sin nombre."""
     return view.doc["name"] if view.has() or view.doc["name"] != view.M.new_project()["name"] else ""

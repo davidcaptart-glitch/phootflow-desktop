@@ -234,9 +234,12 @@ class Mixer:
         return self.master.read(a, n)
 
     def levels(self, a: int) -> dict:
-        """El pico de cada lado de cada pista donde va sonando, para los medidores: lo ya mezclado, sin volver a calcular (vacío si no está)."""
+        """El pico de cada lado de cada pista donde va sonando, para los medidores, y con «» el de todo junto: lo ya mezclado, sin volver a calcular (vacío si no está)."""
         got = self._blocks.get(a // BLOCK)
-        return dict(got[2]) if got else {}
+        if not got:
+            return {}
+        out = self._done.get(a // BLOCK)
+        return dict(got[2], **{"": tuple(float(v) for v in np.abs(got[0] if out is None else out).max(0))})
 
     def total(self) -> int:
         """Muestras hasta que se calla del todo: los compases enteros y lo que tarde en apagarse lo último."""

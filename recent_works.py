@@ -281,6 +281,9 @@ def picture(cfg: str, r: Recent) -> str | bytes | None:
     if im is None and r.target == "motion":
         from motion import cover
         im = cover.png(r.path, 480)
+    if im is None and r.target == "music":
+        from music import cover
+        im = cover.png(r.path, 480)
     return im
 
 

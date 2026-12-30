@@ -2,8 +2,8 @@
 
     live = Live(); live.start("piano"); live.on(60); live.off(60); live.stop()
 
-El proceso se abre al llamar a `start` y se cierra con `stop`, o solo si el programa se cierra. En el programa instalado hace falta que `arranque.py`
-atienda `FLAG`; mientras no lo haga, `start` lo dice y no abre nada."""
+El proceso se abre al llamar a `start` y se cierra con `stop`, o solo si el programa se cierra. En el programa instalado lo atiende `arranque.py`
+con `FLAG`."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ import threading
 from PySide6.QtCore import QObject, QTimer, Signal
 
 FLAG = "--music-tocar"
-READY_IN_EXE = False                    # pasa a True cuando `arranque.py` lo atienda
+READY_IN_EXE = True                     # `arranque.py` lo atiende
 PATIENCE = 15.0                         # segundos para que arranque; muy de vez en cuando Windows deja el sonido esperando para siempre
 
 

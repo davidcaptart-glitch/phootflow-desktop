@@ -3774,6 +3774,7 @@ class Shell(QMainWindow):
     sculpt = property(lambda self: self.view(ENV_SCULPT), lambda self, v: self._set_view(ENV_SCULPT, v))
     video = property(lambda self: self.view("video"), lambda self, v: self._set_view("video", v))   # solo encendido (video_shell)
     motion = property(lambda self: self.view("motion"), lambda self, v: self._set_view("motion", v))
+    music = property(lambda self: self.view("music"), lambda self, v: self._set_view("music", v))
 
     def _set_view(self, env: str, v) -> None:
         self.__dict__.setdefault("_made_views", {})[env] = v
@@ -3953,7 +3954,7 @@ class Shell(QMainWindow):
         elif env == ENV_SCULPT:
             import sculpt_view  # «Estudio de escultura» (SCULPT A)
             v = sculpt_view.SculptView(CFG_DIR, shell=self)
-        elif env in ("video", "motion"):
+        elif env in ("video", "motion", "music"):
             import video_shell as VS
             return VS.build(CFG_DIR, self.stack, env)
         else:
@@ -4292,7 +4293,7 @@ class Shell(QMainWindow):
         self.events.open_review(min(i + 1, len(photos) - 1) if use else i)
 
     def closeEvent(self, e):
-        for v in (self.made("video"), self.made("motion"), *self._ws_views().values()):
+        for v in (self.made("video"), self.made("motion"), self.made("music"), *self._ws_views().values()):
             if hasattr(v, "may_close") and not v.may_close():      # se está sacando un vídeo y no se quiere cortar
                 e.ignore()
                 return

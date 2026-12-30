@@ -50,6 +50,9 @@ def render(r, side: int = SIDE):
     if r.target == "motion":
         from motion import cover
         return cover.image(r.path, side)
+    if r.target == "music":
+        from music import cover
+        return cover.image(r.path, side)
     if NEEDS.get(r.target) not in sys.modules or os.path.getsize(r.path) > RW.BIG:      # un módulo no se carga por primera vez en este hilo
         return None
     if r.target == "vector":

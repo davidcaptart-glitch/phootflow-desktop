@@ -1,6 +1,6 @@
 """La canción a un WAV de 48 kHz, 16 o 24 bits, sin Qt. Se escribe al lado y solo ocupa su sitio cuando está entera.
 
-Antes pasa por la versión gratuita (`free_export`), como todo lo que sale: hasta 30 s por exportación (D-544). La regla está allí, no aquí."""
+Antes pasa por la versión gratuita (`free_export`), como todo lo que sale. Hoy no le pone límite a la música (D-546)."""
 from __future__ import annotations
 
 import os
@@ -14,7 +14,7 @@ import music.model as M
 from sound_core import RATE
 
 BLOCK = 2 * RATE
-FADE_IN = RATE // 100              # al empezar a mitad de la canción, sin chasquido
+FADE_IN, FADE_OUT = RATE // 100, RATE // 2              # al empezar a mitad de la canción, sin chasquido; al acabar antes que ella, apagándose
 
 
 class Cancelled(Exception):
@@ -35,12 +35,12 @@ def to_bytes(x: np.ndarray, bits: int) -> bytes:
 
 
 def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled=None, piece=None) -> dict:
-    """Escribe `path` (si ya existe lo sustituye: preguntar es de la ventana). `piece` = (de, a) en muestras; sin él, la canción entera. En la versión
-    gratuita sale como mucho lo que deje `free_export.sound_piece`, desde donde empiece el trozo.
+    """Escribe `path` (si ya existe lo sustituye: preguntar es de la ventana). `piece` = (de, a) en muestras; sin él, la canción entera.
     {path, seconds, peak, piece: lo que ha salido de verdad, length: lo que dura la canción}"""
     length = M.at(doc, M.length(doc))
-    return _save(doc, path, pcm, bits, progress, cancelled, FE.sound_piece("music", length, RATE, *(piece or ())),
-                 lambda tmp, tail: FE.finish("music", [tmp], tail=tail))
+    a, b = piece or (0, length)
+    a = min(max(0, a), length)
+    return _save(doc, path, pcm, bits, progress, cancelled, (a, min(max(a, b), length)), lambda tmp: FE.finish("music", [tmp]))
 
 
 def inside(doc: dict, path: str, pcm=None, bits: int = 16, progress=None, cancelled=None) -> dict:
@@ -71,7 +71,7 @@ def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
     total = stop - start
     if total * 2 * bits // 8 > 0xFFFFFFFF - 100:
         raise M.MusicError("La canción es demasiado larga para un WAV.")
-    into, out = FADE_IN if start else 0, min(int(FE.FADE_S * RATE), total // 2) if end < length else 0
+    into, out = FADE_IN if start else 0, min(FADE_OUT, total // 2) if end < length else 0
     tmp, a, peak = f"{path}.{os.getpid()}.part.wav", 0, 0.0
     try:
         with open(tmp, "wb") as f, wave.open(f, "wb") as w:
@@ -96,7 +96,7 @@ def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
                 if progress:
                     progress(a / total)
         if gate:
-            gate(tmp, max(0, stop - end) / RATE)                    # la puerta de todos: si no puede salir, lanza y no se pisa nada
+            gate(tmp)                    # la puerta de todos: si no puede salir, lanza y no se pisa nada
         os.replace(tmp, path)
     finally:
         try:

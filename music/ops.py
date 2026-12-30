@@ -303,6 +303,77 @@ def remove_notes(doc: dict, pid: str, ids) -> None:
     p["notes"] = [n for n in p["notes"] if n["id"] not in ids]
 
 
+def lay_notes(doc: dict, tid: str, notes) -> list[str]:
+    """Notas en una pista, con `at` desde el principio de la canción: cada una va al trozo que tenga debajo. Donde no hay, se alarga el que acabe justo
+    ahí (si no se repite) o se hace uno de compases enteros. Devuelve sus ids."""
+    t, b, out = M.find_track(doc, tid), M.bar(doc), []
+    if t["kind"] != "notes":
+        raise MusicError("Esta pista es de sonido: las notas van en una pista de notas.")
+    for n in sorted(notes, key=lambda n: n["at"]):
+        p = next((q for q in t["parts"] if q["start"] <= n["at"] < q["start"] + q["len"]), None)
+        if p is None:
+            before = max((q["start"] + q["len"] for q in t["parts"] if q["start"] + q["len"] <= n["at"]), default=0)
+            after = min((q["start"] for q in t["parts"] if q["start"] > n["at"]), default=1 << 40)
+            a, z = max(before, n["at"] // b * b), min(after, (n["at"] // b + 1) * b)
+            p = next((q for q in t["parts"] if q["start"] + q["len"] == a and not q["loop"]), None) if a else None
+            if p is not None:
+                p["len"] += z - a
+            else:
+                p = add_part(doc, tid, a, z - a)
+        out += add_notes(doc, p["id"], [dict(n, at=(n["at"] - p["start"]) % M.turn(p))])
+    return out
+
+
+def duplicate_part(doc: dict, pid: str) -> dict:
+    """Otro igual, detrás de este o en el primer hueco donde quepa."""
+    t, p = M.find_part(doc, pid)
+    q = M.clone(p)
+    q["id"] = M.new_id("p")
+    for n in q.get("notes", ()):
+        n["id"] = M.new_id("n")
+    b = M.bar(doc)
+    ends = [M.part_end(doc, p)] + [M.part_end(doc, x) for x in t["parts"] if M.part_end(doc, x) > p["start"]]
+    for a in sorted(ends):
+        q["start"] = -(-a // b) * b if "media" in q else a
+        if not any(x["start"] < M.part_end(doc, q) and q["start"] < M.part_end(doc, x) for x in t["parts"]):
+            break
+    _put(doc, t, q)
+    return q
+
+
+def clear_track(doc: dict, tid: str, a: int, b: int) -> None:
+    """Deja una pista sin nada entre dos pasos: lo que cruza se parte."""
+    for at in (a, b):
+        p = next((p for p in M.find_track(doc, tid)["parts"] if p["start"] < at < M.part_end(doc, p)), None)
+        if p:
+            split_part(doc, p["id"], at)
+    t = M.find_track(doc, tid)
+    t["parts"] = [p for p in t["parts"] if not (a <= p["start"] < b)]
+    _tidy_media(doc)
+
+
+def square_notes(doc: dict, pid: str, ids, grid: int) -> None:
+    """Las notas, a la línea más cercana de la rejilla."""
+    _t, p = M.find_part(doc, pid)
+    for n in p["notes"]:
+        if n["id"] in ids:
+            n["at"] = min(M.snap(n["at"], grid), M.turn(p) - 1)
+
+
+def remove_section(doc: dict, sid: str) -> None:
+    doc["sections"] = [s for s in doc["sections"] if s["id"] != sid]
+
+
+def relink(doc: dict, mid: str, rec: dict) -> None:
+    """El sonido `mid` está ahora en otro sitio. Si es más corto, los trozos se quedan con lo que haya."""
+    doc["media"][mid] = dict(rec, id=mid)
+    for t in doc["tracks"]:
+        for p in t["parts"]:
+            if p.get("media") == mid:
+                p["in"] = min(p["in"], rec["duration"] - 1)
+                p["dur"] = min(p["dur"], rec["duration"] - p["in"])
+
+
 def played(doc: dict, presses, grid: int = 0) -> list[dict]:
     """Lo tocado en directo, como notas de la canción (`at` desde el principio). `presses` = [(muestra al pulsar, al soltar, nota, fuerza)]."""
     out = []

@@ -27,15 +27,24 @@ def wanted(settings=None) -> bool:
 
 
 
+ENV, CODE = "music", "PF-MUS"
+ENVIRONMENTS = {CODE: {"nombre": "Music", "modulos": (ENV,), "espacios": ()}}
+RAIL = [(ENV, "Compose", ENV, "Hacer una canción: acordes, instrumentos, ritmos y mezcla")]
+TABLES = (("shell_open", "DOC_EXT", {".pfmusic": ENV}), ("library.link", "DOC_EXT_ENV", {".pfmusic": ENV}), ("library.link", "SUBTYPE_ENV", {"audio.song": ENV}),
+          ("shell_bars", "NAMES", {ENV: "Compose"}), ("library.link", "ENV_NAME", {ENV: "Compose"}), ("shell_welcome", "MODULE_NAMES", {ENV: "Compose"}))
 _on = False
 
 
+def on() -> bool:
+    return _on
+
+
 def turn(yes: bool) -> None:
-    """Enciende o apaga MUSIC en el resto del programa. Hoy, que LIBRARY conozca sus canciones; el módulo en la barra llegará con sus pantallas."""
+    """Enciende o apaga MUSIC en el resto del programa. Lo llama `video_shell.start`, por donde entran todos los módulos con interruptor."""
     import video_shell as VS
     global _on
     _on = bool(yes)
-    VS.put(_on, (), (), ("MusicAdapter",), ())
+    VS.put(_on, (ENV,), TABLES, ("MusicAdapter",))
 
 
 def asleep() -> tuple:
