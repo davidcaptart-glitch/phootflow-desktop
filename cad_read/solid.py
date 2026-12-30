@@ -15,7 +15,7 @@ import time
 import temporales
 from forms import engine as FE
 
-from . import brep, nx, registry, seam, sldprt, xt
+from . import asm, brep, nx, registry, seam, sldprt, xt
 from .errors import CadError, check
 
 SECONDS, MB = 120.0, 4000
@@ -24,8 +24,10 @@ READERS = {"solidworks": sldprt.xt_streams, "nx": nx.xt_streams}        # los qu
 
 def read_configs(path: str) -> list[list[dict]]:
     """Los sólidos de la pieza, en neutro, por configuración; las configuraciones idénticas, una vez. Pasa por el registro."""
-    program = next((p for p in READERS if any(q.id == p for q in registry.of(path))), "solidworks")
+    program = next((p for p in (*READERS, "inventor") if any(q.id == p for q in registry.of(path))), "solidworks")
     registry.require(program, registry.READ)
+    if program == "inventor":                                       # la suya no es Parasolid
+        return [[seam.sew(s) for s in asm.solids(_bytes(path))]]
     streams = READERS[program](_bytes(path))
     files = [xt.read(z) for z in streams if xt.what(z) != "deltas"]
     if not files:

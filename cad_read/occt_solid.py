@@ -159,7 +159,7 @@ class Build:
         a, b = (d["b"], d["a"]) if d["flip"] else (d["a"], d["b"])
         t0, t1 = d["t"]
         e = TopoDS_Edge()
-        self.b.MakeEdge(e, c, max(SURE, d["tol"], 3 * self.s.get("approx", 0)))
+        self.b.MakeEdge(e, c, max(SURE, d["tol"], 3 * self.s.get("gap", self.s.get("approx", 0))))
         self._at(c, a, t0)
         self._at(c, b, t1)
         va, vb = self.vertex(a), self.vertex(b)

@@ -21,7 +21,7 @@ ROUND = ("cylinder", "cone", "sphere", "torus", "revolution", "extrusion")
 def sew(part: dict) -> dict:
     for f in part["faces"]:
         # la punta suelta de un cono la pone la costura; una línea que va y vuelve dentro de la cara no separa nada
-        f["loops"] = [_no_slits(q) for q in f["loops"] if not isinstance(q, dict)]
+        f["loops"] = [z for q in f["loops"] if not isinstance(q, dict) and (z := _no_slits(q))]
     for i, e in enumerate(part["edges"]):
         if e["a"] is None and e["curve"]["type"] == "bspline":              # un aro libre: su principio, donde empieza la curva
             e["a"] = e["b"] = _vertex(part, G.curve_points(e["curve"], _range(e["curve"])[0])[0])
@@ -73,7 +73,7 @@ def _reach(part, f) -> None:
 
 def _no_slits(loop: list) -> list:
     k = 0
-    while len(loop) > 2 and k < len(loop):
+    while len(loop) > 1 and k < len(loop):
         if loop[k][0] == loop[k - 1][0] and loop[k][1] != loop[k - 1][1]:
             loop, k = [q for j, q in enumerate(loop) if j not in (k, (k - 1) % len(loop))], 0
         else:
@@ -242,7 +242,8 @@ def _once(a, u: float) -> bool:
     near = np.abs(d) < 1.5
     cross = [i for i in range(len(d)) if near[i] and near[(i + 1) % len(d)] and d[i] < 0 <= d[(i + 1) % len(d)]]
     back = [i for i in range(len(d)) if near[i] and near[(i + 1) % len(d)] and d[i] >= 0 > d[(i + 1) % len(d)]]
-    return len(cross) + len(back) == 1
+    along = int(np.sum(d == 0)) > 2                                # una arista que va por la propia costura: un punto son dos, dónde acaba y empieza
+    return len(cross) + len(back) == 1 and not along
 
 
 def _clear(a, u: float) -> bool:

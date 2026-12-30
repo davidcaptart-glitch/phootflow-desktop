@@ -48,7 +48,10 @@ PROGRAMS = {p.id: p for p in (
         "Hay redondeos de radio variable y algún cruce de superficies que aún no se saben leer: esas piezas se rechazan.",
         "Con otras versiones está sin probar."))),
     Program("creo", "Creo", (".prt",), (".asm",)),
-    Program("inventor", "Inventor", (".ipt",), (".iam",)),
+    Program("inventor", "Inventor", (".ipt",), (".iam",), read=Ability(True, ("2021",), (
+        "Solo piezas: los ensamblajes no se abren.",
+        "Hay formas que aún no se saben leer: esas piezas se rechazan.",
+        "Con otras versiones está sin probar."))),
     Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",)),
 )}
 
