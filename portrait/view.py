@@ -2794,6 +2794,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         RM.log(self.doc, "ai", f"Asistente: {RM.count(len(self._a_rows), 'foto revisada', 'fotos revisadas')} con IA local")
         self._changed("Revisar con el asistente")
         self._a_reload()
+        self.saved_lbl.setText(f"Revisadas · {RM.count(len(self._a_sugs), 'sugerencia')}")
 
     def accept_assistant(self, wait: bool = False) -> int:
         sugs = self._a_chosen()
