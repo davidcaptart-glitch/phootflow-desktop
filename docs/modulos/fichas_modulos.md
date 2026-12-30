@@ -167,7 +167,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | «Quiero…» | · Quiero diseñar una carcasa para imprimir en 3D.<br>· Quiero modelar un mueble con sus medidas.<br>· Quiero sacar un STL de una pieza. |
 | Qué entra | · Piezas STEP e IGES de otros programas de CAD.<br>· Dibujos de Vector y SVG como contorno (enlazados: si cambian, avisa). |
 | Qué sale | · STEP para otros programas de CAD y talleres.<br>· STL y 3MF para imprimir en 3D. |
-| Sigue con | · **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
+| Sigue con | · **Render**: Sacar una imagen realista o un giro de 360° de la pieza, con sus materiales.<br>· **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
 | Si vienes de… | · **SketchUp**: Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla.<br>· **Fusion 360 o FreeCAD**: Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis. |
 | Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
 | De dónde sale | CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md |

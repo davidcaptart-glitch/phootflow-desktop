@@ -66,6 +66,13 @@ GENERIC = set("de del la las el los y o en con para por un una sus su sobre foto
               "eventos proyecto diseno disenos imagen imagenes studio edits events graphics vector flow".split())
 
 
+def _space_name(target: str) -> str:
+    from workspaces import registry as R
+    R.load_builtin()
+    w = R.get(target)
+    return w.name if w else target
+
+
 def _fit(card: dict, query: str) -> str:
     """La frase de la ficha que más contesta a lo pedido (cuándo, si vienes de…, qué sale): no la de siempre."""
     import module_cards as MC
@@ -78,6 +85,167 @@ def _fit(card: dict, query: str) -> str:
         if n > got:
             best, got = c, n
     return best
+
+
+# Qué se puede hacer con lo que hay mientras el espacio no se abre, y qué añade el espacio (escrito a mano, solo lo que
+# existe hoy). La lista va de lo más útil a lo menos; con una licencia se dice solo lo que está abierto (D-550).
+SPACE_HELP = {
+    "accessory": {"with": [("vector", "dibujar el diseño y los estampados"), ("graphics", "presentarlo en una lámina")]},
+    "automotive": {"with": [("studio", "revelar las fotos de los coches con la misma luz y color"),
+                            ("edits", "cambiar el color del coche o quitar reflejos por capas")],
+                   "adds": "lo pensado para coches"},
+    "brand": {"with": [("vector", "dibujar el logo"), ("graphics", "hacer la papelería con los colores y letras de la marca")],
+              "adds": "hacer el manual de marca, comprobar que todo sigue la marca y abrir el portal para el cliente"},
+    "celebration": {"with": [("events", "editar y entregar las fotos"), ("flow", "maquetar el álbum")],
+                    "adds": "ordenar las fotos por momentos del día, llevar las fotos de grupo y entregarlas a los novios"},
+    "dtf": {"with": [("vector", "dejar el diseño en vectores"), ("graphics", "sacarlo en PNG con transparencia")],
+            "adds": "preparar la tinta blanca y llenar la plancha de film"},
+    "engraving": {"with": [("vector", "dibujar el diseño en vectores y sacar un SVG")],
+                  "adds": "poner la pieza a su medida, tramar la foto y probar la potencia en el material"},
+    "food": {"with": [("studio", "dar luz y color a cada plato"), ("edits", "quitar migas o manchas por capas")],
+             "adds": "lo pensado para platos"},
+    "footwear": {"with": [("vector", "dibujar el diseño de la zapatilla"), ("graphics", "presentarlo en una lámina")]},
+    "illustration": {"with": [("vector", "dibujar el personaje con pinceles y capas")],
+                     "adds": "la hoja del personaje con sus poses"},
+    "print3d": {"with": [("forms", "diseñar la pieza y guardarla en STL o 3MF")],
+                "adds": "ver qué puede fallar al imprimir y preparar la postura, los soportes y la bandeja"},
+    "interior-design": {"with": [("forms", "modelar los muebles con sus medidas"),
+                                 ("render", "sacar una imagen realista de cómo quedaría")]},
+    "jewelry": {"with": [("forms", "modelar la pieza con sus medidas"), ("render", "verla en metal con una imagen realista")],
+                "adds": "la talla, el engaste, las piedras y las fichas del taller y del cliente"},
+    "live": {"with": [("events", "editar la sesión entera al terminar")],
+             "adds": "revelar cada foto según llega y enseñarla en una pantalla del evento"},
+    "nightlife": {"with": [("events", "editar la noche entera"), ("studio", "dar grano, flash y aspecto de película")],
+                  "adds": "los looks de noche y una entrega para cada artista"},
+    "portrait": {"with": [("studio", "revelar los retratos"), ("edits", "retocar la piel")],
+                 "adds": "planificar la sesión, elegir con ayuda y retocar por niveles"},
+    "product": {"with": [("edits", "quitar el fondo de cada foto"), ("studio", "igualar la luz y el color")],
+                "adds": "recortar en lote, poner escenas y sacar la medida de cada tienda"},
+    "real-estate": {"with": [("studio", "recuperar las altas luces, juntar las fotos horquilladas en un HDR y poner rectas las paredes")],
+                    "adds": "traer la vista de la ventana de otra toma, cambiar el cielo y hacer la ficha de la propiedad"},
+    "signage": {"with": [("flow", "preparar la lona o el vinilo a su medida real"), ("graphics", "hacer el diseño")],
+                "adds": "la plantilla del vehículo cara a cara"},
+    "sports": {"with": [("events", "editar las fotos del partido")],
+               "adds": "saber de quién es cada foto y juntar las de cada jugador"},
+    "tattoo": {"with": [("vector", "dibujar el tatuaje en líneas limpias")],
+               "adds": "probarlo en la piel y sacar el stencil"},
+}
+# Si el módulo que toca está cerrado, lo que se acerca con otro (solo lo que existe).
+MODULE_HELP = {
+    "studio": [("edits", "ajustar la luz y el color con capas de ajuste")],
+    "edits": [("studio", "la luz, el color y el recorte, pero sin capas ni montajes")],
+    "events": [("studio", "revelar las fotos una a una")],
+    "vector": [("graphics", "hacer formas y textos, o vectorizar una imagen")],
+    "graphics": [("flow", "componer la página y sacar el PDF de imprenta")],
+    "flow": [("graphics", "hacer diseños de varias páginas y sacar el PDF de imprenta")],
+    "fashion": [("graphics", "diseñar el estampado")],
+    "forms": [("sculpt", "una forma libre, sin medidas exactas")],
+    "sculpt": [("forms", "una pieza con medidas")],
+}
+# Cómo se hace cada ejemplo de las fichas, dicho como se le explica a alguien (no la frase de la ficha).
+HOW = {
+    "Quiero encontrar las fotos de la boda de Laura y Marcos.": "Busca el nombre: Library junta las fotos de cada módulo y las ordena por cliente y proyecto.",
+    "Quiero ver todo lo que he hecho para el club.": "Elige el club como entidad: salen sus sesiones, diseños y documentos juntos, de todos los módulos.",
+    "Quiero saber dónde he usado este logo.": "Elige el logo: su ficha dice en qué diseños y documentos se usa.",
+    "Quiero buscar fotos en las que salga una tarta.": "Escribe «tarta» en el buscador: busca también por lo que sale en las fotos, y nada sale de tu equipo.",
+    "Quiero editar las 800 fotos de la boda del sábado con el mismo estilo.": "Abre la carpeta y elige el tipo de sesión: analiza todas y las revela con el mismo estilo, sin que tengas que tocarlas una a una.",
+    "Quiero quitar las fotos borrosas y las de ojos cerrados de la comunión.": "Al analizar la carpeta las marca como descartadas; las revisas y se apartan a «Descartadas» sin borrarlas.",
+    "Quiero entregar la sesión al cliente en color y en blanco y negro con un enlace de Drive.": "Al exportar sale la entrega en color y en blanco y negro, y la sube a Drive con un enlace para el cliente.",
+    "Quiero que las fotos del partido salgan recortadas para Instagram y en horizontal.": "Elige los formatos de Instagram y horizontal: recorta cada foto con el jugador y la pelota dentro.",
+    "Quiero guardar un ZIP con los RAW de las fotos aprobadas.": "Al exportar, marca el ZIP de originales: guarda los RAW de las que has aprobado.",
+    "Quiero revelar este RAW que salió muy oscuro.": "Abre el RAW y sube la exposición y las sombras: el revelado trabaja sobre el RAW, sin estropear la foto.",
+    "Quiero enderezar el edificio y que las paredes salgan rectas.": "En Geometría, pulsa «Verticales»: endereza la foto y pone las paredes rectas.",
+    "Quiero juntar estas tres fotos en un HDR.": "Elige las tres en la tira y «Combinar en HDR»: sale una foto nueva junto a las originales.",
+    "Quiero desenfocar el fondo del retrato.": "En Detalle, «Desenfocar fondo»: encuentra a la persona y desenfoca lo de detrás.",
+    "Quiero dejar la foto en blanco y negro con el vestido en color.": "Con «Color» eliges el tono del vestido con el cuentagotas, y el resto pasa a blanco y negro.",
+    "Quiero usar mis presets de Lightroom.": "Importa los .xmp o .lrtemplate desde los presets: trae lo que tiene equivalente y dice lo que no.",
+    "Quiero hacer un fotomontaje con dos fotos.": "Arrastra la segunda foto encima: queda en su propia capa, que mueves, escalas y enmascaras.",
+    "Quiero recortar a la novia y ponerla sobre otro fondo.": "Selecciona a la persona con la IA y pon el fondo nuevo en una capa debajo.",
+    "Quiero pintar unas luces sobre la foto en una capa aparte.": "Crea una capa de pintura y pinta con el pincel: las luces quedan en esa capa, sin tocar la foto.",
+    "Quiero borrar a la persona que sale detrás.": "Con «Quitar con un clic» la eliges y la quita en una capa nueva, que puedes deshacer.",
+    "Quiero mezclar dos fotos en una doble exposición.": "Pon las dos fotos en capas y usa «Doble exposición»: mezcla una dentro de la otra.",
+    "Quiero quitar los granos y las ojeras de la novia.": "Usa «Quitar imperfecciones» y el retoque de retrato: van en capas aparte que puedes bajar.",
+    "Quiero hacer las invitaciones de la comunión.": "Empieza desde una plantilla de comunión y cambia los textos y la foto.",
+    "Quiero un post para Instagram con la foto del partido.": "Elige el tamaño de Instagram y pon la foto: el diseño sale ya a su medida.",
+    "Quiero un cartel para el concierto del viernes.": "Elige el tamaño del cartel, pon la foto y los datos, y sácalo en PDF para imprenta.",
+    "Quiero tarjetas de visita con mi logo.": "Empieza con la tarjeta de visita, coloca el logo y sácala en PDF con sangrado para la imprenta.",
+    "Quiero un carrusel con las mejores fotos de la boda.": "Con «Diseñar con las fotos de la sesión» propone el carrusel con las mejores; luego lo cambias.",
+    "Quiero animar el diseño y sacarlo en vídeo.": "Pon una animación de entrada a cada elemento y exporta en MP4 o GIF.",
+    "Quiero diseñar el logo de mi estudio.": "Dibuja con formas, la pluma y el texto: todo son trazos, así que se amplía sin perder nitidez.",
+    "Quiero pasar a vector este logo que tengo en JPG.": "Con «Convertir en vector» eliges el perfil de logo y queda en trazos que puedes editar.",
+    "Quiero dibujar un mandala con simetría.": "Activa la simetría radial en la capa: lo que dibujas se repite alrededor del centro.",
+    "Quiero un archivo SVG para cortar en vinilo.": "Dibuja o vectoriza el diseño y expórtalo en SVG o DXF para la máquina de corte.",
+    "Quiero ilustrar un personaje con la tableta.": "Usa el pincel vectorial: lee la presión de la tableta y cada trazo queda editable.",
+    "Quiero ver mi logo en una sudadera negra.": "Elige la sudadera, ponla en negro y coloca el logo: lo ves en 3D sobre la prenda.",
+    "Quiero las camisetas del equipo con nombre y dorsal.": "Usa «Equipación»: pone el nombre en arco y el número en la espalda.",
+    "Quiero la ficha técnica para el taller de serigrafía.": "Saca la «Ficha técnica» con la técnica de serigrafía: lleva las medidas y cada zona acotada.",
+    "Quiero probar la misma camiseta en tres colores.": "Guarda cada color como una combinación y cambia entre ellas para compararlas.",
+    "Quiero maquetar el álbum de la boda.": "Crea el álbum y usa «Maquetar con fotos»: reparte las fotos por capítulos y páginas.",
+    "Quiero un catálogo de productos a partir de un Excel.": "Usa «Combinar datos» con el Excel: crea una página por producto con sus campos.",
+    "Quiero preparar una lona de 3×1 para la feria.": "Crea la lona a su medida real; con la distancia de lectura avisa si la foto o las letras no llegan.",
+    "Quiero rotular el escaparate de la tienda.": "Crea el vinilo a la medida del escaparate; si va por dentro del cristal, sale en espejo.",
+    "Quiero revisar el PDF antes de mandarlo a imprenta.": "La comprobación de imprenta dice lo que falla: fotos con poca resolución, textos que se salen, sangrado.",
+    "Quiero que los novios vean el álbum y comenten las páginas.": "Comparte una revisión por Drive: los novios comentan cada página y ves sus comentarios.",
+    "Quiero diseñar una carcasa para imprimir en 3D.": "Dibuja el contorno, empújalo a su altura con sus medidas; luego la guardas en STL o 3MF.",
+    "Quiero modelar un mueble con sus medidas.": "Dibuja cada pieza en una cara y empújala a su medida: el mueble queda con sus cotas exactas.",
+    "Quiero sacar un STL de una pieza.": "Guárdala para otros programas y elige STL: se vuelve a leer para comprobarlo.",
+    "Quiero pasar mi personaje a 3D.": "Trae el dibujo del personaje y sale una figura con volumen, que esculpes a mano.",
+    "Quiero esculpir una figura.": "Empieza con una forma y esculpe con los pinceles, como si fuera barro.",
+    "Quiero esculpir este logo en 3D.": "Trae el logo y dale volumen; luego lo esculpes a mano.",
+    "Quiero crear una figura 3D desde una imagen.": "Trae la imagen y sale una figura con volumen, que luego esculpes.",
+    "Quiero un render realista de este modelo.": "Trae el modelo, elige la luz y los materiales, y saca la imagen.",
+    "Quiero ver la pieza con acabado de madera.": "Arrastra el material de madera a la pieza y saca la imagen.",
+    "Quiero una imagen del producto en una escena.": "Trae el modelo del producto, ponlo en una escena con luz y saca una imagen realista.",
+    "Quiero un giro de 360 grados de este anillo.": "Trae el modelo del anillo y saca un giro de 360° en fotos o en vídeo.",
+}
+# Más preguntas de «dónde se hace», escritas a mano como las haría alguien, con cómo se hace (solo lo que existe).
+WHERE_ASK = {
+    "library": [("dónde tengo guardado el cartel que hice para la feria", "Busca «feria» en Library: salen los diseños, fotos y documentos de todos los módulos que lo nombran."),
+                ("quiero ver juntas todas las cosas de un cliente", "Elige al cliente en Library: salen sus sesiones, diseños y documentos, de todos los módulos.")],
+    "events": [("tengo 1500 fotos de una boda y quiero editarlas todas igual", "Abre la carpeta en Events y elige el tipo de sesión: las analiza todas y las revela con el mismo estilo."),
+               ("quiero separar las fotos malas de la sesión sin borrarlas", "Al analizar, Events marca las borrosas y las de ojos cerrados; al exportar se apartan a «Descartadas», nunca se borran.")],
+    "studio": [("esta foto salió con la luz muy amarilla, ¿cómo la arreglo?", "En Studio baja la temperatura del balance de blancos, o usa el cuentagotas sobre algo que debería ser gris."),
+               ("quiero revelar un RAW y que quede bien de color", "Ábrelo en Studio: exposición, balance de blancos y color, sin estropear el RAW.")],
+    "edits": [("quiero quitar un cable que sale en el cielo", "En Edits, con el corrector pasas por encima del cable y lo rellena con lo de alrededor, en una capa aparte."),
+              ("quiero poner un texto encima de la foto con sombra", "En Edits añade una capa de texto y ponle el efecto de sombra.")],
+    "graphics": [("tengo que hacer el menú de un restaurante para imprimir", "Empieza en Graphics desde una plantilla o un tamaño de carta, pon los platos y sácalo en PDF de imprenta."),
+                 ("quiero una portada para un vídeo de YouTube", "En Graphics elige el tamaño de miniatura de YouTube, pon la foto y el título, y exporta en JPG o PNG.")],
+    "vector": [("necesito un icono que se vea bien en grande y en pequeño", "Dibújalo en Vector: son trazos, así que se amplía sin perder nitidez; luego lo exportas en SVG o PNG."),
+               ("quiero dibujar un escudo con formas y letras", "En Vector, con las formas, la pluma y el texto; con el Buscatrazos unes o recortas unas formas con otras.")],
+    "fashion": [("quiero ver cómo queda un estampado en una camiseta antes de mandarla a hacer", "Elige la camiseta en Fashion y coloca el estampado: lo ves en 3D sobre la prenda."),
+                ("quiero probar mi diseño en una sudadera con capucha", "En Fashion elige la sudadera con capucha y pon el diseño encima: la ves caer en 3D.")],
+    "flow": [("quiero hacer una revista de varias páginas con texto e imágenes", "En Flow crea un documento de páginas, con marcos de texto enlazados y las fotos."),
+             ("quiero un roll-up para un stand", "En Flow, en Cartelería, elige el roll-up a su medida real; la comprobación de imprenta avisa de lo que falla.")],
+    "forms": [("quiero hacer un soporte para el móvil con medidas exactas", "En Forms dibuja el perfil con sus medidas y empújalo al grosor; luego lo guardas en STL para imprimirlo."),
+              ("necesito una pieza que encaje con otra que ya tengo", "En Forms dibújala con las medidas de la otra y comprueba las cotas; el árbol guarda cada operación.")],
+    "sculpt": [("quiero modelar la cabeza de un personaje como si fuera plastilina", "En Sculpt empiezas con una forma y la esculpes con los pinceles, como barro."),
+               ("quiero hacer una figurita de mi mascota en 3D", "En Sculpt esculpes la figura con los pinceles, a mano.")],
+    "render": [("quiero una foto realista de un producto que solo tengo en 3D", "Trae el modelo a Render, elige la luz y el material, y saca la imagen."),
+               ("quiero ver la pieza de metal con buena luz para enseñarla", "En Render pon el material de metal, elige la luz y saca la imagen.")],
+}
+for _m, _rows in WHERE_ASK.items():
+    for _q, _h in _rows:
+        HOW[_q] = _h
+# Lo que sigue y no es un módulo (los espacios no van en las fichas).
+NEXT_EXTRA = {"forms": [("ws:print3d", "Preparar la pieza para tu impresora: postura, soportes y bandeja."),
+                        ("", "Guardarla en STL, 3MF o STEP para otro programa o un taller.")]}
+
+
+def _help_rows(rows: list, ent) -> list[dict]:
+    out = []
+    for m, what in rows:
+        if ent is None or access(m, ent)["open"]:
+            out.append({"name": _name(m), "what": what})
+    return out
+
+
+def _how(query: str) -> str:
+    import module_cards as MC
+    q = MC.fold(query).strip(" .!?¿¡")
+    for k, v in HOW.items():
+        if MC.fold(k).strip(" .!?¿¡") == q:
+            return v
+    return ""
 
 
 def lookup(query: str, about: str = "where") -> dict:
@@ -104,8 +272,11 @@ def lookup(query: str, about: str = "where") -> dict:
             st = s["state"]
             r = {"kind": "space", "target": "ws:" + s["id"], "name": s["name"], "does": _space_topic(s),
                  "works_on": [_name(m) for m in s.get("requires") or []]}
+            if SPACE_HELP.get(s["id"], {}).get("adds"):
+                r["adds"] = SPACE_HELP[s["id"]]["adds"]
             if not st.get("functional"):
                 r.update(kind="planned", text=f"{s['name']} está previsto, pero todavía no se puede usar.")
+                r.pop("works_on", None)
             elif not st.get("available"):
                 r["note"] = "Está en preparación: aún no se abre con todas las licencias."
             return r
@@ -117,7 +288,10 @@ def lookup(query: str, about: str = "where") -> dict:
                     return {"kind": "compare", "pair": [_name(m) for m in c["pair"]], "rule": c["rule"]}
         if about == "next" and named:
             c = cards[named[0]]
-            return {"kind": "next", "name": c["name"], "next": [{"name": _name(n["module"]), "why": n["why"]} for n in c.get("next", [])]}
+            nxt = [{"name": _name(n["module"]), "why": n["why"]} for n in c.get("next", [])]
+            for t, why in NEXT_EXTRA.get(named[0], []):
+                nxt.append({"name": _space_name(t) if t else "Exportar", "why": why, **({"target": t} if t else {})})
+            return {"kind": "next", "name": c["name"], "next": nxt}
     for c in COMING:                                           # hecho en parte y apagado: llegará
         if any(w in q for w in c["words"]):
             return {"kind": "coming", "name": c["name"], "does": c["does"], **({"meanwhile": c["meanwhile"]} if c["meanwhile"] else {})}
@@ -131,7 +305,9 @@ def lookup(query: str, about: str = "where") -> dict:
     r = r0
     if r.kind == "module" and r.module in cards:
         c = cards[r.module]
-        return {"kind": "module", "target": r.module, "name": c["name"], "does": c["tagline"], "fit": _fit(c, query)}
+        how = _how(query)
+        return {"kind": "module", "target": r.module, "name": c["name"], "does": c["tagline"],
+                **({"how": how} if how else {"fit": _fit(c, query)})}
     if r.kind == "plan":
         return {"kind": "plan", "steps": [{"name": _name(s.module), "why": s.why} for s in r.steps]}
     if r.kind == "ask":
@@ -186,12 +362,24 @@ def lookup_for(query: str, about: str, ent) -> dict:
     r = lookup(query, about)
     if ent is not None and r.get("target") and r["kind"] in ("module", "space"):
         r.update(access(r["target"], ent))
+    sid = (r.get("target") or "")[3:]
+    if ent is not None and r["kind"] == "planned":
+        r["licence"] = True                                          # lo de «mientras» es de lo que tiene abierto
+    if r["kind"] == "planned" or (r["kind"] == "space" and r.get("open") is False):
+        rows = _help_rows(SPACE_HELP.get(sid, {}).get("with", []), ent)
+        if rows:
+            r["with_what_you_have"] = rows
+    if r["kind"] == "module" and r.get("open") is False:
+        rows = _help_rows(MODULE_HELP.get(r["target"], []), ent)
+        if rows:
+            r["with_what_you_have"] = rows
     if ent is not None and r["kind"] == "next":                       # lo que sigue, también con la licencia
         import module_cards as MC
         ids = {c["name"]: m for m, c in MC.cards().items() if c.get("kind") == "module"}      # Library es de todos
         for n in r["next"]:
-            if n["name"] in ids and not access(ids[n["name"]], ent)["open"]:
-                n.update(open=False, needs=WG_offer(ids[n["name"]], ent))
+            t = n.get("target") or ids.get(n["name"])
+            if t and not access(t, ent)["open"]:
+                n.update(open=False, needs=WG_offer(t, ent))
     return r
 
 
@@ -199,9 +387,19 @@ def reply(r: dict, about: str = "where") -> str:
     """Lo que se dice con lo devuelto, y nada más."""
     k = r["kind"]
     if r.get("open") is False:
-        return f"Eso va en {r['name']}, pero no está en lo que tienes abierto ({r['needs']}), así que no lo puedo hacer."
+        rows = r.get("with_what_you_have") or []
+        if rows:
+            out = "Con lo que tienes: " + "; ".join(f"en {x['name']} puedes {x['what']}" for x in rows) + "."
+            more = r.get("adds") or "hacerlo del todo"
+            return out + f" Para {more} hace falta {r['name']}, que no está en lo que tienes abierto ({r['needs']})."
+        return (f"Eso va en {r['name']}, que no está en lo que tienes abierto ({r['needs']}). Con lo que tienes abierto "
+                "no hay otra forma de hacerlo.")
     if k == "module":
-        return f"Eso se hace en {r['name']}." + (f" {r['fit']}" if r.get("fit") else f" {r['does']}")
+        how = r.get("how") or r.get("fit") or r["does"]
+        for lead in (f"En {r['name']}, ", f"En {r['name']} "):            # «Eso se hace en Forms. En Forms…»: una vez
+            if how.startswith(lead):
+                how = how[len(lead)].upper() + how[len(lead) + 1:]
+        return f"Eso se hace en {r['name']}. " + how
     if k == "coming":
         return (f"{r['name']} está por llegar: servirá para {r['does']}. Todavía no se puede usar."
                 + (f" Mientras, {r['meanwhile']}." if r.get("meanwhile") else " Mientras, eso queda fuera de PhootFlow."))
@@ -209,11 +407,17 @@ def reply(r: dict, about: str = "where") -> str:
         out = f"Para eso está {r['name']}, para {r['does']}."
         if r.get("works_on"):
             out += f" Trabaja sobre {_and(r['works_on'])}."
+        if r.get("adds"):
+            out += f" Añade {r['adds']}."
         return out + (f" {r['note']}" if r.get("note") else "")
     if k == "planned":
         out = f"{r['text']} Será para {r['does']}."
-        if r.get("works_on"):
-            out += f" Mientras, puedes hacerlo con {_and(r['works_on'])}."
+        rows = r.get("with_what_you_have") or []
+        if rows:
+            out += " Mientras, " + "; ".join(f"en {x['name']} puedes {x['what']}" for x in rows) + "."
+        else:
+            out += (" Mientras, con lo que tienes abierto no hay con qué hacerlo." if r.get("licence") else
+                    " Mientras, ningún otro módulo lo hace.")
         return out
     if k == "next":
         return f"Después de {r['name']}, lo habitual:\n" + "\n".join(
@@ -330,9 +534,13 @@ def bank() -> list[dict]:
         for ex in c.get("examples", []):
             rt = MC.route(ex)
             if MC.fold(ex) not in battery and rt.kind == "module" and rt.module == m:      # si route no lo lleva a su ficha, no
-                out.append({"type": "where", "base": ex, "about": "where"})
+                out.append({"type": "where", "base": ex, "about": "where", "group": m})
+        for q, _h in WHERE_ASK.get(m, []):
+            rt = MC.route(q)
+            if rt.kind == "module" and rt.module == m:
+                out.append({"type": "where", "base": q, "about": "where", "group": m})
         if c.get("next"):
-            out.append({"type": "next", "base": c["name"], "about": "next"})
+            out.append({"type": "next", "base": c["name"], "about": "next", "group": m})
     for c in _elegir().get("confusions", []):
         out.append({"type": "compare", "base": " ".join(c["pair"]), "pair": [_name(m) for m in c["pair"]], "about": "compare"})
     for o in _elegir()["out_of_scope"]:
@@ -342,7 +550,7 @@ def bank() -> list[dict]:
         out += [{"type": "coming", "base": q, "about": "where"} for q in c["ask"]]
     for s in _spaces():
         out += [{"type": "planned" if not s["state"].get("functional") else "space", "base": q, "space": s["name"],
-                 "about": "space"} for q in SPACE_ASK.get(s["id"], [])]
+                 "about": "space", "group": s["id"]} for q in SPACE_ASK.get(s["id"], [])]
     return out
 
 
@@ -390,6 +598,23 @@ CHAINS = [
 ]
 
 
+# Lo mismo dicho en primera persona («puedo dibujarte el escudo»), para las respuestas de las cadenas.
+ME = {"diseñar el logo": "diseñarte el logo", "estampar el logo en una camiseta": "ponerlo en la camiseta",
+      "preparar la plancha DTF": "preparar la plancha DTF", "revelar las 600 fotos del partido": "revelar las fotos del partido",
+      "retocar una foto por capas": "retocar la mejor", "un post para Instagram": "hacer el post",
+      "elegir y entregar las fotos de la boda": "elegir y entregar las fotos", "maquetar un álbum": "maquetar el álbum",
+      "tarjetas de visita": "hacer las tarjetas", "el manual de marca": "hacer el manual de marca",
+      "dibujar el escudo": "dibujarte el escudo", "grabarlo con el láser": "grabarlo en la placa",
+      "rotular la furgoneta": "rotular la furgoneta", "revelar el retrato": "revelar el retrato",
+      "retoque de piel": "retocar la piel", "un catálogo de páginas": "hacer el catálogo"}
+NEED = {"preparar la plancha DTF": "la plancha DTF", "un post para Instagram": "el post", "maquetar un álbum": "el álbum",
+        "tarjetas de visita": "las tarjetas", "el manual de marca": "el manual de marca", "grabarlo con el láser": "la placa",
+        "rotular la furgoneta": "rotular la furgoneta", "retoque de piel": "el retoque de piel",
+        "un catálogo de páginas": "el catálogo", "estampar el logo en una camiseta": "ponerlo en la camiseta",
+        "diseñar el logo": "el logo", "revelar las 600 fotos del partido": "revelar las fotos",
+        "retocar una foto por capas": "el retoque", "elegir y entregar las fotos de la boda": "las fotos",
+        "dibujar el escudo": "el escudo", "revelar el retrato": "el retrato"}
+
 def chain_rows(eid: int, text: str, steps: list, ent, lic: str) -> list[dict] | None:
     """Una consulta por paso; se dice qué se puede hacer y qué no con esta licencia. None si el profesor no lo lleva
     donde toca (no sirve de ejemplo)."""
@@ -403,33 +628,38 @@ def chain_rows(eid: int, text: str, steps: list, ent, lic: str) -> list[dict] | 
     calls = [{"id": f"call_{eid}_{i}", "type": "function", "function": {"name": "phootflow_modules", "arguments": json.dumps(
         {"query": w, "about": a}, ensure_ascii=False)}} for i, (w, a, _r) in enumerate(got, 1)]
     tools = [{"role": "tool", "tool_call_id": c["id"], "content": json.dumps(r, ensure_ascii=False)} for c, (_w, _a, r) in zip(calls, got)]
-    lines = []
-    for i, (w, _a, r) in enumerate(got, 1):
-        lines.append(f"{i}. {w[0].upper() + w[1:]}: en {r['name']}." + ("" if r.get("open", True) else
-                     f" No está en lo que tienes abierto ({r['needs']})."))
     can = [w for w, _a, r in got if r.get("open", True)]
-    end = ("Lo puedo llevar todo con lo que tienes." if len(can) == len(got) else
-           "Con lo que tienes no se puede ninguno de los pasos." if not can else
-           f"Con lo que tienes puedo ayudarte con: {_and(can)}. El resto necesita lo que te digo.")
+    miss = [(w, r) for w, _a, r in got if not r.get("open", True)]
+    if not miss and len(got) == 1:
+        say = f"Lo puedo hacer con lo que tienes, en {got[0][2]['name']}."
+    elif not miss:
+        say = "Va en varios pasos y los puedo hacer todos con lo que tienes:\n" + "\n".join(
+            f"{i}. {w[0].upper() + w[1:]}, en {r['name']}." for i, (w, _a, r) in enumerate(got, 1))
+    else:
+        where = list(dict.fromkeys(r["name"] for _w, _a, r in got if r.get("open", True)))
+        say = (f"Puedo {_and([ME.get(w, w) for w in can])} ahora, en {_and(where)}. "
+               if can else "Con lo que tienes abierto no puedo hacer ninguno de los pasos. ")
+        say += " ".join(f"Para {NEED.get(w, w)} hace falta {r['name']}, que no está en lo que tienes abierto ({r['needs']})."
+                        for w, r in miss)
     a1 = {"role": "assistant", "content": "", "tool_calls": calls}
     user = {"role": "user", "content": f"Tienes abierto: {_and(open_list(ent)) or 'nada'}.\n{text}"}
     base = [{"role": "system", "content": SYSTEM}, user]
     meta = {"errand": eid, "of": 2, "tags": ["conocer", "cadena", lic], "module": "know"}
     return [{"messages": base + [a1], "tools": [TOOL], "step": 0, **meta},
-            {"messages": base + [a1] + tools + [{"role": "assistant", "content": "Va en varios pasos:\n" + "\n".join(lines) + "\n" + end}],
+            {"messages": base + [a1] + tools + [{"role": "assistant", "content": say}],
              "tools": [TOOL], "step": 1, **meta}]
 
 
 def grade(text: str, results: list[dict]) -> list[str]:
     """Para el examen: fallo si promete algo sin acceso o niega algo que sí tiene (D-550)."""
     import module_cards as MC
-    lines = [MC.fold(ln) for ln in text.split("\n")]
+    lines = [MC.fold(ln) for ln in re.split(r"\n|(?<=[.;:])\s+", text)]           # por frase
     bad = []
     for r in results:
         if "name" not in r or "open" not in r:
             continue
         name = MC.fold(r["name"])
-        said_closed = any(re.search(rf"\ben {re.escape(name)}\b", ln) and "no esta en lo que tienes" in ln for ln in lines)
+        said_closed = any(re.search(rf"\b{re.escape(name)}\b", ln) and "no esta en lo que tienes" in ln for ln in lines)
         if r["open"] and said_closed:
             bad.append(f"niega {r['name']}, que está abierto")
         if not r["open"] and not said_closed:
@@ -442,9 +672,11 @@ def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
     pool = [b for b in bank() if held(b["type"] + ":" + b["base"]) == apartado]
     by = {}
     for b in pool:
-        by.setdefault(b["type"], []).append(b)
+        by.setdefault(b["type"], {}).setdefault(b.get("group") or b["base"], []).append(b)
+    weight = {"where": 3, "space": 2, "planned": 1, "next": 1, "compare": 1, "coming": 1, "out": 1}
     combos = [(i, lic) for i in range(len(CHAINS)) for lic in sorted(LICENSES) if held(f"chain:{i}:{lic}") == apartado]
     out, seen, stats = [], set(), {}
+    per_base = {}                                                   # la misma pregunta, como mucho 4 veces (otras licencias)
     tries = 0
     while len(seen) < n and tries < n * 8:
         tries += 1
@@ -456,19 +688,22 @@ def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
                 stats["cadena"] = stats.get("cadena", 0) + 1
                 out += rows
             continue
-        b = rng.choice(by[rng.choice(sorted(by))])                     # cada tipo, por igual
+        t = rng.choices(sorted(by), [weight.get(x, 1) for x in sorted(by)])[0]      # más «dónde», sin que mande
+        g = by[t][rng.choice(sorted(by[t]))]                              # y dentro, cada módulo o espacio por igual
+        b = rng.choice(g)
         q, query = _question(rng, b)
         if rng.random() < 0.4:
             q = natural(q, rng)
-        if q in seen:
-            continue
         lic = rng.choice(sorted(LICENSES)) if rng.random() < 0.5 else ""
+        if (q, lic) in seen or per_base.get(b["base"], 0) >= 4:
+            continue
         ent = ent_of(LICENSES[lic]) if lic else None
         r = lookup_for(query, b["about"], ent)
         want = {"planned": "planned", "space": "space", "coming": "coming", "out": "out"}.get(b["type"])
         if (want and r["kind"] != want) or (b.get("space") and r.get("name") != b["space"]) or r["kind"] == "none":
             continue                                       # el profesor no lo sabe: no sirve de ejemplo
-        seen.add(q)
+        seen.add((q, lic))
+        per_base[b["base"]] = per_base.get(b["base"], 0) + 1
         stats[r["kind"]] = stats.get(r["kind"], 0) + 1
         if ent is not None:
             q = f"Tienes abierto: {_and(open_list(ent))}.\n{q}"

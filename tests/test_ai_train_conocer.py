@@ -48,6 +48,44 @@ class Know(unittest.TestCase):
         self.assertNotRegex(json.dumps(res["examples"], ensure_ascii=False),
                             r"PHOOTFLOW (PHOTOGRAPHY|DESIGN|CREATIVE|FASHION SUITE|COMPLETE)")
 
+    def test_a_closed_space_says_what_you_can_do_with_what_you_have(self):
+        r = K.lookup_for("las fotos de la casa salen con las ventanas quemadas", "space", K.ent_of(["PF-PHO"]))
+        text = K.reply(r)
+        self.assertIn("Studio", text)
+        self.assertIn("HDR", text)
+        self.assertNotIn("no lo puedo hacer", text)
+
+    def test_meanwhile_depends_on_what_is_asked_and_what_is_open(self):
+        text = K.reply(K.lookup_for("hago reformas y quiero enseñar cómo quedaría la cocina", "space", None))
+        self.assertIn("Forms", text)
+        self.assertIn("Render", text)
+        self.assertNotIn("Flow", text)
+        r = K.lookup_for("Diseño bolsos de piel, ¿tenéis algo para eso?", "space", K.ent_of(["PF-PHO"]))
+        self.assertNotIn("Vector", K.reply(r))                     # Vector no está en Photography: no se ofrece
+
+    def test_a_chain_sounds_like_a_person(self):
+        rows = K.chain_rows(1, *K.CHAINS[4], K.ent_of(["PF-CRV"]), "creative")
+        text = rows[-1]["messages"][-1]["content"]
+        self.assertTrue(text.startswith("Puedo dibujarte el escudo ahora"), text)
+        self.assertNotIn("lo que te digo", text)
+
+    def test_how_it_is_done_not_what_was_asked(self):
+        text = K.reply(K.lookup("Quiero pintar unas luces sobre la foto en una capa aparte.", "where"))
+        self.assertIn("capa de pintura", text)
+
+    def test_after_forms_comes_render_and_printing(self):
+        text = K.reply(K.lookup("Forms", "next"))
+        for name in ("Render", "IMPRESIÓN 3D", "STL"):
+            self.assertIn(name, text)
+
+    def test_every_hand_written_answer_comes_out(self):
+        import module_cards as MC
+        for m, rows in K.WHERE_ASK.items():
+            for q, how in rows:
+                r = MC.route(q)
+                if r.kind == "module" and r.module == m:
+                    self.assertIn(how.split(" ", 2)[-1][4:], K.reply(K.lookup(q, "where")))     # sin «En X»
+
     def test_held_out_never_overlaps(self):
         tr = {(b["type"], b["base"]) for b in K.bank() if not K.held(b["type"] + ":" + b["base"])}
         ho = {(b["type"], b["base"]) for b in K.bank() if K.held(b["type"] + ":" + b["base"])}

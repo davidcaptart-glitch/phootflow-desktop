@@ -32,6 +32,7 @@
     "STL y 3MF para imprimir en 3D."
   ],
   "next": [
+    {"module": "render", "why": "Sacar una imagen realista o un giro de 360° de la pieza, con sus materiales."},
     {"module": "vector", "why": "Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza."},
     {"module": "library", "why": "Tener la pieza y lo exportado con su proyecto."}
   ],
