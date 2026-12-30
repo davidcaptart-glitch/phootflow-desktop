@@ -9,7 +9,7 @@ import os
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QVBoxLayout, QWidget
 
 import icons as I
 import theme as T
@@ -98,6 +98,7 @@ class CardsPage(QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
         left, self.rows = self._column(212)
+        self.left, self.two = left, None
         mid = QWidget()
         self.mid = QVBoxLayout(mid)
         self.mid.setContentsMargins(20, 14, 20, 14)
@@ -109,6 +110,19 @@ class CardsPage(QWidget):
         self.edits: dict[str, QLineEdit] = {}
         self.name = QLineEdit()
         self.warn = VK.note("", "warn")
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Con poco sitio (Colaboración abierta en un portátil) la lista se esconde —las fichas siguen en el menú de la impresora— y los datos van en una columna."""
+        small = self.width() < 1000
+        if small == self.left.isHidden() and (self.two is None or (self.two.direction() == QBoxLayout.TopToBottom) == small):
+            return
+        self.left.setVisible(not small)
+        if self.two is not None:
+            self.two.setDirection(QBoxLayout.TopToBottom if small else QBoxLayout.LeftToRight)
 
     @staticmethod
     def _column(width: int):
@@ -283,7 +297,7 @@ class CardsPage(QWidget):
         area.setFrameShape(QFrame.NoFrame)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         body = QWidget()
-        two = QHBoxLayout(body)
+        two = self.two = QBoxLayout(QBoxLayout.LeftToRight, body)
         two.setContentsMargins(0, 0, 6, 0)
         two.setSpacing(24)
         cols = [QVBoxLayout(), QVBoxLayout()]
@@ -317,6 +331,7 @@ class CardsPage(QWidget):
             q.addStretch(1)
         area.setWidget(body)
         self.mid.addWidget(area, 1)
+        self._fit()
         self._typed()
         self._list()
         self._right()
