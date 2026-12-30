@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 import icons as I
+import sistema
 import theme as T
 import workspaces.view_kit as VK
 
@@ -15,14 +16,7 @@ ICON = {"warn": "warn", "bad": "x", "ok": "check", "info": "info"}
 
 def open_file(path: str) -> None:
     """Abre un archivo del usuario con el programa que su equipo tenga para él; `OSError` si no hay ninguno."""
-    import sys
-    if sys.platform == "win32":
-        import os
-        os.startfile(path)  # noqa: S606
-        return
-    from PySide6.QtCore import QUrl
-    from PySide6.QtGui import QDesktopServices
-    if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+    if not sistema.open_path(path):
         raise OSError("no hay ningún programa para abrir ese archivo")
 
 
