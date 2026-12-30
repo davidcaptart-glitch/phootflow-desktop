@@ -167,6 +167,19 @@ class OneChannel(unittest.TestCase):
                 got.append(20 * np.log10(y[4800:43200].std() / (16000 / 2 ** .5)))
         self.assertLess(np.abs(got).max(), .05, got)
 
+    def test_two_reading_the_same_file_at_once(self):
+        d = tempfile.mkdtemp()
+        out, tmp, short = (os.path.join(d, n) for n in ("a.pcm", "a.part", "b.part"))
+        for p, n in ((out, 400), (tmp, 400), (short, 8)):
+            with open(p, "wb") as f:
+                f.write(b"\0" * n)
+        used = np.memmap(out, np.int16, "r")               # el otro proceso ha acabado antes y ya lo usa
+        files.settle(tmp, out)
+        self.assertEqual((len(used), os.path.getsize(out)), (200, 400))
+        if os.name == "nt":
+            with self.assertRaises(PermissionError):       # distinto: no se da por bueno
+                files.settle(short, out)
+
     def test_what_was_read_the_old_way_goes(self):
         d = tempfile.mkdtemp()
         c = files.cache_dir(d)

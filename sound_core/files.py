@@ -41,6 +41,16 @@ def stem(path: str) -> str:
     return f"r{READ}-{name_of(path)}"
 
 
+def settle(tmp: str, out: str) -> None:
+    """Lo recién sacado, a su sitio. La ventana y el proceso que exporta pueden leer el mismo archivo a la vez: si el otro ha acabado antes y ya lo usa,
+    Windows no deja sustituirlo; es lo mismo, y vale el suyo."""
+    try:
+        os.replace(tmp, out)
+    except PermissionError:
+        if not os.path.exists(out) or os.path.getsize(out) != os.path.getsize(tmp):
+            raise
+
+
 def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB, d: str = "") -> None:
     """Quita lo que hace más que no se usa, hasta caber, y lo leído de una forma anterior. Es caché: se vuelve a sacar del archivo."""
     sound, d = not d, d or cache_dir(cfg)

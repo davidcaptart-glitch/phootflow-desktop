@@ -15,7 +15,7 @@ import sound_core.clean as SC
 import sound_core.levels as SL
 import video.model as M
 from sound_core import RATE
-from sound_core.files import CACHE_MB, PEAKS, cache_dir, cache_path, name_of, peaks, prune, stem  # noqa: F401  (viven allí: los usa también MUSIC)
+from sound_core.files import CACHE_MB, PEAKS, cache_dir, cache_path, name_of, peaks, prune, settle as files_settle, stem  # noqa: F401  (viven allí: los usa también MUSIC)
 from sound_core.levels import limit  # noqa: F401
 
 def at(t) -> int:
@@ -70,7 +70,7 @@ def make_clean(cfg: str, path: str, how: dict, progress=None, cancelled=None) ->
     tmp = f"{out}.{os.getpid()}.part"
     try:
         SC.clean(np.memmap(src, np.int16, "r", shape=(n, 2)) if n else np.zeros((0, 2), np.int16), tmp, how, progress, cancelled)
-        os.replace(tmp, out)
+        files_settle(tmp, out)
     finally:
         try:
             os.remove(tmp)

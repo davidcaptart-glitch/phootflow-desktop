@@ -6,7 +6,7 @@ import os
 import numpy as np
 
 from sound_core import RATE
-from sound_core.files import SoundError, cache_path
+from sound_core.files import SoundError, cache_path, settle
 from sound_core.speaker import STUCK, ready, wait_ready  # noqa: F401  (`ready`: para quien ya la pedía aquí)
 
 QUIET_MS = 20000            # sin noticias en este tiempo, se deja
@@ -104,7 +104,7 @@ def decode(path: str, cfg: str, progress=None, cancelled=None) -> str:
             raise Cancelled()
         if st["err"]:
             raise SoundError(f"No se puede leer el sonido de «{os.path.basename(path)}».")
-        os.replace(tmp, out)
+        settle(tmp, out)
         return out
     finally:
         try:
