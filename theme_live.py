@@ -32,12 +32,28 @@ _after: list = []                                         # a quién avisar cuan
 _set_pixmap = QLabel.setPixmap
 
 
+_icon_pixmap = QIcon.pixmap
+_from: dict = {}                                          # los últimos dibujos sacados de un icono conocido → la clave de ese icono
+
+
+def _pixmap_of(self, *a, **k) -> QPixmap:
+    """`icon(…).pixmap(18, 18)` es una copia: se apunta de qué icono salió, por si acaba en un QLabel (solo el dibujo normal, no el apagado ni el marcado)."""
+    pm = _icon_pixmap(self, *a, **k)
+    if not k and not isinstance(a[-1], (QIcon.Mode, QIcon.State)) and (key := T.pic_key(self)) in T._made:
+        if len(_from) > 200:
+            _from.clear()
+        _from[T.pic_key(pm)] = key
+    return pm
+
+
 def _label_pixmap(self, pm) -> None:
-    """Un QLabel guarda a su manera un dibujo a doble resolución y ya no se sabe cuál era: se apunta su clave."""
+    """Un QLabel guarda a su manera un dibujo a doble resolución y ya no se sabe cuál era: se apunta su clave, o la del icono del que salió."""
     _set_pixmap(self, pm)
-    self._pic = T.pic_key(pm)
+    key = T.pic_key(pm)
+    self._pic = key if key in T._made else _from.get(key, key)
 
 
+QIcon.pixmap = _pixmap_of
 QLabel.setPixmap = _label_pixmap
 
 
@@ -199,6 +215,14 @@ def _items(w, was: str) -> None:
         cells = [(x, ()) for r in range(w.rowCount()) for c in range(w.columnCount()) if (x := w.item(r, c)) is not None]
     else:
         return
+    quiet = w.blockSignals(True)                           # si no, la lista avisa como si la hubiera tocado el usuario, y quien escucha cambia el trabajo
+    try:
+        _paint_cells(cells, was)
+    finally:
+        w.blockSignals(quiet)
+
+
+def _paint_cells(cells: list, was: str) -> None:
     for it, at in cells:
         for get, put, role in ((it.foreground, it.setForeground, Qt.ForegroundRole), (it.background, it.setBackground, Qt.BackgroundRole)):
             if it.data(*at, role) is None:

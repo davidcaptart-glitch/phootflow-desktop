@@ -45,6 +45,7 @@ def _new_colors(was: str, _now: str) -> None:
     """Al cambiar entre noche y día: lo que cada pantalla guarda de cómo venía, con los colores de ahora, y su hoja, hecha otra vez desde ahí."""
     import shiboken6
     import theme_live as TL
+    TL.after(_tint)
     for k in list(KEPT):
         if shiboken6.isValid(k) and shiboken6.isValid(k.w) and k.now is not None:
             tone, mode = k.now = T.moved(k.now[0], was), k.now[1]
@@ -58,6 +59,14 @@ def _new_colors(was: str, _now: str) -> None:
                         if pics is k.boxes:
                             c.toggled.disconnect(k._box)
                 pics.clear()
+
+
+def _tint(*_a) -> None:
+    """Con todo ya cambiado: los dibujos de los botones, en su tinta antes de que se vean. Su repaso espera a que se repinte todo, y salían grises un momento."""
+    import shiboken6
+    for k in list(KEPT):
+        if shiboken6.isValid(k) and shiboken6.isValid(k.w) and k.now is not None:
+            k.fresh()
 
 
 T.on_change(_new_colors)

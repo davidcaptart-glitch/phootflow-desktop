@@ -12,8 +12,8 @@ import unittest
 from unittest import mock
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import QApplication, QLabel, QListWidget, QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem
 
 import icons as I
 import theme as T
@@ -62,6 +62,37 @@ class EnVivo(LiveCase):
         TL.switch(T.NIGHT)                                 # varias veces: nada se va corriendo
         self.assertEqual((b.icon().pixmap(18, 18).toImage(), lb.pixmap().toImage(), b.styleSheet()), was)
         self.assertIsInstance(lb.pixmap(), QPixmap)
+
+    def test_the_lists_do_not_say_they_were_edited(self):
+        """Cambiar el color y el dibujo de una fila no es que el usuario la toque: quien escucha `itemChanged` cambiaría el trabajo."""
+        import icons as I
+        ls, tree, table, told = QListWidget(), QTreeWidget(), QTableWidget(1, 1), []
+        for w, it in ((ls, QListWidgetItem("a")), (tree, QTreeWidgetItem(["a"])), (table, QTableWidgetItem("a"))):
+            at = (0,) if w is tree else ()
+            it.setForeground(*at, QColor(T.WARN))
+            it.setIcon(*at, I.icon("send", 18, T.WARN))
+            ls.addItem(it) if w is ls else tree.addTopLevelItem(it) if w is tree else table.setItem(0, 0, it)
+            w.itemChanged.connect(lambda *_a, w=w: told.append(w))
+        TL.switch(T.DAY)
+        self.assertEqual(told, [])
+        self.assertEqual({x.name() for x in (ls.item(0).foreground().color(), tree.topLevelItem(0).foreground(0).color(), table.item(0, 0).foreground().color())},
+                         {QColor(T.WARN).name()})
+        ls.item(0).setText("b")
+        tree.topLevelItem(0).setText(0, "b")
+        table.item(0, 0).setText("b")
+        self.assertEqual(told, [ls, tree, table])                  # lo que sí toca el usuario se sigue diciendo
+
+    def test_a_label_with_a_picture_taken_from_an_icon(self):
+        """`QLabel.setPixmap(icon(…).pixmap(18, 18))`: una copia del icono, que también cambia y vuelve."""
+        import icons as I
+        lb = QLabel()
+        lb.setPixmap(I.icon("send", 18, T.WARN).pixmap(18, 18))
+        was = lb.pixmap().toImage()
+        TL.switch(T.DAY)
+        self.assertEqual(lb.pixmap().toImage(), I.icon("send", 18, T.WARN).pixmap(18, 18).toImage())
+        self.assertNotEqual(lb.pixmap().toImage(), was)
+        TL.switch(T.NIGHT)
+        self.assertEqual(lb.pixmap().toImage(), was)
 
     def test_a_default_colour_follows(self):
         """Una función con `@T.picture` y un color por defecto: el de ahora, también en lo que se pinta después."""

@@ -274,6 +274,27 @@ class Pantalla(unittest.TestCase):
         next(k for k in OLD.KEPT if k.w is self.d).fresh()
         self.assertEqual(m.styleSheet(), was)
 
+    def test_the_icon_of_the_main_button_is_ink_after_switching(self):
+        """Al pasar de noche a día con la pantalla abierta: el dibujo del botón principal, en la tinta que se lee, sin esperar a volver a enseñarla."""
+        import icons as I
+        import theme_live as TL
+        self.fc.on = True
+        self.ok.setIcon(I.icon("check"))
+        OLD.wear(self.d)
+        pump()
+        # el marco de mentira no es un objeto de Qt: no se le puede quitar y poner de los que escuchan
+        off = mock.patch.object(TL, "_filters", list)
+        self.addCleanup(off.stop)
+        self.addCleanup(TL.switch, T.THEME["id"])
+        off.start()
+        for tid in (T.DAY, T.NIGHT):
+            TL.switch(tid)                                  # sin dejar pasar nada: lo primero que se pinta ya va bien
+            im = self.ok.icon().pixmap(self.ok.iconSize()).toImage()
+            c = max((im.pixelColor(x, y) for x in range(im.width()) for y in range(im.height())), key=lambda c: c.alpha())      # el trazo es fino: su punto más lleno
+            ink = QColor(B.on_fill(next(k for k in OLD.KEPT if k.w is self.d).now[0]))
+            self.assertGreater(c.alpha(), 150)
+            self.assertLess(max(abs(a - b) for a, b in zip(c.getRgb()[:3], ink.getRgb()[:3])), 4, (tid, c.name(), ink.name()))
+
     def test_a_menu_goes_and_comes_back(self):
         m = QMenu(self.win)
         m.addAction("Renombrar")
