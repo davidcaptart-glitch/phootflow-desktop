@@ -16,7 +16,7 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QCoreApplication, QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QItemSelectionModel, QPointF, QRectF, QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QSlider,
@@ -35,6 +35,7 @@ import ui as UI
 import workspaces.space_help as SHELP
 from workspaces import photo_sessions as PS
 from workspaces import view_kit as VK
+from workspaces.photo_grid import Ask, PhotoGrid
 from textos import claro
 
 APP = "PhootFlow"
@@ -245,11 +246,25 @@ class SpotView(QWidget):
         p.drawText(lab, Qt.AlignCenter, "Lo que he encontrado")
 
 
+AIR = 18, 4, 16, 8               # aire alrededor de la foto: ni pegada a la tira ni al borde
+
+
+def _side(lay: QVBoxLayout) -> QFrame:
+    """El panel de la derecha de cada paso: flota al lado de la foto, con el alto de lo que lleva."""
+    f = QFrame()
+    f.setObjectName("wsCard")
+    f.setFixedWidth(284)
+    lay.setContentsMargins(12, 12, 12, 12)
+    f.setLayout(lay)
+    return f
+
+
 class Choice(QFrame):
     """Una tarjeta que se elige: imagen, título y una línea (niveles, fondos y recortes)."""
     clicked = Signal(str)
 
-    def __init__(self, key: str, title: str, sub: str = "", img_h: int = 150):
+    def __init__(self, key: str, title: str, sub: str = "", img_h: int = 150, grow: bool = False):
+        """`grow` = la imagen crece hasta llenar el sitio; `img_h` es entonces lo menos que mide."""
         super().__init__()
         self.key = key
         self.setObjectName("wsCard")
@@ -258,8 +273,11 @@ class Choice(QFrame):
         v.setContentsMargins(6, 6, 6, 6)
         v.setSpacing(4)
         self.pic = Picture(100, img_h)
-        self.pic.setFixedHeight(img_h)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        if grow:
+            self.pic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        else:
+            self.pic.setFixedHeight(img_h)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding if grow else QSizePolicy.Maximum)
         self.title = QLabel(title)
         self.title.setStyleSheet("font-weight: 600;")
         self.sub = QLabel(sub)
@@ -432,13 +450,16 @@ class FoodView(QWidget, FMV.MenuMixin):
         pg = VK.Page("Comida", "Fotos de platos para la carta, las redes y la web. Nunca se añade comida.")
         self.p_list = QListWidget()
         self.p_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        c, c2 = pg.row("Tus cartas", "Esta carta")
-        self.p_list.setMaximumHeight(110)
+        c2, c = pg.row("Los platos", "Tus cartas", stretches=(3, 1))
+        pg._cards.setStretch(0, 1)
+        self.p_list.setObjectName("list")
+        self.p_none = c.add(VK.note("Aquí irán tus cartas.", "empty"), 1)
         c.add(self.p_list, 1)
         row = QHBoxLayout()
         row.addWidget(pg.primary("Nueva carta", "plus"))
         row.itemAt(0).widget().clicked.connect(self.new_project)
         op = pg.ghost("Abrir", "open")
+        self.p_open = op
         op.clicked.connect(lambda: self.p_list.currentItem() and self.open_project(
             self.p_list.currentItem().data(Qt.UserRole)))
         row.addWidget(op)
@@ -446,7 +467,11 @@ class FoodView(QWidget, FMV.MenuMixin):
         c.layout().addLayout(row)
         self.p_summary = note("", "muted")
         c2.add(self.p_summary)
-        c2.layout().addStretch(1)
+        self.p_wall = PhotoGrid(170, many=False, shape=.72)
+        self.p_wall.setToolTip("Clic: abrirla en Mejorar")
+        self.p_wall.itemClicked.connect(lambda it: (self.pick(it.data(Qt.UserRole)), self.frame.go("improve")))
+        c2.add(self.p_wall, 1)
+        self.p_ask = c2.add(Ask("food"), 1)
         self._menu_card(pg)
         pg.fill()
         self.panel_pg = pg
@@ -454,17 +479,15 @@ class FoodView(QWidget, FMV.MenuMixin):
 
     def _photos_page(self) -> QWidget:
         pg = VK.Page("Fotos", "Las fotos de los platos. Se usan donde están: el original nunca cambia.")
-        self.ph_list = QListWidget()
-        self.ph_list.setViewMode(QListWidget.IconMode)
-        self.ph_list.setIconSize(QSize(160, 120))
-        self.ph_list.setResizeMode(QListWidget.Adjust)
-        self.ph_list.setSpacing(8)
+        self.ph_list = PhotoGrid(220, 640, many=False, shape=.72)
         self.ph_list.itemDoubleClicked.connect(lambda it: (self.pick(it.data(Qt.UserRole)), self.frame.go("improve")))
         self.ph_lost = VK.Notice("warn", "Decir dónde están…", lambda: self.find_photos())
         self.ph_lost.say("")
         pg.add(self.ph_lost)
         c = pg.card("", 1)
         c.add(self.ph_list, 1)
+        self.ph_ask = c.add(Ask("food"), 1)
+        pg.fill()
         row = QHBoxLayout()
         add = pg.primary("Añadir fotos…", "plus")
         add.clicked.connect(self.add_photos)
@@ -497,6 +520,8 @@ class FoodView(QWidget, FMV.MenuMixin):
         # 1 · propuestas
         w = QWidget()
         g = QHBoxLayout(w)
+        g.setContentsMargins(*AIR)
+        g.setSpacing(16)
         left = QVBoxLayout()
         h, self.i_title = self._head("")
         self.b_none = VK.button("Quitar todo", "ghost")
@@ -523,14 +548,12 @@ class FoodView(QWidget, FMV.MenuMixin):
         for r in self.rows.values():
             right.addWidget(r)
         right.addStretch(1)
-        side = QWidget()
-        side.setFixedWidth(280)
-        side.setLayout(right)
-        g.addWidget(side)
+        g.addWidget(_side(right), 0, Qt.AlignTop)
         self.imp.addWidget(w)
         # 2 · ¿cuánto?
         w = QWidget()
         v = QVBoxLayout(w)
+        v.setContentsMargins(*AIR)
         h, _ = self._head("¿Cuánto?", "Mueve todo a la vez; luego puedes ajustar cada cosa")
         b = VK.button("Ajustar una a una ›", "ghost")
         b.clicked.connect(lambda: self.show_step("overview"))
@@ -539,11 +562,11 @@ class FoodView(QWidget, FMV.MenuMixin):
         cards = QHBoxLayout()
         self.levels = {}
         for k, (name, sub, _f) in FM.LEVELS.items():
-            c = Choice(k, name, sub, 260)
+            c = Choice(k, name, sub, 220, grow=True)
             c.clicked.connect(self.set_level)
             self.levels[k] = c
             cards.addWidget(c)
-        v.addLayout(cards)
+        v.addLayout(cards, 1)
         self.lv_warn = VK.note("", "warn")
         self.lv_warn.setWordWrap(True)
         v.addWidget(self.lv_warn)
@@ -552,11 +575,12 @@ class FoodView(QWidget, FMV.MenuMixin):
         v.addWidget(lab)
         self.lv_problems = QVBoxLayout()
         v.addLayout(self.lv_problems)
-        v.addStretch(1)
         self.imp.addWidget(w)
         # 3 · limpiar el plato
         w = QWidget()
         g = QHBoxLayout(w)
+        g.setContentsMargins(*AIR)
+        g.setSpacing(16)
         left = QVBoxLayout()
         h, _ = self._head("Limpiar el plato")
         cancel = VK.button("Cancelar", "ghost")
@@ -589,14 +613,13 @@ class FoodView(QWidget, FMV.MenuMixin):
         self.c_near = VK.note("", "warn")
         self.c_near.setWordWrap(True)
         right.addWidget(self.c_near)
-        side = QWidget()
-        side.setFixedWidth(280)
-        side.setLayout(right)
-        g.addWidget(side)
+        g.addWidget(_side(right), 0, Qt.AlignTop)
         self.imp.addWidget(w)
         # 4 · fondo
         w = QWidget()
         g = QHBoxLayout(w)
+        g.setContentsMargins(*AIR)
+        g.setSpacing(16)
         left = QVBoxLayout()
         h, _ = self._head("Fondo")
         mine = VK.button("Poner una foto mía…", "ghost")
@@ -647,10 +670,7 @@ class FoodView(QWidget, FMV.MenuMixin):
         self.bg_warn.setWordWrap(True)
         right.addWidget(self.bg_warn)
         right.addWidget(note("Con «El tuyo» y «Oscuro y borroso» no hay montaje: es tu mesa.", "muted"))
-        side = QWidget()
-        side.setFixedWidth(260)
-        side.setLayout(right)
-        g.addWidget(side)
+        g.addWidget(_side(right), 0, Qt.AlignTop)
         self.imp.addWidget(w)
         self.imp_keys = ["overview", "amount", "clean", "background"]
         return self.imp
@@ -660,6 +680,7 @@ class FoodView(QWidget, FMV.MenuMixin):
         self.dl = QStackedWidget()
         w = QWidget()
         v = QVBoxLayout(w)
+        v.setContentsMargins(*AIR)
         h, _ = self._head("Un recorte para cada sitio", "Buscando que el plato salga entero")
         nxt = VK.button("Entrega ›", "primary")
         nxt.clicked.connect(lambda: self.show_step("deliver"))
@@ -668,11 +689,11 @@ class FoodView(QWidget, FMV.MenuMixin):
         cards = QHBoxLayout()
         self.crop_cards = {}
         for k, (name, ratio, _px, _fmt, sub) in FC.DESTS.items():
-            c = Choice(k, name, sub, 300)
+            c = Choice(k, name, sub, 220, grow=True)
             c.clicked.connect(self.pick_crop)
             self.crop_cards[k] = c
             cards.addWidget(c, ratio[0] * 10 // ratio[1] + 4)
-        v.addLayout(cards)
+        v.addLayout(cards, 1)
         tools = QHBoxLayout()
         self.b_move = VK.button("Mover el recorte", "ghost")
         self.b_move.setCheckable(True)
@@ -702,11 +723,12 @@ class FoodView(QWidget, FMV.MenuMixin):
         v.addWidget(self.move_box)
         self.crop_notes = QVBoxLayout()
         v.addLayout(self.crop_notes)
-        v.addStretch(1)
         self.dl.addWidget(w)
         # 6 · entrega
         w = QWidget()
         g = QHBoxLayout(w)
+        g.setContentsMargins(*AIR)
+        g.setSpacing(16)
         left = QVBoxLayout()
         h, self.d_title = self._head("Entrega")
         self.d_sub = QLabel("")
@@ -773,10 +795,7 @@ class FoodView(QWidget, FMV.MenuMixin):
         right.addWidget(note("Cada una se revisa antes de guardar.", "faint"))
         right.addWidget(self.b_all)
         right.addWidget(self.b_stop)
-        side = QWidget()
-        side.setFixedWidth(260)
-        side.setLayout(right)
-        g.addWidget(side)
+        g.addWidget(_side(right), 0, Qt.AlignTop)
         self.dl.addWidget(w)
         self.crop_sel = "menu"
         return self.dl
@@ -1072,7 +1091,7 @@ class FoodView(QWidget, FMV.MenuMixin):
             out = {}
             for p in paths[:12]:                    # de doce en doce: se van viendo
                 try:
-                    out[p] = _qimage(FE.to8(FE.load(p, 240)))
+                    out[p] = _qimage(FE.to8(FE.load(p, 640)))
                 except Exception:  # noqa: BLE001 - una foto dañada no deja a las demás sin miniatura
                     out[p] = QImage()
             return out
@@ -1451,7 +1470,13 @@ class FoodView(QWidget, FMV.MenuMixin):
             it = QListWidgetItem(f"{p.get('name', '')}  ·  {_n(s.get('photos', 0), 'foto')}, {_n(s.get('ready', 0), 'lista')}")
             it.setData(Qt.UserRole, p["id"])
             self.p_list.addItem(it)
+        n = self.p_list.count()
+        for w in (self.p_list, self.p_open):
+            w.setVisible(n > 0)
+        self.p_none.setVisible(not n)
         d = self.doc
+        self.m_card.setVisible(d is not None)
+        self.p_summary.setVisible(bool(d and d["photos"]))
         self.title_edit.setText(d["name"] if d else "")
         self.title_edit.setEnabled(d is not None)
         if d is None:
@@ -1465,18 +1490,30 @@ class FoodView(QWidget, FMV.MenuMixin):
     def _refresh_photos(self) -> None:
         d = self.doc
         items, lost = [], 0
-        self.ph_list.clear()
+        lists = (self.ph_list, self.p_wall)
+        for lst in lists:
+            lst.clear()
         for p in (d["photos"] if d else []):
             sub = SAVED.get(FM.saved_state(p)) or FM.STATES[p["state"]]
             ok = FM.is_file(p["path"])
             lost += not ok
             pm = self._thumbs.get(p["path"])
             items.append((p["id"], p["name"], sub if ok else "no se encuentra", pm, not ok))
-            it = QListWidgetItem(p["name"] + "\n" + (sub if ok else "no se encuentra"))
-            if pm is not None:
-                it.setIcon(pm)
-            it.setData(Qt.UserRole, p["id"])
-            self.ph_list.addItem(it)
+            for lst in lists:
+                it = QListWidgetItem(p["name"] + "\n" + (sub if ok else "no se encuentra"))
+                it.setIcon(I.icon("image", 64) if pm is None or pm.isNull() else pm)
+                it.setData(Qt.UserRole, p["id"])
+                lst.addItem(it)
+                if p["id"] == self.cur:
+                    lst.setCurrentItem(it, QItemSelectionModel.NoUpdate)
+        for lst, ask in zip(lists, (self.ph_ask, self.p_ask)):
+            lst.setVisible(bool(items))
+            ask.setVisible(not items)
+            if d is None:
+                ask.say("Tu primera carta" if not self.p_list.count() else "Abre una carta, o empieza otra",
+                        "Fotografía los platos y PhootFlow los deja listos para la carta, las redes y la web.", "Crear una carta", "plus", self.new_project)
+            else:
+                ask.say("Añade las fotos de los platos", "Se usan donde están: el original nunca cambia.", "Añadir fotos…", "plus", self.add_photos)
         self.strip.set_items(items, self.cur)
         missing = [p["path"] for p in (d["photos"] if d else []) if p["path"] not in self._thumbs
                    and FM.is_file(p["path"])]

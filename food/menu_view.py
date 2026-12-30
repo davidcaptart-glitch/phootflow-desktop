@@ -26,7 +26,7 @@ class MenuMixin:
 
     def _menu_card(self, pg) -> None:
         import celebration.view as CV
-        c = pg.card("La carta", 1)
+        c = self.m_card = pg.card("La carta", 1)
         names = lambda d: next((p["name"] for p in self.doc["photos"] if p["id"] == d["photo"]), "")  # noqa: E731
         self.dishes = CV.RecordTable(self, "dishes", "", [
             ("Sección", lambda d: d["section"]), ("Plato", lambda d: d["name"] or "(sin nombre)"),

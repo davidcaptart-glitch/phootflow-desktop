@@ -54,6 +54,7 @@ import ratings as RT
 import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
+from workspaces.photo_grid import FADED, Ask, Look, PhotoGrid
 from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current, frame_pixmap
 from workspaces import photo_sessions as PS
 from textos import claro, coma
@@ -72,8 +73,7 @@ SECTIONS = (("panel", "info", "Panel"), ("plan", "review", "Planificación"), ("
 NEEDS_DOC = ("plan", "photos", "selection", "retouch", "light", "assistant", "delivery",
              "privacy")   # necesitan una sesión abierta
 NO_PHOTOS = "No hay fotos en la lista: elígelas en «Selección» o cambia el filtro"
-THUMB = 150
-LIST_MIN = 380   # alto mínimo de rejillas y tablas dentro de una página del kit
+LIST_MIN = 260   # alto mínimo de rejillas y tablas dentro de una página del kit
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -622,15 +622,22 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.p_title = page.h1
         b_new = page.primary("  Nueva sesión de retrato", "plus")
         b_new.clicked.connect(self.new_project)
-        left, right = page.row("Sesión", "Sesiones", stretches=(3, 2))
+        left, right = page.row("Sesión", "Ficha", stretches=(3, 2))
+        page.fill()
+        self.p_left, self.p_right = left, right
         self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
         left.add(self.steps_row)
         self.p_next = left.add(VK.note("", "muted"))
         self.p_warn = left.add(VK.note("", "warn"))
         self.p_summary = left.add(VK.note("", "muted"))
+        self.p_wall = PhotoGrid(190, many=False)
+        self.p_wall.setToolTip("Clic: verla en Selección")
+        self.p_wall.itemClicked.connect(lambda it: self._from_panel(it.data(Qt.UserRole)))
+        left.add(self.p_wall, 1)
+        self.p_empty = left.add(Ask("portrait"), 1)
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
-        f.setContentsMargins(0, 8, 0, 0)
+        f.setContentsMargins(0, 0, 0, 0)
         self.p_type = QComboBox()
         self.p_type.activated.connect(lambda _: self._set_type(self.p_type.currentData()))
         f.addRow("Tipo de retrato", self.p_type)
@@ -645,9 +652,17 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                                  ("photographer", "Fotógrafo", "Quién dispara")):
             e = QLineEdit()
             e.setPlaceholderText(hint)
+            e.setAccessibleName(label)
             e.editingFinished.connect(lambda k=key, w=e: self._set_field(k, w.text().strip()))
             self.p_fields[key] = e
-            f.addRow(label, e)
+        when = QHBoxLayout()
+        when.addWidget(self.p_fields["start"])
+        when.addWidget(QLabel("a"))
+        when.addWidget(self.p_fields["end"])
+        f.addRow("Fecha", self.p_fields["date"])
+        f.addRow("Horario", when)
+        f.addRow("Lugar", self.p_fields["location"])
+        f.addRow("Fotógrafo", self.p_fields["photographer"])
         f.addRow(_label("CLIENTE", "blockTitle"))
         self.c_fields = {}
         for key, label, hint in (("name", "Nombre", "Persona retratada o quien encarga"),
@@ -660,27 +675,108 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             f.addRow(label, e)
         self.c_notes = QPlainTextEdit()
         self.c_notes.setPlaceholderText("Preferencias, lo que quiere transmitir, uso de las fotos…")
-        self.c_notes.setMaximumHeight(90)
+        self.c_notes.setFixedHeight(64)
         self.c_notes.textChanged.connect(lambda: self._set_client("notes", self.c_notes.toPlainText(), merge=True))
         f.addRow("Notas del cliente", self.c_notes)
         self.p_notes = QPlainTextEdit()
         self.p_notes.setPlaceholderText("Notas del fotógrafo: encargo, ideas, pendientes…")
-        self.p_notes.setMaximumHeight(110)
+        self.p_notes.setFixedHeight(64)
         self.p_notes.textChanged.connect(lambda: self._set_field("notes", self.p_notes.toPlainText(), merge=True))
         f.addRow("Notas", self.p_notes)
-        left.add(self.p_form)
-        self.p_empty = left.add(VK.note("No hay ninguna sesión abierta. Una sesión de retrato reúne al cliente, la "
-                                        "planificación (tomas, vestuario, fondos, luz y referencias) y las "
-                                        "fotos, que siguen en su carpeta.", "empty"))
+        right.add(self.p_form)
+        self.proj_title = right.add(_label("OTRAS SESIONES", "blockTitle"))
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
-        self.proj_list.setMinimumHeight(260)
+        self.proj_list.setMinimumHeight(96)
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
         right.add(self.proj_list, 1)
+        self.proj_none = right.add(VK.note("Aquí irán tus sesiones.", "empty"), 1)
         row = right.add(_buttons(("Abrir", "ghost", "open", lambda: self.proj_list.currentItem() and
                                   self.open_project(self.proj_list.currentItem().data(Qt.UserRole)), "")))
+        self.proj_open = row.itemAt(0).widget()
         VK.needs(self.proj_list, row)
+        right.lay.addStretch(0)
         return page
+
+    def _from_panel(self, name: str) -> None:
+        """Una foto del Panel: verla en grande en «Selección»."""
+        self.show_section("selection")
+        self.s_filter.setCurrentIndex(0)
+        self._sel_fill()
+        for i in range(self.s_grid.count()):
+            if self.s_grid.item(i).data(Qt.UserRole) == name:
+                self.s_grid.clearSelection()
+                self.s_grid.setCurrentRow(i)
+                self.s_grid.scrollToItem(self.s_grid.item(i))
+                return
+
+    def _fill_walls(self) -> None:
+        """Las fotos del Panel (las elegidas; si aún no hay, las primeras) y todas las de la carpeta en «Fotos»."""
+        cur = self.frame.current()
+        if cur == "panel" and self.doc:
+            rows = [r for s in self.doc["sessions"] if os.path.isdir(s["folder"]) for r in SEL.photo_rows(s)]
+            best = sorted((r for r in rows if r["marks"]["flag"] == 1), key=lambda r: -r["marks"]["rating"]) or \
+                [r for r in rows if r["marks"]["flag"] != -1]
+            self._wall(self.p_wall, best[:8])
+            self.p_wall.setVisible(bool(rows))
+            self.p_empty.setVisible(not rows)
+            if not rows:
+                self._ask_photos(self.p_empty)
+        elif cur == "photos":
+            s = self._cur_session()
+            ok = s is not None and os.path.isdir(s["folder"])
+            self._wall(self.ph_grid, SEL.photo_rows(s) if ok else [])
+            self.ph_grid.setVisible(self.ph_grid.count() > 0)
+            self.ph_ask.setVisible(self.ph_grid.count() == 0)
+            self._ask_photos(self.ph_ask, s)
+
+    def _wall(self, grid: PhotoGrid, rows: list[dict]) -> None:
+        now = [(r["path"], r["thumb"], str(r["marks"])) for r in rows]
+        if now == getattr(grid, "shown", None):
+            return
+        grid.shown = now
+        cur = grid.currentItem().data(Qt.UserRole) if grid.currentItem() else None
+        grid.clear()
+        for r in rows:
+            it = TH.ThumbItem(self._thumbs, r, f"{r['name']}\n{_marks_text(r['marks'])}")
+            it.setData(Qt.UserRole, r["name"])
+            it.setData(Qt.UserRole + 1, r["path"])
+            it.setData(FADED, r["marks"]["flag"] == -1)
+            grid.addItem(it)
+            if r["name"] == cur:
+                grid.setCurrentItem(it)
+
+    def _ask_photos(self, ask: Ask, s: dict | None = None) -> None:
+        """Sin fotos que enseñar: qué falta y el botón que lo arregla."""
+        lost = RM.lost_text(self.doc) if self.doc else ""
+        if s is not None and not os.path.isdir(s["folder"]):
+            ask.say("La carpeta no está", lost, "Decir dónde está…", "search", lambda: self.find_session())
+        elif lost:
+            ask.say("La carpeta no está", lost, "Ir a Fotos", "folder", lambda: self.show_section("photos"))
+        elif self.doc and len(self.doc["sessions"]) > 1 and self.frame.current() == "photos":
+            ask.say("Elige una carpeta de la tabla", "Aquí verás sus fotos.")
+        elif self.doc and self.doc["sessions"]:
+            ask.say("Esta carpeta no tiene fotos", "Copia aquí las de la tarjeta.", "Importar fotos…", "down", self.import_photos)
+        else:
+            ask.say("Trae las fotos de la sesión", "Cópialas de la tarjeta, o enlaza la carpeta donde ya están. El original no se toca.",
+                    "Importar fotos…", "down", self.import_photos)
+
+    def _ask_scope(self, ask: Ask, rows: list, scope: QComboBox, fill) -> None:
+        """Una lista de trabajo vacía: porque no hay fotos, o porque el filtro no deja ninguna."""
+        if not rows:
+            if self.doc and self.doc["sessions"]:
+                self._ask_photos(ask)
+            else:
+                ask.say("Primero, las fotos", "Impórtalas de la tarjeta o enlaza su carpeta.", "Ir a Fotos", "events", lambda: self.show_section("photos"))
+            return
+        what = {"picked": "Aún no has elegido ninguna foto", "stars3": "Ninguna foto tiene 3 estrellas o más",
+                "client": "El cliente aún no ha elegido ninguna"}.get(scope.currentData(), "No hay fotos con este filtro")
+        i = scope.findData("all")
+        if i < 0:                                              # la entrega: solo sale lo elegido
+            ask.say(what, "Márcalas en «Selección»: solo se entrega lo que eliges.", "Ir a Selección", "star", lambda: self.show_section("selection"))
+            return
+        ask.say(what, "" if self.frame.current() == "selection" else "Márcalas en «Selección», o trabaja con todas.",
+                f"Ver las {len(rows)} fotos", "image", lambda: (scope.setCurrentIndex(i), fill()))
 
     def _list_tab(self, key: str, headers, hint: str) -> QWidget:
         """Pestaña de una lista del proyecto (shot list, vestuario, fondos) con añadir, editar, subir/bajar."""
@@ -690,8 +786,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         v.addWidget(_label(hint, "muted"))
         t = _table(headers)
         t.setMinimumHeight(LIST_MIN - 80)
+        t.verticalHeader().setDefaultSectionSize(40)
         t.itemDoubleClicked.connect(lambda *_: self._edit_item(key))
         v.addWidget(t, 1)
+        ask = self.asks[key] = Ask("portrait")
+        ask.say(*{"shots": ("Aún no hay tomas", "Apunta lo que hay que conseguir: primer plano, plano medio, cuerpo entero…", "Añadir una toma"),
+                  "wardrobe": ("Aún no hay vestuario", "Lo que trae el cliente y lo que pone el estudio.", "Añadir una prenda"),
+                  "backgrounds": ("Aún no hay fondos", "Los fondos de estudio, localizaciones o ambientes de la sesión.", "Añadir un fondo")}[key],
+                "plus", lambda: self._add_item(key))
+        v.addWidget(ask, 1)
         row = UI.FlowLayout()
         for text, icon, fn in (("Añadir", "plus", lambda: self._add_item(key)),
                                ("Editar", "edits", lambda: self._edit_item(key)),
@@ -714,6 +817,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     def _plan_page(self) -> QWidget:
         self.tables: dict[str, QTableWidget] = {}
+        self.asks: dict[str, Ask] = {}
         page = VK.Page("Planificación", "Lo que hay que conseguir y cómo: tomas, vestuario, fondos, luz y "
                                         "referencias. Todo se puede cambiar y Ctrl+Z lo deshace.")
         tabs = self.plan_tabs = QTabWidget()
@@ -726,7 +830,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                                    "Fondos de estudio, localizaciones o ambientes."), "Fondos")
         tabs.addTab(self._light_tab(), "Iluminación")
         tabs.addTab(self._refs_tab(), "Referencias")
-        page.card().add(tabs, 1)
+        page.card(stretch=1).add(tabs, 1)
+        page.fill()
         return page
 
     def _light_tab(self) -> QWidget:
@@ -751,8 +856,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                            "hecha se lee en «Luz, color y fondo».", "muted"))
         self.l_table = _table(["Papel", "Modificador", "Ángulo", "Altura", "Potencia", "Notas"])
         self.l_table.setMinimumHeight(LIST_MIN - 140)
+        self.l_table.verticalHeader().setDefaultSectionSize(40)
         self.l_table.itemDoubleClicked.connect(lambda *_: self._edit_light())
-        v.addWidget(self.l_table, 1)
+        both = QHBoxLayout()
+        both.setSpacing(16)
+        both.addWidget(self.l_table, 3)
+        self.p_diagram = SchemeDiagram()
+        both.addWidget(self.p_diagram, 2)
+        v.addLayout(both, 1)
         row = QHBoxLayout()
         for text, icon, fn in (("Añadir luz", "plus", self._add_light), ("Editar", "edits", self._edit_light),
                                ("Quitar", "trash", lambda: self._remove_item("lights", self.l_table))):
@@ -777,8 +888,20 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                            "(si el archivo cambia o se mueve, aquí se avisa).", "muted"))
         self.r_table = _table(["Referencia", "Estado", "Nota"])
         self.r_table.setMinimumHeight(LIST_MIN - 80)
+        self.r_table.verticalHeader().setDefaultSectionSize(40)
         self.r_table.itemDoubleClicked.connect(lambda *_: self._open_ref())
-        v.addWidget(self.r_table, 1)
+        self.r_table.itemSelectionChanged.connect(self._show_ref)
+        both = QHBoxLayout()
+        both.setSpacing(16)
+        both.addWidget(self.r_table, 1)
+        self.r_pic = FitLabel(200, 200)
+        self.r_pic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        both.addWidget(self.r_pic, 1)
+        v.addLayout(both, 1)
+        self.r_ask = Ask("portrait")
+        self.r_ask.say("Aún no hay referencias", "Fotos, imágenes o diseños que enseñan lo que se busca. Se enlazan: no se copian.",
+                       "Añadir referencias…", "plus", lambda: self.add_references())
+        v.addWidget(self.r_ask, 1)
         row = QHBoxLayout()
         for text, icon, fn in (("Añadir…", "plus", lambda: self.add_references()), ("Abrir", "open", self._open_ref),
                                ("Nota…", "edits", self._ref_note), ("Quitar", "trash", self._remove_ref),
@@ -791,21 +914,29 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         VK.needs(self.r_table, *[row.itemAt(i).widget() for i in (1, 2, 3)])
         return w
 
+    def _show_ref(self) -> None:
+        """La referencia elegida, en grande."""
+        x = self._cur_ref()
+        pm = QPixmap(RM.reference_path(self.doc, x)) if x and self.doc else QPixmap()
+        self.r_pic.setPixmap(pm if pm.isNull() or max(pm.width(), pm.height()) <= 1400 else
+                             pm.scaled(1400, 1400, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.r_pic.setVisible(not pm.isNull())
+
     def _photos_page(self) -> QWidget:
         page = VK.Page("Fotos", "Las fotos siguen en su carpeta. Una sesión de Events enlazada se analiza, revisa y "
                                 "exporta en EVENTS; cada foto se revela en STUDIO y se retoca en EDITS. Las estrellas "
                                 "de Studio son la valoración de Portrait Studio.")
         b = page.primary("  Importar fotos…", "down", "Copiar desde una tarjeta o carpeta (el origen no se toca)")
         b.clicked.connect(self.import_photos)
-        card = page.card("Sesiones de Events")
+        card = page.card(stretch=1)
+        page.fill()
         self.ph_total = card.add(VK.note("", "muted"))
         self.t_sess = _table(["Sesión", "Fotos", "Analizadas", "Revisadas", "Conservadas", "Exportadas",
                               "Carpeta"])
         self.t_sess.setTextElideMode(Qt.ElideLeft)            # de la carpeta importa el final
         self.t_sess.horizontalHeader().setMinimumSectionSize(84)
-        self.t_sess.setMinimumHeight(LIST_MIN - 80)
         self.t_sess.itemDoubleClicked.connect(lambda *_: self.open_in_events())
-        card.add(self.t_sess, 1)
+        card.add(self.t_sess)
         row = card.add(_buttons(
             ("Enlazar una carpeta…", "ghost", "folder", lambda: self.link_folder(), "Sin copiar nada"),
             ("Abrir en EVENTS", "ghost", "events", self.open_in_events, "Analizar, revisar, exportar"),
@@ -817,7 +948,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             ("Quitar de la sesión", "ghost", "trash", self.unlink_session, "Las fotos no se tocan")))
         self.b_find = row.itemAt(5).widget()
         self.ph_lost = card.add(VK.note("", "warn"))
+        self.ph_grid = PhotoGrid(200, many=False)
+        self.ph_grid.setToolTip("Doble clic: revelarla en STUDIO")
+        self.ph_grid.itemDoubleClicked.connect(lambda _it: self.open_photo("studio"))
+        card.add(self.ph_grid, 1)
+        self.ph_ask = card.add(Ask("portrait"), 1)
         self.t_sess.itemSelectionChanged.connect(self._find_button)
+        self.t_sess.itemSelectionChanged.connect(lambda: self._loading or self._fill_walls())
         VK.needs(self.t_sess, *[row.itemAt(i).widget() for i in range(1, 7)],
                  when=lambda: self._cur_session() is not None, tip="Elige antes una sesión de la tabla")
         return page
@@ -869,6 +1006,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                               self._set_type(self.pf_list.currentItem().data(Qt.UserRole)))
         self.b_use = b_use
         left, right = page.row("Tipos", "", stretches=(1, 3))
+        page.fill()
         self.pf_list = QListWidget()
         self.pf_list.setObjectName("list")
         self.pf_list.setMinimumHeight(LIST_MIN)
@@ -877,7 +1015,16 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.pf_text = _label("", "")
         self.pf_text.setTextFormat(Qt.RichText)
         self.pf_text.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        right.add(self.pf_text, 1)
+        both = QHBoxLayout()
+        both.setSpacing(24)
+        both.addWidget(self.pf_text, 1)
+        plan = QVBoxLayout()
+        self.pf_light = _label("", "blockTitle")
+        plan.addWidget(self.pf_light)
+        self.pf_diagram = SchemeDiagram()
+        plan.addWidget(self.pf_diagram, 1)
+        both.addLayout(plan, 1)
+        right.add(both, 1)
         for p in self.profiles.values():
             it = QListWidgetItem(p["name"] + ("  (propio)" if p["origin"] == "user" else ""))
             it.setData(Qt.UserRole, p["id"])
@@ -1557,7 +1704,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.host.open_session_file(PS.open_target(s))
 
     def open_photo(self, env: str) -> None:
-        """Abre la sesión en STUDIO (revelado) o EDITS (retoque): la misma vista de siempre, con su carpeta."""
+        """Abre la foto elegida (o la primera) en STUDIO o EDITS: la misma vista de siempre, con su carpeta."""
         s = self._cur_session()
         if s is None:
             return
@@ -1572,7 +1719,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if self.host is None or not hasattr(self.host, "open_from_flow"):
             return
         self.save_now()
-        first = photos[0] if isinstance(photos[0], str) else getattr(photos[0], "path", str(photos[0]))
+        it = self.ph_grid.currentItem()                       # la elegida en la rejilla; si no, la primera
+        path = it.data(Qt.UserRole + 1) if it else ""
+        first = path if path and os.path.isfile(path) else photos[0] if isinstance(photos[0], str) else getattr(photos[0], "path", str(photos[0]))
         self.host.open_from_flow(env, first if os.path.isabs(first) else os.path.join(s["folder"], first))
 
     def reveal_session(self) -> None:
@@ -1592,11 +1741,11 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     # ------------------------------------------------------------------ selección
     def _selection_page(self) -> QWidget:
-        page = VK.Page("Selección", "Las estrellas, la marca, el color y «elegida por el cliente» son los de STUDIO "
-                                    "(la misma valoración en Studio, Flow y el XMP para Lightroom). Las "
-                                    "recomendaciones solo proponen: nada cambia hasta que valoras, y Ctrl+Z lo "
-                                    "deshace. Teclas: 0–5 estrellas, P elegida, X rechazada, U sin marca, C cliente.")
-        card = page.card()
+        page = VK.Page("Selección", "La misma valoración que en STUDIO. Teclas: 0–5 estrellas, P elegida, X rechazada, U sin marca, C cliente.")
+        page.sub.setToolTip("Las estrellas, la marca, el color y «elegida por el cliente» son los de STUDIO, y los ven también Flow y Lightroom. "
+                            "Las recomendaciones solo proponen: nada cambia hasta que valoras, y Ctrl+Z lo deshace.")
+        card = page.card(stretch=1)
+        page.fill()
         v = card.lay
         top = UI.FlowLayout()              # a 1366 px no caben en una línea
         self.s_sess = QComboBox()
@@ -1624,23 +1773,16 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.s_count = _label("", "muted")
         v.addWidget(self.s_count)
         split = QSplitter(Qt.Horizontal)
-        self.s_grid = QListWidget()
-        self.s_grid.setObjectName("list")
-        self.s_grid.setViewMode(QListWidget.IconMode)
-        self.s_grid.setIconSize(QSize(THUMB, THUMB))
-        self.s_grid.setGridSize(QSize(THUMB + 24, THUMB + 52))
-        self.s_grid.setResizeMode(QListWidget.Adjust)
-        self.s_grid.setMovement(QListWidget.Static)
-        self.s_grid.setUniformItemSizes(True)
-        self.s_grid.setWordWrap(True)
-        self.s_grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.s_grid.setMinimumHeight(LIST_MIN + 120)
+        self.s_grid = PhotoGrid(165)
+        self.s_grid.setMinimumHeight(LIST_MIN)
         self.s_grid.currentRowChanged.connect(lambda _: self._sel_detail())
         self.s_grid.itemSelectionChanged.connect(self._sel_detail)
         split.addWidget(self.s_grid)
         right = QWidget()
         rv = QVBoxLayout(right)
-        self.s_img = FitLabel(240, 260)
+        rv.setContentsMargins(12, 0, 0, 0)
+        self.s_img = FitLabel(240, 170)
+        self.s_img.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         rv.addWidget(self.s_img, 1)
         self.s_name = _label("", "blockTitle")
         rv.addWidget(self.s_name)
@@ -1672,9 +1814,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.s_rec.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         rv.addWidget(self.s_rec)
         split.addWidget(right)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 1)
+        split.setChildrenCollapsible(False)
+        split.setMinimumHeight(470)                            # la foto, sus botones y el motivo: nada se pisa
+        self.s_split = split
         v.addWidget(split, 1)
+        self.s_ask = card.add(Ask("portrait"), 1)
         for key, kw in ([(str(n), {"rating": n}) for n in range(6)] +
                         [("P", {"flag": 1}), ("X", {"flag": -1}), ("U", {"flag": 0})]):
             QShortcut(QKeySequence(key), self.s_grid, lambda kw=kw: self.apply_marks(None, **kw),
@@ -1747,6 +1893,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 f"{c.get('rejected', 0)} rechazadas · {c.get('client', 0)} del cliente"
                 + (f" · {unk} sin analizar en EVENTS" if unk else ""))
         self.s_grid.needs_sync()
+        self.s_split.setVisible(self.s_grid.count() > 0)
+        self.s_ask.setVisible(self.s_grid.count() == 0)
+        self._ask_scope(self.s_ask, self._rows, self.s_filter, self._sel_fill)
         self._sel_detail()
 
     @staticmethod
@@ -1760,8 +1909,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         it.setBackground(QColor(col + "55") if col else QColor(0, 0, 0, 0))
         tip = [SEL.TIERS.get(rec["tier"], "")] + rec["why"] + rec["issues"]
         it.setToolTip("\n".join(t for t in tip if t))
-        if r["marks"]["flag"] == -1:
-            it.setForeground(QColor(theme.FAINT))
+        it.setData(FADED, r["marks"]["flag"] == -1)
 
     def _sel_rows(self) -> list[dict]:
         names = {it.data(Qt.UserRole) for it in self.s_grid.selectedItems()}
@@ -1779,7 +1927,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 self.s_name.setText("")
                 self.s_rec.setText("")
                 return
-            self.s_img.setPixmap(_pixmap(r, 520))
+            self.s_img.setPixmap(_pixmap(r, 1400))
             self.s_name.setText(r["name"] + (f"  (+{len(rows) - 1} más)" if len(rows) > 1 else "")
                                 + "   " + _marks_text(r["marks"]))
             self.s_label.setCurrentIndex(max(0, self.s_label.findData(r["marks"]["label"])))
@@ -1895,14 +2043,14 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     # ------------------------------------------------------------------ retoque
     def _retouch_page(self) -> QWidget:
-        page = VK.Page("Retoque", "El retoque son capas de EDITS con tres intensidades; después se ajustan allí como "
-                                  "cualquier capa. No cambia la forma de la cara, la edad ni el color de ojos o "
-                                  "labios, y la piel conserva su textura. El original no se toca y Ctrl+Z lo deshace.")
+        page = VK.Page("Retoque", "Capas de EDITS con tres intensidades: después se ajustan allí. El original no se toca y Ctrl+Z lo deshace.")
+        page.sub.setToolTip("No cambia la forma de la cara, la edad ni el color de ojos o labios, y la piel conserva su textura.")
         b_apply = page.primary("  Aplicar el retoque", "check", "A las fotos de la lista elegidas, o a todas las de "
                                                                 "la lista")
         b_apply.clicked.connect(lambda: self.apply_retouch())
         self.r_apply = b_apply
-        card = page.card()
+        card = page.card(stretch=1)
+        page.fill()
         v = card.lay
         top = QHBoxLayout()
         self.r_sess = QComboBox()
@@ -1938,34 +2086,25 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_count = _label("", "muted")
         v.addWidget(self.r_count)
         split = QSplitter(Qt.Horizontal)
-        self.r_list = QListWidget()
-        self.r_list.setObjectName("list")
-        self.r_list.setViewMode(QListWidget.IconMode)
-        self.r_list.setUniformItemSizes(True)
-        self.r_list.setIconSize(QSize(110, 110))
-        self.r_list.setGridSize(QSize(152, 172))
-        self.r_list.setResizeMode(QListWidget.Adjust)
-        self.r_list.setMovement(QListWidget.Static)
-        self.r_list.setWordWrap(True)
-        self.r_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.r_list = PhotoGrid(150, 230)
         self.r_list.setMinimumHeight(LIST_MIN)
+        self.r_list.currentRowChanged.connect(lambda _: self._ret_show())
         split.addWidget(self.r_list)
         right = QWidget()
         rv = QVBoxLayout(right)
-        imgs = QHBoxLayout()
-        self.r_before, self.r_after = FitLabel(170, 220), FitLabel(170, 220)
-        for lab, title in ((self.r_before, "Antes"), (self.r_after, "Después")):
-            col = QVBoxLayout()
-            col.addWidget(_label(title, "blockTitle"))
-            col.addWidget(lab, 1)
-            imgs.addLayout(col)
-        rv.addLayout(imgs, 1)
+        rv.setContentsMargins(12, 0, 0, 0)
+        self.r_look = Look("Antes", "Después")
+        self.r_before, self.r_after = self.r_look.before, self.r_look.after
+        rv.addWidget(self.r_look, 1)
         self.r_note = _label("", "muted")
         rv.addWidget(self.r_note)
         split.addWidget(right)
-        split.setStretchFactor(0, 2)
-        split.setStretchFactor(1, 3)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 2)
+        split.setChildrenCollapsible(False)
+        self.r_split = split
         v.addWidget(split, 1)
+        self.r_ask = card.add(Ask("portrait"), 1)
         row = _buttons(
             ("Ver antes / después", "ghost", "eye", self.preview_retouch, "De la foto elegida, sin guardar nada"),
             ("Quitar el retoque de Portrait", "ghost", "trash", self.remove_retouch,
@@ -1985,8 +2124,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_about.setText(RTC.LEVELS[level]["about"])
         self.r_blem.setChecked(RTC.LEVELS[level]["blemishes"])
         if not quiet:
-            self.r_before.setPixmap(QPixmap())
-            self.r_after.setPixmap(QPixmap())
+            self._ret_show()
+
+    def _ret_show(self) -> None:
+        """La foto elegida, en grande, hasta que se pide el antes y el después."""
+        r = self._ret_current()
+        self.r_look.one(_pixmap(r, 1400) if r else QPixmap(), r["name"] if r else "")
+        self.r_note.setText("Pulsa «Ver antes / después» para ver cómo quedaría." if r else "")
 
     def _ret_sessions(self) -> None:
         cur = self.r_sess.currentData()
@@ -2030,6 +2174,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_list.needs_sync()
         if shown:
             self.r_list.setCurrentRow(0, QItemSelectionModel.NoUpdate)     # la que se ve, sin elegirla
+        self.r_split.setVisible(bool(shown))
+        self.r_ask.setVisible(not shown)
+        self._ask_scope(self.r_ask, self._ret_rows, self.r_scope, self._ret_fill)
         done = sum(1 for r in shown if r["level"])
         self.r_count.setText(f"{RM.count(len(shown), 'foto')} · {done} con retoque de Portrait" if shown else
                              self._no_photos())
@@ -2140,8 +2287,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.r_note.setText(f"No se pudo calcular: {th.error}")
             return
         before, after = th.result
-        self.r_before.setPixmap(_array_pixmap(before, 420))
-        self.r_after.setPixmap(_array_pixmap(after, 420))
+        self.r_look.both(_array_pixmap(before, 1400), _array_pixmap(after, 1400))
         kept = RTC.texture_kept(before, after)
         self.r_note.setText(f"{RTC.LEVELS[th.level]['name']} · textura de la imagen conservada: {round(kept * 100)} %"
                             " (vista previa, sin guardar)")
@@ -2157,15 +2303,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
     SHADOWS = (("Sin sombra", 0), ("Sombra suave", 35), ("Sombra marcada", 65))
 
     def _light_page(self) -> QWidget:
-        page = VK.Page("Luz, color y fondo", "Lee la luz de la foto y su esquema, iguala la piel de la sesión y pon "
-                                             "fondos de estudio. Lo que se corrige va en capas de EDITS o en el "
-                                             "balance de STUDIO: el original no se toca y Ctrl+Z lo deshace. "
-                                             "«Ajuste fotográfico» trabaja con la luz que hay; «Simulación» añade "
-                                             "luz o fondo que no estaban.")
+        page = VK.Page("Luz, color y fondo", "Lee la luz, iguala la piel de la sesión y pon fondos de estudio. El original no se toca y Ctrl+Z lo deshace.")
+        page.sub.setToolTip("Lo que se corrige va en capas de EDITS o en el balance de STUDIO. «Ajuste fotográfico» trabaja con la luz que hay; "
+                            "«Simulación» añade luz o fondo que no estaban.")
         b = page.primary("  Leer la luz", "sun", "De la foto elegida: patrón, relación, reflejos en los ojos")
         b.clicked.connect(lambda: self.read_light())
         b_read = b
-        top, info = page.row("", "", stretches=(3, 2))
+        top, info = page.row("", "", stretches=(7, 2))
+        page.fill()
+        page._cards.setStretch(0, 1)
         h = QHBoxLayout()
         self.l_sess = QComboBox()
         self.l_sess.setMinimumWidth(220)
@@ -2180,27 +2326,19 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         h.addStretch(1)
         top.add(h)
         self.l_count = top.add(VK.note("", "muted"))
-        self.l_list = QListWidget()
-        self.l_list.setObjectName("list")
-        self.l_list.setViewMode(QListWidget.IconMode)
-        self.l_list.setUniformItemSizes(True)
-        self.l_list.setIconSize(QSize(110, 110))
-        self.l_list.setGridSize(QSize(152, 172))
-        self.l_list.setResizeMode(QListWidget.Adjust)
-        self.l_list.setMovement(QListWidget.Static)
-        self.l_list.setWordWrap(True)
-        self.l_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.l_list.setMinimumHeight(LIST_MIN)
+        self.l_list = PhotoGrid(150, 230)
+        self.l_list.setMinimumHeight(LIST_MIN - 20)
         self.l_list.currentRowChanged.connect(lambda _: self._light_current_changed())
-        top.add(self.l_list, 1)
-        imgs = QHBoxLayout()
-        self.l_before, self.l_after = FitLabel(160, 200), FitLabel(160, 200)
-        for lab, title in ((self.l_before, "Antes"), (self.l_after, "Después")):
-            col = QVBoxLayout()
-            col.addWidget(_label(title, "blockTitle"))
-            col.addWidget(lab, 1)
-            imgs.addLayout(col)
-        top.add(imgs)
+        self.l_look = Look("Antes", "Después")
+        self.l_before, self.l_after = self.l_look.before, self.l_look.after
+        split = self.l_split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.l_list)
+        split.addWidget(self.l_look)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 2)
+        split.setChildrenCollapsible(False)
+        top.add(split, 1)
+        self.l_ask = top.add(Ask("portrait"), 1)
         self.l_note = top.add(VK.note("", "muted"))
         self.l_report = _label("", "")
         self.l_report.setTextFormat(Qt.RichText)
@@ -2248,6 +2386,8 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
              "Solo sus capas: lo demás de EDITS se queda"),
             ("Ajustar en EDITS", "ghost", "edits", lambda: self._light_open("edits"), ""),
             ("Revelar en STUDIO", "ghost", "studio", lambda: self._light_open("studio"), "")))
+        self.l_cards = (info, lc, cc, bc)                      # sin foto no hay nada que ajustar: no se enseñan
+        self.l_rows7 = [r7.itemAt(i).widget() for i in range(r7.count())]
         VK.needs(self.l_list, b_read, r1, r2, r3, r4, r5, r6, r7, when=lambda: self.l_list.count() > 0, tip=NO_PHOTOS)
         return page
 
@@ -2294,6 +2434,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         if shown:
             self.l_list.setCurrentRow(0, QItemSelectionModel.NoUpdate)
         self.l_list.needs_sync()
+        for w in (self.l_split, self.l_note, *self.l_cards, *self.l_rows7):
+            w.setVisible(bool(shown))
+        self.l_ask.setVisible(not shown)
+        self._ask_scope(self.l_ask, self._l_rows, self.l_scope, self._light_fill)
         self.l_count.setText(f"{RM.count(len(shown), 'foto')} · {sum(1 for r in shown if r['light'])} con luz o fondo de "
                              "Portrait" if shown else self._no_photos())
 
@@ -2309,9 +2453,9 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     def _light_current_changed(self) -> None:
         self._light_res = None
-        self.l_report.setText("")
-        self.l_before.setPixmap(QPixmap())
-        self.l_after.setPixmap(QPixmap())
+        self.l_report.setText(f"<span style='color:{theme.MUTED}'>Pulsa «Leer la luz» para saber cómo está iluminada esta foto.</span>")
+        r = self._light_current()
+        self.l_look.one(_pixmap(r, 1400) if r else QPixmap(), r["name"] if r else "")
 
     def _run(self, fn, tag: str, n: int, done, wait: bool, label: str = "") -> bool:
         """Lanza `fn` en un hilo (con barra si son varias fotos); con `wait`, aquí mismo (pruebas y selftest)."""
@@ -2393,8 +2537,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self.l_note.setText(f"No se pudo calcular: {th.error}")
             return
         before, after = th.result
-        self.l_before.setPixmap(_array_pixmap(before, 300))
-        self.l_after.setPixmap(_array_pixmap(after, 300))
+        self.l_look.both(_array_pixmap(before, 1400), _array_pixmap(after, 1400))
         self.l_note.setText("En esta foto no se nota: prueba con más cantidad u otra foto." if np.array_equal(before, after)
                             else "Vista previa: no se ha guardado nada.")
 
@@ -2517,13 +2660,13 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     # ------------------------------------------------------------------ asistente
     def _assistant_page(self) -> QWidget:
-        page = VK.Page("Asistente", "Revisa las fotos con lo que ya miden la selección, el retoque, la luz y la piel, "
-                                    "y propone qué hacer en cada una. No cambia nada hasta que aceptas; lo aceptado "
-                                    "se deshace con Ctrl+Z. Nunca mueve ni borra fotos y no usa IA generativa.")
+        page = VK.Page("Asistente", "Revisa las fotos y propone qué hacer en cada una. No cambia nada hasta que aceptas, y se deshace con Ctrl+Z.")
+        page.sub.setToolTip("Usa lo que ya miden la selección, el retoque, la luz y la piel. Nunca mueve ni borra fotos y no usa IA generativa.")
         b = page.primary("  Revisar las fotos", "wand", "Mide las que faltan (luz, retoque y piel) y propone")
         b.clicked.connect(lambda: self.review_assistant())
         b_rev = b
-        card = page.card("")
+        card = page.card(stretch=1)
+        page.fill()
         h = QHBoxLayout()
         self.a_sess = QComboBox()
         self.a_sess.setMinimumWidth(220)
@@ -2543,8 +2686,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.a_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.a_list.setMinimumHeight(LIST_MIN - 60)
         self.a_list.setUniformItemSizes(True)
-        self.a_list.setIconSize(QSize(64, 64))
+        self.a_list.setIconSize(QSize(112, 112))
+        self.a_list.setSpacing(3)
         card.add(self.a_list, 1)
+        self.a_ask = card.add(Ask("portrait"), 1)
         row = card.add(_buttons(
             ("Aceptar las elegidas", "ghost", "check", lambda: self.accept_assistant(),
              "Las marcadas en la lista (o todas si no hay ninguna marcada)"),
@@ -2605,6 +2750,18 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             it.setCheckState(Qt.Unchecked)
             self.a_list.addItem(it)
         self.a_list.needs_sync()
+        self.a_list.setVisible(bool(shown))
+        self.a_ask.setVisible(not shown)
+        if self._a_rows and kind and self._a_sugs:
+            self.a_ask.say("No hay sugerencias de este tipo", "", f"Ver las {len(self._a_sugs)} sugerencias", "wand",
+                           lambda: (self.a_kind.setCurrentIndex(0), self._a_fill()))
+        elif self._a_rows and self._a_measured < len(self._a_rows):
+            self.a_ask.say("Aún no he mirado estas fotos", "Mido la luz, la piel y el retoque de cada una, en tu equipo, y te digo qué haría.",
+                           "Revisar las fotos", "wand", lambda: self.review_assistant())
+        elif self._a_rows:
+            self.a_ask.say("Nada que proponer", "Estas fotos no piden nada más.")
+        else:
+            self._ask_scope(self.a_ask, [], self.a_kind, self._a_fill)
         if not self._a_rows:
             self.a_count.setText((RM.lost_text(self.doc) if self.doc else "") or "Elige una sesión con fotos.")
         else:
@@ -2791,10 +2948,15 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         try:
             has = self.doc is not None
             self.p_form.setVisible(has)
-            self.p_empty.setVisible(not has)
+            self.p_right.title.setText("FICHA" if has else "SESIONES")
+            if not has:
+                self.p_wall.hide()
+                self.p_empty.show()
+                self.p_empty.say("Tu primera sesión de retrato" if not self.proj_list.count() else "Abre una sesión, o empieza otra",
+                                 "El cliente, lo que quieres conseguir y las fotos, que siguen en su carpeta.", "Crear una sesión", "plus", self.new_project)
             VK.clear_layout(self.steps_row)
             if not has:
-                self.p_title.setText(TITLE)
+                self.p_title.setText("Tus sesiones de retrato")
                 self.p_summary.setText("")
                 self.p_next.hide()
                 self.p_warn.hide()
@@ -2866,7 +3028,11 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                         t.setItem(r, c, _cell(txt, iid if c == 0 else None))
                 if select and select[0] == key:
                     t.selectRow(next((r for r, (iid, _) in enumerate(items) if iid == select[1]), 0))
+            for key, ask in self.asks.items():
+                ask.setVisible(not rows[key])
+                self.tables[key].setVisible(bool(rows[key]))
             lights = d["lighting"]["lights"] if d else []
+            self.p_diagram.set_lights(lights)
             self.l_table.setRowCount(len(lights))
             for r, x in enumerate(lights):
                 for c, txt in enumerate((RM.LIGHT_ROLES[x["role"]], RM.MODIFIERS[x["modifier"]], f"{coma(x['angle']):g}°",
@@ -2883,6 +3049,11 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 name = os.path.basename(RM.reference_path(d, x))
                 for c, txt in enumerate((name, label[st[x["id"]]], x["note"])):
                     self.r_table.setItem(r, c, _cell(txt, x["id"] if c == 0 else None))
+            self.r_table.setVisible(bool(refs))
+            self.r_ask.setVisible(not refs)
+            if refs and self.r_table.currentRow() < 0:
+                self.r_table.selectRow(0)
+            self._show_ref()
             self._refresh_sides()
         finally:
             self._loading = loading
@@ -2902,7 +3073,11 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         lost = RM.lost_text(self.doc) if self.doc else ""
         self.ph_lost.setText(lost and lost + " Para eso, elígela en la tabla y pulsa «Decir dónde está…».")
         self.ph_lost.setVisible(bool(lost))
+        self.t_sess.setVisible(bool(sess))
+        self.t_sess.setFixedHeight(self.t_sess.horizontalHeader().sizeHint().height() + 14 +
+                                   min(4, max(1, len(sess))) * self.t_sess.verticalHeader().defaultSectionSize())
         self._find_button()
+        self._fill_walls()
         tot = PS.totals(stats)
         self.ph_total.setText(f"{RM.count(tot['photos'], 'foto')} en {RM.count(tot['sessions'], 'carpeta')} · {tot['analyzed']} "
                               f"analizadas · {tot['reviewed']} revisadas · {tot['exported']} exportadas"
@@ -2936,13 +3111,22 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             items = RS.STORE.list_projects(self.cfg)
         except OSError:
             items = []
+        here = self.doc["id"] if self.doc else ""
         for r in items:
+            if r["id"] == here:                                # la abierta ya está a la vista
+                continue
             prof = self.profiles.get(r.get("type", ""))
             sub = "  ·  ".join(x for x in (prof["name"] if prof else "", r.get("date", ""), r.get("client", ""))
                                if x)
             it = QListWidgetItem(r["name"] + (f"\n{sub}" if sub else "") + ("  🔒" if r.get("sensitive") else ""))
             it.setData(Qt.UserRole, r["id"])
             self.proj_list.addItem(it)
+        n = self.proj_list.count()
+        for w in (self.proj_list, self.proj_open):
+            w.setVisible(n > 0)
+        self.proj_title.setVisible(n > 0 and self.doc is not None)
+        self.proj_none.setVisible(not n and self.doc is None)
+        self._refresh_dashboard()
 
     def _show_profile(self, row: int) -> None:
         it = self.pf_list.item(row)
@@ -2952,6 +3136,10 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             return
         esc = lambda s: (s or "").replace("&", "&amp;").replace("<", "&lt;")  # noqa: E731
         light = ", ".join(RM.LIGHTING[x] for x in p["lighting"]) or "—"
+        first = next((x for x in p["lighting"] if RM.LIGHT_RECIPES.get(x)), "")
+        self.pf_light.setText(("Luz de partida: " + RM.LIGHTING[first]).upper() if first else "")
+        self.pf_diagram.setVisible(bool(first))
+        self.pf_diagram.set_lights([RM._light(x) for x in RM.LIGHT_RECIPES.get(first, ())])
         exports = ", ".join(RP.EXPORTS[x]["name"] for x in p["exports"]) or "—"
         shots = "".join(f"<li>{esc(s['title'])}{' · ' + s['ratio'] if s['ratio'] else ''}</li>" for s in p["shots"])
         self.pf_text.setText(

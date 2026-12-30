@@ -91,6 +91,7 @@ def portrait(_sh, v, cfg, tmp) -> None:
         RM.update(v.doc, "shots", sh["id"], status="done")
     RM.apply_lighting_preset(v.doc, "loop")
     v._changed("Planificar")
+    v._refresh_all() if hasattr(v, "_refresh_all") else v._refresh_plan()
     v.link_folder(folder)
     names = [os.path.basename(p) for p in photos]
     good = [names[i] for i in (0, 2, 4, 6, 9, 12, 14)]
@@ -359,13 +360,29 @@ CE.PAGE[("live", "review")] = _wait_review
 CE.MAKE.update({"live": live, "food": food, "portrait": portrait, "celebration": celebration, "sports": sports, "nightlife": nightlife, "real-estate": realestate, "product": product})
 
 
+def _chosen(v) -> None:
+    """Las elegidas de la muestra: el recorrido de botones deshace lo último, y en «Selección» eso son las marcas."""
+    import portrait.selection as SEL
+    s = v.doc["sessions"][0]
+    if not SEL.picked_count(s["folder"]):
+        rows = SEL.photo_rows(s)
+        v.apply_marks([rows[i] for i in (0, 2, 4, 6, 9, 12, 14)], flag=1, rating=4)
+        v._ret_reload()
+        v._light_reload()
+
+
 def _retouch(v) -> None:
+    v.show_section("retouch")
+    _chosen(v)
+    v._ret_reload()
     _pick("r_list", 1, wait=.3)(v)
     v.preview_retouch()
     idle(lambda: v._prev_thread is None)
 
 
 def _light(v) -> None:
+    v.show_section("light")
+    _chosen(v)
     _pick("l_list", 1, wait=.3)(v)
     v.read_light(wait=True)
     v.preview_light("fill", wait=True)

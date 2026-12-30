@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QGridLayout, QHBoxLayout, QLabel,
@@ -22,6 +22,7 @@ import portrait.thumbs as TH
 import portrait.selection as SEL
 import ui as UI
 import workspaces.view_kit as VK
+from workspaces.photo_grid import Ask, PhotoGrid
 from textos import claro
 
 NO_DRIVE = "Conecta Google Drive en Ajustes › Almacenamiento y nube para compartir."
@@ -56,17 +57,10 @@ class DeliveryMixin:
         top.addWidget(self.d_scope)
         top.addWidget(self.d_count, 1)
         card.add(top)
-        self.d_grid = QListWidget()
-        self.d_grid.setObjectName("list")
-        self.d_grid.setViewMode(QListWidget.IconMode)
-        self.d_grid.setIconSize(QSize(120, 120))
-        self.d_grid.setGridSize(QSize(158, 194))
-        self.d_grid.setResizeMode(QListWidget.Adjust)
-        self.d_grid.setMovement(QListWidget.Static)
-        self.d_grid.setWordWrap(True)
-        self.d_grid.setUniformItemSizes(True)
+        self.d_grid = PhotoGrid(150, 260)
         self.d_grid.setSelectionMode(QAbstractItemView.NoSelection)
         card.add(self.d_grid)
+        self.d_ask = card.add(Ask("portrait"))
 
         gal, fin = page.row("Galería para elegir", "Entrega final")
         self.d_gal = gal.add(VK.note("", "muted"))
@@ -183,7 +177,9 @@ class DeliveryMixin:
             self.d_grid.addItem(it)
         n = len(self._d_shown)
         self.d_grid.setVisible(n > 0)
-        self.d_grid.setFixedHeight(196 if n < 8 else 364)              # una fila o dos; el resto, con la rueda
+        self.d_grid.setFixedHeight(320 if self.height() > 900 else 230)    # el resto, con la rueda
+        self.d_ask.setVisible(not n)
+        self._ask_scope(self.d_ask, [r for x in rows.values() for r in x], self.d_scope, self._d_fill)
         self.d_count.setText((f"{n} foto{'s' if n != 1 else ''}" + (" · " + DV.BASE_NOTE.format(n=base) if base else ""))
                              if n else (RM.lost_text(d) if d else "") or
                              "No hay fotos aquí: elígelas en «Selección» (⚑) o cambia el filtro.")
