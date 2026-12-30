@@ -16,7 +16,7 @@ tr = SL.tr
 PARTS = {"celebration": (("prepare", "Preparar", ("event", "timeline", "people", "groups", "privacy")),
                          ("deliver", "Entregar", ("photos", "selection", "gallery", "album", "delivery")))}
 
-SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d", "live"}       # sin segunda barra
+SLIM = {"dtf", "brand", "signage", "engraving", "tattoo", "jewelry", "illustration", "print3d", "live", "portrait", "food"}       # sin segunda barra
 
 
 def _celebration(v, key: str) -> str:
@@ -133,6 +133,9 @@ class SpaceDeck(FT.Deck):
             menu.aboutToShow.connect(seen)
             self._undo.append(lambda: (menu.aboutToShow.disconnect(seen), its and shiboken6.isValid(its[0]) and menu.removeAction(its[0])))
         self.hide_for_now(fr.header)
+        if fr._sides is not None and not hasattr(v, "set_air"):               # la tira y las propiedades flotan; con `set_air`, las coloca el espacio
+            fr._sides.set_floating(True)
+            self._undo.append(lambda: fr._sides.set_floating(False))
         import assistant_ui as AU
         g.setProperty(AU.AVOID, True)
         g.installEventFilter(self)                                            # «Guardado 12:30» es más corto que «Cambios sin guardar…»

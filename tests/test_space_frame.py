@@ -89,6 +89,30 @@ class Spaces(FrameCase):
                 self.assertFalse(fr.header.isHidden())
                 self.assertEqual(was, [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)])
 
+    def test_los_lados_flotan(self):
+        """La tira y las propiedades no son columnas: miden lo que llevan dentro, y al apagar el marco vuelven a serlo."""
+        self.f.set_on(False)
+        v = self.enter("dtf")
+        sides = v.frame._sides
+        v.frame.pages.setCurrentIndex(1)
+        for s in (sides.left, sides.right):
+            s.holder.show()
+        self.on()
+        pump(12)
+        self.assertTrue(sides.floating)
+        for s in (sides.left, sides.right):
+            s.holder.show()
+            pump(6)
+            self.assertTrue(s.holder.floating)
+            self.assertLess(s.holder.height(), v.frame.height() - 100)
+        was = sides.left.holder.height()
+        sides.left.panel.set_items([(str(n), f"Hoja {n}", "", None) for n in range(3)])
+        pump(6)
+        self.assertNotEqual(sides.left.holder.height(), was)
+        self.f.set_on(False)
+        pump(12)
+        self.assertFalse(sides.floating or sides.left.holder.floating)
+
     def test_ilustracion_pinta_sin_la_barra_de_vector(self):
         """«Pintar»: los pasos de Ilustración y las capas; la barra de Vector, solo al pedir sus herramientas. Y todo vuelve."""
         self.on()

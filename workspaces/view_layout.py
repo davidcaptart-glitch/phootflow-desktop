@@ -248,7 +248,8 @@ class ItemStrip(QFrame):
         super().__init__()
         self.setObjectName("wsNavPane")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(f"QFrame#wsNavPane {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}")
+        self.QSS = f"QFrame#wsNavPane {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}"
+        self.setStyleSheet(self.QSS)
         import shell_inside_old as OLD
         OLD.wear(self)
         self.setFixedWidth(STRIP_WIDTH)
@@ -314,6 +315,20 @@ class ItemStrip(QFrame):
         has = self.list.count() > 0
         self.list.setVisible(has or not self.empty.text())
         self.empty.setVisible(not has and bool(self.empty.text()))
+        self._resized()
+
+    def _resized(self) -> None:
+        if self.parentWidget() is not None:
+            self.parentWidget().updateGeometry()
+
+    def tall(self) -> int:
+        n = self.list.count()
+        body = sum(self.list.sizeHintForRow(i) for i in range(n)) + 2 * self.list.frameWidth() + 6 if n else self.empty.heightForWidth(STRIP_WIDTH - 16) + 8
+        return max(self.head.sizeHint().height(), 26) + body + 18
+
+    def set_bare(self, on: bool) -> None:
+        """Sin fondo ni borde propios: los pone el marco que flota."""
+        self.setStyleSheet("QFrame#wsNavPane { background: transparent; border: 0; }" if on else self.QSS)
 
     def set_current(self, iid: str) -> None:
         """Marca uno sin emitir `picked`; si no está, no queda ninguno marcado."""
@@ -354,7 +369,8 @@ class PropsPanel(QFrame):
         self.setObjectName("wsProps")
         self.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota se aparta a su izquierda
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}")
+        self.QSS = f"QFrame#wsProps {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}"
+        self.setStyleSheet(self.QSS)
         import shell_inside_old as OLD
         OLD.wear(self)
         self.setFixedWidth(width)
@@ -391,6 +407,23 @@ class PropsPanel(QFrame):
         v.addWidget(self.next_lab)
         v.addWidget(self.b_next)
         self.set_next("", None)
+        self.body.installEventFilter(self)
+
+    def eventFilter(self, w, e) -> bool:
+        if w is self.body and e.type() == QEvent.LayoutRequest and self.parentWidget() is not None:
+            self.parentWidget().updateGeometry()             # flotando, el panel mide lo que lleva dentro
+        return super().eventFilter(w, e)
+
+    def tall(self) -> int:
+        self.lay.activate()
+        w = self.width() - 20
+        body = self.lay.totalHeightForWidth(w) if self.lay.hasHeightForWidth() else self.lay.totalSizeHint().height()
+        nxt = 0 if self.b_next.isHidden() else self.next_lab.sizeHint().height() + max(34, self.b_next.sizeHint().height()) + 16
+        return max(self.head.sizeHint().height(), 24) + body + nxt + 26
+
+    def set_bare(self, on: bool) -> None:
+        """Sin fondo ni recuadros propios: los pone el marco que flota."""
+        self.setStyleSheet("QFrame#wsProps { background: transparent; border: 0; } QFrame#wsCard { background: transparent; border: 0; }" if on else self.QSS)
 
     def _add(self, w: QWidget) -> QWidget:
         self.lay.insertWidget(self.lay.count() - 1, w)
@@ -475,9 +508,46 @@ class PropsPanel(QFrame):
 
 
 # ------------------------------------------------------------------ los dos lados
+class _Holder(QWidget):
+    """Lleva el panel y su tira plegada. Con el marco nuevo flota (`Sides.set_floating`): el marco de los grupos y solo el alto que necesita."""
+    IN = 5
+
+    def __init__(self, side: str):
+        super().__init__()
+        self.floating, self.need = False, None
+        self.gap = (8, 16) if side == "right" else (0, 0)                    # a la izquierda, sitio para la barra de desplazamiento; a la derecha, el borde
+
+    def set_floating(self, on: bool) -> None:
+        self.floating = on
+        n = self.IN if on else 0
+        a, b = self.gap if on else (0, 0)
+        self.layout().setContentsMargins(n + a, n, n + b, n + (1 if on else 0))
+        self.updateGeometry()
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        z = super().sizeHint()
+        return QSize(z.width(), self.need() + 2 * self.IN + 1) if self.floating else z
+
+    def paintEvent(self, _e):
+        if not self.floating:
+            return
+        import shell_buttons as B
+        from shell_frame import ALPHA, RADIUS
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = QColor(T.SURFACE)
+        c.setAlpha(ALPHA)
+        p.setBrush(c)
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+        p.drawPath(B.frame_path(QRectF(self.rect()).adjusted(.5 + self.gap[0], .5, -.5 - self.gap[1], -.5), RADIUS, 18))
+        p.end()
+
+
 class _Side:
     def __init__(self, module: str, key: str, panel: QWidget, title: str, side: str):
-        self.holder = QWidget()                 # lleva el panel y su tira plegada: ocultarlo quita los dos
+        self.holder = _Holder(side)             # ocultarlo quita el panel y su tira plegada
+        self.holder.need = self._need
         h = QHBoxLayout(self.holder)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
@@ -493,9 +563,14 @@ class _Side:
         self.fold.changed.connect(self._changed)
         self._mine = False
 
+    def _need(self) -> int:
+        """El alto que pide lo que hay dentro."""
+        return self.panel.tall() if self.fold.is_open() else 200
+
     def _changed(self, on: bool) -> None:
         if not self._mine:
             self.auto, self.by_hand = False, on
+        self.holder.updateGeometry()
 
     def set_auto(self, folded: bool) -> None:
         self._mine = True
@@ -513,6 +588,7 @@ class Sides(QObject):
         self.left: _Side | None = None
         self.right: _Side | None = None
         self.rules: dict[str, tuple[bool, bool]] = {}
+        self.floating = False
         frame.pages.setMinimumSize(320, 240)    # una página grande no agranda la ventana por estar ahí sin verse
         frame.installEventFilter(self)
 
@@ -525,6 +601,8 @@ class Sides(QObject):
         else:
             self.right = s
             fr.body.addWidget(s.holder)
+        if self.floating:
+            self._float(s)
         FP.install_tab(fr, [x.fold for x in (self.left, self.right) if x])
         self.show_for(fr.current())
 
@@ -541,6 +619,18 @@ class Sides(QObject):
             self.right.panel.show_page(key)
             self.right.panel.set_quiet(isinstance(w, Page) and w._primary is not None)
         self.fit()
+
+    def set_floating(self, on: bool) -> None:
+        """Con el marco nuevo, los lados no son columnas: flotan, cada uno con el alto de lo que lleva dentro."""
+        self.floating = on
+        for s in (self.left, self.right):
+            if s is not None:
+                self._float(s)
+
+    def _float(self, s: _Side) -> None:
+        s.panel.set_bare(self.floating)
+        s.holder.set_floating(self.floating)
+        self.frame.body.setAlignment(s.holder, Qt.AlignTop if self.floating else Qt.Alignment())
 
     def _shown(self) -> list:
         return [s for s in (self.left, self.right) if s is not None and not s.holder.isHidden()]
