@@ -20,7 +20,7 @@ if GL:
     os.environ.update(QT_ENABLE_HIGHDPI_SCALING="0", QT_SCALE_FACTOR="1")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
-from PySide6.QtWidgets import QAbstractButton, QColorDialog  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication, QColorDialog  # noqa: E402
 
 
 def _seed(_space: str) -> tuple:
@@ -61,6 +61,17 @@ class Walk(R.Walk):
         lent, top = self.v.paint.view, getattr(getattr(self.v, "mc", None), "top", None)
         own = [w for w in super().controls() if lent is None or not lent.isAncestorOf(w)]
         return own + [w for w in (top.findChildren(QAbstractButton) if top is not None else ()) if w.isVisible()]
+
+    def look(self) -> bytes:
+        """La ventana entera: la barra de arriba es del marco, no del espacio. Sin la mascota ni el foco."""
+        a, f = getattr(self.sh, "assistant", None), QApplication.focusWidget()
+        if a is not None and a.isVisible():
+            a.hide()
+        if f is not None and f.window() is self.sh:
+            f.clearFocus()
+            R.pump(.02)
+        im = self.sh.grab().toImage()
+        return bytes(im.constBits())
 
     def go(self, key: str) -> None:
         super().go(key)

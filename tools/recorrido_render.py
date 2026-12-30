@@ -85,6 +85,7 @@ class RenderWalk(FormsWalk):
         return self.v.viewer
 
     def state(self) -> dict:
+        self.still()
         v, vw = self.v, self.v.viewer
         lay = vw.layout3d
         cams = lay.cams.values() if isinstance(lay.cams, dict) else lay.cams

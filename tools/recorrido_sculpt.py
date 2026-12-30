@@ -177,12 +177,16 @@ class Walk:
         sys.excepthook = hook
 
     # ------------------------------------------------ lo que cambia
-    def state(self) -> dict:
-        a, f = getattr(self.st.sh, "assistant", None), QW.QApplication.focusWidget()      # ni la mascota ni el foco cuentan como respuesta
+    def still(self) -> None:
+        """Ni la mascota ni el foco cuentan como respuesta: se quitan antes de mirar."""
+        a, f = getattr(self.st.sh, "assistant", None), QW.QApplication.focusWidget()
         if a is not None and a.isVisible():
             a.hide()
         if f is not None and f.window() is self.st.sh and not isinstance(f, QW.QLineEdit):
             f.clearFocus()
+
+    def state(self) -> dict:
+        self.still()
         v, vw = self.v, self.v.viewer
         lay = vw.layout3d
         view = [(getattr(c, "yaw", 0), getattr(c, "pitch", 0), getattr(c, "dist", 0), str(getattr(c, "target", ""))) for c in (lay.cams.values() if isinstance(lay.cams, dict) else lay.cams)]

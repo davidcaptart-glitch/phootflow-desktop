@@ -172,6 +172,16 @@ class Graphics(RB.Walk):
         return out
 
     def act(self, w) -> None:
+        """Pulsa. Lo que ya estaba elegido (una opción de un grupo, una lista de uno) se apunta: no es un botón mudo."""
+        was = isinstance(w, QAbstractButton) and w.isCheckable() and w.isChecked() or isinstance(w, QComboBox) and w.count() < 2
+        self.hit(w)
+        try:
+            if was and self.now is not None and (isinstance(w, QComboBox) or w.isChecked()):
+                self.note("ya estaba", "elegido")
+        except RuntimeError:                                   # se rehízo: respondió
+            pass
+
+    def hit(self, w) -> None:
         a = w.parentWidget()
         while a is not None:
             if hasattr(a, "ensureWidgetVisible"):

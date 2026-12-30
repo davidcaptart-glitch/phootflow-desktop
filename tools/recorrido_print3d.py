@@ -152,6 +152,7 @@ class Paces(Walk):
     """Cada control de cada pantalla, pulsado con el mismo trabajo de partida."""
 
     def state(self) -> dict:
+        self.still()
         v = self.v
         c = v.stage.cam
         im = self.st.sh.grab().toImage()

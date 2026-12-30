@@ -1,6 +1,6 @@
 """Pulsa de verdad todo lo que hay en un espacio, dentro de la ventana de PhootFlow y con un trabajo ya hecho, y lo apunta.
 
-    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|food|live [1366x768] [aceptar] [superficies] [solo=<apartado>]
+    python tools/recorrido_botones.py <carpeta> portrait|celebration|sports|product|realestate|nightlife|food|live [1366x768] [aceptar] [superficies] [dia] [solo=<apartado>]
 
 El trabajo sale del recorrido de pruebas de cada espacio (fotos dibujadas, Drive simulado). En cada apartado se pulsa cada botón, casilla, lista
 desplegable y entrada de menú. Sin «aceptar», todo diálogo que se abre se cancela, y entonces el trabajo no puede cambiar. Con «aceptar» se
@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import aislar  # noqa: E402
 
 aislar.activate(temp=True)
+if "dia" in sys.argv:
+    os.environ["PHOOTFLOW_TEMA"] = "dia"                      # antes de cargar `theme`
 SIZE = next((x for x in sys.argv[3:] if x[0].isdigit()), "1366x768")
 W, H = (int(n) for n in SIZE.split("x"))
 _f = os.path.join(tempfile.mkdtemp(), "pantalla.json")
