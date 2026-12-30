@@ -408,3 +408,33 @@ cabe entero en 4 864 tokens (0 de 103) y va por trozos.
   corta (≈ 1 h; sus ejemplos son ≈ 10 veces más cortos) sin tocar el de diseñar.
 - Antes de decidir, probar en el PC si `llama-server` cambia de adaptador por petición. Si no lo hace, uno para todo
   con una nota por oficio sigue siendo razonable.
+
+## 12 · Examen de la v10 en el PC (30-12)
+
+Examen congelado de Graphics, 46 encargos con gramática. La misma v9 de referencia y el mismo programa.
+
+| | utilizables | llamadas mal | terminados | por no preguntar | falta un dato | parados |
+|---|---|---|---|---|---|---|
+| v9, interruptor apagado | 29 | 59 | 44 | 6 | 7 | 2 |
+| v10, interruptor apagado | **22** | 31 | 45 | 3 | 9 | 1 |
+| v10, interruptor encendido | **31** | 26 | 42 | **0** | 4 | 4 |
+
+- **Con el interruptor encendido**, como aprendió, la v10 gana 6 a la v9 y pierde 4.
+  - Gana: vago-cumple, vago-mercadillo, vago-presentacion, ex-medida-propia, ex-pide-imprimir, ex-muchos-datos.
+  - Pierde: cartel-a3-cerrado, que pasa de 30 pasos y se para; flyer-taller y vago-oferta, que dejan fuera un dato;
+    ex-faltas-cartel, con un texto que se sale.
+  - **31 contra 29 cabe en el ruido** (±2: de 19 a 23 contaba como igual).
+  - Lo que sí cambia: ya no falla ninguno por no preguntar (de 6 a 0) y las llamadas mal bajan de 59 a 26.
+  - Ahora pregunta, pero en 4 vagos no usa la respuesta para la medida: vago-boda, ex-vago-perro, ex-vago-jubilacion
+    y ex-vago-podcast. Por ejemplo, sale un 4:5 de Instagram cuando se pedía un flyer.
+- **Con el interruptor apagado, la v10 empeora claramente** (22 contra 29).
+  - Aprendió con la lista por medida y el rellenar corto, y con las herramientas de antes escribe mal en
+    `page.write`. En flyer-taller pone el título «sábado 14» y una sola línea «10:00».
+  - Es decir: la v10 solo vale con `PHOOTFLOW_IA_PLANTILLAS=1`.
+- La subida de Kaggle (0,8933 → 0,9094 con el apartado nuevo; 40: 0,8883 → 0,8900) también es pequeña.
+- El tiempo no cuenta: el PC estaba ocupado (2 950 s encendido contra 2 625 s de la v9).
+- **No se ha cambiado el modelo que usa PhootFlow** ni se ha lanzado nada. Si se queda la v10, tiene que ir con el
+  interruptor encendido.
+- Lo siguiente, para la próxima tanda:
+  - ejemplos de usar la respuesta para la medida en lo vago;
+  - los datos que se quedan fuera (los 120 de preguntar de `proximos\` ya exigen que salga la fecha).
