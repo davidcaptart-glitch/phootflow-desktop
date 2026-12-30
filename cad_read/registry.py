@@ -37,11 +37,12 @@ class Ability:
     tested: tuple[str, ...] = ()                # versiones con las que se ha comprobado
     limits: tuple[str, ...] = ()
     versions: tuple[Version, ...] = ()          # las de salida, de la más antigua a la más nueva; vacío = el formato no va por versiones
+    waiting: str = ""                           # hecho, pero falta el sí de David: qué se espera
 
     @property
     def proven(self) -> bool:
-        """Con versiones y ninguna probada, está hecho pero apagado: no se puede encender."""
-        return not self.versions or any(v.proven for v in self.versions)
+        """Con versiones y ninguna probada, o a la espera de un sí, está hecho pero apagado: no se puede encender."""
+        return not self.waiting and (not self.versions or any(v.proven for v in self.versions))
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,14 @@ NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de 
         "Solo .x_t, con la forma y sin colores ni nombres.",
         "Lo escrito vuelve a leerse igual en PhootFlow; en otro programa está sin probar."))),
 )}
-KNOWN = PROGRAMS | NEUTRAL
+SCRIPTS = {p.id: p for p in (                   # guiones que rehacen la pieza con sus operaciones dentro del programa (`cad_write`)
+    Program("freecad", "FreeCAD", (".fcmacro",), (), write=Ability(True, ("26.3",), (
+        "Pasan croquis de líneas, círculos y arcos, extrusiones, cortes, taladros, redondeos y chaflanes; lo demás, como forma.",
+        "Las roscas pasan como el agujero liso, con su nombre.",
+        "Con otras versiones de FreeCAD está sin probar."), waiting="la revisión legal y el sí de David",
+        versions=(Version("26.3", "FreeCAD 26.3.0 sin ventana, Windows, 30-12-2026", "La única probada: puede que otras más antiguas también valgan."),))),
+)}
+KNOWN = PROGRAMS | NEUTRAL | SCRIPTS
 
 _off: set[tuple[str, str]] = set()
 _file = ""
@@ -147,7 +155,8 @@ def turn(program: str, what: str, on: bool) -> None:
     if not _ability(program, what).exists:
         raise CadError("no_reader" if what == READ else "no_writer", KNOWN[program].name)
     if on and not _ability(program, what).proven:
-        raise CadError("not_proven", KNOWN[program].name)
+        wait = _ability(program, what).waiting
+        raise CadError("waiting" if wait else "not_proven", f"{KNOWN[program].name}: falta {wait}" if wait else KNOWN[program].name)
     (_off.discard if on else _off.add)((program, what))
     if _file:
         tmp = _file + ".part"

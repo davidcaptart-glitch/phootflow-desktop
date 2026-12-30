@@ -32,6 +32,17 @@ def main() -> int:
         elif data.get("neutral"):
             import occt_neutral
             out["parts"] = occt_neutral.parts([q for p in data["neutral"] for q in _shapes(p)])
+        elif data.get("tree"):                          # los pasos de una pieza de FORMS, con el motor de FORMS (`cad_write.tree`)
+            sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            from cad_write import occt_tree
+            out["tree"] = occt_tree.describe(data["tree"], folder)
+        elif data.get("step"):
+            from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
+            w = STEPControl_Writer()
+            for q in (q for p in data["step"] for q in _shapes(p)):
+                w.Transfer(q, STEPControl_StepModelType.STEPControl_AsIs)
+            if int(w.Write(data["to"])) != 1:
+                raise ValueError("no se ha podido escribir la forma")
         elif data.get("path"):
             shapes = _shapes(data["path"])
             out["solids"] = [measure(q) for q in shapes]

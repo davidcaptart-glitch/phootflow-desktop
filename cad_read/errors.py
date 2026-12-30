@@ -25,6 +25,7 @@ WORDS = {
     "write_off": "Escribir archivos de este programa está apagado.",
     "no_version": "Esa versión no se sabe escribir.",
     "not_proven": "Escribir este formato aún no se ha probado en otro programa: sigue apagado.",
+    "waiting": "Escribir para este programa está hecho y probado, pero sigue apagado.",
     "bad_format": "Solo se puede guardar en STEP (.step, .stp), IGES (.igs, .iges) o STL (.stl).",
     "bad_quality": "Esa precisión no existe.",
     "bad_source": "Este archivo no es de ninguno de los programas que conocemos.",
