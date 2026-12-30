@@ -116,6 +116,15 @@ class Engine(unittest.TestCase):
         row = MA.part(p, self.go(d)["bodies"], {"Acero S235": 7850}).rows[0]
         self.assertTrue(row["open"] and row["kg"] is None)
 
+    def test_one_skin_for_render(self):
+        from forms import gestures as G
+        from forms import look as K
+        r = self.e.call("rebuild", {**D.plan(D.first(self.doc("wall", thickness=2))), "topology": True, "mesh": {"deflection": .1, "angle": 15}})
+        sh = G.Shown(r)
+        q = next(iter(sh.scene("#AAAAAA", apart=True)[0]["meshes"].values()))["prims"][0]
+        self.assertGreater(len(np.unique(q["face"])), 50)
+        self.assertLess(len(np.unique(K.one_skin(q, sh.faces)["face"])), 20)
+
     def test_saved_and_opened_the_same(self):
         d = self.doc("wall", bottle(), thickness=2)
         again = json.loads(json.dumps(copy.deepcopy(d)))

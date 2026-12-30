@@ -33,6 +33,7 @@ import forms_split_card as PT
 import forms_sketch_card as SK
 import forms_sketch_place as SPL
 import forms_sketch_start as SKN
+import forms_free_card as FR
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_hole_card as HC
@@ -74,6 +75,8 @@ GROUPS = (
                ("bend", "Doblar", "Dobla la chapa por una línea dibujada encima", "", 1),
                ("fold", "Desde un perfil", "Una chapa ya doblada: dibuja su canto con líneas y dale el ancho", "", 1),
                ("unfold", "Desplegar", "Abre una chapa plegada, para cortarla: a VECTOR o a DXF", "", 1))),
+    ("Superficies", (("stretch", "Estirar", "Coge un punto, un borde o una zona de la superficie y arrastra", "", 1),
+                     ("fr_solid", "Maciza", "Rellena la superficie por dentro y tapa sus bocas", "", 1), ("fr_wall", "Grosor", "Le da pared a la superficie: ya se puede fabricar", "", 1))),
     ("Croquis", (("sketch", "Croquis", "Elige una cara plana o un plano y dibuja de frente", "", 1),
                  ("helper", "Plano, eje o punto auxiliar", "Para apoyarte al diseñar. No es parte de la pieza: ni se fabrica ni pesa", "", 1),
                  ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
@@ -142,7 +145,7 @@ OPTIONS = {
                ("mirror.offset", "a", None, "mm")),
 }
 APPLY = ("text3d", "helper", *SW.WAYS, *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, **JW.HINT, "sketch": "Toca una cara plana o elige un plano", "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+HINT = {**GC.HINT, **JW.HINT, "stretch": "Coge un punto, un borde o una zona y arrastra", "sketch": "Toca una cara plana o elige un plano", "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "De esquina a esquina; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -597,7 +600,7 @@ class Ui(QObject):
             if self.v.tool == "unfold":
                 self.sheet_hint = label("", "fmHint", False)
                 self.opt_lay.addWidget(self.sheet_hint)
-            hint = self.weld.hint() if self.weld and self.weld.on else "" if self._made() else "Tira de una línea o un punto, o escribe su medida" if self.v.tool == "select" and getattr(self.v, "skt", None) else HINT.get(self.v.tool, "")
+            hint = "Elige de qué forma partes" if self.v.tool in FR.TOOLS and FR.feature(self.v.part, self.v.sel) is None else self.weld.hint() if self.weld and self.weld.on else "" if self._made() else "Tira de una línea o un punto, o escribe su medida" if self.v.tool == "select" and getattr(self.v, "skt", None) else HINT.get(self.v.tool, "")
             if hint:
                 self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else hint, "fmHint", False))
             if what:
@@ -1199,6 +1202,8 @@ class Ui(QObject):
         return self.v.tool == PT.TOOL and bool(self.v.spl["done"])
 
     def panel_name(self) -> str:
+        if self.v.tool in FR.TOOLS and self.v.skt is None:
+            return tr(FR.title(self.v))
         return self.v.inside.name if getattr(self.v, "inside", None) else tr("Árbol y propiedades")
 
     def _tree_ops(self) -> list[str]:
@@ -1565,9 +1570,9 @@ class Ui(QObject):
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on and self.v.tool not in (SCU.TOOL, RC.TOOL, AX.TOOL, *SW.WAYS, *JW.TOOLS))              # al grabar o apoyar, el panel entero es para la tarjeta
+            w.setVisible(not on and self.v.tool not in (SCU.TOOL, RC.TOOL, AX.TOOL, *SW.WAYS, *JW.TOOLS, *FR.TOOLS))              # al grabar o apoyar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro") if on else tr(JW.TITLE[self.v.tool]) if self.v.tool in JW.TOOLS else tr("Vista en sección") if self.v.tool == SCU.TOOL else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
+            self.r_title.setText(tr("Peso y centro") if on else tr(FR.title(self.v)) if self.v.tool in FR.TOOLS else tr(JW.TITLE[self.v.tool]) if self.v.tool in JW.TOOLS else tr("Vista en sección") if self.v.tool == SCU.TOOL else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
@@ -1604,6 +1609,8 @@ class Ui(QObject):
         elif self.v.tool == AX.TOOL and self.v.has_engine:
             self.p_lay.addWidget(label("APOYARLO EN OTRO SITIO" if self.v.aux.get("edit") else "AUXILIARES", "fmLbl"))
             AX.fill(self, self.v.aux)
+        elif self.v.tool in FR.TOOLS and self.v.has_engine:
+            FR.fill(self)
         elif self.v.tool == SW.TOOL and self.v.has_engine:
             SW.fill(self, self.v.swp)
         elif self.v.tool == LO.TOOL and self.v.has_engine:

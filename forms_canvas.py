@@ -532,6 +532,8 @@ class FormsViewer(SceneViewer):
         on = set() if face is None else {k for k, e in enumerate(self.shown.edges) if face[0] in e["faces"]}
         best, most = -1, math.inf
         for k, line in enumerate(self.shown.lines):
+            if len(line) < 2:
+                continue
             q, ok = GZ.project(cam, w, h, np.array(line) @ UP.T)
             if len(q) < 2 or not ok.all():
                 continue

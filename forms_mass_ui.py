@@ -38,7 +38,7 @@ def of_piece(v) -> dict | None:
     """Lo de la pieza abierta: {r, some, can, say, rows, notes, missing: [(título, texto, cuerpos, material)]}."""
     s = v.s.shown or {}
     bodies = s.get("bodies") or []
-    if not bodies or any("center" not in b for b in bodies):
+    if not bodies or any("center" not in b and not b.get("open") for b in bodies):
         return None
     lib = v.materials()
     dens, sel = FM.densities(lib, v.part), v.chosen_bodies()
@@ -59,9 +59,10 @@ def of_piece(v) -> dict | None:
         "Es la pieza soldada entera, con los taladros descontados." if w else "Es la pieza entera, con los agujeros descontados."
     by: dict[str, list] = {}
     for x in r.rows:
-        if x["kg"] is None:
+        if x["kg"] is None and not x.get("open"):
             by.setdefault(x["material"], []).append(x)
     missing = [_lack(m, [x["name"] for x in xs], [x["id"] for x in xs], len(xs) == len(r.rows)) for m, xs in by.items()]
+    missing = [("Aún no pesa: está abierta", "Es una superficie sin cerrar. Hazla maciza o dale grosor.", [x["id"]], None) for x in r.rows if x.get("open")] + missing
     mats = list(dict.fromkeys(x["material"] for x in r.rows))
     return {"r": r, "some": some, "can": bool(sel) and len(bodies) > 1, "many": len(bodies) > 1, "say": say, "rows": rows, "notes": notes, "missing": missing,
             "materials": mats, "count": len(r.rows), "what": ("cuerpo", "cuerpos") if not w else ("trozo", "trozos"), "hand": v.part, "name": v.part["name"]}

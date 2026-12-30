@@ -16,6 +16,7 @@ import fold_panel as FP
 import forms_assembly_panels as FAP
 import forms_colors_ui as CUI
 import forms_combine_card as CC
+import forms_free_card as FR
 import forms_gem_card as GC
 import forms_inplace_view as FIV
 import forms_jewel as JW
@@ -49,6 +50,7 @@ ROWS = {
     "piece": {"place": ("move", "rotate"), **{k: (k,) for k in JW.TOOLS}, "draw": DRAW_ROW, "volume": ("push", "sweep", "loft", "revolve", "gear"),
               "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim", "section"), "shop": SHOP},
     "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": (*SHOP, "section")},
+    "surf": {k: (k,) for k in FR.TOOLS},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
              "w_after": ("hole", "skim", "sketch", "push"), "w_list": ("wl_list", "mass", "laser", "section")},
     "asm": {"place": ("move", "rotate"), "a_add": ("add", "copy", "gears"), "a_join": ("fixed", "faces", "axes", "angle", "gear"), "a_clash": ("clash", "section", "see"), "a_list": ("list", "laser"),
@@ -58,6 +60,7 @@ ROWS = {
 FREE = ("place", "draw", "volume", "combine", "dims", "shop")                       # tareas de una pieza cualquiera
 BARS = {"piece": (FREE[0], *JW.TOOLS, *FREE[1:]),                                    # «Añadir» y «Piedra», solo con una joya (`away`)
          "sheet": ("draw", "flange", "bends", "unfold", "review", "shop"),
+         "surf": FR.TOOLS,
         "weld": ("w_lines", "w_members", "w_corners", "w_beads", "w_after", "w_list"), "asm": ("place", "a_add", "a_join", "a_clash", "a_list", "a_mass"),
         "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules", "magnet")}
 MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "gem_many", "gem_size", "gem_off")), ("Acabar", ("text3d", "skim", "material", "bucket")))
@@ -78,9 +81,14 @@ ROW_ICON.update({(True, k): n for k, n in {
     "tangent": "r_tangente", "equal": "r_igual", "midpoint": "r_medio", "concentric": "r_concentrica", "symmetric": "r_simetrica", "fixed": "r_fija"}.items()})
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
-GO = (*JW.TOOLS, *SW.WAYS, "helper", "text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS)               # las que llevan su botón en la tarjeta
-CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
+GO = (*FR.TOOLS, *JW.TOOLS, *SW.WAYS, "helper", "text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS)               # las que llevan su botón en la tarjeta
+CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"),
+        "surf": ("Superficies", "Nueva superficie"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
 NEED = "Aún no es de chapa: con «Pestaña», toca una arista de una pieza plana y se dobla. O trae un STEP plegado"
+
+
+NARROW = 1500                              # px de ventana: con menos, las vistas van en un desplegable
+FLAT = ("piece", "sheet", "surf")          # la misma pieza, vista de tres maneras
 
 
 class ViewBtn(QAbstractButton):
@@ -95,7 +103,8 @@ class ViewBtn(QAbstractButton):
         self.setFocusPolicy(Qt.TabFocus)
 
     def sizeHint(self) -> QSize:
-        return {"touch": QSize(48, 48), "pen": QSize(40, 40)}.get(self.mode, QSize(36, 34))
+        z = {"touch": QSize(48, 48), "pen": QSize(40, 40)}.get(self.mode, QSize(36, 34))
+        return QSize(max(z.width(), QFontMetricsF(T.ui_font(T.UI_TITLE, 16, 600)).horizontalAdvance(self.word) + 16), z.height()) if len(self.word) > 2 else z
 
     def look(self, color: str, on: bool, mode: str) -> None:
         self.color, self.on, self.mode = color, on, mode
@@ -183,8 +192,9 @@ class Section(QPushButton):
 
 class FormsDeck(FT.Deck):
     env = "forms"
-    parts = (("piece", "Pieza", BARS["piece"]), ("sheet", "Chapa", BARS["sheet"]), ("weld", "Soldada", BARS["weld"]), ("asm", "Ensamblaje", BARS["asm"]))
-    icons = {"jadd": "anadir", "jstone": "piedra", "select": "elegir_2d", "place": "mover_3d", "a_add": "piezas", "a_join": "cara_cara", "a_clash": "choques", "a_list": "lista_corte", "a_mass": "peso",
+    parts = (("piece", "Pieza", BARS["piece"]), ("sheet", "Chapa", BARS["sheet"]), ("weld", "Soldada", BARS["weld"]), ("surf", "Superficies", BARS["surf"]),
+             ("asm", "Ensamblaje", BARS["asm"]))
+    icons = {"stretch": "estirar", "fr_solid": "solidos", "fr_wall": "sacar_grosor", "jadd": "anadir", "jstone": "piedra", "select": "elegir_2d", "place": "mover_3d", "a_add": "piezas", "a_join": "cara_cara", "a_clash": "choques", "a_list": "lista_corte", "a_mass": "peso",
              "draw": "croquis", "volume": "empujar", "combine": "unir", "dims": "medir", "flange": "pestana", "bends": "pliegues", "unfold": "desplegar",
              "review": "revisar_pieza", "shop": "laser", "w_lines": "esqueleto", "w_members": "trozo_perfil", "w_corners": "inglete", "w_beads": "soldar",
              "w_after": "planear", "w_list": "lista_corte", "line": "linea", "rect": "rect", "circle": "circulo", "arc": "arco", "polygon": "poligono",
@@ -196,6 +206,9 @@ class FormsDeck(FT.Deck):
              ("a_add", "Piezas", "Añadir piezas y poner otra copia", ("88",), None), ("a_join", "Unir", "Fija, cara con cara, eje con eje y ángulo", ("88",), None),
              ("a_clash", "Choques", "Qué piezas se meten una en otra, y cuánto", ("88",), None), ("a_list", "Materiales", "Una fila por pieza, y sus contornos para láser", (), None),
              ("a_mass", "Peso", "Lo que pesa y dónde tiene el centro", (), None),
+             ("stretch", "Estirar", "Coge un punto, un borde o una zona de la superficie y arrastra", (), None),
+             ("fr_solid", "Maciza", "Rellena la superficie por dentro y tapa sus bocas", (), None),
+             ("fr_wall", "Grosor", "Le da pared a la superficie: ya se puede fabricar", (), None),
              ("jadd", "Añadir", "Una forma, o la copia de otro diseño, pegada a la joya", (), None), ("jstone", "Piedra", "Toca la joya donde la quieras: se engasta sola", (), None),
              ("draw", "Croquis", "Elige una cara plana o un plano y dibuja de frente. También planos auxiliares y dibujos de VECTOR", ("88",), None),
              ("volume", "Volumen", "Empujar, barrido, transición y revolución", ("Transición",), None),
@@ -224,6 +237,7 @@ class FormsDeck(FT.Deck):
         self._head()
         self._card()
         self._views()
+        self._fold_views()
         self.page = QWidget()
         self.p_lay = QVBoxLayout(self.page)
         self.p_lay.setContentsMargins(0, 0, 7, 0)
@@ -347,6 +361,34 @@ class FormsDeck(FT.Deck):
             except RuntimeError:                                          # el marco entero ya se ha quitado
                 pass
         self._undo.append(back)
+
+    def _fold_views(self) -> None:
+        """Con cinco tipos y la ventana estrecha, las seis vistas se pliegan en una: «3D ▾»."""
+        b = self.v_fold = ViewBtn("3D ▾", "")
+        b.setToolTip(tr("Vistas"))
+        b.setAccessibleName(tr("Vistas"))
+        b.clicked.connect(lambda: self._pop_views())
+        self.v_box.layout().addWidget(b)
+        b.hide()
+
+    def _pop_views(self) -> None:
+        m = QMenu(self.v_fold)
+        self._menu_views(m)
+        m.exec(self.v_fold.mapToGlobal(QPoint(0, self.v_fold.height() + 6)))
+
+    def _menu_views(self, m: QMenu) -> None:
+        now = self._view_now()
+        for k, text, name in VIEWS:
+            a = m.addAction(tr("Perspectiva" if k == "persp" else text), lambda k=k: self.look(k))
+            a.setCheckable(True)
+            a.setChecked(k == now)
+
+    def _view_now(self) -> str:
+        lay = self.ui.viewer.layout3d
+        return "quad" if lay.mode == "quad" else getattr(lay.cams[lay.active], "view", "")
+
+    def narrow(self) -> bool:
+        return self.view.window().width() < NARROW
 
     # ------------------------------------------------------------ lo prestado de la que se ve
     def mute(self, w) -> None:
@@ -577,7 +619,7 @@ class FormsDeck(FT.Deck):
 
     def real(self) -> str:
         v = self.view
-        return "asm" if v.asm is not None else "weld" if v.part.get("weld") is not None else "sheet" if self.is_sheet() else "piece"
+        return "asm" if v.asm is not None else "weld" if v.part.get("weld") is not None else "sheet" if self.is_sheet() else "surf" if FR.has(v.part) else "piece"
 
     def _kinds(self) -> None:
         """El selector se pone solo en el tipo del archivo abierto."""
@@ -587,7 +629,7 @@ class FormsDeck(FT.Deck):
             self.set_part(k)
             self.task, self.ask = "", ""
             self.tool_changed(self.front.tool)
-        elif self.part != k and not (self.part == "sheet" and k == "piece" or self.part == "piece" and k == "sheet"):
+        elif self.part != k and not (self.part in FLAT and k in FLAT):
             self.set_part(k)
 
     @property
@@ -599,6 +641,8 @@ class FormsDeck(FT.Deck):
 
     def away(self) -> list[str]:
         mine = {"select", "more", *BARS[self.bar_of()]} | {"magnet"}
+        if self.bar_of() == "surf":                                       # «Estirar» se suelta con «Hecho» o pulsándolo otra vez
+            mine.discard("select")
         if not self.is_jewel():
             mine -= set(JW.TOOLS)
         return [s[0] for s in self.specs if s and s[0] not in mine]
@@ -628,10 +672,10 @@ class FormsDeck(FT.Deck):
     def choose(self, part: str) -> None:
         v, k = self.view, self.real()
         self.ask = ""
-        if part == k or {part, k} == {"piece", "sheet"}:                  # la misma pieza, vista como chapa o como pieza
+        if part == k or part in FLAT and k in FLAT:                       # la misma pieza, vista como chapa, como pieza o por su superficie
             self.set_part(part)
             self.task = ""
-            v.set_tool("select") if v.asm is None and v.tool != "select" else None
+            v.set_tool(FR.TOOL if part == "surf" else "select") if v.asm is None and v.tool != (FR.TOOL if part == "surf" else "select") else None
             if part == "sheet" and k == "piece":
                 v.ui.say(NEED)
         else:
@@ -654,6 +698,9 @@ class FormsDeck(FT.Deck):
     def _new(self) -> None:
         v, k = self.view, self.kept
         {"weld": v.new_weld, "asm": v.new_assembly}.get(k, v.new_doc)()
+        if k == "surf" and self.real() == "piece":
+            self.follow()
+            self.choose("surf")
         if k == "sheet" and self.real() == "piece":
             self.follow()
             self.set_part("sheet")
@@ -666,9 +713,11 @@ class FormsDeck(FT.Deck):
     def tool_changed(self, tool: str) -> None:
         """Una tecla, un clic en la fila o el propio FORMS han cambiado de herramienta."""
         self._kinds()
-        if self.bar_of() == "piece" and tool in ("flange", "bend", "fold", "unfold"):
+        if self.bar_of() in ("piece", "surf") and tool in ("flange", "bend", "fold", "unfold"):
             self.set_part("sheet")
-        elif self.part == "sheet" and self.view.asm is None and not self.view.skt and any(tool in t for k, t in ROWS["piece"].items() if k not in ("shop", "draw")):
+        elif self.bar_of() in ("piece", "sheet") and tool in FR.TOOLS:
+            self.set_part("surf")
+        elif self.part in ("sheet", "surf") and self.view.asm is None and not self.view.skt and any(tool in t for k, t in ROWS["piece"].items() if k not in ("shop", "draw")):
             self.set_part("piece")
         if tool == "select":
             if self.task not in ("rules", "w_after", "a_join", "a_add") or self.task not in self.rows():
@@ -1161,6 +1210,10 @@ class FormsDeck(FT.Deck):
         now = "quad" if lay.mode == "quad" else getattr(lay.cams[lay.active], "view", "")
         for k, b in self.v_btn.items():
             b.look(tone, k == now, self.fc.mode or "mouse")
+            b.setVisible(not self.narrow())
+        self.v_fold.word = (tr("3D") if now == "persp" else tr(next((t for k, t, _n in VIEWS if k == now), "3D"))) + " ▾"
+        self.v_fold.look(tone, True, self.fc.mode or "mouse")
+        self.v_fold.setVisible(self.narrow())
         self._heights()
 
     def _heights(self) -> None:
@@ -1245,6 +1298,11 @@ QWidget#mcPanel QLineEdit, QWidget#mcPanel QComboBox {{ min-height: {hit - 2}px;
             add("Borrar lo elegido", self.view.sketch_delete)
             m.addSeparator()
         elif bar != "asm":
+            if bar == "surf":
+                sub = m.addMenu(tr("Próximamente"))
+                for name, tip in FR.SOON:
+                    a = sub.addAction(f"{tr(name)}: {tr(tip)}")
+                    a.setEnabled(False)
             for name, tools in MORE:
                 sub = m.addMenu(tr(name))
                 for k in tools:

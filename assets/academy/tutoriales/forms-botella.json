@@ -1,0 +1,43 @@
+{
+ "id": "forms-botella",
+ "schema": 1,
+ "title": "Forms: una botella tirando de un tubo",
+ "summary": "Un tubo, tres tirones con el ratón y una pared de 2 mm. Sin dibujar nada.",
+ "body_md": "## 1. Un tubo para empezar\nArriba, elige **Superficies**. En **Nueva superficie**, pulsa **Tubo**. Tiene fondo y está abierto por arriba.\n\n## 2. El cuello\nCon **Estirar**, coge el borde de arriba y arrastra hacia dentro: la boca se cierra por igual. Vuelve a cogerlo y arrastra hacia arriba para hacer\nel cuello. Si quieres una medida justa, escríbela en **Cuánto**.\n\n## 3. La cintura\nCoge un punto del costado y arrastra hacia dentro. **Lo de alrededor** dice cuánto acompaña el resto: hacia **Solo esto**, un pellizco; hacia\n**Acompaña mucho**, una curva larga. En **Simetría**, **Alrededor** hace lo mismo en toda la vuelta.\n\n## 4. Dale pared\nPulsa **Grosor**. Pone 2 mm hacia dentro; cámbialo si hace falta. Si no cabe, Forms dice el máximo. Cuando pone **Cerrada y comprobada**, ya pesa y se\npuede fabricar. **Maciza** la rellena entera.\n\n## 5. Sigue cambiándola\nVuelve a **Estirar** cuando quieras: la pared se rehace sola. Sin grosor ni relleno, la forma es solo una piel: ni pesa ni se imprime, y Forms te\ndice qué le falta.\n\nPara llevártela, **Exportar**: STEP para otro programa de diseño, o STL y 3MF para imprimir.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "Una botella de unos 205 mm de alto, cerrada y comprobada, lista para guardar en STEP o imprimir.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.surface.stretch",
+  "forms.surface.wall",
+  "forms.surface.solid",
+  "forms.file.export"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "superficies",
+  "grosor",
+  "impresión 3D"
+ ],
+ "programs": [
+  "Fusion 360",
+  "Rhino",
+  "SolidWorks"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

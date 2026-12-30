@@ -31,7 +31,7 @@ class Sitio(unittest.TestCase):
 
     def test_every_tool_has_its_place(self):
         more = {k for _n, ks in OF.MORE for k in ks}
-        have = {k for row in OF.ROWS["piece"].values() for k in row} | {k for row in OF.ROWS["sheet"].values() for k in row} | more | set(OF.BARS["sketch"])
+        have = {k for row in OF.ROWS["piece"].values() for k in row} | {k for row in OF.ROWS["sheet"].values() for k in row} | set(OF.BARS["surf"]) | more | set(OF.BARS["sketch"])
         self.assertEqual({k for k, x in FPN.INFO.items() if x[3]} - have, {"select", "erase", "to_sculpt", "to_render"})      # en «Más» y en «Archivo»
         self.assertEqual({k for _g, ts in FWV.TOOLS for k, *_r in ts} - {k for row in OF.ROWS["weld"].values() for k in row} - more, set())
         self.assertEqual({k for _g, ts in FAP.TOOLS for k, *_r in ts} - {k for row in OF.ROWS["asm"].values() for k in row}, set())
@@ -462,7 +462,7 @@ class Forms(FrameCase):
                 d.picks["piece"].click()
                 self.idle(50)
                 self.assertEqual([a.text() for a in d._sel_menu.actions()], [b.word() for b in d.picks.values()])
-                self.assertEqual([a.isChecked() for a in d._sel_menu.actions()], [True, False, False, False])
+                self.assertEqual([a.isChecked() for a in d._sel_menu.actions()], [True, False, False, False, False])
                 d._sel_menu.close()
         v.open_sketch(next(f["id"] for f in v.part["features"] if f["type"] == "sketch"))
         for mode in ("mouse", "touch"):

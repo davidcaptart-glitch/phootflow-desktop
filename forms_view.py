@@ -40,6 +40,7 @@ import forms_sketch_card as SK
 import forms_sketch_place as SPL
 import forms_sketch_start as SKN
 import forms_grip_card as GK
+import forms_free_card as FR
 import forms_sweep_card as SW
 import forms_relief_card as RC
 import forms_move_card as MC
@@ -179,7 +180,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, JW.JewelMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(FR.FreeMixin, SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, JW.JewelMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -433,7 +434,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             if out and isinstance(out[0], str):
                 self.sel = out[0]
             self._touched(name)
-            if was and self.ui.typing():                               # rehacer el panel le quitaría lo que está escribiendo
+            if was and (self.ui.typing() or self.free_held()):                               # rehacer el panel le quitaría lo que está escribiendo
                 self._owe("look")
                 return
             self._show(refit)
@@ -524,7 +525,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
     def _catch_up(self) -> None:
         if self.closed or not self._owed:
             return
-        if self.busy or self.ui.typing():
+        if self.busy or self.ui.typing() or self.free_held():
             self._rest.start()
             return
         owed, self._owed = self._owed, ""
@@ -839,6 +840,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             self.begin_thread()
         elif tool in JW.TOOLS:
             self.begin_jewel(tool)
+        elif tool in FR.TOOLS or was in FR.TOOLS:
+            self.begin_free(tool) if tool in FR.TOOLS else self._show()
         elif was in (*GC.PUT, *JW.TOOLS, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
@@ -1754,6 +1757,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             return "FORMS no puede exportar aquí: falta el motor que calcula las piezas"
         if solid and (self.s.shown is None or not self.s.shown.get("body")):
             return "Aún no hay pieza que exportar"
+        if solid and D.skins(self.part):
+            return D.OPEN
         return "Dibuja antes algo: la pieza está vacía" if self.fresh else ""
 
     def file_sheet(self) -> bool:

@@ -334,6 +334,8 @@ class GripMixin:
     def show_grips(self) -> None:
         """Las asas de lo elegido, o ninguna."""
         old = self.v.grips
+        if self.tool == "stretch":                             # ahí manda la forma que se estira (`forms_free_card`)
+            return self.show_free()
         if old and old.held and not old.held["done"] and self.tool == "select":
             return
         fid = self.grip_op()

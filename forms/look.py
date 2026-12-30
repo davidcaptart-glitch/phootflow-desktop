@@ -59,6 +59,15 @@ def _mean(color: str, tex: dict | None) -> str:
     return "#%02X%02X%02X" % tuple(round(v) for v in k)
 
 
+def one_skin(q: dict, faces: list[dict]) -> dict:
+    """Los trozos de una misma forma libre pasan a ser una sola cara: RENDER dibuja la raya entre caras distintas, y ahí no hay canto."""
+    first, to = {}, []
+    for i, f in enumerate(faces):
+        n = next((n for n in f.get("names") or () if "/skin/q" in n), None)
+        to.append(first.setdefault(n.rpartition("/")[0], i) if n else i)
+    return {**{k: v for k, v in q.items() if k != "drawn"}, "face": np.array(to, q["face"].dtype)[q["face"]]} if first else q
+
+
 def _prims(shown: G.Shown, part: dict, mix: dict, piece: str, wear: _Wear, missing: set) -> dict[str, list]:
     """{cuerpo: [mallas, cada una con su material]}. `mix` = de quién es el material (la pieza, o el puesto en el ensamblaje)."""
     cols, out = [c for c, _ in shown.colors(part, piece)], {}
@@ -69,7 +78,7 @@ def _prims(shown: G.Shown, part: dict, mix: dict, piece: str, wear: _Wear, missi
         mat = wear.material(mix, name) if name else None
         if name and mat is None:
             missing.add(name)
-        out[body] = [{**q, "mat": mat}] if mat else [{**x, "mat": wear.color(c)} for c, x in G.by_color(q, cols)]
+        out[body] = [{**one_skin(q, shown.faces), "mat": mat}] if mat else [{**one_skin(x, shown.faces), "mat": wear.color(c)} for c, x in G.by_color(q, cols)]
     return out
 
 

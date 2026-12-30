@@ -1840,6 +1840,33 @@ Pulsa **Planta** para mirar desde arriba. Con **Agujero**, escribe 8 en **Diáme
 En el árbol, el plano guarda la altura y cada croquis su diámetro. Cambia uno y la pared y el desagüe se rehacen. Para una boca cuadrada, dibuja
 arriba un rectángulo en vez de un círculo.
 """),
+    dict(id="forms-botella", title="Forms: una botella tirando de un tubo",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=5,
+         techniques=["modelado 3D", "superficies", "grosor", "impresión 3D"], programs=["Fusion 360", "Rhino", "SolidWorks"],
+         actions=["forms.surface.stretch", "forms.surface.wall", "forms.surface.solid", "forms.file.export"],
+         summary="Un tubo, tres tirones con el ratón y una pared de 2 mm. Sin dibujar nada.",
+         result="Una botella de unos 205 mm de alto, cerrada y comprobada, lista para guardar en STEP o imprimir.",
+         body_md="""## 1. Un tubo para empezar
+Arriba, elige **Superficies**. En **Nueva superficie**, pulsa **Tubo**. Tiene fondo y está abierto por arriba.
+
+## 2. El cuello
+Con **Estirar**, coge el borde de arriba y arrastra hacia dentro: la boca se cierra por igual. Vuelve a cogerlo y arrastra hacia arriba para hacer
+el cuello. Si quieres una medida justa, escríbela en **Cuánto**.
+
+## 3. La cintura
+Coge un punto del costado y arrastra hacia dentro. **Lo de alrededor** dice cuánto acompaña el resto: hacia **Solo esto**, un pellizco; hacia
+**Acompaña mucho**, una curva larga. En **Simetría**, **Alrededor** hace lo mismo en toda la vuelta.
+
+## 4. Dale pared
+Pulsa **Grosor**. Pone 2 mm hacia dentro; cámbialo si hace falta. Si no cabe, Forms dice el máximo. Cuando pone **Cerrada y comprobada**, ya pesa y se
+puede fabricar. **Maciza** la rellena entera.
+
+## 5. Sigue cambiándola
+Vuelve a **Estirar** cuando quieras: la pared se rehace sola. Sin grosor ni relleno, la forma es solo una piel: ni pesa ni se imprime, y Forms te
+dice qué le falta.
+
+Para llevártela, **Exportar**: STEP para otro programa de diseño, o STL y 3MF para imprimir.
+"""),
     dict(id="forms-bote-con-tapa", title="Forms: un bote con su tapa de rosca",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
          techniques=["modelado 3D", "rosca", "impresión 3D"], programs=["SolidWorks", "Fusion 360"],
