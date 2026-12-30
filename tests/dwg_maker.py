@@ -9,7 +9,7 @@ import zlib
 from sketch2d import dwg as W
 
 CODE = {n: k for k, n in W.VERSIONS.items()}
-LAYER0, MODEL, PAPER, STANDARD = 0x10, 0x1F, 0x20, 0x11
+LAYER0, MODEL, PAPER, STANDARD, DIMSTYLE = 0x10, 0x1F, 0x20, 0x11, 0x12
 
 
 class Out:
@@ -105,7 +105,7 @@ class Dwg:
         self.next = 0x100
         self.blocks = {"*Model_Space": (MODEL, (0, 0), []), "*Paper_Space": (PAPER, (0, 0), [])}
         self.layers = {"0": LAYER0}
-        self.styles = {"Standard": (STANDARD, "arial.ttf", "Arial")}
+        self.styles = {"Standard": (STANDARD, "arial.ttf", "Arial", 0)}
         self.where = "*Model_Space"
         self.pending, self.loose = [], []                           # lo suelto: los vértices, con su propia cadena
 
@@ -126,9 +126,9 @@ class Dwg:
             d.BS(len(raw))
             d.raw(raw)
 
-    def style(self, name, file="", family=""):
-        """Un estilo de texto: su archivo de letra y, si es TrueType, su familia."""
-        self.styles[name] = (self.new(), file, family)
+    def style(self, name, file="", family="", flags=0):
+        """Un estilo de texto: su archivo de letra y, si es TrueType, su familia (`flags`: negrita y cursiva)."""
+        self.styles[name] = (self.new(), file, family, flags)
         return name
 
     def _store(self, handle, kind, body, refs, strings=None, extended=b""):
@@ -408,8 +408,67 @@ class Dwg:
         return self.add(21, f, refs=[0, self.blocks[block][0] if block else 0])
 
     def other(self):
-        """Algo que el lector no trae: una directriz, sin rellenar."""
-        return self.add(45, lambda d, s: d.bits(0, 8))
+        """Algo que el lector no trae: una tolerancia, sin rellenar."""
+        return self.add(46, lambda d, s: d.bits(0, 8))
+
+    def leader(self, pts, note=0, tip=True, back=False, curved=False, layer="0"):
+        """Flecha con nota; `note`: 0 texto, 3 ninguna; `back`: el texto cae hacia la izquierda."""
+        def f(d, s):
+            d.B(0)
+            d.BS(note)
+            d.BS(1 if curved else 0)
+            d.BL(len(pts))
+            for p in pts:
+                d.BD(*p, 0.0)
+            d.BD(*pts[0], 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, *[0.0] * 6)
+            if self.v < 2010:
+                d.BD(2.6, 9.2)
+            d.B(back, tip, 0, 0, 0)
+        return self.add(45, f, layer, refs=[0, DIMSTYLE])
+
+    def multileader(self, txt, at, h, lines, land, way=(1.0, 0.0), far=8.0, layer="0"):
+        """MULTILEADER con una raíz; en el lector hay que decir que la clase 500 lo es."""
+        def f(d, s):
+            new = self.v >= 2010
+            if new:
+                d.BS(2)
+            d.BL(1)
+            d.B(1, 1)
+            d.BD(*land, 0.0, *way, 0.0)
+            d.BL(0)
+            d.BL(0)
+            d.BD(far)
+            d.BL(len(lines))
+            for i, line in enumerate(lines):
+                d.BL(len(line))
+                for p in line:
+                    d.BD(*p, 0.0)
+                d.BL(0)
+                d.BL(i)
+                if new:
+                    d.BS(1)
+                    self._color(d)
+                    d.BL(0)
+                    d.BD(4.0)
+                    d.BL(0)
+            if new:
+                d.BS(0)
+            d.BD(1.0, 0.0, 0.0, 0.0, h, 4.0, 2.0)
+            for _ in range(4):
+                d.BS(1)
+            d.B(1)
+            self._text(d, s, txt)
+            d.BD(0.0, 0.0, 1.0, *at, 0.0, 1.0, 0.0, 0.0, 0.0, 50.0, 0.0, 1.0)
+            d.BS(1)
+            self._color(d)
+            d.BS(1)
+        return self.add(500, f, layer)
+
+    def _color(self, d):
+        d.BS(0)
+        if self.v >= 2004:
+            d.BL(0xC0000000)
+            d.bits(0, 8)
 
     # ---- archivo
     def _tables(self):
@@ -417,7 +476,18 @@ class Dwg:
             d, s = self._plain(), Out()
             self._text(d, s, name)
             self._store(h, 51, d, Out(), s)
-        for name, (h, file, family) in self.styles.items():
+        d, s = self._plain(), Out()                                  # un estilo de cota, con punta de 1,5 × 2
+        self._text(d, s, "ISO-25")
+        if self.v < 2007:
+            d.B(0)
+        d.BS(0)
+        if self.v < 2007:
+            d.B(0)
+        self._text(d, s, "")
+        self._text(d, s, "")
+        d.BD(2.0, 1.5)
+        self._store(DIMSTYLE, 69, d, Out(), s)
+        for name, (h, file, family, flags) in self.styles.items():
             d, s = self._plain(), Out()
             self._text(d, s, name)
             if self.v < 2007:
@@ -433,6 +503,8 @@ class Dwg:
             self._text(d, s, "")
             more = b"" if not family else b"\0" + struct.pack("<H", len(family)) + family.encode("utf-16-le") \
                 if self.v >= 2007 else bytes([0, len(family), 0, 30]) + family.encode("cp1252")
+            if flags:
+                more += b"\x47" + struct.pack("<I", flags)
             self._store(h, 53, d, Out(), s, more)
         for name, (h, base, ents) in self.blocks.items():
             d, s = self._plain(), Out()

@@ -3,6 +3,7 @@ rechaza. La comprobación con dibujos reales de licencia libre se hace fuera del
 import math
 import os
 import random
+import struct
 import tempfile
 import unittest
 
@@ -42,7 +43,7 @@ class DwgTest(unittest.TestCase):
                 self.assertEqual({e["layer"] for e in sk["entities"] if e.get("layer")}, {"0", "Corte ñ", "Taladros"})
                 self.assertEqual(of(sk, "circle")[0]["r"], 5.5)
                 self.assertAlmostEqual(GE.curve(sk, of(sk, "arc")[0]).sweep, math.radians(90))
-                self.assertEqual(rep["skipped"], {"LEADER": 1})
+                self.assertEqual(rep["skipped"], {"TOLERANCE": 1})
                 self.assertEqual([(q["type"], q["value"], q["text"]) for q in sk["dims"]], [("linear", 100.0, "<> mm")])
 
     def test_blocks_grids_and_the_paper(self):
@@ -83,7 +84,7 @@ class DwgTest(unittest.TestCase):
         for v in ALL:
             with self.subTest(v):
                 d = Dwg(v)
-                d.style("Rótulo", "romans.shx")
+                d.style("Rótulo", "arialbd.ttf", "Arial", 0x2000022)
                 d.text("Ø 12 año", (1.0, 2.0), 3.5)
                 d.text("a^b", (1.0, 2.0), 5.0, 30.0, (4.0, 2.0), (4, 2), 0.8, 15.0, 2, "Rótulo", "Textos")
                 d.mtext("{\\H2x;Uno}\\Pdos", (5.0, 6.0), 2.5, 40.0, 5, (0.0, 1.0), 1.5, "Rótulo")
@@ -95,8 +96,8 @@ class DwgTest(unittest.TestCase):
                                      7: "Rótulo", 8: "Textos"})
                 self.close(m[2][1], {1: "{\\H2x;Uno}\\Pdos", 10: 5.0, 20: 6.0, 40: 2.5, 41: 40.0, 71: 5, 11: 0.0, 21: 1.0,
                                      44: 1.5, 7: "Rótulo"})
-                self.assertEqual(dr.styles, {"STANDARD": {"file": "arial.ttf", "family": "Arial"},
-                                             "RÓTULO": {"file": "romans.shx", "family": ""}})
+                self.assertEqual(dr.styles, {"STANDARD": {"file": "arial.ttf", "family": "Arial", "bold": False, "italic": False},
+                                             "RÓTULO": {"file": "arialbd.ttf", "family": "Arial", "bold": True, "italic": False}})
                 self.assertEqual(W.parse(d.data())[1]["styles"], dr.styles)
 
     def test_the_title_block_data_go_next_to_their_insert(self):
@@ -113,6 +114,43 @@ class DwgTest(unittest.TestCase):
                 self.assertEqual([c[0] for c in m], ["INSERT", "ATTRIB", "ATTRIB", "ATTRIB", "INSERT"])
                 self.close(m[1][1], {1: "Placa", 2: "TITULO", 10: 11.0, 20: 1.0, 40: 4.0, 70: 0, 7: "Standard"})
                 self.assertEqual([dict(c[1])[70] for c in m[1:4]], [0, 0, 1])
+
+    def test_arrows_with_a_note(self):
+        for v in ALL:
+            with self.subTest(v):
+                d = Dwg(v)
+                d.leader([(0.0, 0.0), (30.0, 30.0)])                    # llega inclinada: con su tramo recto junto al texto
+                d.leader([(0.0, 0.0), (-30.0, 30.0)], back=True)
+                d.leader([(0.0, 0.0), (30.0, 30.0), (60.0, 30.0)], tip=False)
+                d.leader([(0.0, 0.0), (30.0, 30.0)], note=3)
+                dr, _, m = self.cards(d)
+                pts = [list(zip([x for c, x in t if c == 10], [x for c, x in t if c == 20])) for _, t, _ in m]
+                self.assertEqual(pts, [[(0.0, 0.0), (27.0, 30.0), (30.0, 30.0)], [(0.0, 0.0), (-27.0, 30.0), (-30.0, 30.0)],
+                                       [(0.0, 0.0), (30.0, 30.0), (60.0, 30.0)], [(0.0, 0.0), (30.0, 30.0)]])
+                self.assertEqual([dict(c[1])[71] for c in m], [1, 1, 0, 1])
+                self.assertEqual([dict(c[1])[3] for c in m], ["ISO-25"] * 4)
+                self.assertEqual(dr.arrows(), {"ISO-25": 3.0, "": 2.5})
+
+    def test_arrows_with_several_lines(self):
+        for v in ALL:
+            with self.subTest(v):
+                d = Dwg(v)
+                d.multileader("Taladro\\PØ 5", (50.0, 32.0), 3.5, [[(0.0, 0.0)], [(5.0, 0.0), (10.0, 9.0)]], (40.0, 30.0))
+                dr = W._Drawing(W._File(d.data()))
+                dr.classes = {500: "MULTILEADER"}
+                _, m, bad, _ = dr.cards()
+                self.assertEqual(bad, {})
+                t = m[0][1]
+                self.close(t[:[c for c, _ in t].index(302)], {41: 3.5, 140: 4.0, 304: "Taladro\\PØ 5", 12: 50.0, 22: 32.0, 13: 1.0, 43: 50.0, 171: 1})
+                self.assertEqual(t[[c for c, _ in t].index(302):],
+                                 [(302, "LEADER{"), (10, 40.0), (20, 30.0), (11, 1.0), (21, 0.0), (40, 8.0),
+                                  (304, "LEADER_LINE{"), (10, 0.0), (20, 0.0), (305, "}"),
+                                  (304, "LEADER_LINE{"), (10, 5.0), (20, 0.0), (10, 10.0), (20, 9.0), (305, "}"), (303, "}")])
+
+    def test_the_own_tip_of_an_arrow(self):
+        raw = b"\2\0" + b"\x46\x29\0" + b"\x28" + struct.pack("<d", 7.0)
+        self.assertEqual(W._own_tip(raw), [(1070, "41"), (1040, 7.0)])
+        self.assertEqual(W._own_tip(raw[:-1]) + W._own_tip(b""), [])
 
     def test_a_dimension_says_which_block_draws_it(self):
         for v in ALL:
@@ -236,6 +274,7 @@ class DwgTest(unittest.TestCase):
             d = self.sample(v)
             d.text("Uno", to=(1.0, 1.0), align=(1, 2))
             d.mtext("Dos")
+            d.leader([(0.0, 0.0), (30.0, 30.0)])
             d.insert(d.block("C"), (0.0, 0.0), data=[("T", "Tres", (0.0, 0.0), 1.0)])
             good = d.data()
             f = W._File(good)

@@ -19,6 +19,7 @@ import os
 import struct
 import zlib
 
+from . import cadtext as CT
 from . import dxf as D
 
 VERSIONS = {b"AC1015": 2000, b"AC1018": 2004, b"AC1021": 2007, b"AC1024": 2010, b"AC1027": 2013, b"AC1032": 2018}
@@ -596,7 +597,7 @@ KINDS = {1: "TEXT", 2: "ATTRIB", 3: "ATTDEF", 4: "BLOCK", 5: "ENDBLK", 6: "SEQEN
          46: "TOLERANCE", 47: "MLINE", 74: "OLE2FRAME", 77: "LWPOLYLINE", 78: "HATCH", 498: "ACAD_PROXY_ENTITY"}
 DIMS = {20: 6, 21: 0, 22: 1, 23: 5, 24: 2, 25: 4, 26: 3}        # tipo → grupo 70 del DXF
 _QUIET = {"BLOCK", "ENDBLK", "SEQEND", "ATTRIB"}               # un ATTRIB suelto no: sale con su INSERT
-STYLE = 53
+STYLE, LEADER, DIMSTYLE = 53, 45, 69
 
 
 class _Obj:
@@ -609,7 +610,9 @@ class _Drawing:
         self.at = self._map(f.handles)
         self.names: dict[int, str] = {}
         self.style_names: dict[int, str] = {}
-        self.styles: dict[str, dict] = {}                           # {NOMBRE: {"file", "family"}}, los que usa algún texto
+        self.styles: dict[str, dict] = {}                           # {NOMBRE: {"file", "family", "bold", "italic"}}, los que usa algún texto
+        self.arrow = None                                           # la punta que dice la cabecera
+        self.dim_styles: dict[int, tuple[str, float]] = {}          # estilo de cota → (nombre, su punta)
         self.attribs: list[int] = []                                # los del último INSERT leído
         self.cut = False                                            # falta parte de un bloque o del modelo
         self.slack: list[float] = []                                # curvas guardadas con margen de ajuste
@@ -714,7 +717,7 @@ class _Drawing:
             if not n:
                 break
             d.H()
-            if o.type == STYLE:
+            if o.type in (STYLE, LEADER):
                 o.extended.append(d.raw(n & 0xFFFF))
             else:
                 d.skip((n & 0xFFFF) * 8)
@@ -815,9 +818,10 @@ class _Drawing:
                     for _ in range(3):
                         d.BD()
                     d.RC(), d.BD()
-                    font = {"file": self._text(o.s), "family": ""}
+                    font = {"file": self._text(o.s), "family": "", "bold": False, "italic": False}
                     for raw in o.extended:                         # la familia de una TrueType va en los datos añadidos
-                        font["family"] = font["family"] or self._family(raw)
+                        if not font["family"]:
+                            self._family(raw, font)
                     if name:
                         self.styles[name.upper()] = font
             except (EOFError, ValueError, KeyError, IndexError):
@@ -825,14 +829,20 @@ class _Drawing:
             self.style_names[handle] = name
         return self.style_names[handle]
 
-    def _family(self, raw: bytes) -> str:
-        """El primer texto de los datos añadidos."""
+    def _family(self, raw: bytes, font: dict) -> None:
+        """De los datos añadidos: la familia (el primer texto) y, detrás, si va en negrita o cursiva."""
         if len(raw) < 4 or raw[0]:
-            return ""
+            return
         if self.v >= 2007:
-            n = raw[1] | raw[2] << 8
-            return raw[3:3 + 2 * n].decode("utf-16-le", "replace").rstrip("\0")
-        return raw[4:4 + raw[1]].decode("cp1252", "replace").rstrip("\0")
+            i = 3 + 2 * (raw[1] | raw[2] << 8)
+            name = raw[3:i].decode("utf-16-le", "replace")
+        else:
+            i = 4 + raw[1]
+            name = raw[4:i].decode("cp1252", "replace")
+        font["family"] = name.rstrip("\0")
+        if raw[i:i + 1] == b"\x47" and len(raw) >= i + 5:           # el número largo 1071
+            n = int.from_bytes(raw[i + 1:i + 5], "little")
+            font["bold"], font["italic"] = bool(n & CT.BOLD), bool(n & CT.ITALIC)
 
     def blocks(self):
         """(identificador, nombre, base, entidades que contiene) de cada bloque; el modelo y el papel también lo son."""
@@ -978,6 +988,10 @@ class _Drawing:
         elif kind == "MTEXT":
             self._block_text(o, d, t, pt)
             self._style(o, t, handle)
+        elif kind == "LEADER":
+            self._leader(o, d, t, pt, handle)
+        elif kind == "MULTILEADER":
+            self._multileader(o, d, t, pt)
         elif kind in ("SOLID", "TRACE"):                            # las puntas de flecha de las cotas
             d.BT(), d.BD()
             for code in (10, 11, 12, 13):
@@ -1083,6 +1097,124 @@ class _Drawing:
             if not auto and kind == 2:
                 for _ in range(n):
                     d.BD()
+
+    def dim_style(self, handle: int) -> tuple[str, float]:
+        """Un estilo de cota: su nombre y lo que mide su punta; ("", 0) si no se puede leer."""
+        if handle not in self.dim_styles:
+            got = ("", 0.0)
+            try:
+                o = self.obj(handle)
+                if o.type == DIMSTYLE:
+                    d = self._plain(o)
+                    name = self._text(o.s)
+                    if self.v < 2007:
+                        d.B(), d.BS(), d.B()
+                    else:
+                        d.BS()
+                    self._text(o.s), self._text(o.s)
+                    k = d.BD()
+                    got = (name, _tip(d.BD(), k))
+            except (EOFError, ValueError, KeyError, IndexError):
+                pass
+            self.dim_styles[handle] = got
+        return self.dim_styles[handle]
+
+    def arrows(self) -> dict[str, float]:
+        """Lo que mide la punta de una flecha en cada estilo usado, y con "" la de la cabecera (como `dxf._arrows`)."""
+        out = {n.upper(): x for n, x in self.dim_styles.values() if n}
+        out[""] = self.arrow or 2.5
+        return out
+
+    def _leader(self, o, d, t, pt, handle):
+        d.B()
+        note, curved = d.BS(), d.BS()
+        points = [d.BD3() for _ in range(self._count(d.BL()))]
+        d.BD3(), d.BD3()
+        right = d.BD3()
+        d.BD3(), d.BD3()
+        if self.v < 2010:                                           # el alto y el ancho de la nota
+            d.BD(), d.BD()
+        back = d.B()
+        t.append((71, d.B()))
+        o.h.H(handle)                                               # su nota
+        name, tip = self.dim_style(o.h.H(handle))
+        if name:
+            t.append((3, name))
+        for raw in o.extended:
+            own = _own_tip(raw)
+            t += own
+            tip = own[1][1] if own else tip
+        if note == 0 and not curved and len(points) > 1:            # el tramo recto junto al texto no se guarda: se hace
+            (ax, ay, _), (bx, by, z) = points[-2:]
+            n = math.hypot(bx - ax, by - ay) * math.hypot(right[0], right[1])
+            cos = abs((bx - ax) * right[0] + (by - ay) * right[1]) / n if n else 1.0
+            if cos < math.cos(math.radians(15)):                    # como AutoCAD: solo si llega inclinada
+                k = (tip or 2.5) * (1 if back else -1) / math.hypot(right[0], right[1])
+                points.insert(-1, (bx + right[0] * k, by + right[1] * k, z))
+        for p in points:
+            pt(10, p)
+
+    def _color(self, d, s):
+        d.BS()
+        if self.v >= 2004:
+            d.BL()
+            k = d.RC()
+            for bit in (1, 2):
+                if k & bit:
+                    self._text(s)
+
+    def _multileader(self, o, d, t, pt):
+        if self.v >= 2010:
+            d.BS()
+        roots = []
+        for _ in range(self._count(d.BL())):
+            d.B(), d.B()
+            at, way = d.BD3(), d.BD3()
+            for _ in range(self._count(d.BL())):
+                d.BD3(), d.BD3()
+            d.BL()
+            far = d.BD()
+            lines = []
+            for _ in range(self._count(d.BL())):
+                lines.append([d.BD3() for _ in range(self._count(d.BL()))])
+                for _ in range(self._count(d.BL())):
+                    d.BL()
+                    for _ in range(self._count(d.BL())):
+                        d.BD3(), d.BD3()
+                d.BL()
+                if self.v >= 2010:
+                    d.BS()
+                    self._color(d, o.s)
+                    d.BL(), d.BD(), d.BL()
+            if self.v >= 2010:
+                d.BS()
+            roots.append((at, way, far, lines))
+        d.BD(), d.BD3()
+        t += [(41, d.BD()), (140, d.BD())]
+        d.BD(), d.BS(), d.BS(), d.BS(), d.BS()
+        if d.B():
+            text = self._caret(o.s)
+            d.BD3()
+            pt(12, d.BD3())
+            pt(13, d.BD3())
+            d.BD()
+            wide = d.BD()
+            d.BD()
+            t += [(43, wide), (45, d.BD())]
+            d.BS()
+            self._color(d, o.s)
+            t += [(171, d.BS()), (304, text)]
+        for at, way, far, lines in roots:
+            t.append((302, "LEADER{"))
+            pt(10, at)
+            pt(11, way)
+            t.append((40, far))
+            for points in lines:
+                t.append((304, "LEADER_LINE{"))
+                for p in points:
+                    pt(10, p)
+                t.append((305, "}"))
+            t.append((303, "}"))
 
     def _spline(self, d, t, pt):
         scenario, how, closed = d.BL(), 0, False
@@ -1275,7 +1407,10 @@ class _Drawing:
         go("H*2 BD")
         for _ in range(2):                                          # papel y modelo
             go("BD3*3 RD2*2 BD BD3*3 H H BS H BD3*6")
-        go("T*2 BD*9")
+        go("T*2")
+        k = r.BD()
+        self.arrow = _tip(r.BD(), k)                                # DIMSCALE y DIMASZ
+        go("BD*7")
         if new:
             go("BD*2 BS CMC")
         go("B*6 BS*3")
@@ -1347,6 +1482,25 @@ class _Drawing:
         if not found:
             raise _broken("sin espacio modelo")
         return blocks, model, bad, paper
+
+
+def _tip(size: float, scale: float) -> float:
+    x = size * (scale or 1.0)
+    return x if 0 < x < 1e9 else 2.5
+
+
+def _own_tip(raw: bytes) -> list:
+    """La punta propia de una flecha, en los datos añadidos: el número 41 (DIMASZ) y su valor."""
+    i = 0
+    while i < len(raw):
+        k = raw[i]
+        if k == 70 and raw[i + 1:i + 4] == b"\x29\0\x28" and len(raw) >= i + 12:
+            return [(1070, "41"), (1040, struct.unpack_from("<d", raw, i + 4)[0])]
+        n = {2: 1, 3: 8, 5: 8, 40: 8, 41: 8, 42: 8, 70: 2, 71: 4}.get(k, 24 if 10 <= k < 14 else 0)
+        if not n:
+            break                                                   # textos: lo de las cotas no los lleva delante
+        i += 1 + n
+    return []
 
 
 def through(pts, t0, t1, how: int = 0, closed: bool = False):
@@ -1493,7 +1647,7 @@ def parse(raw: bytes, units: str | None = None, progress=None, partial: bool = F
     code = dr.units()
 
     def run(scale):
-        sk, rep = D.build(blocks, model, scale, rest or None, partial, skipped=bad, what="DWG")
+        sk, rep = D.build(blocks, model, scale, rest or None, partial, skipped=bad, what="DWG", arrows=dr.arrows())
         if paper:
             rep["notes"].append(f"El DWG tiene {paper} elementos en las presentaciones (papel): solo se trae el modelo")
         if dr.slack:
