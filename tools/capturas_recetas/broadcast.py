@@ -12,17 +12,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def run(c) -> None:
     from tools.capturas import pump
     sh = c.start("PF-VID")
-    sh.switch("video")
-    v = sh.made("video")
+    sh.switch("broadcast")
+    v = sh.made("broadcast")
     k = v.cast
 
     def until(f, s=40):
         end = time.time() + s
         while not f() and time.time() < end:
             pump(.05)
-    v.set_part("cast")
     pump(1)
-    c.save("empezar", "Una pantalla o Multipantalla", True)
+    c.save("empezar", "Una pantalla: tu cámara y tu micrófono, ya elegidos y apagados", True)
     k.new_set()
     p = k.p
     p["name"] = "Los jueves"
@@ -61,11 +60,6 @@ def run(c) -> None:
     until(lambda: k.desk.state.get("offer") or k.desk.state.get("seconds", 0) > 22, 30)
     pump(.4)
     c.save("grabando", "Grabando: propone la cámara de quien habla", True)
-    v.set_part("cut")
-    pump(.6)
-    c.save("grabando_desde_montar", "Desde otra parte se sigue viendo que graba")
-    v.set_part("cast")
-    k.go("desk")
     k.stop()
     until(lambda: k.where == "done" and k.job is None and not k.desk.recording)
     pump(.6)
@@ -73,8 +67,8 @@ def run(c) -> None:
     v.bring_recording(k.rec)
     pump(3)
     c.save("en_montar", "En Montar, con los cambios puestos", True)
+    sh.switch("broadcast")
     k.one_screen()
-    v.set_part("cast")
     k.p["simple"] = True
     k.change()
     k.on()

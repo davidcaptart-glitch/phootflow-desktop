@@ -1,6 +1,6 @@
 """La pantalla de Broadcast: empezar (Una pantalla o Multipantalla, D-556), «Mi plató», la mesa (sencilla o avanzada) y lo grabado.
 
-`Cast(cfg, host)` es una vista suelta: el anfitrión (`in_video.CastView`) la pone en su sitio y le da `to_editor(ficha)` y `notices()`. No abre nada hasta que se
+`Cast(cfg, host)` es una vista suelta: la pone en su sitio `module.BroadcastView` y le pide `to_editor(ficha)`. No abre nada hasta que se
 pulsa «Encender». Lo que aún no existe (emitir, destinos, chat y aparatos) se dice con palabras: ningún botón que no haga nada."""
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
+import broadcast.battery as BT
 import broadcast.finish as FI
 import broadcast.mix as X
 import broadcast.plato as P
@@ -97,6 +98,8 @@ class Cast(QWidget):
         self.shots: dict = {}
         self.small: dict = {}
         self.job: Finish | None = None
+        self.gone = False
+        self.trial: dict | None = None               # la prueba «que hable Ana»
         self.queue: list[str] = []
         self.rec: dict | None = None                 # la grabación que se enseña
         self.tv: U.Tv | None = None
@@ -121,6 +124,9 @@ class Cast(QWidget):
         self.save_soon.timeout.connect(self.save)
         self.paint_on = QTimer(self, interval=40)
         self.paint_on.timeout.connect(self._pictures)
+        self.power = BT.Watch()                      # la batería de este equipo
+        self.power_on = QTimer(self, interval=30000)
+        self.power_on.timeout.connect(self._power)
         self.dress()
         self.go("begin" if self.p is None else "desk" if self.p["one"] else "set")
 
@@ -154,6 +160,8 @@ class Cast(QWidget):
         super().showEvent(e)
         self.paint_on.start()
         self.look_for()
+        if self.p is None and self.cams:                 # la primera vez: tu cámara y tu micrófono, ya elegidos (y apagados)
+            self.one_screen()
         if self.p is not None and P.rejoin(self.p, self.cams, self.mics):
             self.save()
         if left := [r for r in FI.pending(self.cfg) if r["folder"] not in self.queue and (self.job is None or self.job.folder != r["folder"])
@@ -198,17 +206,26 @@ class Cast(QWidget):
         self.go("desk" if got["one"] else "set")
 
     def one_screen(self) -> None:
+        if self.desk.recording:
+            return self._said({"kind": "error", "text": "Se está grabando. Termina antes de cambiar."})
         self.look_for()
         if not self.cams:
             return self._said({"kind": "error", "text": "No se encuentra ninguna cámara. Conéctala y prueba otra vez."})
         self.save()
+        self.off()
         old = next((p for p in P.all_of(self.cfg) if p["one"]), None)
         self.p = old or P.one(self.cams[0], self.mics[0] if self.mics else None)
-        self.top = {}
+        self.top, self.next = {}, ""
+        P.rejoin(self.p, self.cams, self.mics)
+        for x, have in ((self.p["cams"], self.cams), (self.p["mics"], self.mics)):      # la de siempre no está: la que haya
+            if x and have and x[0]["dev"] not in {i for i, _n in have}:
+                x[0]["dev"] = have[0][0]
         self.save()
         self.go("desk")
 
     def many_screens(self) -> None:
+        if self.desk.recording:
+            return self._said({"kind": "error", "text": "Se está grabando. Termina antes de cambiar."})
         self.look_for()
         old = [p for p in P.all_of(self.cfg) if not p["one"]]
         if old:
@@ -256,7 +273,20 @@ class Cast(QWidget):
                 return self._said({"kind": "error", "text": f"No se ha podido encender ({e.strerror or e})."})
             self._views()
             self._state()
+            self.power = BT.Watch()
+            self.power_on.start()
+            self._power()
         SR.ask(self, go)
+
+    def _power(self) -> None:
+        """La batería, cada medio minuto con las cámaras encendidas: se avisa una vez, sin sonido y nunca en lo que sale."""
+        if not self.desk.on:
+            return self.power_on.stop()
+        for key, text in self.power.put(BT.read()):
+            self._said({"kind": "error" if key == "last" else "warn", "text": text, "close": key == "last"})
+        if self.power.end() and self.desk.recording and self.desk.state.get("state") == "recording":
+            self.stop()
+            self._said({"kind": "error", "text": "Al equipo no le queda batería. Se ha terminado la grabación para no perderla: enchúfalo."})
 
     def off(self) -> None:
         self.close_tv()
@@ -268,7 +298,8 @@ class Cast(QWidget):
 
     def rows(self) -> list[dict]:
         import live.wall_view as WV
-        return RD.look(self.p, self.desk.state, self.top, max(0, len(WV.displays()) - 1))
+        kind, more = BT.lasts(self.power.now)
+        return RD.look(self.p, self.desk.state, self.top, max(0, len(WV.displays()) - 1)) + ([{"kind": kind, "text": "Este equipo", "more": more}] if more else [])
 
     def folder(self) -> str:
         return self.p["folder"] or os.path.join(QStandardPaths.writableLocation(QStandardPaths.MoviesLocation), "PhootFlow")
@@ -283,12 +314,12 @@ class Cast(QWidget):
                                         + "\n\n¿Grabar de todas formas?") != QMessageBox.Yes:
             return
         import export_visible as EV
-        base = f"{EV.safe_name(self.p['name'])} {time.strftime('%Y-%m-%d %H.%M')}"
+        base = f"{EV.safe_name(self.p['title'] or self.p['name'])} {time.strftime('%Y-%m-%d %H.%M')}"
         path, n = os.path.join(self.folder(), base), 2
         while os.path.exists(path):
             path, n = os.path.join(self.folder(), f"{base} ({n})"), n + 1
         self.said = None
-        self.desk.record(path, self.p["name"])
+        self.desk.record(path, self.p["title"] or self.p["name"])
 
     def stop(self) -> None:
         self.b_rec.setEnabled(False)
@@ -425,25 +456,12 @@ class Cast(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.addStretch(2)
-        t = QLabel("Graba como en directo")
+        t = QLabel("Conecta una cámara")
         t.setObjectName("castBig")
         v.addWidget(t, 0, Qt.AlignHCenter)
-        v.addWidget(IN.text("Todo se queda en tu equipo. Las cámaras no se encienden hasta que tú lo pides.", wrap=False), 0, Qt.AlignHCenter)
+        v.addWidget(IN.text("No se encuentra ninguna. Cuando la conectes, no se encenderá hasta que tú lo pidas.", wrap=False), 0, Qt.AlignHCenter)
         v.addSpacing(16)
-        g = QHBoxLayout()
-        g.setSpacing(16)
-        g.addStretch(1)
-        for name, what, word, fn, main in (("Una pantalla", "Tu cámara y tu micrófono. Encender, grabar y ya está.", "Empezar", self.one_screen, True),
-                                           ("Multipantalla", "Varias cámaras a la vez, con sus escenas. Cambia solo a quien habla, o cambias tú.", "Montar mi plató", self.many_screens, False)):
-            f, q = IN.card(18, 10)
-            f.setFixedWidth(330)
-            q.addWidget(IN.title(name))
-            q.addWidget(IN.text(what))
-            q.addStretch(1)
-            q.addWidget(IN.button(word, fn, "inMain" if main else ""))
-            g.addWidget(f)
-        g.addStretch(1)
-        v.addLayout(g)
+        v.addWidget(IN.button("Buscar otra vez", self.one_screen, "inMain"), 0, Qt.AlignHCenter)
         self.b_said = QVBoxLayout()
         v.addLayout(box(1, self.b_said, 1))
         v.addSpacing(10)
@@ -660,10 +678,22 @@ class Cast(QWidget):
         p, b = self.p, self.s_auto
         clear(b)
         b.setSpacing(8)
-        b.addWidget(IN.section("Quién cambia de cámara"))
-        b.addWidget(self._segments(WAYS, p["mode"], self._mode, "Quién cambia de cámara"))
-        why = P.can_auto(p) if p["mode"] != "hand" else ""
-        b.addWidget(IN.text(why or WHAT[p["mode"]]))
+        self._ways(b)
+        who = P.people(p)
+        if len(who) > 1:
+            q = QComboBox()
+            q.setAccessibleName("Quién presenta")
+            q.addItem("Nadie en especial", "")
+            for x in who:
+                q.addItem(x, x)
+            q.setCurrentIndex(max(0, q.findData(p["host"])))
+            q.activated.connect(lambda _i: self._put("host", q.currentData()))
+            b.addLayout(IN.row("Presenta", q, 80))
+            self.b_trial = IN.button("Probar las voces…", self.start_trial, "", "Cada uno habla unos segundos y se aprende cómo suena en su micrófono")
+            b.addWidget(self.b_trial)
+            self.l_trial = IN.text("Voces probadas." if all(any(m["level"] is not None for m in p["mics"] if m["person"] == x) for x in who) else
+                                   "Hazlo una vez: así acierta mejor aunque un micrófono oiga también al otro.")
+            b.addWidget(self.l_trial)
         b.addWidget(IN.section("Cómo se graba"))
         rec = self.desk.recording
         size = self._segments((("1080", "1080"), ("720", "720")), p["size"], lambda k: self._put("size", k), "Tamaño")
@@ -681,6 +711,61 @@ class Cast(QWidget):
         tv = IN.button("Verlo en otra pantalla…", self.screens_menu)
         b.addWidget(place)
         b.addWidget(tv)
+
+    def _ways(self, b) -> None:
+        """Quién cambia. Con dos personas o más, por la voz; con una sola, a mano o cada cierto tiempo."""
+        p = self.p
+        if len(P.people(p)) > 1:
+            b.addWidget(IN.section("Quién cambia de cámara"))
+            b.addWidget(self._segments(WAYS, p["mode"], self._mode, "Quién cambia de cámara"))
+            self.l_mode = IN.text(P.can_auto(p) if p["mode"] != "hand" and P.can_auto(p) else WHAT[p["mode"]])
+            b.addWidget(self.l_mode)
+        elif len(p["cams"]) > 1:
+            b.addWidget(IN.section("Cambiar de cámara"))
+            b.addWidget(self._segments((("0", "Yo"), ("10", "10 s"), ("20", "20 s"), ("40", "40 s")), str(p["turn"]), lambda k: self._put("turn", int(k)), "Cada cuánto cambia de cámara"))
+            b.addWidget(IN.text("Solo cambia cuando tú lo pides." if not p["turn"] else f"Otro ángulo cada {p['turn']} segundos. Si tocas una escena, empieza a contar desde ahí."))
+
+    # ---- la prueba «que hable Ana»
+    def start_trial(self) -> None:
+        if not self.desk.state.get("voices"):
+            return self._said({"kind": "warn", "text": "Enciende antes las cámaras y los micrófonos."})
+        self.trial = {"left": P.people(self.p), "got": [], "bad": []}
+        self.b_trial.setEnabled(False)
+        self._trial_step()
+
+    def _trial_step(self) -> None:
+        """Cada estado de la mesa (10 por segundo) mientras dura la prueba: dos segundos de voz por persona."""
+        t = self.trial
+        if t is None:
+            return
+        v = self.desk.state.get("voices") or {}
+        if not self.desk.on or not set(t["left"]) <= set(v):
+            self.trial = None
+            return self.fill_set() if self.where == "set" else None
+        who = t["left"][0]
+        if max(v.values()) > -55:
+            t["got"].append(dict(v))
+        self.l_trial.setText(f"Que hable {who}, solo. {min(100, 5 * len(t['got']))} %")
+        if len(t["got"]) < 20:
+            return
+        mean = {x: float(np.median([g[x] for g in t["got"]])) for x in v}
+        loud = max(mean, key=mean.get)
+        if loud != who and mean[loud] > mean[who] + 3:
+            t["bad"].append(f"{who} se oye más en el micrófono de {loud}")
+        else:
+            for m in self.p["mics"]:
+                if m["person"] == who:
+                    m["level"] = round(min(0.0, mean[who]), 1)
+        t["left"], t["got"] = t["left"][1:], []
+        if t["left"]:
+            return
+        self.trial = None
+        self.said = {"kind": "warn", "text": ". ".join(t["bad"]) + ". Mira si los nombres de los micrófonos están cambiados."} if t["bad"] else \
+                    {"kind": "ok", "text": "Voces probadas: ya sabe cómo suena cada uno."}
+        self.change()
+
+    def follow(self, who: str) -> None:
+        self.desk.send(follow="" if self.desk.state.get("follow") == who else who)
 
     def _put(self, key: str, v) -> None:
         self.p[key] = v
@@ -751,12 +836,16 @@ class Cast(QWidget):
             b.addLayout(g)
         b.addStretch(1)
         rec = self.desk.recording
+        self.l_why, self.follow_btn = None, {}
         if p["one"]:
+            s.addWidget(self._edit(p, "title", "Título"))
             for row, have, name in ((p["cams"][:1], self.cams, "Cámara"), (p["mics"][:1], self.mics, "Micrófono")):
                 for x in row:
                     q = self._devices(x, have, rec, name)
                     s.addLayout(IN.row(name, q, 80))
                     q.installEventFilter(self)
+            if len(self.cams) > 1 and not rec:
+                s.addWidget(IN.button(f"Hay {len(self.cams)} cámaras: usarlas a la vez", self.many_screens, "inQuiet"))
         if p["mics"]:
             s.addWidget(IN.section("Sonido"))
         for m in p["mics"]:
@@ -775,10 +864,15 @@ class Cast(QWidget):
                 g.changed.connect(lambda v, end, m=m: self._gain(m, v, end))
                 s.addWidget(g)
         if not p["one"]:
-            s.addWidget(IN.section("Quién cambia"))
-            s.addWidget(self._segments(WAYS, p["mode"], self._mode, "Quién cambia de cámara"))
-            self.l_mode = IN.text(P.can_auto(p) if p["mode"] != "hand" and P.can_auto(p) else WHAT[p["mode"]])
-            s.addWidget(self.l_mode)
+            self._ways(s)
+            if len(P.people(p)) > 1 and not P.can_auto(p):
+                self.l_why = self.l_mode
+                h = QHBoxLayout()
+                h.setSpacing(6)
+                for x in P.people(p):
+                    self.follow_btn[x] = IN.button(f"Seguir a {x}", lambda x=x: self.follow(x), "", "Se queda con esa persona hasta que lo quites o toques otra escena")
+                    h.addWidget(self.follow_btn[x])
+                s.addLayout(h)
         s.addWidget(IN.section("Rótulos"))
         for t in p["titles"]:
             if t["a"] or t["b"]:
@@ -909,6 +1003,21 @@ class Cast(QWidget):
         self._notes()
         self.changed.emit()
 
+    def _answer(self, n: dict) -> QWidget:
+        ok = IN.button("Entendido", lambda: (setattr(self, "said", None), self._notes()))
+        bye = next((s for s in reversed(self.p["scenes"]) if s["kind"] == "card"), None) if self.p else None
+        if not n.get("close") or not self.desk.recording:
+            return ok
+        w = QWidget()                                    # queda poca batería y se está grabando: despedirse y acabar bien
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        if bye:
+            v.addWidget(IN.button("Escena de despedida", lambda: self.desk.send(scene=bye["id"])))
+        v.addWidget(IN.button("Terminar bien", self.stop, "inMain"))
+        v.addWidget(ok)
+        return w
+
     def _notes(self) -> None:
         for lay, k in ((self.b_said, "begin"), (self.s_note, "set"), (getattr(self, "d_note", None), "desk")):
             if lay is None or k != self.where:
@@ -916,7 +1025,7 @@ class Cast(QWidget):
             clear(lay)
             if self.said:
                 n = self.said
-                lay.addWidget(IN.notice(n["kind"], n["text"], "", IN.button("Entendido", lambda: (setattr(self, "said", None), self._notes()))))
+                lay.addWidget(IN.notice(n["kind"], n["text"], "", self._answer(n)))
 
     def _state(self) -> None:
         if self.p is None or not hasattr(self, "b_rec"):
@@ -928,6 +1037,7 @@ class Cast(QWidget):
         if (self.told, self.where) != (now := repr(self.said), self.where) or self.where != getattr(self, "_told_at", ""):
             self.told, self._told_at = now, self.where
             self._notes()
+        self._trial_step()
         if self.where == "set":
             for i, b in self.set_bars.items():
                 b.put(st.get("levels", {}).get(i, -99.0))
@@ -971,7 +1081,7 @@ class Cast(QWidget):
     def _desk_state(self, st: dict, p: dict, on: bool, live: bool) -> None:
         rec, scene, offer = st.get("state") in ("starting", "recording"), st.get("scene", ""), st.get("offer", "")
         s = P.scene(p, scene)
-        dark = "" if live else "Encendiendo…" if on else "Las cámaras están apagadas"
+        dark = "" if live else "Encendiendo…" if on else ("La cámara está apagada" if p["one"] else "Las cámaras están apagadas")
         self.big.look(("Sale: " if not p["one"] else "") + P.scene_name(p, s) if live and not p["one"] else "", U.OUT if rec else "", "", dark)
         if not p["simple"]:
             if self.next == scene:
@@ -998,8 +1108,17 @@ class Cast(QWidget):
                 b.style().unpolish(b)
                 b.style().polish(b)
             b.setEnabled(live)
+        if self.l_why is not None:
+            self.l_why.setText(st.get("why") or WHAT[p["mode"]])
+        for x, b in self.follow_btn.items():
+            on_it = st.get("follow") == x
+            b.setEnabled(live)
+            if b.objectName() != ("castOn" if on_it else ""):
+                b.setObjectName("castOn" if on_it else "")
+                b.style().unpolish(b)
+                b.style().polish(b)
         stopping = st.get("state") == "stopping"
-        self.b_rec.setText("Guardando…" if stopping else "Terminar" if rec else "Grabar" if on else "Encender")
+        self.b_rec.setText("Guardando…" if stopping else "Terminar" if rec else "Grabar" if on else "Encender la cámara" if p["one"] else "Encender")
         self.b_rec.setObjectName("castRec" if on else "inMain")
         if self.b_rec.property("was") != on:
             self.b_rec.setProperty("was", on)
@@ -1070,6 +1189,9 @@ class Cast(QWidget):
         return QMessageBox.question(self, "Se está grabando", "Se está grabando. ¿Terminar y guardar?") == QMessageBox.Yes
 
     def shutdown(self) -> None:
+        if self.gone:
+            return
+        self.gone = True
         self.paint_on.stop()
         self.save()
         self.close_tv()

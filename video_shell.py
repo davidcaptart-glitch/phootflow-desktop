@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sys
 
+import broadcast as BC
 import cinematics_shell as CS
 import music as MU
 
@@ -49,23 +50,25 @@ def has(target: str) -> bool:
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()))
+    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((BC.ENV,) if BC.on() else ()))
 
 
 def asleep() -> tuple:
     """Los que están apagados: nada suyo se enseña."""
-    return (*(() if _on else ENVS), *MU.asleep(), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
+    return (*(() if _on else ENVS), *MU.asleep(), *BC.asleep(), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
 
 
 def environments(base: dict) -> dict:
     """Los entornos del programa, con lo que esté encendido."""
-    return CS.environments({**base, **(ENVIRONMENTS if _on else {}), **(MU.ENVIRONMENTS if MU.on() else {})})
+    d = {**base, **(ENVIRONMENTS if _on else {}), **(MU.ENVIRONMENTS if MU.on() else {})}
+    return CS.environments(BC.environments(d) if BC.on() else d)
 
 
 def start(settings) -> None:
     """Al crear la ventana, antes de montar la barra."""
     turn(wanted(settings))
     MU.turn(MU.wanted(settings))
+    BC.turn(BC.wanted(settings))
     CS.start(settings)
 
 
@@ -101,12 +104,14 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = L
 
 
 def rail() -> list[tuple]:
-    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ())]
+    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(BC.RAIL if BC.on() else ())]
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
     out = [("play", "Ir a Music", "modulo compose cancion musica componer piano bateria acordes", lambda: shell.switch(MU.ENV))] if MU.on() else []
+    if BC.on():
+        out.append(("play", "Ir a Broadcast", "modulo directo grabar webcam camaras plato multipantalla emitir streaming", lambda: shell.switch(BC.ENV)))
     if not _on:
         return out
     return [*out, ("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
@@ -126,12 +131,9 @@ def from_session(shell) -> bool:
 
 def build(cfg: str, stack, env: str = ENV):
     if env == ENV:
-        import broadcast as BC
-        from PySide6.QtCore import QSettings
-        if BC.wanted(QSettings("PhootFlow", "PhootFlow")):       # con su propio interruptor: la misma vista con una parte más
-            from broadcast.in_video import CastView as View
-        else:
-            from video.view import VideoView as View
+        from video.view import VideoView as View
+    elif env == BC.ENV:
+        from broadcast.module import BroadcastView as View
     elif env == MU.ENV:
         from music.view import ComposeView as View
     else:
@@ -143,4 +145,6 @@ def build(cfg: str, stack, env: str = ENV):
 
 def title(view) -> str:
     """El nombre de lo que tiene abierto; nada mientras está vacío y sin nombre."""
+    if hasattr(view, "cast"):
+        return view.title()
     return view.doc["name"] if view.has() or view.doc["name"] != view.M.new_project()["name"] else ""

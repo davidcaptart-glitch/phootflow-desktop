@@ -16,6 +16,7 @@ import numpy as np
 import tests._qt_env as QE
 
 import broadcast as BC
+import broadcast.battery as BT
 import broadcast.director as D
 import broadcast.finish as FI
 import broadcast.mix as X
@@ -123,6 +124,39 @@ class Director(unittest.TestCase):
         self.assertEqual(self.play(d, [(0, 3)], 17)[-1][1], 0)
         d.follow = 1
         self.assertEqual((self.play(d, [(0, 1)], 20)[-1][1], D.words(d.why, "Leo")), (1, "Sigues a Leo"))
+
+
+class Battery(unittest.TestCase):
+    def r(self, pct, plugged=False, at=0.0):
+        return {"pct": pct, "plugged": plugged, "source": "system", "at": at}
+
+    def test_each_warning_once_and_time_only_with_readings(self):
+        w = BT.Watch()
+        self.assertEqual(w.put(self.r(80, True)), [])
+        self.assertEqual([k for k, _t in w.put(self.r(34, at=0))], ["off"])
+        self.assertIsNone(w.left())
+        (key, text), = w.put(self.r(30, at=60))
+        self.assertEqual((key, "min" in text, w.put(self.r(29, at=90))), ("low", False, []))
+        (key, text), = w.put(self.r(15, at=1140))                                   # 19 puntos en 19 minutos
+        self.assertEqual((key, w.left(), w.end()), ("last", 15, False))
+        self.assertIn("Quedan unos 15 min", text)
+        w.put(self.r(3, at=1200))
+        self.assertTrue(w.end())
+        w.put(self.r(20, True, 1300))
+        self.assertFalse(w.end())
+        self.assertEqual([k for k, _t in w.put(self.r(20, at=1400))], ["low"])
+
+    def test_nothing_is_made_up(self):
+        w = BT.Watch("Cámara de Ana", "cam")
+        (_k, text), = w.put(dict(self.r(None), plugged=None, source=""))
+        self.assertEqual(text, "Cámara de Ana: batería desconocida: enchúfala.")
+        self.assertEqual(w.put(None), [])
+        self.assertIsNone(w.left())
+        d = {"pct": None, "plugged": None, "source": "", "at": 0}
+        self.assertEqual(BT.parse_mac("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t57%; discharging; 3:10 remaining", d), self.r(57))
+        self.assertIsNone(BT.parse_mac("Now drawing from 'AC Power'", d))
+        got = BT.read()
+        self.assertTrue(got is None or got["pct"] is None or 0 <= got["pct"] <= 100)
 
 
 class Picture(unittest.TestCase):

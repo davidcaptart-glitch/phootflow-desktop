@@ -34,7 +34,8 @@ def cams() -> list[tuple[str, str]]:
         files = [f for f in os.environ.get(SIM + "_FILES", "").split(os.pathsep) if f]
         return [(f"sim:cam:{i + 1}" + (f"?file={files[i]}" if i < len(files) else ""), f"Cámara simulada {i + 1}") for i in range(n)]
     from PySide6.QtMultimedia import QMediaDevices
-    return _apart([(bytes(d.id()).decode("utf-8", "replace"), d.description()) for d in QMediaDevices.videoInputs()])
+    first = bytes(QMediaDevices.defaultVideoInput().id())             # la que el sistema da por principal, la primera
+    return _apart([(bytes(d.id()).decode("utf-8", "replace"), d.description()) for d in sorted(QMediaDevices.videoInputs(), key=lambda d: bytes(d.id()) != first)])
 
 
 def mics() -> list[tuple[str, str]]:
@@ -43,7 +44,9 @@ def mics() -> list[tuple[str, str]]:
         k = max(2, n - 1)
         return [(f"sim:mic:{i + 1}:{k}", f"Micrófono simulado {i + 1}") for i in range(k)]
     from sound_core import mic_qt
-    return _apart(mic_qt.devices())
+    from PySide6.QtMultimedia import QMediaDevices
+    first = bytes(QMediaDevices.defaultAudioInput().id())
+    return _apart(sorted(mic_qt.devices(), key=lambda d: (d[0].encode() if isinstance(d[0], str) else bytes(d[0])) != first))
 
 
 def _apart(rows: list) -> list:

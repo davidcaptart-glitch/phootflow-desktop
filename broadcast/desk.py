@@ -422,8 +422,18 @@ class Desk:
             self.free = self.free_of(self.folder or os.path.expanduser("~"))
         except OSError:
             self.free = 0
+        self._rotate()
         if self.state == "recording" and self.free < STOP:
             self.stop("El disco se ha llenado. Lo grabado hasta ahí está guardado.")
+
+    def _rotate(self) -> None:
+        """Una persona sola con varias cámaras: otro ángulo cada cierto tiempo."""
+        s = P.scene(self.p, self.scene)
+        if not self.p["turn"] or len(self.people) > 1 or s is None or s["kind"] != "cam" or self.k - self.changed < self.p["turn"] * self.fps:
+            return
+        rows = [x["id"] for x in self.p["scenes"] if x["kind"] == "cam" and (x["id"] == self.scene or self.live(x["cams"][0]))]
+        if len(rows) > 1:
+            self.go(rows[(rows.index(self.scene) + 1) % len(rows)], "auto")
 
     # ------------------------------------------------------------ lo que se ve en la ventana
     def _viewer(self) -> None:

@@ -32,7 +32,7 @@ tr = SL.tr
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 CHOICES = ENVS + ("library",)            # lo que se puede poner en un panel (LIBRARY = destino especial, SV.SPECIAL)
 NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-         "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "video": "Video", "motion": "Motion", "music": "Compose", "library": "Library"}
+         "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "video": "Video", "motion": "Motion", "music": "Compose", "broadcast": "Broadcast", "library": "Library"}
 KEY = "views/state"
 UI_MODE = {"one": "one", "split": "split", "four": "quad", "quad": "quad"}   # botones de SessionTabs → shell_views
 

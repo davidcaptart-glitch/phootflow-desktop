@@ -5,6 +5,8 @@
     scenes  [{id, kind: cam|two|card, name, cams, title, sub}]
     titles  [{id, a, b}]                          rótulos: nombre y debajo
     mode    solo | offer | hand                   quién cambia de cámara
+    turn    segundos entre cambios cuando no hay voces con que decidir (una persona sola con varias cámaras); 0 = no cambia
+    title   el título de lo que se graba en «Una pantalla»
     host    la persona que presenta («» = nadie)
 
 De un aparato solo se guarda su identificador del sistema y su nombre. Las claves que no se conocen se conservan."""
@@ -105,6 +107,8 @@ def normalize(d: dict) -> dict:
     p["mode"] = p.get("mode") if p.get("mode") in MODES else "hand"
     r = p.get("rules") if isinstance(p.get("rules"), dict) else {}
     p["rules"] = {k: _num(r.get(k), v, *LIMITS[k]) for k, v in RULES.items()}
+    p["title"] = _text(p.get("title"))
+    p["turn"] = int(_num(p.get("turn"), 0, 0, 300))
     p["host"] = p.get("host") if p.get("host") in people(p) else ""
     p["size"] = str(p.get("size")) if str(p.get("size")) in SIZES else "1080"
     p["fps"] = p.get("fps") if p.get("fps") in (25, 30) else 25

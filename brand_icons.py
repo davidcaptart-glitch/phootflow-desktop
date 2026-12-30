@@ -62,6 +62,8 @@ BY_ENV = {
                "motion": ("#4FB0FF", "#0B62B8", "#7CC8FF")},
     "PF-MUS": {"music": ("#3ADBC8", "#158F88", "#7FEFE0")},
 }
+for _d in (GRADIENT, ACCENT, BY_ENV["PF-VID"]):          # BROADCAST, el tono de su familia: el de Motion
+    _d["broadcast"] = _d["motion"]
 
 
 def tones(module: str, env: str = "") -> tuple[str, str, str]:
@@ -72,6 +74,7 @@ def tones(module: str, env: str = "") -> tuple[str, str, str]:
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
 _GLYPH = {
+    "broadcast": '<circle cx="24" cy="24" r="3"/><path d="M15.500 32.500a12 12 0 0 1 0-17M32.500 15.500a12 12 0 0 1 0 17M10 38a20 20 0 0 1 0-28M38 10a20 20 0 0 1 0 28"/>',
     "music": '<path d="M18 34V12l19-3.500v21"/><circle cx="13.500" cy="34" r="4.500" fill="#fff"/><circle cx="32.500" cy="29.500" r="4.500" fill="#fff"/>',
     "video": '<rect x="9" y="12" width="30" height="24" rx="4"/><path d="M21 19.5v9l7.5-4.5Z" fill="#fff"/>',
     "motion": '<path d="M12 34C16 16 28 14 36 14"/><g fill="#fff"><rect x="7.5" y="31" width="7" height="7" rx="1"/><circle cx="37" cy="14" r="3.6"/>'

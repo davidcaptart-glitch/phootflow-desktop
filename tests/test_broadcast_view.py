@@ -1,4 +1,4 @@
-"""BROADCAST, la pantalla dentro de VIDEO: apagada de fábrica; no abre nada hasta que se pide; plató, mesa, grabar y llevar a Montar. Todo simulado."""
+"""BROADCAST, el módulo: apagado de fábrica; no abre nada hasta que se pide; plató, mesa, grabar y llevar a Montar. Todo simulado."""
 import os
 import shutil
 import tempfile
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QPushButton, QStackedWidget
 import broadcast as BC
 import broadcast.plato as P
 import broadcast.sources as SR
-import video.model as M
 import video_shell as VS
 
 
@@ -34,8 +33,8 @@ class Screen(unittest.TestCase):
         shutil.rmtree(cls.cfg, ignore_errors=True)
 
     def view(self):
-        from broadcast.in_video import CastView
-        v = CastView(tempfile.mkdtemp(dir=self.cfg))
+        from broadcast.module import BroadcastView
+        v = BroadcastView(tempfile.mkdtemp(dir=self.cfg))
         self.addCleanup(v.shutdown)
         v.resize(1366, 768)
         v.show()
@@ -54,20 +53,25 @@ class Screen(unittest.TestCase):
             self.pump(.02)
         self.assertTrue(f())
 
-    def test_the_switch_decides_the_view(self):
-        for on, name in (("1", "CastView"), ("0", "VideoView")):
-            with mock.patch.dict(os.environ, {BC.ENV_VAR: on}):
-                stack = QStackedWidget()
-                v = VS.build(tempfile.mkdtemp(dir=self.cfg), stack)
-                self.assertEqual(type(v).__name__, name)
-                self.assertEqual("cast" in v.picks, on == "1")
-                v.shutdown()
+    def test_its_own_module_and_one_place_decides_where(self):
+        self.addCleanup(BC.turn, False)
+        base = {"PF-PHO": {"nombre": "Foto", "modulos": ("events",), "espacios": ()}}
+        BC.turn(False)
+        self.assertNotIn("PF-VID", VS.environments(base))
+        BC.turn(True)
+        self.assertTrue(VS.has("broadcast") and not VS.has("video"))
+        for where in BC.CODES:
+            with mock.patch.object(BC, "WHERE", where):
+                self.assertEqual(VS.environments(base)[where]["modulos"], ("broadcast",))
+        stack = QStackedWidget()
+        v = VS.build(tempfile.mkdtemp(dir=self.cfg), stack, "broadcast")
+        self.assertEqual(type(v).__name__, "BroadcastView")
+        v.shutdown()
 
     def test_nothing_opens_until_asked_and_everything_works(self):
         v = self.view()
         c = v.cast
-        v.set_part("cast")
-        self.assertEqual((c.where, c.desk.on, v.line.isVisible(), c.isVisible()), ("begin", False, False, True))
+        self.assertEqual((v.part, c.where, c.desk.on, c.b_rec.text()), ("one", "desk", False, "Encender la cámara"))       # ya elegidas, y apagadas
         c.many_screens()
         self.assertEqual((c.where, c.desk.on, len(c.p["cams"]), len(c.p["mics"])), ("set", False, 3, 2))
         for x, who in zip(c.p["cams"], ("", "Ana", "Leo")):
@@ -97,24 +101,52 @@ class Screen(unittest.TestCase):
         QTest.keyClick(c, Qt.Key_R)
         self.pump(.3)
         self.assertEqual(c.desk.state["state"], "recording")               # una tecla sin querer no termina
-        v.set_part("cut")
-        self.assertTrue(c.desk.recording and v.notice.isVisible() and "Grabando" in v.l_notice.text())
+        v.set_part("one")
+        v.hide()
+        self.assertTrue(c.desk.recording and v.part == "many" and v.title().startswith("●"))       # salir no corta lo que se graba
+        v.show()
+        c.go("desk")
         with mock.patch("broadcast.view.QMessageBox.question", return_value=None):
             self.assertFalse(v.may_close())
-        v.set_part("cast")
         c.b_rec.click()
         self.wait(lambda: c.where == "done" and c.job is None and not c.desk.recording)
         self.assertEqual(c.rec["state"], "done")
+        got = []
+        c.to_editor.disconnect()
+        c.to_editor.connect(got.append)
         next(b for b in c.done_sheet.findChildren(QPushButton) if b.text() == "Llevar a Montar").click()
-        self.assertEqual(v.part, "cut")
+        self.assertEqual(got[0]["folder"], c.rec["folder"])
+        v.hide()
         self.assertFalse(c.desk.on)                                        # al salir se apagan las cámaras
-        self.assertGreater(M.frames(v.doc), 25)
-        self.assertTrue(v.path and os.path.exists(v.path))
-        self.assertTrue(v.line.isVisible())
+
+    def test_let_ana_speak(self):
+        v = self.view()
+        c = v.cast
+        c.new_set()
+        for x, who in zip(c.p["mics"], ("Ana", "Leo")):
+            x["person"] = who
+        c.change()
+        on = mock.patch.object(type(c.desk), "on", property(lambda _s: True))
+        on.start()
+        self.addCleanup(on.stop)
+        c.desk.send = lambda **k: None
+        def say(ana, leo):
+            c.desk.state = {"voices": {"Ana": ana, "Leo": leo}}
+            c._trial_step()
+        c.desk.state = {"voices": {"Ana": -70, "Leo": -70}}
+        c.start_trial()
+        self.assertIn("Que hable Ana", c.l_trial.text())
+        for a, l in ((-70, -72), *[(-20, -34)] * 20, *[(-30, -28)] * 20):
+            say(a, l)
+        self.assertEqual([m["level"] for m in c.p["mics"]], [-20, -28])
+        self.assertIsNone(c.trial)
+        c.start_trial()
+        for a, l in ([(-34, -20)] * 20 + [(-20, -34)] * 20):                 # los micrófonos, cambiados
+            say(a, l)
+        self.assertIn("cambiados", c.said["text"])
 
     def test_my_set_comes_back(self):
         v = self.view()
-        v.set_part("cast")
         v.cast.new_set()
         v.cast.p["name"] = "Los jueves"
         v.cast.change()
@@ -126,7 +158,6 @@ class Screen(unittest.TestCase):
 
     def test_one_screen(self):
         v = self.view()
-        v.set_part("cast")
         v.cast.one_screen()
         p = v.cast.p
         self.assertEqual((v.cast.where, p["one"], len(p["cams"]), p["each"], v.cast.desk.on), ("desk", True, 1, False, False))
@@ -137,7 +168,6 @@ class Screen(unittest.TestCase):
 
     def test_no_dead_buttons(self):
         v = self.view()
-        v.set_part("cast")
         v.cast.new_set()
         for where in ("set", "desk", "done"):
             v.cast.go(where)
