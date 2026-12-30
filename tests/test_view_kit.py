@@ -249,7 +249,7 @@ class TestTattooView(unittest.TestCase):
             tv = TattooView(d)
             self.assertIsInstance(tv.frame, VK.WorkspaceFrame)
             keys = tv.frame.keys()
-            self.assertEqual(keys[:4], ["panel", "designs", "body_mapping", "styles"])
+            self.assertEqual(keys[:5], ["panel", "designs", "body_mapping", "client", "styles"])
             self.assertTrue(tv.frame.is_locked("composer"))
             self.assertEqual(tv.frame.current(), "panel")
             self.assertFalse(tv.nav.item(1).flags() & Qt.ItemIsEnabled)   # sin proyecto, Diseños apagado
