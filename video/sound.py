@@ -15,55 +15,12 @@ import sound_core.clean as SC
 import sound_core.levels as SL
 import video.model as M
 from sound_core import RATE
-
-CACHE_MB = 4000
-
+from sound_core.files import CACHE_MB, PEAKS, cache_dir, cache_path, name_of, peaks, prune  # noqa: F401  (viven allí: los usa también MUSIC)
+from sound_core.levels import limit  # noqa: F401
 
 def at(t) -> int:
     """La muestra del instante `t`."""
     return int((M.T(t) * RATE + F(1, 2)) // 1)
-
-
-def cache_dir(cfg: str) -> str:
-    d = os.path.join(cfg, "video", "cache", "sonido")
-    os.makedirs(d, exist_ok=True)
-    return d
-
-
-def cache_path(cfg: str, path: str) -> str:
-    """Dónde va el sonido de ese archivo. Si el archivo cambia, es otro. Vacío = se ha mirado y no tiene sonido."""
-    return os.path.join(cache_dir(cfg), name_of(path) + ".pcm")
-
-
-def name_of(path: str) -> str:
-    """El nombre en la caché: cambia si cambia el archivo."""
-    st = os.stat(path)
-    k = f"{os.path.normcase(os.path.abspath(path))}|{st.st_size}|{st.st_mtime_ns}"
-    return hashlib.sha256(k.encode("utf-8")).hexdigest()[:32]
-
-
-def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB, d: str = "") -> None:
-    """Quita lo que hace más que no se usa, hasta caber. Es caché: se vuelve a sacar del archivo."""
-    d = d or cache_dir(cfg)
-    keep = {os.path.normcase(p) for p in keep}
-    files = []
-    for n in os.listdir(d):
-        p = os.path.join(d, n)
-        try:
-            st = os.stat(p)
-        except OSError:
-            continue
-        files.append((max(st.st_mtime, st.st_atime), st.st_size, p))
-    total = sum(f[1] for f in files)
-    for _w, size, p in sorted(files):
-        if total <= limit_mb * 1e6:
-            break
-        if os.path.normcase(p) not in keep:
-            try:
-                os.remove(p)
-                total -= size
-            except OSError:
-                pass
 
 
 def heard(doc: dict) -> list[dict]:
@@ -122,22 +79,7 @@ def make_clean(cfg: str, path: str, how: dict, progress=None, cancelled=None) ->
     return out
 
 
-PEAKS = 100                 # picos por segundo de la onda
 DUCK, RAMP = 0.25, F(2, 5)  # a cuánto baja la música cuando se habla (−12 dB) y en cuánto tiempo
-
-
-def peaks(path: str) -> np.ndarray:
-    """La onda de un sonido ya sacado: el pico de cada centésima, 0–1."""
-    n = os.path.getsize(path) // 4
-    if not n:
-        return np.zeros(0, np.float32)
-    a, step = np.memmap(path, np.int16, "r", shape=(n, 2)), RATE // PEAKS
-    out = np.empty(-(-n // step), np.float32)
-    for i in range(0, len(out), 6000):                       # un minuto cada vez
-        b = np.abs(np.asarray(a[i * step:(i + 6000) * step], np.int32)).max(1)
-        m = -(-len(b) // step)
-        out[i:i + m] = np.maximum.reduceat(b, np.arange(m) * step)
-    return out / 32768
 
 
 def talks(doc: dict) -> list[tuple[int, int]]:
@@ -319,12 +261,3 @@ def alike(mix: Mixer, doc: dict, ids: list[str], cancelled=None) -> dict:
         return {}
     aim = float(np.median(ok))
     return {i: SL.lin(min(12.0, max(-12.0, aim - v))) for i, v in got.items() if v > SL.QUIET}
-
-
-def limit(x: np.ndarray) -> np.ndarray:
-    """A 16 bits sin que la suma de varios sonidos cruja: por encima del 80 % se aplasta suave."""
-    top = 32767.0
-    y = np.abs(x) / top
-    if y.max(initial=0) > 0.8:
-        x = np.where(y > 0.8, np.sign(x) * top * (0.8 + 0.2 * np.tanh((y - 0.8) / 0.2)), x)
-    return np.clip(np.rint(x), -32768, 32767).astype(np.int16)

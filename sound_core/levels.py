@@ -243,3 +243,12 @@ def settle(get, total: int, target: float, ceiling: float = CEILING, cancelled=N
         g = min(MAX_UP, g + target - now)
         now, top = measure(Master(get, g, ceiling).read, total, cancelled, part(2))
     return {"gain": g, "before": was, "before_peak": pk, "after": now, "after_peak": top}
+
+
+def limit(x: np.ndarray) -> np.ndarray:
+    """A 16 bits sin que la suma de varios sonidos cruja: por encima del 80 % se aplasta suave."""
+    top = 32767.0
+    y = np.abs(x) / top
+    if y.max(initial=0) > 0.8:
+        x = np.where(y > 0.8, np.sign(x) * top * (0.8 + 0.2 * np.tanh((y - 0.8) / 0.2)), x)
+    return np.clip(np.rint(x), -32768, 32767).astype(np.int16)
