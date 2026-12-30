@@ -8,7 +8,6 @@ Como en lo demás, nada vale hasta que al rehacerlo sale lo que había."""
 from __future__ import annotations
 
 import collections
-import math
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
@@ -57,7 +56,9 @@ def axis(look) -> tuple | None:
         return None
     w, at = max(good)[1]
     area = [O.area(f)[0] for f in look.faces]
-    return (w, at) if sum(a for i, a in enumerate(area) if _around(look, i, w, at)) > ENOUGH * sum(area) else None
+    side = [i for i, k in enumerate(look.kind) if k != "plane" or abs(look.normal(i, None)[w]) < 1 - FLAT]      # sin las tapas: una barra doblada las tiene, y no está torneada
+    good = all(sum(area[i] for i in xs if _around(look, i, w, at)) > ENOUGH * sum(area[i] for i in xs) for xs in (range(len(area)), side))
+    return (w, at) if good else None
 
 
 def _around(look, i: int, w: int, at: tuple) -> bool:

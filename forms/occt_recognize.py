@@ -26,6 +26,7 @@ from OCP.GProp import GProp_GProps
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 from . import occt_ops as O
+from . import occt_path as PT
 from . import occt_prism as PM
 from . import occt_turn as TN
 
@@ -549,6 +550,8 @@ class Work:
         return True
 
     def go(self) -> None:
+        if "whole" not in self.skip and PT.way(Look(self.shape)):      # un tubo o un barrido enteros: quitarles antes un trozo los estropearía
+            return
         for _ in range(ROUNDS):
             if not any([self._pass(how) for how in ORDER]):
                 return
@@ -558,7 +561,7 @@ class Work:
         if "whole" in self.skip or time.monotonic() > self.stop or not self._begin("whole", ()):
             return []
         look = Look(self.shape)
-        got = PM.whole(look, _quick, _alike)
+        got = PT.way(look) or PM.whole(look, _quick, _alike)
         if len(got) != 1 and self.axis:                        # un cilindro o un tubo son una extrusión; con más formas, un perfil que da la vuelta
             got = TN.whole(look, self.axis, _quick, _alike)
             if not got:                                        # tiene algo más: lo de alrededor del eje se busca como en las demás
@@ -566,6 +569,8 @@ class Work:
                 self._begin("", ())
                 self.go()
                 return self.whole()
+        if not got:
+            got = PT.whole(look)
         self._begin("", ())
         return got
 
@@ -597,7 +602,8 @@ def _recognize(data, d, progress) -> dict:
     solids = O.subshapes(s, O.SOLID)
     if data.get("scan"):                                       # solo mirar: para saber si merece la pena preguntar
         few = len(solids) == 1 and len(O.subshapes(s, O.FACE)) <= MAX_FACES
-        return {"ops": [], "left": _left(Look(solids[0])) if few else {}, "form": few and bool(PM.ways(Look(solids[0]))), "turned": few and TN.axis(Look(solids[0])) is not None}
+        return {"ops": [], "left": _left(Look(solids[0])) if few else {}, "form": few and bool(PM.ways(Look(solids[0]))), "turned": few and TN.axis(Look(solids[0])) is not None,
+                "path": next((x["type"] for x in PT.whole(Look(solids[0]))), "") if few else ""}
     if len(solids) != 1:
         raise ValueError("Solo se reconocen las operaciones de una pieza de un solo sólido")
     n = len(O.subshapes(s, O.FACE))

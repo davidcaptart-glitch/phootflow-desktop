@@ -1620,6 +1620,8 @@ una medida. Las cotas y relaciones son las que Forms propone; puedes quitarlas o
 - **Torneada**: una revolución con su perfil. Cambia un diámetro o un largo en el croquis.
 - **Hueca, con la pared igual**: un vaciado. Cambia el grosor de la pared.
 - **Repetida** en línea, en filas o en círculo, o igual a los dos lados: se dibuja una vez y se repite. Cambia cuántas hay o su separación.
+- **Un tubo doblado** o una barra que va siempre igual: su forma y su recorrido. Cambia el diámetro, la pared o un codo.
+- **De una forma a otra**, como una tolva: una transición, con un croquis en cada punta.
 
 ## 4. Vuelve atrás
 - **Dejarla como venía**, en una operación, devuelve solo esa a la forma.

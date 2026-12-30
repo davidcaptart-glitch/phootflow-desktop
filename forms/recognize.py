@@ -40,7 +40,8 @@ TRIES = 9
 LEAVE = 5                                         # operaciones que se dejan como forma antes de rendirse
 NOPE = "Lo reconocido no rehace la misma pieza: se queda como estaba"
 NEAR = 5e-3                                       # mm: es la misma arista
-WORDS = {"extrude": ("extrusión", "extrusiones"), "revolve": ("revolución", "revoluciones"), "cut": ("corte", "cortes"), "shell": ("vaciado", "vaciados"),
+WORDS = {"extrude": ("extrusión", "extrusiones"), "revolve": ("revolución", "revoluciones"), "tube": ("tubo", "tubos"), "sweep": ("barrido", "barridos"),
+         "loft": ("transición", "transiciones"), "cut": ("corte", "cortes"), "shell": ("vaciado", "vaciados"),
          "linear": ("repetición", "repeticiones"), "mirror": ("simetría", "simetrías"),
          "fillet": ("redondeo", "redondeos"), "chamfer": ("chaflán", "chaflanes"), "hole": ("agujero", "agujeros")}
 LEAD = "Es una propuesta de PhootFlow a partir de la forma, no la historia original del archivo."
@@ -101,14 +102,17 @@ def _list(xs: list[str]) -> str:
 def say(ops: list[dict]) -> str:
     """«4 agujeros, 1 chaflán y 6 redondeos»."""
     c = _count(ops)
-    return _list([f"{c[k]} {WORDS[k][c[k] > 1]}" for k in ("extrude", "revolve", "cut", "shell", "hole", "chamfer", "fillet", "linear", "mirror") if c.get(k)])
+    return _list([f"{c[k]} {WORDS[k][c[k] > 1]}" for k in ("extrude", "revolve", "tube", "sweep", "loft", "cut", "shell", "hole", "chamfer", "fillet", "linear", "mirror") if c.get(k)])
 
 
 def scan(engine, part: dict, fid: str, folder: str, cancel=None) -> str:
     """Lo que se ve a primera vista, sin tocar nada: «6 agujeros y 4 redondeos»; vacío si nada."""
     got = engine.call("recognize", {"path": os.path.join(folder, *D.get(part, fid)["file"].split("/")), "scan": True}, 60, None, cancel)
     some = say([{"type": k, "n": n} for k, n in got["left"].items() if n])
-    body = "una revolución" if got.get("turned") else "extrusiones" if got.get("form") else ""
+    way = "" if got.get("form") or got.get("path") == "loft" and got.get("turned") else got.get("path")
+    body = {"tube": "un tubo", "sweep": "un barrido", "loft": "una transición"}[way] if way else "una revolución" if got.get("turned") else "extrusiones" if got.get("form") else ""
+    if way in ("tube", "sweep"):                               # va entero: lo que parecen agujeros es su hueco
+        some = ""
     return " ".join(x for x in (body, "con" if body and some else "", some) if x)
 
 
@@ -199,16 +203,22 @@ def _build(engine, part, fid, folder, base, found_, whole, skip, src, tell, canc
     if whole:                                                   # la forma entera sale de croquis: la que se trajo se guarda, pero ya no hace falta
         g["off"] = True
         for op in whole:
+            n = len(new["features"])
             try:
-                sk = SG.relate(SG.draw(op["loops"], op.get("axis")))
-                sid = D.add(new, "sketch", plane=op["plane"], sketch=sk, **({"offset": nice(op["offset"])} if abs(op["offset"]) > 1e-9 else {}))
-                if op["type"] == "revolve":
+                if op["type"] in ("tube", "sweep", "loft"):
+                    _write_path(new, op)
+                    sid = ""
+                else:
+                    sk, sid = _sketch(new, op, op.get("axis"))
+                if not sid:
+                    pass
+                elif op["type"] == "revolve":
                     D.add(new, "revolve", sketch=sid, op="new", axis=SG.on_axis(sk, op["axis"]), angle=360)
                 else:
                     D.add(new, "extrude", sketch=sid, op=op["op"], distance=nice(op["distance"]))
             except ValueError:
                 raise Miss("whole") from None
-            for x in new["features"][-2:]:
+            for x in new["features"][n:]:
                 x["found"] = True
             new["features"][-1]["seen"] = "whole"
             done.append({"id": new["features"][-1]["id"], "type": op["type"], "size": nice(op["size"]), "n": 1})
@@ -342,6 +352,28 @@ def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
                 M.add_dim(sk, kind, [ids[0], i], at=((p[0] + ps[0][0]) / 2, (p[1] + ps[0][1]) / 2), driving=True)
     D.add(part, "hole", sketch=D.add(part, "sketch", plane=G._plane(face), sketch=sk), diameter=nice(op["size"]),
           depth=None if op["depth"] is None else nice(op["depth"]), **({"centers": ids[1:]} if op.get("hub") else {}))
+
+
+def _sketch(part: dict, x: dict, axis=None) -> tuple[dict, str]:
+    """(el croquis acotado de esos contornos, su operación)"""
+    sk = SG.relate(SG.draw(x["loops"], axis))
+    return sk, D.add(part, "sketch", plane=x["plane"], sketch=sk, **({"offset": nice(x["offset"])} if abs(x["offset"]) > 1e-9 else {}))
+
+
+def _write_path(part: dict, op: dict) -> None:
+    """Un tubo, un barrido o una transición (tanda 4)."""
+    if op["type"] == "loft":
+        D.add(part, "loft", op="new", ruled=True, sections=[{"sketch": _sketch(part, x)[1]} for x in op["sections"]])
+    elif op["type"] == "sweep":
+        D.add(part, "sweep", op="new", profile={"sketch": _sketch(part, op)[1]}, sketch=_sketch(part, op["path"])[1])
+    else:
+        size = {"diameter": nice(op["size"]), **({"wall": nice(op["wall"])} if op["wall"] else {})}
+        if op.get("loops"):
+            D.add(part, "tube", op="new", sketch=_sketch(part, op)[1], **size)
+            return
+        rs = [nice(r) for r in op["bends"]]
+        base = max(rs, key=rs.count)
+        D.add(part, "tube", op="new", points=[[nice(c) for c in p] for p in op["points"]], bend=base, bends={str(k): r for k, r in enumerate(rs, 2) if r != base}, **size)
 
 
 def _on(e: dict, p) -> bool:

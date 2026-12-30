@@ -157,10 +157,10 @@ class Reconocer(unittest.TestCase):
 
     def test_si_no_hay_nada_o_no_toca_se_dice(self):
         s = self.start()
-        flat = os.path.join(self.dir.name, "cuña.step")
-        p = D.new_part("Cuña")                                               # una pirámide truncada: ni detalles ni paredes rectas
-        D.add(p, "extrude", sketch=D.add(p, "sketch", plane="XY", sketch=P.rect_sketch(w=80, h=50, dw="80", dh="50")[0]), op="new", distance=20)
-        D.add(p, "draft", faces="sides", angle=10, plane="XY")
+        flat = os.path.join(self.dir.name, "jarrón.step")
+        p = D.new_part("Jarrón")                                             # de lados curvos: ni detalles ni nada recto
+        ks = [D.add(p, "sketch", plane="XY", offset=z, sketch=SG.draw([box(-w / 2, -w / 2, w, w)[0]])) for z, w in ((0, 40), (30, 60), (70, 30))]
+        D.add(p, "loft", op="new", sections=[{"sketch": k} for k in ks])
         X.export(self.e, p, flat)
         part, fid = self.bring(flat)
         self.assertEqual(R.propose(self.e, part, fid, self.dir.name), {"part": None, "ops": [], "left": {"fillet": 0, "chamfer": 0, "hole": 0}})
@@ -312,6 +312,82 @@ class Reconocer(unittest.TestCase):
         self.addCleanup(lambda: setattr(R.RP, "within", real))
         _p, _f, got = self.seen(D.new_part("R"), (box(0, 0, 100, 20), "XY", 0, "new", 6), ([[{"k": "circle", "c": (10 + 20 * i, 10), "r": 3}] for i in range(5)], "XY", 6, "cut", -10))
         self.assertEqual(R.say(got["ops"]), "1 extrusión y 5 agujeros")
+
+    @staticmethod
+    def way(p, *ps, plane="XY", off=0):
+        return D.add(p, "sketch", plane=plane, offset=off, sketch=SG.draw([[{"k": "line", "a": a, "b": b} for a, b in zip(ps, ps[1:])]]))
+
+    def tied(self, part):
+        """Ningún croquis se queda con algo suelto."""
+        return [SO.solve(f["sketch"])[1].dof for f in part["features"] if f["type"] == "sketch"]
+
+    def back(self, part, fid, new):
+        new = copy.deepcopy(new)
+        R.undo(new, fid)
+        self.assertEqual({k: v for k, v in new.items() if k != "next"}, {k: v for k, v in part.items() if k != "next"})
+
+    def test_un_tubo_doblado(self):
+        p = D.new_part("Tubo")
+        D.add(p, "tube", op="new", diameter=16, wall=2, bend=30, sketch=self.way(p, (0, 0), (80, 0), (80, 60), (140, 100)))
+        part, fid, got = self.seen(p)
+        self.assertEqual((R.say(got["ops"]), R.scan(self.e, part, fid, self.dir.name)), ("1 tubo", "un tubo"))
+        new = got["part"]
+        t = self.only(new, "tube")
+        self.assertEqual((t["diameter"], t["wall"], self.tied(new)), (16, 2, [0]))
+        s = self.session(new)
+        was = s.shown["body"]["volume"]
+        s.change("Pared", lambda q: self.only(q, "tube").update(wall=3))
+        self.assertAlmostEqual(s.shown["body"]["volume"] / was, (8 ** 2 - 5 ** 2) / (8 ** 2 - 6 ** 2), places=6)
+        self.back(part, fid, new)
+
+    def test_un_tubo_que_no_va_por_un_plano(self):
+        p = D.new_part("Tubo")
+        D.add(p, "tube", op="new", diameter=10, bend=20, bends={"3": 25}, points=[[0, 0, 0], [100, 0, 0], [100, 80, 0], [100, 80, 90]])
+        _p, _f, got = self.seen(p)
+        t = self.only(got["part"], "tube")
+        self.assertEqual((t["points"], t["bend"], t["bends"]), ([[0, 0, 0], [100, 0, 0], [100, 80, 0], [100, 80, 90]], 20, {"3": 25}))
+
+    def test_un_codo_de_media_vuelta(self):
+        for up in (True, False):
+            p = D.new_part("U")
+            y = 40 if up else -40
+            sk = SG.draw([[{"k": "line", "a": (0, 0), "b": (50, 0)}, {"k": "arc", "a": (50, 0), "b": (50, y), "c": (50, y / 2), "ccw": up}, {"k": "line", "a": (50, y), "b": (10, y)}]])
+            D.add(p, "tube", op="new", diameter=8, sketch=D.add(p, "sketch", plane="YZ", offset=7, sketch=sk))
+            _p, _f, got = self.seen(p)
+            self.assertEqual((R.say(got["ops"]), self.tied(got["part"])), ("1 tubo", [0]))
+
+    def test_un_barrido(self):
+        p = D.new_part("Barra")
+        ps = [(8 * math.cos(k * math.pi / 3), 8 * math.sin(k * math.pi / 3)) for k in range(6)]
+        a = D.add(p, "sketch", plane="YZ", offset=-10, sketch=SG.draw([lines(ps)]))
+        D.add(p, "sweep", op="new", profile={"sketch": a}, sketch=self.way(p, (-10, 0), (60, 0), (60, 50), (110, 90)), bend=25)
+        part, fid, got = self.seen(p)
+        self.assertEqual((R.say(got["ops"]), R.scan(self.e, part, fid, self.dir.name)), ("1 barrido", "un barrido"))
+        self.assertEqual(self.tied(got["part"]), [0, 0])
+        s = self.session(got["part"])
+        self.back(part, fid, got["part"])
+        s.change("Otra forma", lambda q: D.get(q, self.only(q, "sweep")["profile"]["sketch"])["sketch"]["dims"][0].update(value=10))
+        self.assertFalse(s.failed)
+
+    def test_una_transicion_con_un_agujero(self):
+        p = D.new_part("Tolva")
+        ks = [D.add(p, "sketch", plane="XY", offset=z, sketch=SG.draw([b])) for z, b in ((0, box(0, 0, 80, 60)[0]), (50, box(20, 15, 30, 30)[0]))]
+        D.add(p, "loft", op="new", ruled=True, sections=[{"sketch": k} for k in ks])
+        part, fid, got = self.seen(p, ([[{"k": "circle", "c": (35, 30), "r": 5}]], "XY", 50, "cut", -60))
+        self.assertEqual((R.say(got["ops"]), R.scan(self.e, part, fid, self.dir.name)), ("1 transición y 1 agujero", "una transición con 1 agujero"))
+        self.assertEqual(self.tied(got["part"])[:2], [0, 0])
+        s = self.session(got["part"])
+        s.change("Más alta", lambda q: D.get(q, self.only(q, "loft")["sections"][1]["sketch"]).update(offset=60))
+        self.assertFalse(s.failed)
+        self.assertAlmostEqual(s.shown["body"]["bbox"][1][2] if "bbox" in s.shown["body"] else 60, 60, delta=0.1)
+        self.back(part, fid, got["part"])
+
+    def test_una_barra_doblada_no_parece_torneada(self):
+        p = D.new_part("L")
+        a = D.add(p, "sketch", plane="YZ", sketch=SG.draw([lines([(0, 0), (20, 0), (20, 4), (4, 4), (4, 15), (0, 15)])]))
+        D.add(p, "sweep", op="new", profile={"sketch": a}, sketch=self.way(p, (0, 0), (60, 0), (60, 70)), bend=30)
+        part, fid, got = self.seen(p)
+        self.assertEqual((R.say(got["ops"]), R.scan(self.e, part, fid, self.dir.name)), ("2 extrusiones y 3 redondeos", "extrusiones con 3 redondeos"))
 
     def test_si_la_pieza_no_sale_igual_no_se_propone(self):
         part, fid = self.bring()

@@ -1959,7 +1959,7 @@ class Ui(QObject):
             self.p_lay.addWidget(label(RZ.LEAD))
             self.p_lay.addWidget(button("Quitar lo reconocido", self.v.unrecognize, "La pieza queda otra vez tal como se trajo. Se puede deshacer"))
         elif not RZ.can(self.v.part, f["id"]):
-            self.p_lay.addWidget(button("Reconocer operaciones", self.v.recognize, "Busca extrusiones, revoluciones, cortes, vaciados, agujeros, chaflanes, redondeos y lo que se repite, y los pone como operaciones que se pueden cambiar"))
+            self.p_lay.addWidget(button("Reconocer operaciones", self.v.recognize, "Busca extrusiones, revoluciones, tubos, barridos, transiciones, cortes, vaciados, agujeros, chaflanes, redondeos y lo que se repite, y los pone como operaciones que se pueden cambiar"))
 
     def _source(self, f: dict) -> None:
         import os
