@@ -569,7 +569,7 @@ class Try3DPage(QStackedWidget):
         o.addWidget(self.bend_say)
         o.addWidget(VK.note("También así puedes mover el tatuaje, cambiar su tamaño y girarlo. Los pliegues son orientativos.", "faint"))
         self.b_normal = VK.button("Volver a la postura normal", "ghost", "undo")
-        self.b_normal.clicked.connect(lambda: self.set_pose({}))
+        self.b_normal.clicked.connect(lambda: self.set_pose({}, "Volver a la postura normal"))
         o.addWidget(self.b_normal)
         v.addWidget(self.bend)
         v.addStretch(1)
@@ -719,6 +719,7 @@ class Try3DPage(QStackedWidget):
             return
         if self.map() is None:
             self._use(maps[-1]["id"])
+        self._back_to_pose()
         if self.currentIndex() == 0:
             self.setCurrentIndex(1)
         self._follow()
@@ -1026,10 +1027,6 @@ class Try3DPage(QStackedWidget):
         self._say(r)
         self._inset()
         if r["gen"] == self.gen and not r["quick"]:
-            m = self.map()
-            if isinstance(m.get("body"), dict) and not self._fit_on and (m.get("pose") or {}) != self.pose:       # se guarda con el proyecto; no es un paso de Ctrl+Z
-                m["pose"] = dict(self.pose)
-                self.view.quiet_change()
             if self.settle:
                 self._commit(rep)
             for t in self.timing:
@@ -1468,16 +1465,34 @@ class Try3DPage(QStackedWidget):
 
     def _slid(self, k: str, x: float) -> None:
         if not self._busy_fill:
-            self.set_pose(J.put(self.pose, k, x))
+            self.set_pose(J.put(self.pose, k, x), key="pose-" + k)
 
     def _quick(self, values: dict) -> None:
         self._look_at = FAR
-        self.set_pose(J.quick(self.pose, self.part, self.hand, values))
+        self.set_pose(J.quick(self.pose, self.part, self.hand, values), "Cambiar la postura")
 
-    def set_pose(self, pose: dict) -> None:
+    def set_pose(self, pose: dict, label: str = "Mover el cuerpo", key: str | None = None) -> None:
         self.pose = {} if J.is_normal(pose) else pose
         self._sync_pose()
+        self._keep_pose(label, key)
         self.ask()
+
+    def _keep_pose(self, label: str, key: str | None = None) -> None:
+        """La postura va en el proyecto, al momento, y es un paso de Ctrl+Z; un arrastre, uno solo, al soltar."""
+        m = self.map()
+        if self._pull is None and not self._fit_on and m is not None and isinstance(m.get("body"), dict) and J.kept(m.get("pose")) != self.pose:
+            m["pose"] = dict(self.pose)
+            self.view._changed(label, key)
+
+    def _back_to_pose(self) -> None:
+        """La del proyecto (se ha deshecho o rehecho algo)."""
+        m = self.map()
+        if self._fit_on or m is None or not isinstance(m.get("body"), dict):
+            return
+        self._pull, pose = None, J.kept(m.get("pose"))
+        if pose != self.pose:
+            self.pose, self._look_at = pose, FAR
+            self._sync_pose()
 
     def _sync_pose(self) -> None:
         was, self._busy_fill = self._busy_fill, True
@@ -1503,10 +1518,13 @@ class Try3DPage(QStackedWidget):
     def _bent(self, j: dict, delta, done: bool) -> None:
         if done:
             self._pull = None
+            self._keep_pose("Mover el cuerpo")
             self.ask()
             return
         if delta is None:
             self._pull = (dict(self.pose), dict(self.pose), self.canvas.see())
+            return
+        if self._pull is None:                                                               # Ctrl+Z a mitad de arrastre
             return
         pose = J.pull(self.canvas.stage.body, self._pull[0], j, self._pull[2], delta)
         self._pull = (self._pull[0], pose, self._pull[2])

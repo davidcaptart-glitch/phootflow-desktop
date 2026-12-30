@@ -126,7 +126,7 @@ class OnBody(B.Window):
 
     def test_off_and_closed_the_body_stays(self):
         self.bend(1)
-        pose, undo = dict(self.t.pose), self.v.hist.can_undo()
+        pose, undo = dict(self.t.pose), self.v.hist.labels()
         self.assertTrue(pose)
         self.assertTrue(self.c.joints)
         self.assertFalse(self.t.bend_mm.isHidden())
@@ -139,9 +139,9 @@ class OnBody(B.Window):
         for k in ("list", ""):
             self.t._panel(k)
             self.assertEqual((self.t.pose, self.c.joints), (pose, []))
-        self.assertEqual(self.v.hist.can_undo(), undo)                                       # la postura no gasta Ctrl+Z…
+        self.assertEqual(self.v.hist.labels(), undo)                                         # mirar no gasta Ctrl+Z
         self.v.save_now()
-        self.v.open_project(self.v.doc["id"])                                                # …y se guarda con el proyecto
+        self.v.open_project(self.v.doc["id"])                                                # se guarda con el proyecto
         self.ready()
         self.assertEqual(self.t.pose, pose)
         self.t._panel("body")
@@ -149,6 +149,43 @@ class OnBody(B.Window):
         self.t.b_normal.click()
         self.ready()
         self.assertEqual((self.t.pose, self.p["size_mm"][0]), ({}, 30))
+
+    def test_undo_takes_back_the_last_thing_also_the_pose(self):
+        t, h = self.t, self.v.hist
+        n, size = len(h.labels()), list(self.p["size_mm"])
+        self.bend(1)
+        first = dict(t.pose)
+        self.bend(2)
+        second = dict(t.pose)
+        self.assertEqual(h.labels()[n:], ["Cambiar la postura"] * 2)
+        t.s_w.setValue(22)
+        self.ready()
+        self.assertNotEqual(self.p["size_mm"], size)
+        self.v.undo()                                                                        # lo último: el tamaño
+        self.ready()
+        self.assertEqual((t.pose, self.v.doc["bodymaps"][0]["placements"][0]["size_mm"]), (second, size))
+        self.v.undo()
+        self.ready()
+        self.assertEqual((t.pose, self.t.last["pose"]), (first, first))
+        self.v.undo()
+        self.ready()
+        self.assertEqual((t.pose, t.b_normal.isEnabled(), len(h.labels())), ({}, False, n))
+        self.v.redo()
+        self.ready()
+        self.assertEqual((t.pose, self.t.last["pose"]), (first, first))
+        j = next(j for j in self.c.joints if j["name"] == "Codo")                           # arrastrar un punto: un paso, al soltar
+        k = len(h.labels())
+        t._bent(j, None, False)
+        for i in range(4):
+            t._bent(j, (10 * i, 10 * i), False)
+        self.assertEqual(len(h.labels()), k)
+        t._bent(j, (40, 40), True)
+        self.ready()
+        self.assertNotEqual(t.pose, first)
+        self.assertEqual(len(h.labels()), k + 1)
+        self.v.undo()
+        self.ready()
+        self.assertEqual(t.pose, first)
 
     def test_a_point_over_the_tattoo_moves_aside(self):
         b = self.st.body
