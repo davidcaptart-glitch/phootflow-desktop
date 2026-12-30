@@ -420,7 +420,7 @@ def sync(tx, doc: dict) -> None:
     touched = {id(op[1]) for op in tx.ops if op[0] == "set"}
     if not touched:
         return
-    for g, _, _ in list(VM.walk(doc["root"])):
+    for g, _ in VM.special(tx, doc):
         w = g.get("warp")
         if not w or w.get("editing"):
             continue

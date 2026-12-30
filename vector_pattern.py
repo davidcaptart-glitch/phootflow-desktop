@@ -237,11 +237,11 @@ def swatch(pat: dict, w: int, h: int) -> QImage:
 # ------------------------------------------------------------------ en el documento (con deshacer)
 
 def sources(doc: dict, pid: str | None = None) -> list[dict]:
-    return [n for n, _, _ in VM.walk(doc["root"]) if n.get("pattern_src") and (pid is None or n["pattern_src"]["id"] == pid)]
+    return [n for n in VM.flat(doc["root"]) if n.get("pattern_src") and (pid is None or n["pattern_src"]["id"] == pid)]
 
 
 def users(doc: dict, pid: str | None = None) -> list[dict]:
-    return [n for n, _, _ in VM.walk(doc["root"]) if VP.is_pattern((n.get("style") or {}).get("fill"))
+    return [n for n in VM.flat(doc["root"]) if VP.is_pattern((n.get("style") or {}).get("fill"))
             and (pid is None or n["style"]["fill"]["id"] == pid)]
 
 
@@ -362,7 +362,7 @@ def place_source(tx, doc: dict, pid: str, layer_id: str | None, x: float, y: flo
 
 def sync(tx, doc: dict) -> list[dict]:
     """Si en el paso cambió un motivo, sus rellenos se ponen al día en el mismo paso. → los patrones cambiados."""
-    src = sources(doc) if tx.ops else []
+    src = [n for n, _ in VM.special(tx, doc) if n.get("pattern_src")] if tx.ops else []
     if not src:
         return []
     put = [op[3] for op in tx.ops if op[0] == "ins"] + [x for op in tx.ops if op[0] == "list" for x in op[3]]

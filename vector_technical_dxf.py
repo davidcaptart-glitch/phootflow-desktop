@@ -329,13 +329,19 @@ def drawing_sketch(doc: dict) -> tuple[dict, list[str]]:
     return sk, names
 
 
-def save_preview(doc: dict, include_construction: bool = False) -> dict:
-    """Lo que pasará al guardar, antes de guardar: {exact, approx, dims, texts, construction, layers, lines (texto)}."""
+def ready_to_save(doc: dict) -> tuple:
+    """Lo que tarda en un plano grande, una sola vez para `save_preview` y `save`: (croquis, capas, textos y cotas). Vale en un hilo."""
     import vector_technical_text as VTX
+    sk, names = drawing_sketch(doc)
+    return sk, names, VTX.outgoing(doc), SM.problems(sk)
+
+
+def save_preview(doc: dict, include_construction: bool = False, ready: tuple | None = None) -> dict:
+    """Lo que pasará al guardar, antes de guardar: {exact, approx, dims, texts, construction, layers, lines (texto)}."""
+    sk, names, out, wrong = ready or ready_to_save(doc)
+
     def some(n, one, many):
         return tr(one if n == 1 else many.format(fmt(n, 0)))
-    out = VTX.outgoing(doc)
-    sk, names = drawing_sketch(doc)
     ex = ap = cons = 0
     used = SM.used_points(sk)
     for e in sk["entities"]:
@@ -386,17 +392,16 @@ def save_preview(doc: dict, include_construction: bool = False) -> dict:
     if cons and not include_construction:
         no.append(tr(f"{fmt(cons, 0)} línea{'s' if cons != 1 else ''} de construcción no sale"
                      f"{'n' if cons != 1 else ''} (marca la casilla para incluirlas)."))
-    for p in SM.problems(sk):
+    for p in wrong:
         no.append(tr(f"Antes de guardar: {p}"))
     return {"exact": ex, "approx": ap, "dims": loose + len(draws), "texts": texts, "construction": cons, "layers": names,
             "ok": ok, "approx_lines": approx, "no": no, "can_save": bool(names) and (ex + ap + texts + len(draws)) > 0}
 
 
-def save(doc: dict, path: str, include_construction: bool = False) -> dict:
+def save(doc: dict, path: str, include_construction: bool = False, ready: tuple | None = None, progress=None) -> dict:
     """Guarda las capas técnicas en DXF R12 (mm). Devuelve el informe de `sketch2d.dxf.write`."""
     if path.lower().endswith(".dwg"):
         raise DX.DxfError(tr("Guardar en DWG, todavía no: guarda en DXF."))
-    import vector_technical_text as VTX
-    sk, _names = drawing_sketch(doc)
-    out = VTX.outgoing(doc)
-    return DX.write(sk, path, chord_mm=CHORD_MM, include_construction=include_construction, texts=out["texts"], drawings=out["drawings"])
+    sk, _names, out, _ = ready or ready_to_save(doc)
+    return DX.write(sk, path, chord_mm=CHORD_MM, include_construction=include_construction, texts=out["texts"], drawings=out["drawings"],
+                    progress=progress)

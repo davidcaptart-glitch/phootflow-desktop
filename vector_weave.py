@@ -575,7 +575,7 @@ def expand(tx, g: dict) -> None:
 def sync(tx, doc: dict) -> None:
     if not tx.ops:
         return
-    for n, par, _ in list(VM.walk(doc["root"])):
+    for n, par in VM.special(tx, doc):
         if n.get("weave"):
             refresh(tx, n)
         elif n.get("weave_patch") and not (par or {}).get("weave"):

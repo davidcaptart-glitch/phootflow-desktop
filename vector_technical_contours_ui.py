@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -26,6 +26,27 @@ FLASH_S = 2.5
 NO_LAYER = "Elige una capa técnica para ver sus contornos."
 TO_FORMS = "Llevar a FORMS"
 READY = "✓ Cerrado · listo para FORMS"
+
+
+MAX_CARDS = 40                    # avisos que se enseñan de una vez
+
+
+class _Check(QThread):
+    """La comprobación de una capa con miles de objetos, fuera de la ventana."""
+    ready = Signal(object, object)                 # clave, informe (None = no se pudo: el dibujo cambiaba)
+
+    def __init__(self, key, doc, layer):
+        super().__init__()
+        self.key, self.doc, self.layer = key, doc, layer
+
+    def run(self):
+        import vector_big as VBG
+        try:
+            with VBG.fair():
+                r = VCO.check(self.doc, self.layer)
+        except Exception:                              # noqa: BLE001  (se estaba editando a la vez: se mira otra vez)
+            r = None
+        self.ready.emit(self.key, r)
 
 
 def _qss() -> str:
@@ -98,6 +119,9 @@ class ContoursPanel(QWidget):
         c.docChanged.connect(self.timer.start)
         c.selectionChanged.connect(self.timer.start)
         self.cards: list[QFrame] = []
+        self.limit = MAX_CARDS
+        self._work: _Check | None = None               # la comprobación en marcha y la última acabada: (clave, informe)
+        self._last = (None, None)
         self.refresh()
 
     # ---- contenido
@@ -126,20 +150,59 @@ class ContoursPanel(QWidget):
             self._set_count("", T.MUTED)
             self.body.addWidget(_label(tr(NO_LAYER), "vcMuted"))
             return
-        self.report = r = VCO.check(v.doc, self.layer)
+        if v.canvas.is_big():
+            r = self._later()
+            if r is None:
+                self.report = None
+                self._set_count("", T.MUTED)
+                self.body.addWidget(_label(tr("Mirando los contornos…"), "vcMuted"))
+                return
+        else:
+            r = VCO.check(v.doc, self.layer)
+        self.report = r
         sev = "error" if any(i.severity == "error" for i in r.items) else "warn" if r.items else \
             "ok" if r.closed else ""
         self._set_count(tr(r.count_text()), COLORS.get(sev, T.MUTED))
         self.cards = []
-        for it in r.items:
+        for it in r.items[:self.limit]:
             card = self._card(it)
             self.cards.append(card)
             self.body.addWidget(card)
+        left = len(r.items) - len(self.cards)
+        if left:
+            more = QPushButton(tr(f"Ver {min(left, MAX_CARDS)} más · faltan {left}"))
+            more.setObjectName("vcGo")
+            more.clicked.connect(self._more)
+            self.body.addWidget(more)
         v.canvas.update()                               # las marcas del lienzo siguen al informe
         if r.closed:
             self.body.addWidget(self._closed(r))
         if r.empty_text():
             self.body.addWidget(_label(tr(r.empty_text()), "vcMuted"))
+
+    def _more(self) -> None:
+        self.limit += MAX_CARDS
+        self.refresh()
+
+    def _later(self) -> VCO.Report | None:
+        """El informe de un dibujo enorme: el que ya hay, o None y se pide en un hilo (al llegar se rehace el panel)."""
+        c = self.view.canvas
+        key = (id(self.view.doc), c._doc_rev, self.layer["id"])
+        if self._last[0] == key:
+            return self._last[1]
+        if self._work is None:
+            self.limit = MAX_CARDS
+            self._work = w = _Check(key, self.view.doc, self.layer)
+            w.ready.connect(self._ready)
+            w.finished.connect(w.deleteLater)
+            w.start(QThread.LowPriority)
+        return None
+
+    def _ready(self, key, r) -> None:
+        self._work = None
+        if r is not None:
+            self._last = (key, r)
+        self.timer.start()                             # si mientras tanto ha cambiado, pide otra
 
     def _set_count(self, text: str, color: str) -> None:
         c = QColor(color)
@@ -203,6 +266,9 @@ class ContoursPanel(QWidget):
 
     def highlight(self, i: int) -> None:
         """Resalta el aviso n.º i (clic en su marca del lienzo): borde grueso de su color y a la vista."""
+        if self.report is not None and len(self.cards) <= i < len(self.report.items):
+            self.limit = i + 1
+            self.refresh()
         if not 0 <= i < len(self.cards):
             return
         for k, card in enumerate(self.cards):
@@ -292,6 +358,20 @@ HIT_PX = 9
 
 
 def _markers(canvas):
+    """Lo de `_all_markers`, guardado mientras no cambien el informe ni la vista."""
+    panel = getattr(canvas, "_contours_panel", None)
+    if panel is None or panel.report is None or panel.layer is None:
+        return []
+    active = VTE.active_technical(canvas.doc, canvas.active_layer) is not None
+    if not (active or panel.isVisible()):
+        return []
+    key = (id(panel.report), panel.layer["id"], canvas._doc_rev, tuple(canvas.view()), canvas.width(), canvas.height())
+    if getattr(canvas, "_marks", (None,))[0] != key:
+        canvas._marks = (key, _all_markers(canvas))
+    return canvas._marks[1]
+
+
+def _all_markers(canvas):
     """[(punto de pantalla, aviso, índice)] de los avisos del panel; solo con la capa técnica activa o el panel a la
     vista, y solo de la capa que mira el panel."""
     panel = getattr(canvas, "_contours_panel", None)
@@ -311,7 +391,8 @@ def _markers(canvas):
 def paint_markers(canvas, p: QPainter) -> None:
     """Una marca pequeña y fija en cada aviso (rojo abierto, ámbar lo demás): solo en el lienzo, nunca al exportar
     (la pinta `paint_points`, que es de pantalla)."""
-    ms = _markers(canvas)
+    w, h = canvas.width() + 20, canvas.height() + 20
+    ms = [m for m in _markers(canvas) if -20 < m[0].x() < w and -20 < m[0].y() < h]
     if not ms:
         return
     p.save()

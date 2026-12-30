@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QGridLayout, QPushButton, QWidget
 
@@ -449,12 +449,13 @@ def paint_points(canvas, p: QPainter) -> None:
         pts = (lay.get("sketch_meta") or {}).get("points") or []
         if not pts:
             continue
-        m = VTE.layer_matrix(doc, lay)
+        m = VB.mul(canvas.view(), VTE.layer_matrix(doc, lay))
+        w, h, crosses = canvas.width() + 5, canvas.height() + 5, []
         for q in pts:
-            wx, wy = VB.ap(m, q["p"])
-            sx, sy = canvas.to_screen(wx, wy)
-            p.drawLine(QPointF(sx - 4, sy), QPointF(sx + 4, sy))
-            p.drawLine(QPointF(sx, sy - 4), QPointF(sx, sy + 4))
+            sx, sy = VB.ap(m, q["p"])
+            if -5 < sx < w and -5 < sy < h:
+                crosses += (QLineF(sx - 4, sy, sx + 4, sy), QLineF(sx, sy - 4, sx, sy + 4))
+        p.drawLines(crosses)                             # de una vez: un plano trae miles
     p.restore()
 
 

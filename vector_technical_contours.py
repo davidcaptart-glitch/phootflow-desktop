@@ -159,40 +159,46 @@ def _open_items(issues, box, sk) -> list[Item]:
         except Exception:                                 # noqa: BLE001
             return 0.0
 
-    def same_curve_far(a, b, d):
-        # las dos puntas de una misma curva solo son un hueco si están cerca para su largo (una C casi cerrada);
-        # una línea suelta no «le faltan 10 mm»: va suelta
-        return a.ents == b.ents and len(a.ents) == 1 and d > 0.25 * length(a.ents[0])
+    import numpy as np
+    P = np.array([it.p[:2] for it in ends], float).reshape(-1, 2)
+    free = np.ones(len(ends), bool)
+    same: dict[tuple, list[int]] = {}                     # las puntas de cada curva
+    for k, it in enumerate(ends):
+        if len(it.ents) == 1:
+            same.setdefault(tuple(it.ents), []).append(k)
+
+    def nearest(i):
+        """La punta libre más cercana a la i. Las dos de una misma curva solo son un hueco si están cerca para su largo (una C casi
+        cerrada); una línea suelta no «le faltan 10 mm»: va suelta."""
+        d = np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1])
+        d[~free] = math.inf
+        d[i] = math.inf
+        for k in same.get(tuple(ends[i].ents), ()):
+            if k != i and d[k] < math.inf and d[k] > 0.25 * length(ends[i].ents[0]):
+                d[k] = math.inf
+        k = int(d.argmin())
+        return (k, float(d[k])) if d[k] < math.inf else (None, math.inf)
 
     for i, a in enumerate(ends):
         if i in used:
             continue
-        best, bd = None, math.inf
-        for j, b in enumerate(ends):
-            if j == i or j in used:
-                continue
-            d = math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1])
-            if same_curve_far(a, b, d):
-                continue
-            if d < bd:
-                best, bd = j, d
+        best, bd = nearest(i)
         if best is not None:
             # el más cercano de b, ¿es a? entonces el hueco es suyo
             b = ends[best]
-            cand = [k for k in range(len(ends)) if k != best and k not in used and not same_curve_far(
-                ends[k], b, math.hypot(ends[k].p[0] - b.p[0], ends[k].p[1] - b.p[1]))]
-            back = min(cand, key=lambda k: math.hypot(ends[k].p[0] - b.p[0], ends[k].p[1] - b.p[1]))
-            if back == i:
+            if nearest(best)[0] == i:
                 used.update((i, best))
+                free[[i, best]] = False
                 p = ((a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2)
                 out.append(Item("open", TITLES["open"], f"{_where(p, box)} · falta {fmt(bd)} mm para cerrar",
                                 "Las dos puntas no se tocan.", HINTS["open"], p, sorted(set(a.ents + b.ents)), bd))
                 continue
         used.add(i)
-        twin = next((k for k in range(len(ends)) if k not in used and ends[k].ents == a.ents
-                     and len(a.ents) == 1), None)
+        free[i] = False
+        twin = next((k for k in same.get(tuple(a.ents), ()) if k not in used), None)
         if twin is not None:                              # sus dos puntas sueltas: un solo aviso
             used.add(twin)
+            free[twin] = False
             name = _describe(sk, a.ents[0])
             out.append(Item("open", TITLES["open"], f"{_where(a.p, box)} · no se une a nada",
                             f"{name[0].upper() + name[1:]} va suelta: no cierra ningún contorno.",
@@ -211,14 +217,15 @@ def check(doc: dict, layer: dict, include_construction: bool = False) -> Report:
     prof = PR.profiles(sk, include_construction=include_construction)
     box = _box(sk)
     items = _open_items(prof.issues, box, sk)
-    seen: list[tuple[str, tuple]] = []
+    seen: set[tuple[str, tuple]] = set()
+    pairs = {}
     for it in prof.issues:
         if it.kind == "open":
             continue
         key = (it.kind, (round(it.p[0], 6), round(it.p[1], 6)))
         if key in seen:                                   # el mismo cruce visto desde las dos curvas
             continue
-        seen.append(key)
+        seen.add(key)
         where = _where(it.p, box)
         if it.kind == "cross":
             if len(it.ents) == 1:
@@ -227,7 +234,7 @@ def check(doc: dict, layer: dict, include_construction: bool = False) -> Report:
                 hint = HINTS["self"]
             else:
                 pair = sorted(it.ents[:2])
-                prev = next((x for x in items if x.kind == "cross" and sorted(x.ents) == pair), None)
+                prev = pairs.get(tuple(pair))
                 if prev is not None:                      # la misma pareja en otro sitio: un solo aviso
                     prev.extra += 1
                     prev.more.append(tuple(it.p))
@@ -237,6 +244,7 @@ def check(doc: dict, layer: dict, include_construction: bool = False) -> Report:
                 detail = f"{a[0].upper() + a[1:]} pisa {b}."
                 hint = HINTS["cross"]
             items.append(Item("cross", TITLES["cross"], where, detail, hint, tuple(it.p), list(it.ents)))
+            pairs.setdefault(tuple(sorted(it.ents)), items[-1])
         elif it.kind == "branch":
             detail = f"Se juntan {len(it.ents)} curvas en el mismo punto: no se sabe por dónde sigue el contorno."
             items.append(Item("branch", TITLES["branch"], where, detail, HINTS["branch"], tuple(it.p), list(it.ents)))

@@ -178,7 +178,7 @@ def adopt(tx, doc: dict) -> list[str]:
     """Copias que traen un símbolo que el documento no tiene (pegadas de otro documento o de un SVG): el
     símbolo se crea con la primera. → ids de símbolo nuevos."""
     out = []
-    for n, _, _ in VM.walk(doc["root"]):
+    for n, _ in VM.special(tx, doc):
         sid = n.get("symbol") if n.get("type") == "group" else None
         if not sid or sid in symbols(doc):
             continue

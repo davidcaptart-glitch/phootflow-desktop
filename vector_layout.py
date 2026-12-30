@@ -710,6 +710,11 @@ def _sync_undo(v) -> None:
     v.vx_redo.setToolTip(v.b_redo.toolTip())
 
 
+def _colors(v) -> list:
+    import vector_big as VBG
+    return VBG.once(v.canvas, "colors", lambda: VM.doc_colors(v.doc))
+
+
 def refresh(v) -> None:
     """Pone al día lo flotante con lo que tiene vector.py (después de su _refresh_panels)."""
     if not hasattr(v, "vx_card"):
@@ -756,7 +761,7 @@ def refresh(v) -> None:
         if kind in v.vx_kind:
             v.vx_kind[kind].setChecked(True)
         v.vx_width.set_value(v.f_sw.value())
-        cols = (list(v.doc.get("swatches", [])) + VM.doc_colors(v.doc)) if v.doc else []
+        cols = (list(v.doc.get("swatches", [])) + _colors(v)) if v.doc else []
         seen = []
         for col in cols:
             if isinstance(col, str) and col not in seen:

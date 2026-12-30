@@ -112,5 +112,184 @@ class Drag(unittest.TestCase):
             app.processEvents()
 
 
+class Turns(unittest.TestCase):
+    """Con miles de objetos, todo a ratos y con el mismo resultado (vector_big)."""
+
+    def setUp(self):
+        import vector
+        import vector_big as VBG
+        import vector_ops as VO
+        import vector_technical as VTE
+        self.VBG, self.VO = VBG, VO
+        self.keep = VBG.FROM, VBG.CHUNK
+        VBG.FROM, VBG.CHUNK = 300, 70
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.v = v = vector.VectorView(self.tmp.name)
+        v.resize(1100, 700)
+        v.show()
+        self.c = c = v.canvas
+        r = random.Random(5)
+        self.kids = VM.layers(v.doc)[0]["children"]
+        ns = [(VM.ellipse if k % 2 else VM.rect)(r.uniform(0, 1000), r.uniform(0, 1000), 60, 40,
+                                                   st=VM.style(fill="#%06X90" % r.randrange(1 << 24), stroke="#000000")) for k in range(400)]
+        ns[100]["clip"] = True                                   # un recorte en el borde de una tanda
+        ns[VBG.RUN]["clip"] = True
+        ns[7]["blend"] = "multiply"
+        inner = VM.group(ns[200:290])
+        inner["transform"] = VG.rotate(12)
+        half = VM.group(ns[290:350])
+        half["opacity"] = 0.5
+        self.ns, self.inner = ns, inner
+        c.do("x", lambda tx: [tx.append(self.kids, n) for n in ns[:200] + [inner, half] + ns[350:]])
+        c.do("capa", lambda tx: VTE.new_layer(tx, v.doc))
+        app.processEvents()
+
+    def tearDown(self):
+        self.VBG.FROM, self.VBG.CHUNK = self.keep
+        self.v.close()
+        self.v.deleteLater()
+        app.processEvents()
+        self.tmp.cleanup()
+
+    def shot(self):
+        img = self.c.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+        return np.frombuffer(img.constBits(), np.uint8).astype(int)
+
+    def whole(self):
+        """Pintado de una vez, como un dibujo normal."""
+        keep, self.VBG.FROM = self.VBG.FROM, 10 ** 9
+        self.c._big = self.c._cache = self.c._live = self.c._job = None
+        img = self.shot()
+        self.VBG.FROM = keep
+        self.c._big = self.c._cache = None
+        return img
+
+    def test_painting_in_turns_gives_the_same_picture(self):
+        c = self.c
+        self.assertTrue(c.is_big())
+        for angle in (0, 30):
+            c.rotation = angle
+            want = self.whole()
+            keep, self.VBG.TURN = self.VBG.TURN, 0
+            try:
+                job = self.VBG.Paint
+                turns = []
+                run = job.run
+                job.run = lambda s, budget=0: turns.append(1) or run(s, 0)
+                c.finish_painting()
+            finally:
+                job.run, self.VBG.TURN = run, keep
+            self.assertGreater(len(turns), 4)
+            self.assertEqual(np.abs(self.shot() - want).max(), 0)
+
+    def test_dragging_ends_like_painting_it_all(self):
+        c = self.c
+        # con un recorte no se puede partir en dos: lo que se mueve se ve encima, sin esperar
+        c.finish_painting()
+        c.set_selection([self.ns[20]["id"]])
+        still = self.shot()
+        tx = c.begin("Mover")
+        c.drag = {"mode": "move", "tx": tx}
+        self.VO.transform_world(tx, self.v.doc, [self.ns[20]["id"]], VG.translate(200, 90))
+        c.touch()
+        self.assertGreater(np.abs(self.shot() - still).max(), 40)
+        self.assertIsNone(c._live[3])
+        c.drag = None
+        tx.cancel()
+        c.set_selection([])
+        c.finish_painting()
+        app.processEvents()
+        self.c.finish_painting()
+        self.assertEqual(np.abs(self.shot() - self.whole()).max(), 0)
+        for n in self.ns:
+            n.pop("clip", None)
+        for sel in ([self.ns[20]["id"]], [self.inner["id"]]):
+            c.set_selection(sel)
+            tx = c.begin("Mover")
+            c.drag = {"mode": "move", "tx": tx}
+            self.VO.transform_world(tx, self.v.doc, sel, VG.translate(35, 20))
+            c.touch()
+            for _ in range(50):
+                got = self.shot()
+                if c._live and c._live[1]:
+                    break
+            self.assertTrue(c._live[1])
+            got = self.shot()
+            self.assertLessEqual(np.abs(got - self.whole()).max(), 3)
+            c.drag = None
+            tx.cancel()
+
+    def test_saving_in_turns_writes_the_same_file(self):
+        import json
+        v = self.v
+        v.save_timer.stop()
+        v.history.dirty = True
+        self.assertTrue(v.saver.start())
+        while v.saver.job:
+            v.saver._turn()
+        self.assertFalse(v.history.dirty)
+        with open(v.path, encoding="utf-8") as f:
+            got = f.read()
+        self.assertEqual(got, json.dumps(v.doc, ensure_ascii=False, separators=(",", ":")))
+        v.history.dirty = True                                    # un cambio a media tanda: esa no se escribe
+        v.saver.start()
+        keep, self.VBG.TURN = self.VBG.TURN, 0
+        v.saver._turn()
+        self.VBG.TURN = keep
+        self.c.do("nombre", lambda tx: tx.set(self.ns[0], "name", "otro"))
+        v.saver._turn()
+        self.assertTrue(v.history.dirty)
+        self.assertIsNone(v.saver.job)
+        v.save_now()
+        self.assertEqual(VM.load(v.path)["root"], v.doc["root"])
+
+    def test_the_layer_list_goes_by_parts_and_always_shows_the_selection(self):
+        import vector as V
+        v, c = self.v, self.c
+        keep, V.TREE_PAGE = V.TREE_PAGE, 30
+        try:
+            v._tree_more = {}
+            v._rebuild_tree()
+            ids = [it.data(0, V.Qt.UserRole) for it in v._tree_items()]
+            self.assertLess(len(ids), 200)
+            deep = self.ns[3]["id"]
+            self.assertNotIn(deep, ids)
+            c.set_selection([deep])
+            self.assertEqual([it.data(0, V.Qt.UserRole) for it in v.tree.selectedItems()], [deep])
+            c.set_selection([self.ns[250]["id"]])                  # dentro de un grupo
+            self.assertEqual([it.data(0, V.Qt.UserRole) for it in v.tree.selectedItems()], [self.ns[250]["id"]])
+            more = next(it for it in v._tree_items() if it.data(0, V.MORE_ROLE) and it.parent().parent() is None)
+            n = more.parent().childCount()
+            v._tree_clicked(more, 0)
+            app.processEvents()
+            self.assertGreater(v.tree.topLevelItem(v.tree.topLevelItemCount() - 1).childCount(), n)
+        finally:
+            V.TREE_PAGE = keep
+
+    def test_box_and_nodes(self):
+        import vector_svg as VS
+        a, b = self.VBG.content_box(self.v.doc), VS.content_bbox(self.v.doc)
+        self.assertTrue(all(abs(x - y) < 12 for x, y in zip(a, b)), (a, b))
+        self.assertEqual([n["id"] for n in VM.flat(self.v.doc["root"])], [n["id"] for n, _, _ in VM.walk(self.v.doc["root"])])
+
+    def test_contours_of_a_big_layer_arrive_from_a_thread(self):
+        import time
+        import vector_technical as VTE
+        import vector_technical_draw as TD
+        v, c = self.v, self.c
+        L = VTE.technical_layers(v.doc)[0]
+        c.do("t", lambda tx: TD.add_entities(tx, v.doc, L, [{"type": "line", "a": [k * 9.0, 0.0], "b": [k * 9.0 + 3, 5.0]} for k in range(60)]))
+        c.active_layer = L["id"]
+        p = v.contours_panel
+        p.refresh()
+        end = time.monotonic() + 20
+        while p.report is None and time.monotonic() < end:
+            app.processEvents()
+        self.assertEqual(len(p.report.items), 60)
+        self.assertEqual(len(p.cards), 40)                          # de cuarenta en cuarenta
+        p.highlight(55)
+        self.assertGreater(len(p.cards), 55)
+
+
 if __name__ == "__main__":
     unittest.main()

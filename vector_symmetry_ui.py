@@ -186,7 +186,8 @@ def paint_axes(canvas, p) -> None:
     doc = canvas.doc
     if doc is None:
         return
-    groups = [n for n, _, _ in VM.walk(doc["root"]) if n.get("symmetry") and n.get("visible", True)]
+    import vector_big as VBG
+    groups = [n for n in VBG.once(canvas, "symmetry", lambda: [n for n in VM.flat(doc["root"]) if n.get("symmetry")]) if n.get("visible", True)]
     if not groups:
         return
     length = (canvas.width() + canvas.height()) / max(canvas.zoom, 1e-6)

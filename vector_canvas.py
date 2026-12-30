@@ -285,6 +285,12 @@ class VectorCanvas(QWidget):
         self._cache: QPixmap | None = None
         self._cache_key = None
         self._doc_rev = 0
+        self._big = None                                 # ((revisión, documento), ¿miles de objetos?)
+        self._job = None                                 # la imagen que se está pintando a ratos (vector_big.Paint)
+        self._shown = None                               # (documento, matriz de la vista) de `_cache`
+        self._job_timer = QTimer(self)
+        self._job_timer.setSingleShot(True)
+        self._job_timer.timeout.connect(self._paint_turn)
 
     # ------------------------------------------------------------------ documento y vista
     def set_document(self, doc: dict, history) -> None:
@@ -300,6 +306,13 @@ class VectorCanvas(QWidget):
         self.touch()
         QTimer.singleShot(0, self.fit_all)
         self.selectionChanged.emit()
+
+    def is_big(self) -> bool:
+        """¿Tiene tantos objetos que hay que trabajar a ratos? (`vector_big`)"""
+        if self._big is None or self._big[0] != (self._doc_rev, id(self.doc)):
+            import vector_big as VBG
+            self._big = ((self._doc_rev, id(self.doc)), VBG.is_big(self.doc))
+        return self._big[1]
 
     def touch(self) -> None:
         """El documento cambió: repintar y avisar a los paneles."""
@@ -425,7 +438,8 @@ class VectorCanvas(QWidget):
         for a in self.doc["artboards"]:
             box = VG.union(box, (a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]))
         import vector_svg as VS
-        box = VG.union(box, VS.content_bbox(self.doc))
+        import vector_big as VBG
+        box = VG.union(box, VBG.content_box(self.doc) if self.is_big() else VS.content_bbox(self.doc))
         self.fit_rect(box or (0, 0, 1000, 1000))
 
     def fit_artboard(self, i: int | None = None) -> None:
@@ -945,8 +959,13 @@ class VectorCanvas(QWidget):
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
         elif self.drag and stale is None and self._paint_dragging(p, key[1:]):   # arrastrando en un dibujo grande: solo se rehace lo que se mueve
-            self._cache = None
+            if self.is_big():
+                self._cache_key = None                   # se queda para enseñarla mientras se pinta la nueva
+            else:
+                self._cache = None
             live = True
+        elif self.is_big() and (self._cache is None or self._cache_key != key):
+            live = self._paint_in_turns(p, key, calco, stale)
         elif self._cache is None or self._cache_key != key:
             dpr = self.devicePixelRatioF()
             pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -981,12 +1000,83 @@ class VectorCanvas(QWidget):
         self._paint_tech_badge(p)
         p.end()
 
+    def _paint_base(self, q: QPainter, calco) -> None:
+        import references_calco as RCA
+        self._paint_artboards(q)
+        if self.view_opt("grid"):
+            self._paint_grid(q)
+        q.setTransform(VR.qtransform(self.view()))
+        RCA.paint(q, calco)
+
+    def _new_pixmap(self, color) -> QPixmap:
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(QColor(color))
+        return pm
+
+    def _paint_in_turns(self, p: QPainter, key, calco, stale) -> bool:
+        """Con miles de objetos: la imagen nueva se pinta a ratos y mientras se ve lo último que había, movido con la vista. True = ya
+        está dibujado lo provisional; False = `_cache` es la buena."""
+        import vector_big as VBG
+        V = VR.qtransform(self.view())
+        if self._job is None or self._job.key != key:
+            self._job = VBG.Paint(key, self.doc, self._new_pixmap(CANVAS_BG), V, lambda q: self._paint_base(q, calco), stale)
+            self._job_timer.start(60 if self._cache is not None else 0)      # con la rueda llegan varias vistas seguidas: se espera a la última
+        if self._live and self._live[1] and len(self._live) > 2 and self._live[0][0] == key[1:]:       # recién soltado: lo quieto y lo que se movió
+            self._paint_live_parts(p)
+        elif self._cache is not None and self._shown and self._shown[0] is self.doc:
+            old, ok = self._shown[1].inverted()
+            p.save()
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setTransform(old * V, True)
+            p.drawPixmap(0, 0, self._cache)
+            p.restore()
+        else:
+            p.drawPixmap(0, 0, self._job.pm)
+        return True
+
+    def _paint_turn(self) -> None:
+        j = self._job
+        if j is None or self.doc is not j.doc or j.key[0] != self._doc_rev:      # ha cambiado: el repintado que ya viene empieza otra
+            self._job = None
+            self.update()
+            return
+        first = self._cache is None or not self._shown or self._shown[0] is not self.doc
+        if j.run():
+            self._cache, self._cache_key, self._job, self._live = j.pm, j.key, None, None
+            self._shown = (self.doc, j.view)
+            self.update()
+            return
+        if first:
+            self.update()                                # al abrir se ve cómo va saliendo
+        self._job_timer.start(1)
+
+    def finish_painting(self) -> None:
+        """Acaba de una vez lo que se esté pintando a ratos (capturas y pruebas)."""
+        self.grab()
+        while self._job is not None:
+            self._job_timer.stop()
+            self._paint_turn()
+            self.grab()
+
+    def _paint_live_parts(self, p: QPainter) -> None:
+        p.drawPixmap(0, 0, self._live[1][0])
+        p.save()
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.setTransform(VR.qtransform(self.view()))
+        VR.paint_document(p, self.doc, self._live[2], screen=True)
+        p.restore()
+        p.drawPixmap(0, 0, self._live[1][1])
+
     def _paint_dragging(self, p: QPainter, view_key: tuple) -> bool:
         """Con muchos objetos: lo de debajo y lo de encima de lo que se arrastra, en dos imágenes; en cada paso solo se pinta lo de
         en medio. False = pintar todo como siempre (dibujo pequeño, o algo que no se puede partir en dos sin que cambie)."""
         if self.drag.get("mode") not in LIVE_DRAGS or not self.sel:
             return False
         import vector_paint_tool as VPAT
+        if self.is_big():
+            return self._paint_dragging_big(p, view_key)
         order = VPAT.leaf_order(self.doc)
         if len(order) < LIVE_FROM:
             return False
@@ -1011,6 +1101,53 @@ class VectorCanvas(QWidget):
         VR.paint_document(p, self.doc, before | after, screen=True)
         p.restore()
         p.drawPixmap(0, 0, self._live[1][1])
+        return True
+
+    def _paint_dragging_big(self, p: QPainter, view_key: tuple) -> bool:
+        """Lo mismo con miles de objetos: lo quieto se pinta a ratos; hasta que está, se ve la imagen de antes con lo que se mueve encima.
+        En `_live`, además: lo que no se mueve y las dos imágenes a medias."""
+        import references_calco as RCA
+        import vector_big as VBG
+        key = (view_key, id(self.drag), "big")
+        if self._live is None or self._live[0] != key:
+            import vector_paint_tool as VPAT
+            order = VPAT.leaf_order(self.doc)
+            mine = {x["id"] for i in self.sel for x in VM.flat(VM.find(self.doc, i)[0] or {"id": i})}
+            idx = [k for k, i in enumerate(order) if i in mine]
+            jobs, still = None, set()
+            if idx:
+                before, after = set(order[:idx[0]]), set(order[idx[-1] + 1:])
+                rest = set(order[idx[0]:idx[-1] + 1])
+                still = before | after
+                if len(still) * 2 > len(order) and _can_split(self.doc["root"], before, after):
+                    V = VR.qtransform(self.view())
+                    calco = (self.doc.get("view") or {}).get("calco")
+                    jobs = [VBG.Paint(key, self.doc, self._new_pixmap(CANVAS_BG), V, lambda q: self._paint_base(q, calco), after | rest),
+                            VBG.Paint(key, self.doc, self._new_pixmap(Qt.transparent), V, None, before | rest)]
+            self._live = (key, None, still, jobs)
+            self._job = None
+        key, parts, still, jobs = self._live
+        if not still or jobs is None and self._cache is None:
+            return False
+        if parts is None:
+            if jobs is not None and all(j.run(VBG.TURN / 2) for j in jobs):
+                self._live = (key, (jobs[0].pm, jobs[1].pm), still, jobs)
+            else:
+                if jobs is not None:                     # si no se puede partir (recortes, fusiones), lo que se mueve va encima hasta soltarlo
+                    QTimer.singleShot(1, self, self.update)
+                if self._cache is not None and self._shown and self._shown[0] is self.doc and self._shown[1] == VR.qtransform(self.view()):
+                    p.drawPixmap(0, 0, self._cache)
+                elif jobs is not None:
+                    p.drawPixmap(0, 0, jobs[0].pm)
+                else:
+                    return False
+                p.save()
+                p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+                p.setTransform(VR.qtransform(self.view()))
+                VR.paint_document(p, self.doc, still, screen=True)
+                p.restore()
+                return True
+        self._paint_live_parts(p)
         return True
 
     def _layer_pixmap(self, skip: set, base: bool) -> QPixmap:

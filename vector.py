@@ -170,6 +170,10 @@ def _backup(path: str, module: str, cfg_dir: str) -> None:
         pass
 
 
+TREE_PAGE = 300                    # con miles de objetos, cuántos enseña de cada grupo la lista de capas
+MORE_ROLE = Qt.UserRole + 7
+
+
 class LayerTree(QTreeWidget):
     """Árbol de capas que se reordena arrastrando: encima o debajo de otro objeto, dentro de un grupo o capa
     (soltando sobre él) y las capas entre sí. Qt no mueve nada: avisa con `on_drop(ids, padre, índice)` y el
@@ -366,7 +370,9 @@ class VectorView(QWidget):
         self.canvas.message.connect(self.st_msg.setText)
         self.canvas.filesDropped.connect(self._files_dropped)
 
-        self.save_timer = SaveTimer(self, 1500, self.save_now)
+        self.save_timer = SaveTimer(self, 1500, self._autosave)
+        import vector_big as VBG
+        self.saver = VBG.Saver(self)                      # el guardado automático de un dibujo enorme, a ratos
         self.tree_timer = QTimer(self)
         self.tree_timer.setSingleShot(True)
         self.tree_timer.setInterval(120)
@@ -1530,7 +1536,7 @@ class VectorView(QWidget):
         self._rebuild_tree()
         self._refresh_panels()
         self._history_changed()
-        self.swatch_panel.set_doc(doc)
+        self._set_swatches()
         self.calco_row.show_for(self.calco())
         self.export_panel.set_doc(doc)
         self.nav_panel.doc_changed()
@@ -1593,9 +1599,31 @@ class VectorView(QWidget):
                 QMessageBox.warning(self, "Vector", f"No se pudo abrir «{os.path.basename(p)}».\n{why}")
             return False
 
+    def _autosave(self) -> None:
+        if not self.saver.start():
+            self.save_now()
+
+    def _saved_by_turns(self, parts: list) -> None:
+        """El texto del dibujo ya está hecho (`vector_big.Saver`): al disco."""
+        import vector_big as VBG
+        try:
+            VBG.write(parts, self.path)
+            self.history.mark_saved()
+            self.st_msg.setText("Guardado")
+            _backup(self.path, "vector", self.cfg_dir)
+        except OSError as e:
+            self.st_msg.setText(f"No se pudo guardar: {claro(e)}")
+
     def save_now(self) -> None:
+        self.saver.stop()
         if not self.path or not self.history.dirty:
             return
+        if self.canvas.is_big():
+            import vector_big as VBG
+            parts = VBG.text(self.doc)
+            if parts is not None:
+                self._saved_by_turns(parts)
+                return
         try:
             import vector_raster as VRA
             VRA.save_all(self.doc, VRA.home_for(self.path, os.path.join(self.dir, "recursos")), self.path)  # teselas cambiadas de la pintura
@@ -1612,6 +1640,9 @@ class VectorView(QWidget):
             self.st_msg.setText("Ya estaba guardado")
             return
         self.history.dirty = True
+        if self.path and self.canvas.is_big() and self.saver.start():
+            self.st_msg.setText("Guardando…")
+            return
         self.save_now()
 
     def save_as(self) -> None:
@@ -1944,11 +1975,17 @@ class VectorView(QWidget):
         if self.history.dirty and not self._loading:
             self.save_timer.start()
 
+    def _set_swatches(self) -> None:
+        if self.canvas.is_big():                         # dos repasos de todo el dibujo: cuando la ventana esté libre
+            QTimer.singleShot(0, self, lambda: self.doc is not None and self.swatch_panel.set_doc(self.doc))
+        else:
+            self.swatch_panel.set_doc(self.doc)
+
     def _doc_changed(self) -> None:
         if self.history.active is None:  # durante un arrastre no se rehace el árbol ni los paneles
             self.tree_timer.start()
             self._refresh_panels()
-            self.swatch_panel.set_doc(self.doc)
+            self._set_swatches()
             self.nav_panel.doc_changed()
             if self.persona == "export" or self.export_panel.isVisible():
                 self.export_panel.set_doc(self.doc)
@@ -2342,6 +2379,16 @@ class VectorView(QWidget):
                 made[k] = I.icon(name, 14, color, on=on)
             return made[k]
 
+        shown = self._tree_shown()
+
+        def more(parent_item, n, left):
+            it = QTreeWidgetItem([f"Mostrar {min(left, TREE_PAGE)} más · faltan {left}", "", ""])
+            it.setData(0, MORE_ROLE, n["id"])
+            it.setFlags(Qt.ItemIsEnabled)
+            it.setForeground(0, QColor(T.MUTED))
+            it.setToolTip(0, "Hay miles de objetos: la lista los enseña por partes. Lo que elijas en el dibujo sale siempre.")
+            parent_item.addChild(it)
+
         def add(parent_item, n):
             it = QTreeWidgetItem([n.get("name") or VM.TYPE_NAMES.get(n["type"], ""), "", ""])
             it.setData(0, Qt.UserRole, n["id"])
@@ -2362,8 +2409,18 @@ class VectorView(QWidget):
                 t.addTopLevelItem(it)
             else:
                 parent_item.addChild(it)
-            for ch in reversed(n.get("children", [])):  # arriba en la lista = arriba en el dibujo
-                add(it, ch)
+            kids = n.get("children", [])
+            cut = None if shown is None else self._tree_more.get(n["id"], self._tree_page)
+            if cut is None or len(kids) <= cut:
+                for ch in reversed(kids):  # arriba en la lista = arriba en el dibujo
+                    add(it, ch)
+            else:
+                rest = kids[:len(kids) - cut]
+                for ch in reversed(kids[len(kids) - cut:]):
+                    add(it, ch)
+                more(it, n, len(rest))
+                for ch in reversed([c for c in rest if c["id"] in shown]):
+                    add(it, ch)
             if n["id"] in expanded or (first and n.get("layer")) or (n.get("layer") and n["id"] not in expanded
                                                                        and n["id"] == self.canvas.active_layer):
                 it.setExpanded(True)
@@ -2371,6 +2428,21 @@ class VectorView(QWidget):
             add(None, lay)
         t.blockSignals(False)
         self._sync_tree_selection()
+
+    def _tree_shown(self) -> set | None:
+        """Con miles de objetos la lista va por partes: lo elegido (y los grupos donde está) sale siempre. None = la lista entera."""
+        if not self.canvas.is_big():
+            self._tree_more = {}
+            return None
+        if not hasattr(self, "_tree_more"):
+            self._tree_more = {}
+        many = sum(len(L.get("children") or ()) > 10 for L in VM.layers(self.doc))
+        self._tree_page = max(10, min(TREE_PAGE, 900 // max(1, many)))       # un plano con cien capas: menos de cada una
+        out = set()
+        for i in self.canvas.sel[:50]:
+            out.add(i)
+            out |= {x["id"] for x in VM.parent_chain(self.doc, i)}
+        return out
 
     def _tree_items(self):
         out = []
@@ -2385,10 +2457,20 @@ class VectorView(QWidget):
 
     def _sync_tree_selection(self) -> None:
         sel = set(self.canvas.sel)
+        if sel and self.canvas.is_big() and not getattr(self, "_tree_busy", False) \
+                and set(self.canvas.sel[:50]) - {it.data(0, Qt.UserRole) for it in self._tree_items()}:
+            self._tree_busy = True                       # lo elegido está en la parte de la lista que no se ve: se añade
+            try:
+                self._rebuild_tree()
+            finally:
+                self._tree_busy = False
+            return
         self.tree.blockSignals(True)
         pick, last = QItemSelection(), self.tree.columnCount() - 1       # de una vez: uno a uno, con miles tardaba segundos
         for it in self._tree_items():
             nid = it.data(0, Qt.UserRole)
+            if nid is None:
+                continue
             if nid in sel:
                 pick.append(QItemSelectionRange(self.tree.indexFromItem(it, 0), self.tree.indexFromItem(it, last)))
             col = QColor(SB.tone_of(VC.ACTIVE) if nid == self.canvas.active_layer else T.TEXT)
@@ -2411,6 +2493,10 @@ class VectorView(QWidget):
         self.canvas.set_selection(objs)
 
     def _tree_clicked(self, it, col: int) -> None:
+        if it.data(0, MORE_ROLE):
+            self._tree_more[it.data(0, MORE_ROLE)] = self._tree_more.get(it.data(0, MORE_ROLE), self._tree_page) + TREE_PAGE
+            QTimer.singleShot(0, self, self._rebuild_tree)
+            return
         nid = it.data(0, Qt.UserRole)
         n, _, _ = VM.find(self.doc, nid)
         if n is None:

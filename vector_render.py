@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import os
+from contextlib import contextmanager
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
@@ -359,19 +360,42 @@ def paint_document(p: QPainter, doc: dict, skip: set | None = None, screen: bool
     if not screen:
         VCP.paint_children(p, VM.out_layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
         return
+    with on_screen(p, doc):
+        VCP.paint_children(p, VM.layers(doc), 1.0, skip, _screen_node)
+
+
+@contextmanager
+def on_screen(p: QPainter, doc: dict):
+    """La tinta de pantalla va según el papel: cada mesa, la suya; fuera de ellas, la del tema. `p` ya lleva puesta la vista."""
     import vector_technical as VTE
-    m = p.transform()                                          # la tinta va según el papel: cada mesa, la suya; fuera de ellas, la del tema
+    m = p.transform()
     _SCREEN.papers = [(m.mapRect(QRectF(a["x"], a["y"], a["w"], a["h"])), VTE.ink_over(a.get("bg"))) for a in doc["artboards"]]
     _SCREEN.on = p.device()
+    yield
 
-    def node(q, n, opacity=1.0, sk=None):
-        prev = getattr(_SCREEN, "tech", False)
-        _SCREEN.tech = VTE.is_technical(n) if n.get("layer") else prev
-        try:
-            paint_node(q, n, opacity, sk)
-        finally:
-            _SCREEN.tech = prev
-    VCP.paint_children(p, VM.layers(doc), 1.0, skip, node)
+
+def _screen_node(q, n, opacity=1.0, sk=None):
+    import vector_technical as VTE
+    prev = getattr(_SCREEN, "tech", False)
+    _SCREEN.tech = VTE.is_technical(n) if n.get("layer") else prev
+    try:
+        paint_node(q, n, opacity, sk)
+    finally:
+        _SCREEN.tech = prev
+
+
+def paint_run(p: QPainter, M, opacity: float, tech: bool, nodes: list, skip: set | None = None) -> None:
+    """Unos hermanos seguidos, dentro de `on_screen` (`vector_big.Paint`). `M`: la matriz de su grupo."""
+    import vector_compose as VCP
+    prev = getattr(_SCREEN, "tech", False)
+    _SCREEN.tech = tech
+    p.save()
+    try:
+        p.setTransform(M, True)
+        VCP.paint_children(p, nodes, opacity, skip, _screen_node)
+    finally:
+        p.restore()
+        _SCREEN.tech = prev
 
 
 def _tech_ink(p: QPainter, n: dict, path, op: float) -> bool:

@@ -190,6 +190,30 @@ class _Builder(_Reader):
         self.finished_ok.emit(doc, None)
 
 
+class _Job(_Reader):
+    """`fn(progreso)` fuera de la ventana: su resultado llega como primer valor de `_wait`."""
+
+    def __init__(self, fn):
+        super().__init__("", None, False)
+        self.fn = fn
+
+    def run(self):
+        try:
+            got = self.fn(self._tick)
+            if self.cancelled:
+                raise DX.DxfCancelled()
+        except DX.DxfCancelled:
+            self.failed.emit("", False)
+            return
+        except (OSError, DX.DxfError) as e:
+            self.failed.emit(tr(f"No se pudo guardar: {claro(e)}"), False)
+            return
+        except Exception as e:                      # noqa: BLE001
+            self.failed.emit(tr(f"No se pudo guardar ({type(e).__name__})."), False)
+            return
+        self.finished_ok.emit(got, None)
+
+
 def _kind(path: str) -> str:
     return "DWG" if VX.is_dwg(path) else "DXF"
 
@@ -221,8 +245,10 @@ def _wait(view, r: _Reader, label: str, title: str):
     from PySide6.QtCore import QEventLoop
     loop = QEventLoop()
     r.finished.connect(loop.quit)
+    import vector_big as VBG
     if r.isRunning():
-        loop.exec()
+        with VBG.fair():
+            loop.exec()
     r.wait()
     dlg.close()
     return out.get("sk"), out.get("rep"), out.get("err"), out.get("cap", False)
@@ -281,9 +307,13 @@ def open_dxf(view, path: str | None = None) -> bool:
         else:
             view.st_msg.setText(tr("Lectura cancelada"))
         return False
+    import vector_big as VBG
+    if VBG.is_big(doc):
+        import gc
+        gc.freeze()                                        # cientos de miles de datos que se quedan: que no los repase cada poco
     view.set_document(doc, view._unique_path(doc["name"]))
     view.history.dirty = True
-    view.save_now()
+    view._autosave()
     tops = VTE.technical_layers(view.doc)
     if tops:
         view.canvas.active_layer = tops[-1]["id"]
@@ -313,7 +343,14 @@ def save_dialog(view, include_construction: bool | None = None) -> str:
     panel = getattr(view, "dxf_panel", None)
     if include_construction is None:
         include_construction = bool(panel and panel.cons.isChecked())
-    pv = VX.save_preview(view.doc, include_construction)
+    big = view.canvas.is_big()
+    ready = None
+    if big:                                               # en un plano grande son segundos: en un hilo, con su Cancelar
+        ready, _, err, _ = _wait(view, _Job(lambda _p: VX.ready_to_save(view.doc)), tr("Preparando el DXF…"), title)
+        if ready is None:
+            _info(view, title, err) if err else view.st_msg.setText(tr("Sin guardar: cancelado"))
+            return ""
+    pv = VX.save_preview(view.doc, include_construction, ready)
     if not pv["can_save"]:
         _info(view, title, "\n".join(pv["no"]) or tr("No hay nada que guardar."))
         return ""
@@ -327,11 +364,18 @@ def save_dialog(view, include_construction: bool | None = None) -> str:
         p = p[:-4] + ".dxf"
     if not p.lower().endswith(".dxf"):
         p += ".dxf"
-    try:
-        rep = VX.save(view.doc, p, include_construction)
-    except (OSError, DX.DxfError) as e:
-        _info(view, title, tr(f"No se pudo guardar: {claro(e)}"))
-        return ""
+    if big:
+        rep, _, err, _ = _wait(view, _Job(lambda tick: VX.save(view.doc, p, include_construction, ready, tick)),
+                               tr(f"Guardando «{os.path.basename(p)}»…"), title)
+        if rep is None:
+            _info(view, title, err) if err else view.st_msg.setText(tr("Sin guardar: cancelado"))
+            return ""
+    else:
+        try:
+            rep = VX.save(view.doc, p, include_construction)
+        except (OSError, DX.DxfError) as e:
+            _info(view, title, tr(f"No se pudo guardar: {claro(e)}"))
+            return ""
     view._dxf_dir = os.path.dirname(p)
     lines = [tr(f"Guardado: {os.path.basename(p)} (R12, en mm)")]
     if rep["exact"]:
