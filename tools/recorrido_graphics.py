@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QLineEdit,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QLabel, QLineEdit,  # noqa: E402
                                QListWidget, QMenu, QSlider, QSpinBox, QWidget)
 
 ONLY = [x for x in RB.ONLY.split(",") if x]
@@ -232,6 +232,9 @@ class Graphics(RB.Walk):
         if w is not None and w.focusPolicy() != Qt.NoFocus:          # el marco del foco no cuenta como «ha hecho algo»
             w.setFocus()
             pump(.03)
+        for t in self.sh.findChildren(QLabel):                       # un aviso que sigue puesto taparía que ahora se dice lo mismo
+            if t.objectName().lower().endswith("toast") and t.isVisible():
+                t.hide()
         self.found, before, look, opened = [], self.doc(), self.look(), len(aislar.OPENED)
         tops = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
