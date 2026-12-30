@@ -21,6 +21,7 @@ STRAPS = {"bra": [(12, 19), (15, 5)]}
 BASE_OF = {"top": "band", "bottom": "boxer"}
 
 
+@T.picture
 def picture(key: str, part: str, size: int = 44, color: str | None = None) -> QPixmap:
     base = key == G.BASE
     key = BASE_OF[part] if base else key

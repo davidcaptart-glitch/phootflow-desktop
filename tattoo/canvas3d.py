@@ -70,6 +70,9 @@ class TattooCanvas(SceneViewer):
         self._turn = QTimer(self, interval=33, timeout=self._follow)
         self._soon = QTimer(self, singleShot=True, interval=0, timeout=self._drag_now)
 
+    def theme_changed(self) -> None:
+        self.set_option("bg", T.SURFACE_3)
+
     # ------------------------------------------------------------------ lo que se ve
     def show_result(self, sc: dict, surface, layers: list[dict], refit: bool = False, along: bool = False) -> None:
         """`along`: el cuerpo se ha movido y la vista va con el tatuaje."""

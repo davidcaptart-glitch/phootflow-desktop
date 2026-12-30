@@ -53,6 +53,7 @@ SIDE_W = 336
 LEAST = (400, 380)                           # px útiles del dibujo y de la piel: la división no pasa de ahí
 ROOMY = 540                                  # px del lado de la piel con los que cabe la frase de la deformación
 SPLIT = "tattoo/split"                       # dónde se recuerda
+NARROW = "QPushButton { padding: 0 5px; }"    # los nombres de la barra de VECTOR, a media pantalla
 FAR = 5.0                                    # cuántas veces el tatuaje cabe en la vista al mover el cuerpo: que se vea el miembro
 PICS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "body3d", "posturas")
 
@@ -1634,7 +1635,7 @@ class Try3DPage(QStackedWidget):
             for b, css, _w in self._groups:                                                  # los nombres de la barra, más juntos: dejan bajar el mínimo de este lado
                 f = QFont(b.font())
                 f.setBold(True)
-                b.setStyleSheet(css + "QPushButton { padding: 0 5px; }")
+                b.setStyleSheet(css + NARROW)
                 b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(b.text()) + 12)
             self._folds = [(f, f.is_open()) for f in (getattr(v, "refs_fold", None), getattr(v, "vx_fold", None)) if f is not None]
             for w in self._hidden:
@@ -1648,7 +1649,8 @@ class Try3DPage(QStackedWidget):
             for f, o in self._folds:
                 f.set_open(o, remember=False)
             for b, css, w in self._groups:
-                b.setStyleSheet(css)
+                now = b.styleSheet()                                                         # la de ahora, por si entretanto ha cambiado de noche a día
+                b.setStyleSheet(now.removesuffix(NARROW) if now.endswith(NARROW) else css)
                 b.setMinimumWidth(w)
             if self._style is not None and cv is not None:
                 cv.current_style.clear()
