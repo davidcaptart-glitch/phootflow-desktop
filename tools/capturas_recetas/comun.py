@@ -164,8 +164,19 @@ def run(c) -> None:
         c.save("anadir_espacio", "Añadir un espacio a tu entorno")
         f.close_pop()
 
+    def key():
+        import usuario_clave_ui as UK
+        from storage import vault as V
+        folder = os.path.join(c.tmp, "clave de prueba")          # una llave inventada: nunca la del equipo
+        os.makedirs(folder, exist_ok=True)
+        new = V.Vault(folder, "ana")
+        c.over("clave_crear", "Crear tu clave", lambda: UK.KeyDialog(new, "Ana Ribera", page="create", parent=sh).exec())
+        new.create("clave-inventada-de-ana")
+        for page, what in (("unlock", "Entrar con tu clave"), ("forgot", "He olvidado mi clave")):
+            c.over("clave_" + page, what, lambda page=page: UK.KeyDialog(V.Vault(folder, "ana"), "Ana Ribera", page=page, parent=sh).exec(), page == "unlock")
+
     only = os.environ.get("SOLO", "")
     for n, fn in (("inicio", home), ("ajustes", settings), ("library", library), ("academy", academy), ("historial", history), ("espacios", spaces),
-                  ("entrada", entry)):
+                  ("entrada", entry), ("clave", key)):
         if not only or n in only.split(","):
             part(n, fn)

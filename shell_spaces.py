@@ -28,26 +28,29 @@ COLORS = {"tattoo": "#E0405A", "dtf": "#FF7A59", "brand": "#9B6BFF", "signage": 
           "nightlife": "#B04CFF", "sports": "#12A36B", "food": "#F5A524", "jewelry": "#8FEFFF", "illustration": "#62B4FF"}
 _SPARE = ("#E0405A", "#FF7A59", "#9B6BFF", "#2EC4D6", "#E8B04A", "#4C8DF6", "#4CC38A", "#F50D8A", "#B04CFF")
 
-QSS = f"""
+
+def qss() -> str:
+    """Se lee al construir la pantalla: de día, títulos y nombres en oscuro."""
+    return f"""
 QWidget#spacesScreen {{ background: {T.CHROME}; }}
-QLabel#spTitle {{ color: #FFFFFF; font-size: 24px; font-weight: 700; }}
+QLabel#spTitle {{ color: {T.lit()}; font-size: 24px; font-weight: 700; }}
 QLabel#spSub {{ color: {T.ICON}; font-size: 13px; }}
 QLabel#spGroup {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
 QLineEdit#spSearch {{ height: 40px; border-radius: 10px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2};
-    color: #FFFFFF; padding: 0 12px; font-size: 13px; }}
+    color: {T.lit()}; padding: 0 12px; font-size: 13px; }}
 QFrame#spCard {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 14px; }}
 QFrame#spCard:hover {{ border-color: {T.EDGE_HOVER}; }}
 QFrame#spCard[current="true"] {{ border: 1px solid {T.ACCENT}; }}
-QLabel#spName {{ color: #FFFFFF; font-size: 14px; font-weight: 700; }}
+QLabel#spName {{ color: {T.lit()}; font-size: 14px; font-weight: 700; }}
 QLabel#spName[dim="true"] {{ color: {T.MUTED}; }}
 QLabel#spUses {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#spState {{ font-size: 11.5px; color: {T.OK}; }}
 QLabel#spState[st="lock"] {{ color: {T.MUTED}; }}
 QLabel#spState[st="soon"] {{ color: #5A6278; }}
 QToolButton#spPin {{ border: 0; background: transparent; color: #5A6278; font-size: 11.5px; }}
-QToolButton#spPin:hover {{ color: #FFFFFF; }}
+QToolButton#spPin:hover {{ color: {T.lit()}; }}
 QToolButton#spPin:checked {{ color: {T.ACCENT}; }}
-QPushButton#spOpen {{ height: 30px; padding: 0 12px; border: 0; border-radius: 8px; color: #FFFFFF; font-weight: 600;
+QPushButton#spOpen {{ height: 30px; padding: 0 12px; border: 0; border-radius: 8px; color: {T.WHITE}; font-weight: 600;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {T.ACCENT_FILL}, stop:1 {T.VIOLET}); }}
 """
 
@@ -155,7 +158,7 @@ def _uses(w) -> QWidget:
     h = QHBoxLayout(box)
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(5)
-    lbl = QLabel("Usa")
+    lbl = QLabel("Usa" if any(m in BI.MODULES for m in w.requires) else "")      # los que no necesitan ninguno (Joyería), sin la palabra suelta
     lbl.setObjectName("spUses")
     h.addWidget(lbl)
     for m in w.requires:
@@ -239,7 +242,7 @@ class SpacesScreen(QWidget):
         super().__init__(parent)
         self.setObjectName("spacesScreen")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(QSS)
+        self.setStyleSheet(qss())
         self.pins: list[str] = []
         self.current = ""
         self._ent = None
