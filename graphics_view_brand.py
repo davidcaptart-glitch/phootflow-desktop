@@ -105,6 +105,7 @@ class BrandMixin:
         import graphics_magic as M
         pals = self.brand.get("palettes", [])
         if i is None or i >= len(pals):
+            self.saved_lbl.setText("Esta marca aún no tiene paletas guardadas")
             return
         pal = pals[i]
         G.sync_page(self.d)

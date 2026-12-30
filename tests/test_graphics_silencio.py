@@ -56,6 +56,16 @@ class Silencio(unittest.TestCase):
         self.quiet(lambda: v.align("top"), "Elige antes")
         for fn in (v.remove_bg, v.remove_bg_group):
             self.quiet(fn, "Elige antes una foto")
+        for fn in (lambda: v.text_style("b"), lambda: v.text_size(1.1), lambda: v.apply_text_fx("shadow"), v.outline_text):
+            self.quiet(fn, "Elige antes un texto")
+        for fn in (v.copy, v.duplicate, v.delete, v.toggle_lock):
+            self.quiet(fn, "Elige antes algo")
+        self.quiet(v.update_linked_vectors, "poner al día")
+        said = []
+        v._nothing = said.append
+        v._template_unlock()
+        v._template_undeliver()
+        self.assertEqual(len(said), 2)
         v.mine.setCurrentItem(None)
         self.quiet(v.open_design, "uno de tus diseños")
         self.quiet(v.delete_design, "uno de tus diseños")

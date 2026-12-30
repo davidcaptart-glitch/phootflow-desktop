@@ -67,6 +67,7 @@ class ToolsMixin:
     def outline_text(self):
         sel = [e for e in self.selected() if e["type"] == "text"]
         if not sel:
+            self.saved_lbl.setText("Elige antes un texto")
             return
         out = []
         for e in sel:

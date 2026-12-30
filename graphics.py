@@ -1207,7 +1207,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         import graphics_ai as GAI
         o, ts = self.order, self.text_style
         return {
-            "graphics.file.save": self.save_now, "graphics.file.export": self.export,
+            "graphics.file.save": lambda: (self.save_now(), self.saved_lbl.setText("Diseño guardado")), "graphics.file.export": self.export,
             "graphics.file.to_garment": self.to_garment,
             "graphics.file.packs": self.open_packs,
             "graphics.file.team_series": self.open_team_series,
@@ -1224,7 +1224,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.file.version_update": self._version_update,
             "graphics.file.save_template": lambda: __import__("graphics_mytemplates_ui").save_as_template(self),
             "graphics.file.my_templates": lambda: __import__("graphics_mytemplates_ui").open_library(self),
-            "graphics.file.template_undo": lambda: __import__("graphics_mytemplates_ui").undo_update(self),
+            "graphics.file.template_undo": lambda: __import__("graphics_mytemplates_ui").undo_update(self) or self._nothing(
+                "No hay ninguna puesta al día de una plantilla que deshacer."),
             "graphics.file.template_unlock": self._template_unlock,
             "graphics.file.template_undeliver": self._template_undeliver,
             "graphics.file.place_vector": self.place_vector_dialog, "graphics.file.place_pdf": self.place_pdf,
@@ -1300,7 +1301,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def apply_text_fx(self, kind: str) -> int:
         """Efecto de texto `kind` (`graphics_textfx.FX`; "none" lo quita) en los textos elegidos sin candado, en un
         solo paso del historial. Si ya tenían ese efecto, conservan sus ajustes. Devuelve cuántos cambió."""
-        els = [e for e in self.selected() if e.get("type") == "text" and not e.get("locked")]
+        els = self._texts()
         for el in els:
             old = el.get("tfx") or {}
             el["tfx"] = None if kind == "none" else (dict(old) if old.get("type") == kind else {"type": kind})
@@ -1389,7 +1390,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if done:
             self.rebuild()
             self.commit()
-        self.saved_lbl.setText(SL.tr("Actualizado desde VECTOR") if done else SL.tr(GVL.summary(self.d)))
+        self.saved_lbl.setText(SL.tr("Actualizado desde VECTOR") if done else SL.tr(GVL.summary(self.d) or "No hay dibujos de VECTOR que poner al día"))
         return done
 
     def edit_in_vector(self, el: dict | None = None):
@@ -1448,7 +1449,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if self.canvas.editing is not None and key in ("b", "i", "u"):
             self.canvas.editing.toggle(key)
             return
-        sel = [e for e in self.selected() if e["type"] == "text" and not e.get("locked")]
+        sel = self._texts()
         if not sel:
             return
         if key in ("b", "i", "upper"):
@@ -1470,7 +1471,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.build_props()
 
     def text_size(self, f):
-        sel = [e for e in self.selected() if e["type"] == "text" and not e.get("locked")]
+        sel = self._texts()
         for e in sel:
             e["size"] = round(max(1.0, e["size"] * f), 2)
             if e.get("fit_h"):
@@ -1495,6 +1496,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         import graphics_mytemplates as GT
         if GT.undeliver(self.d):
             self.commit()
+            self.saved_lbl.setText("Ya no está marcado como entregado")
+        else:
+            self._nothing("Este diseño no está marcado como entregado.")
 
     def _template_unlock(self):
         """«Quitar bloqueos en este diseño»: va por su cuenta (la plantilla ya no lo pone al día)."""
@@ -1503,6 +1507,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             GT.unlock(self.d)
             self.commit()
             self.rebuild()
+        else:
+            self._nothing("Este diseño no viene de una plantilla tuya: no tiene bloqueos que quitar.")
 
     def _has_versions(self) -> bool:
         import graphics_versions as GV
@@ -2438,6 +2444,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         else:
             self.open_path(it.data(Qt.UserRole))
 
+    def _texts(self) -> list:
+        """Los textos elegidos sin candado; si no hay ninguno, lo dice."""
+        sel = [e for e in self.selected() if e.get("type") == "text"]
+        free = [e for e in sel if not e.get("locked")]
+        if not free:
+            self.saved_lbl.setText("Ese texto está bloqueado: desbloquéalo en Capas" if sel else "Elige antes un texto")
+        return free
+
     def _picked(self) -> list:
         """Lo elegido que se puede mover; si no hay nada, lo dice."""
         sel = self.selected()
@@ -2513,13 +2527,16 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
 
     def duplicate(self):
         sel = self.selected()
+        if not sel:
+            self.saved_lbl.setText("Elige antes algo en el diseño")
+            return
         new = self._regroup([G.duplicate(self.d, e) for e in sel])
         self.d["elements"] += new
         self.rebuild(select=[e["id"] for e in new])
         self.commit()
 
     def delete(self):
-        ids = {e["id"] for e in self.selected() if not e.get("locked")}
+        ids = {e["id"] for e in self._picked()}
         if not ids:
             return
         self.d["elements"] = [e for e in self.d["elements"] if e["id"] not in ids]
@@ -2531,6 +2548,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         para pegarlos en otro programa)."""
         sel = self.selected()
         if not sel:
+            self.saved_lbl.setText("Elige antes algo en el diseño")
             return
         self.clip = copy.deepcopy(sel)
         md = QMimeData()
@@ -2774,6 +2792,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
 
     def toggle_lock(self):
         sel = self.selected()
+        if not sel:
+            self.saved_lbl.setText("Elige antes algo en el diseño")
+            return
         lock = not all(e.get("locked") for e in sel)
         for e in sel:
             e["locked"] = lock
