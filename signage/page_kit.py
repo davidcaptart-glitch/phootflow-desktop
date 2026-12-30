@@ -68,7 +68,7 @@ class Notice(QFrame):
         h.setContentsMargins(12, 9, 12, 9)
         h.setSpacing(10)
         ic = QLabel()
-        ic.setPixmap(I.icon(ICON[kind], 16, TINT[kind]).pixmap(16, 16))
+        ic.setPixmap(I.pixmap(ICON[kind], 16, TINT[kind]))
         ic.setStyleSheet("background: transparent; border: none;")
         h.addWidget(ic, 0, Qt.AlignTop)
         v = QVBoxLayout()

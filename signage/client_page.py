@@ -94,7 +94,7 @@ class Card(QFrame):
         row.setSpacing(10)
         if SM.is_locked(var):
             lock = PK.text("", wrap=False)
-            lock.setPixmap(I.icon("lock", 15, PK.color()).pixmap(15, 15))
+            lock.setPixmap(I.pixmap("lock", 15, PK.color()))
             lock.setToolTip("Aprobada: queda bloqueada")
             row.addWidget(lock)
         row.addWidget(PK.text(var["name"], T.TEXT_STRONG, 14, True, wrap=False))
