@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # como en app.py: antes de numpy
 ENV = "PHOOTFLOW_AISLADO"
 PREFIX, HOUR = "phootflow-aislado-", 3600.0
 READ_ONLY = ("modelos", "motores", "herramientas")

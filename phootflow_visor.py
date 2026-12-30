@@ -5,6 +5,7 @@ el Visor de «Abrir con» de Windows; `--formatos` abre la pregunta de qué arch
 import os
 import sys
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # como en app.py: antes de numpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 

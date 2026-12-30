@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import json
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # antes de numpy: con más, varios hilos calculando a la vez tumban el programa (tests/test_calculo_hilos.py)
 from storage import home as _home
 import shutil
 from collections import OrderedDict
