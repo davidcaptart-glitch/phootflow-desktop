@@ -67,7 +67,7 @@
     {"q": "ver mi diseño en una sudadera negra en 3d", "cat": "normal", "expect": "fashion"},
     {"q": "las camisetas del equipo con nombre y dorsal de cada jugador", "cat": "normal", "expect": "fashion"},
     {"q": "la ficha técnica para el taller de serigrafía", "cat": "normal", "expect": "fashion"},
-    {"q": "fotos de producto de la camiseta por delante y por detrás", "cat": "normal", "expect": "fashion"},
+    {"q": "fotos de producto de la camiseta por delante y por detrás", "cat": "normal", "expect": "workspace:product"},
     {"q": "probar la misma camiseta en tres colores", "cat": "normal", "expect": "fashion"},
     {"q": "una colección de merchandising para el grupo", "cat": "normal", "expect": "fashion"},
     {"q": "¿dónde guardé las fotos de la boda de Ana?", "cat": "normal", "expect": "library"},
