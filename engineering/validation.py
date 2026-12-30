@@ -135,7 +135,7 @@ def page(results: dict | None = None, engine: str = "", steps: dict | None = Non
                 "salga como salga. Errores de las tres: " + "; ".join(f"{c.id}, " + " · ".join(pct(round(error(c, v), 4)) for v in steps[c.id])
                                                                           for c in CASES if len(steps.get(c.id, ())) > 1) + ".",
                 "", "En LE10, la línea de media altura que no puede subir son los puntos del borde a menos de un tercio de tetraedro de ella: el mallador no deja puntos justo encima. "
-                "La malla no sale exactamente igual cada vez: en seis cálculos seguidos de LE10 el error ha ido del 0,65 al 2,7 %."]
+                "La malla no sale exactamente igual cada vez: en siete cálculos de LE10 el error ha ido del 0,65 al 3,1 %."]
     out += ["", "En LE10, la guía de Abaqus publica errores del 1 al 9,5 % con sus elementos de cuatro caras según la malla: el 5 % es un tope exigente, no holgado.", "",
             "Las fórmulas del agujero, el tubo y la esfera se comprueban además con las ecuaciones del equilibrio en `tests/test_engineering_trust.py`.", "",
             "## Casos en los que tiene que avisar", "", "Aquí acertar es no dar por buena la cifra.", "", "| Caso | Qué tiene que pasar | ¿Avisa? | Fuente |", "|---|---|---|---|"]
