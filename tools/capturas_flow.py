@@ -19,7 +19,7 @@ from tools.recorrido_botones import SIZE, W, H, pump  # noqa: E402
 from tools.recorrido_flow import Flow  # noqa: E402
 
 THEME = CG.THEME
-ESTADO = "en cierre"                                          # «cerrada» cuando FLOW pase el cierre (cierre/flow.md)
+ESTADO = "cerrada"                                            # «cerrada» cuando FLOW pase el cierre (cierre/flow.md)
 
 
 class Shots(CG.Shots):
