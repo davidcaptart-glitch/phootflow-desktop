@@ -42,6 +42,7 @@ import dtf.store as DS
 from save_timer import SaveTimer
 import production_core as PC
 import flow_history as FH
+import theme
 import icons as I
 import ui as UI
 import workspaces.view_kit as VK
@@ -1203,7 +1204,7 @@ class DtfView(QWidget):
             if pm is not None:
                 return pm
             self._waiting.add(d["id"])
-        return I.icon("vector" if rec["kind"] == "vector" else "graphics", 160).pixmap(160, 160)
+        return I.pixmap("vector" if rec["kind"] == "vector" else "graphics", 160, theme.ICON)
 
     def _thumb_done(self, key: str) -> None:
         if key.split(":", 1)[0] in self._waiting:
