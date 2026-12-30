@@ -351,7 +351,7 @@ class _Model:
                 eid[key] = len(edges)
                 edges.append({"curve": c, "flip": bool(e[10]) != back, "a": vertex(e[4]), "b": vertex(e[6]), "tol": tol})
             return eid[key]
-        for _, lump in self.chain(body[4], "lump", 4):
+        for n, (_, lump) in enumerate(self.chain(body[4], "lump", 4)):
             for _, shell in self.chain(lump[5], "shell", 4):
                 if shell[5] != -1:
                     raise CadError("unknown", "caras en subgrupos")
@@ -378,7 +378,7 @@ class _Model:
                             if len(ring) > 1_000_000 or i == -1:
                                 raise CadError("damaged", "contorno abierto")
                         loops.append(ring if ring else {"vertex": tip})
-                    faces.append({"surface": s, "flip": bool(f[9]) != into, "loops": loops, "kind": self.get(f[8])[0]})
+                    faces.append({"surface": s, "flip": bool(f[9]) != into, "loops": loops, "kind": self.get(f[8])[0], "lump": n})
         if not faces or uses and all(len(u) == 1 for u in uses.values()):       # nada, o una lámina suelta de trabajo
             return None
         if len(uses) != len(edges) or any(sorted(u) != [False, True] for u in uses.values()):
@@ -440,5 +440,5 @@ def solids(b: bytes) -> list[dict]:
         m = _Model(*records(block))
         got = [s for r in m.recs if r[0] == "body" if (s := m.solid(r))]
         if got:
-            return got
+            return [z for s in got for z in seam.lumps(s)]
     raise CadError("no_solid")

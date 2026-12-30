@@ -15,11 +15,11 @@ import time
 import temporales
 from forms import engine as FE
 
-from . import asm, brep, nx, registry, seam, sldprt, xt
+from . import asm, brep, nx, registry, seam, sldprt, solidedge, xt
 from .errors import CadError, check
 
 SECONDS, MB = 120.0, 4000
-READERS = {"solidworks": sldprt.xt_streams, "nx": nx.xt_streams}        # los que llevan Parasolid dentro
+READERS = {"solidworks": sldprt.xt_streams, "nx": nx.xt_streams, "solidedge": solidedge.xt_streams}        # los que llevan Parasolid dentro
 
 
 def read_configs(path: str) -> list[list[dict]]:

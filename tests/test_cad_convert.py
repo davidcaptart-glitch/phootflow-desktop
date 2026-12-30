@@ -51,7 +51,7 @@ class TestRegistry(Base):
     def test_six_programs_and_nobody_writes(self):
         self.assertEqual(list(R.PROGRAMS), ["solidworks", "catia", "nx", "creo", "inventor", "solidedge"])
         self.assertEqual({r["write"]["state"] for r in R.table()}, {R.MISSING})
-        self.assertEqual([r["id"] for r in R.table() if r["read"]["state"] == R.ON], ["solidworks", "nx", "inventor"])
+        self.assertEqual([r["id"] for r in R.table() if r["read"]["state"] == R.ON], ["solidworks", "nx", "inventor", "solidedge"])
 
     def test_reading_and_writing_are_two_switches(self):
         R.turn("solidworks", R.READ, False)
@@ -134,7 +134,7 @@ class TestNobodyWritesNative(Base):
 
 class TestRefuses(Base):
     def test_programs_without_reader_and_other_files(self):
-        for name, code in (("a.CATPart", "no_reader"), ("a.prt", "no_file"), ("a.ipt", "no_file"), ("a.par", "no_reader"), ("a.txt", "bad_source"),
+        for name, code in (("a.CATPart", "no_reader"), ("a.prt", "no_file"), ("a.ipt", "no_file"), ("a.par", "no_file"), ("a.txt", "bad_source"),
                            ("a.sldasm", "assembly"), ("no_esta.sldprt", "no_file")):
             self.fails(code, C.convert, self.to(name), self.to("b.step"))
 
@@ -219,7 +219,7 @@ class TestConvert(Base):
         self.assertEqual(IM.state(D.first(doc)["sources"][0]), "ok")
         self.assertEqual(IM.lost(D.first(doc), self.dir), [])
         self.assertTrue(B.takes("x.CATPart") and not B.takes("x.step"))
-        self.assertEqual(B.extensions(), (".sldprt", ".prt", ".ipt", ".x_t", ".x_b"))
+        self.assertEqual(B.extensions(), (".sldprt", ".prt", ".ipt", ".par", ".psm", ".x_t", ".x_b"))
         self.fails("no_reader", B.look, engine, self.to("x.CATPart"))
         self.fails("no_file", B.look, engine, self.to("x.sldprt"))
         stop = threading.Event()

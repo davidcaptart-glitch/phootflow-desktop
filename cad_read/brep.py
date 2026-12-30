@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import geom as G
+from . import seam
 from .errors import CadError, check, untrusted
 from .xt import NULL
 
@@ -413,7 +414,7 @@ def _no(k):
 @untrusted
 def solids(x) -> list[dict]:
     """Los sólidos del archivo. Las láminas y los alambres de trabajo no cuentan."""
-    return [_solid(x, n) for n in x.nodes.values() if n.kind == "BODY" and n["body_type"] == 1]
+    return [s for n in x.nodes.values() if n.kind == "BODY" and n["body_type"] == 1 for s in seam.lumps(_solid(x, n))]
 
 
 def _solid(x, body) -> dict:
@@ -448,7 +449,7 @@ def _solid(x, body) -> dict:
         edges.append({"curve": c, "flip": flip, "a": vertex(back["vertex"]), "b": vertex(ahead["vertex"]), "tol": _tol(n["tolerance"])})
         return eid[i]
 
-    for region in x.chain(body["region"]):
+    for lump, region in enumerate(x.chain(body["region"])):
         if region["type"] != "S":
             continue
         for shell in x.chain(region["shell"]):
@@ -468,7 +469,7 @@ def _solid(x, body) -> dict:
                         continue
                     loops.append([[edge(q["edge"]), not _sign(q)] for q in _ring(x, first)])
                 surface = g.surface(f["surface"])
-                faces.append({"surface": surface, "flip": _sign(f) != _sign(s), "loops": loops, "kind": s.kind})
+                faces.append({"surface": surface, "flip": _sign(f) != _sign(s), "loops": loops, "kind": s.kind, "lump": lump})
     if not faces:
         raise CadError("no_solid")
     return {"faces": faces, "edges": edges, "vertices": vertices, "approx": max(g.approx.values(), default=0.0),

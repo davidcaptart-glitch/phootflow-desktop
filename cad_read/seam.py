@@ -17,6 +17,24 @@ TAU = 2 * np.pi
 ROUND = ("cylinder", "cone", "sphere", "torus", "revolution", "extrusion")
 
 
+def lumps(part: dict) -> list[dict]:
+    """Un cuerpo de varios trozos separados (`lump` de cada cara) → una pieza neutra por trozo, con sus aristas y vértices."""
+    kinds = sorted({f["lump"] for f in part["faces"]})
+    if len(kinds) < 2:
+        return [part]
+    out = []
+    for k in kinds:
+        faces = [f for f in part["faces"] if f["lump"] == k]
+        es = {i: n for n, i in enumerate(sorted({i for f in faces for q in f["loops"] if isinstance(q, list) for i, _ in q}))}
+        ends = {v for i in es for v in (part["edges"][i]["a"], part["edges"][i]["b"]) if v is not None}
+        vs = {v: n for n, v in enumerate(sorted(ends | {q["vertex"] for f in faces for q in f["loops"] if isinstance(q, dict)}))}
+        out.append({**part, "vertices": [part["vertices"][v] for v in vs],
+                    "edges": [{**(e := part["edges"][i]), "a": vs.get(e["a"]), "b": vs.get(e["b"])} for i in es],
+                    "faces": [{**f, "loops": [{"vertex": vs[q["vertex"]]} if isinstance(q, dict) else [[es[i], w] for i, w in q]
+                                              for q in f["loops"]]} for f in faces]})
+    return out
+
+
 @untrusted
 def sew(part: dict) -> dict:
     for f in part["faces"]:
@@ -184,7 +202,7 @@ def _face(part, f) -> None:
         _aim(s, f, walks)
     ang = [_angles(s, w) for w in walks]
     for way in ang[0]:
-        turns = [_turns(a[way]) for a in ang]
+        turns = [0 if _through_tip(part, s, q) else _turns(a[way]) for q, a in zip(f["loops"], ang)]
         around = [k for k, t in enumerate(turns) if t]
         if not around:
             continue
@@ -194,6 +212,15 @@ def _face(part, f) -> None:
             raise CadError("unknown", f"cara de {s['type']} con un solo aro")
         _join(part, f, s, way, around, [a[way] for a in ang])
         return
+
+
+def _through_tip(part, s, loop) -> bool:
+    """Un contorno que pasa por la punta de un cono no lo rodea: ahí no hay ángulo y el salto parecería media vuelta."""
+    if s["type"] != "cone":
+        return False
+    tip = np.array(s["p"]) - np.array(s["axis"]) * s["r"] * s["cos"] / s["sin"]
+    ends = [part["edges"][i][k] for i, _ in loop for k in ("a", "b")]
+    return any(v is not None and np.linalg.norm(np.array(part["vertices"][v]["p"]) - tip) < 1e-5 for v in ends)
 
 
 def _aim(s, f, walks) -> None:
@@ -251,7 +278,7 @@ def _clear(a, u: float) -> bool:
     return bool(np.abs(d).min() > 1e-3 and not any(abs(x) < 1.5 and x * y < 0 and abs(y) < 1.5 for x, y in zip(d, np.roll(d, -1))))
 
 
-def _cut(part, f, k: int, s, way: str, at: float) -> int:
+def _cut(part, f, k: int, s, way: str, at: float, again: bool = True) -> int:
     """Deja un vértice del aro `k` en la costura, y el aro empezando en él."""
     loop = f["loops"][k]
 
@@ -268,14 +295,14 @@ def _cut(part, f, k: int, s, way: str, at: float) -> int:
         t = np.linspace(*span(part, i), N)
         d = [off(G.curve_points(c, x)[0]) for x in t]
         for a, b, x, y in zip(t, t[1:], d, d[1:]):
-            if x * y <= 0 and abs(x) < 1.5 and abs(y) < 1.5:
+            if again and x * y <= 0 and abs(x) < 1.5 and abs(y) < 1.5:
                 for _ in range(60):
                     m = (a + b) / 2
                     z = off(G.curve_points(c, m)[0])
                     a, x, b = (m, z, b) if x * z > 0 else (a, x, m)
                 v = _vertex(part, G.curve_points(c, (a + b) / 2)[0])
                 _split(part, i, v)
-                return _cut(part, f, k, s, way, at)
+                return _cut(part, f, k, s, way, at, False)
     raise CadError("unknown", "no se encuentra por dónde pasa la costura")
 
 

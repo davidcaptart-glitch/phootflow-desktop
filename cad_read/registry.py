@@ -52,7 +52,11 @@ PROGRAMS = {p.id: p for p in (
         "Solo piezas: los ensamblajes no se abren.",
         "Hay formas que aún no se saben leer: esas piezas se rechazan.",
         "De la 2024 solo se han abierto cuatro piezas, sin medirlas con otro archivo. Con otras versiones está sin probar."))),
-    Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",)),
+    Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",), read=Ability(True, ("2026",), (
+        "Solo piezas: los ensamblajes no se abren.",
+        "Las de chapa (.psm) están sin probar.",
+        "Hay formas que aún no se saben leer: esas piezas se rechazan.",
+        "Las de versiones antiguas no se abren; las demás están sin probar."))),
 )}
 
 NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de un programa

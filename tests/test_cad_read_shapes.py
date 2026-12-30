@@ -141,6 +141,44 @@ class TestShapes(unittest.TestCase):
         self.assertEqual(s["edges"], 12)
 
 
+@unittest.skipUnless(FE.find(), "sin motor de sólidos")
+class TestLumps(unittest.TestCase):
+    def build(self, *parts):
+        with tempfile.TemporaryDirectory() as d:
+            r = solid.build([seam.sew(p) for p in parts], d)["solids"]
+        self.assertTrue(all(s["ok"] for s in r), r)
+        return [s["volume"] for s in r]
+
+    def test_half_a_cone_ends_in_its_tip(self):
+        """El contorno pasa por la punta, donde no hay ángulo: no es una vuelta entera ni necesita costura."""
+        a, b, tip = (5, 0, 0), (-5, 0, 0), (0, 0, 12)
+        cone = {"type": "cone", "p": (0, 0, 0), "axis": neg(Z), "x": X, "r": 5.0, "sin": 5 / 13, "cos": 12 / 13}
+        half = part([a, b, tip], [(circle((0, 0, 0), Z, X, 5.0), 0, 1), (line(a, tip), 0, 2), (line(b, tip), 1, 2), (line(b, a), 1, 0)], [
+            (cone, F, [[(0, T), (2, T), (1, F)]]), (plane((0, 0, 0), neg(Z)), F, [[(3, F), (0, F)]]),
+            (plane((0, 0, 0), neg(Y)), F, [[(3, T), (1, T), (2, F)]])])
+        self.assertAlmostEqual(self.build(half)[0], math.pi * 25 * 12 / 6, places=6)
+        self.assertEqual(len(seam.sew(half)["edges"]), 4)
+
+    def test_loose_pieces_and_a_closed_hollow(self):
+        """Un cuerpo de dos trozos son dos sólidos; lo que está cerrado por dentro de uno es un hueco suyo."""
+        def drum(r, z0, z1, lump):
+            p = between_rings({"type": "cylinder", "p": (0, 0, 0), "axis": Z, "x": X, "r": r}, F, r, z0, z1)
+            for f in p["faces"]:
+                f["lump"] = lump
+            return p
+        big, hole, other = drum(10.0, 0.0, 20.0, 3), drum(3.0, 5.0, 10.0, 3), drum(2.0, 30.0, 35.0, 5)
+        for f in hole["faces"]:
+            f["flip"], f["loops"] = not f["flip"], [[[i, not w] for i, w in lp] for lp in f["loops"]]
+        for p, n in ((hole, 2), (other, 4)):
+            for f in p["faces"]:
+                f["loops"] = [[[i + n, w] for i, w in lp] for lp in f["loops"]]
+        body = {**big, "faces": big["faces"] + other["faces"] + hole["faces"], "edges": big["edges"] + hole["edges"] + other["edges"]}
+        got = seam.lumps(body)
+        self.assertEqual([(len(p["faces"]), len(p["edges"])) for p in got], [(6, 4), (3, 2)])
+        for v, want in zip(self.build(*got), (math.pi * (100 * 20 - 9 * 5), math.pi * 4 * 5)):
+            self.assertAlmostEqual(v, want, places=6)
+
+
 class TestCurvesOnSurfaces(unittest.TestCase):
     def curve(self, surface, uv):
         x = M.Xt()

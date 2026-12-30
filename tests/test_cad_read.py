@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cad_read import brep, cfb, geom, nx, seam, sldprt, solid, xt
+from cad_read import brep, cfb, geom, nx, seam, sldprt, solid, solidedge, xt
 from cad_read.errors import CadError
 from forms import engine as FE
 from tests import xt_maker as M
@@ -54,6 +54,23 @@ class TestContainer(Base):
         self.assertEqual(sldprt.xt_streams(file), [a, b])
         self.assertEqual([n for n, _ in cfb.streams(file)], ["Config-0-Partition", "Config-1-Partition", "Contents"])
         self.fails("not_sldprt", sldprt.xt_streams, M.old_sldprt({"WordDocument": b"hola" * 20}))
+
+    def test_a_solid_edge_part(self):
+        a, b, c = M.box().data(), M.cylinder().data(), M.half_ball().data()
+        file = M.old_sldprt({"PSMroots": b"root", "SKETCH.P_B": c, "STREAM10.X_B": b, "STREAM0.X_B": a, "STREAM1.X_B": a, "Cache0": b"x"})
+        self.assertEqual(solidedge.xt_streams(file), [a, b])                # por su número, sin repetir y sin los bocetos
+        self.fails("not_solidedge", solidedge.xt_streams, M.old_sldprt({"PSMroots": b"root", "Cache0": b"x"}))
+        self.fails("not_solidedge", solidedge.xt_streams, M.old_sldprt({"WordDocument": b"hola" * 20, "STREAM0.X_B": a}))
+        self.fails("not_solidedge", solidedge.xt_streams, b"hola" * 50)
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("a.par", "a.PSM"):
+                p = os.path.join(d, name)
+                with open(p, "wb") as f:
+                    f.write(M.old_sldprt({"PSMroots": b"root", "STREAM0.X_B": a}))
+                self.assertEqual(len(solid.read_configs(p)), 1)
+            with open(p, "wb") as f:
+                f.write(M.old_sldprt({"PSMroots": b"root"}))
+            self.fails("not_solidedge", solid.read_configs, p)
 
     def test_an_nx_part(self):
         a, b = M.box().data(), M.cylinder().data()

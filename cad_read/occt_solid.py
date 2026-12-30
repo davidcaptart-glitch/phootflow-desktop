@@ -273,17 +273,20 @@ class Build:
     def run(self):
         from OCP.BRepLib import BRepLib
         from OCP.TopoDS import TopoDS_Shell, TopoDS_Solid
-        sh = TopoDS_Shell()
-        self.b.MakeShell(sh)
-        for d in self.s["faces"]:
+        shells = {}                                 # una por grupo de caras que se tocan: si hay más de una, son huecos cerrados por dentro
+        for d, k in zip(self.s["faces"], _groups(self.s["faces"])):
+            if k not in shells:
+                shells[k] = TopoDS_Shell()
+                self.b.MakeShell(shells[k])
             self.count += 1
             f, flip = self.face(d)
             for q in each(f, "FACE"):
-                self.b.Add(sh, q.Reversed() if flip else q)
-        sh.Closed(True)
+                self.b.Add(shells[k], q.Reversed() if flip else q)
         s = TopoDS_Solid()
         self.b.MakeSolid(s)
-        self.b.Add(s, sh)
+        for sh in shells.values():
+            sh.Closed(True)
+            self.b.Add(s, sh)
         BRepLib.SameParameter_s(s, 1e-6, False)
         info = measure(s)
         info["faces_file"] = len(self.s["faces"])
@@ -291,6 +294,21 @@ class Build:
         info["vertex_off"] = self.worst
         info["ok"] = info["valid"] and info["tol"] <= MAX_TOL and info["open"] == 0 and info["volume"] > 0 and info["faces"] == info["faces_file"]
         return s, info
+
+
+def _groups(faces: list) -> list[int]:
+    """A qué grupo pertenece cada cara: las que se van tocando por alguna arista."""
+    up, seen = list(range(len(faces))), {}
+
+    def top(k):
+        while up[k] != k:
+            up[k] = up[up[k]]
+            k = up[k]
+        return k
+    for k, f in enumerate(faces):
+        for i in (i for q in f["loops"] if isinstance(q, list) for i, _ in q):
+            up[top(k)] = top(seen.setdefault(i, k))
+    return [top(k) for k in range(len(faces))]
 
 
 def _tip_path(g, p, q, at, n: int = 32):

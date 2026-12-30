@@ -10,6 +10,7 @@ WORDS = {
     "not_sldprt": "Esto no es una pieza de SolidWorks que sepamos leer.",
     "not_nx": "Esto no es una pieza de NX que sepamos leer. Si es de una versión antigua, guárdala con una más reciente o expórtala a STEP.",
     "not_inventor": "Esto no es una pieza de Inventor que sepamos leer.",
+    "not_solidedge": "Esto no es una pieza de Solid Edge que sepamos leer. Si es de una versión antigua, guárdala con una más reciente o expórtala a STEP.",
     "no_shape": "El archivo no trae la forma de la pieza.",
     "damaged": "El archivo está dañado o incompleto.",
     "unknown": "La pieza usa algo que todavía no sabemos leer.",
