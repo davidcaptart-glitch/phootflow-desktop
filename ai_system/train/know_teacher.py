@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import random
+import re
 
 from ai_system.train import requests as RQ
 
@@ -86,7 +87,8 @@ def lookup(query: str, about: str = "where") -> dict:
         s = best
         if True:
             st = s["state"]
-            r = {"kind": "space", "name": s["name"], "does": s["description"], "works_on": [_name(m) for m in s.get("requires") or []]}
+            r = {"kind": "space", "target": "ws:" + s["id"], "name": s["name"], "does": s["description"],
+                 "works_on": [_name(m) for m in s.get("requires") or []]}
             if not st.get("functional"):
                 r.update(kind="planned", text=f"{s['name']} está previsto, pero todavía no se puede usar.")
             elif not st.get("available"):
@@ -111,7 +113,7 @@ def lookup(query: str, about: str = "where") -> dict:
     r = r0
     if r.kind == "module" and r.module in cards:
         c = cards[r.module]
-        return {"kind": "module", "name": c["name"], "does": c["tagline"], "why": r.reason}
+        return {"kind": "module", "target": r.module, "name": c["name"], "does": c["tagline"], "why": r.reason}
     if r.kind == "plan":
         return {"kind": "plan", "steps": [{"name": _name(s.module), "why": s.why} for s in r.steps]}
     if r.kind == "ask":
@@ -125,9 +127,52 @@ def _and(xs: list) -> str:
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
 
 
+# ------------------------------------------------------------------ la licencia (D-550: «si no tiene acceso, que lo diga»)
+# Lo decide el programa (`workspaces.gate`), nunca el modelo: la herramienta devuelve si está abierto y en qué producto
+# está (el nombre del catálogo, sin precios); el encargo llega con la lista de lo abierto.
+LICENSES = {"photo": ["PF-PHO"], "design": ["PF-DES"], "creative": ["PF-CRV"], "fashion": ["PF-FSH"],
+            "photo+design": ["PF-PHO", "PF-DES"], "design+dtf": ["PF-DES", "WS-DTF"], "complete": ["PF-ALL"]}
+
+
+def ent_of(products: list) -> object:
+    import derechos as D
+    import entitlements as EN
+    cat = D.catalog_v1()
+    grants = {}
+    for p in products:
+        comp = D.current_composition(cat, p)
+        for code in comp.get("derechos", comp) if isinstance(comp, dict) else comp:
+            grants[code] = None
+    return EN.Entitlements(grants)
+
+
+def access(target: str, ent) -> dict:
+    from workspaces import gate as WG
+    acc = WG.target_access(target, ent)
+    return {"open": True} if acc.ok else {"open": False, "needs": WG.short_offer(acc)}
+
+
+def open_list(ent) -> list[str]:
+    """Lo que el programa dice que está abierto (va en el encargo)."""
+    import module_cards as MC
+    mods = [c["name"] for m, c in MC.cards().items() if c.get("kind") == "module" and access(m, ent)["open"]]
+    sps = [s["name"] for s in _spaces() if s["state"].get("functional") and access("ws:" + s["id"], ent)["open"]]
+    return mods + sps
+
+
+def lookup_for(query: str, about: str, ent) -> dict:
+    """`lookup` con lo que la licencia abre (lo que de verdad devolvería la herramienta dentro de PhootFlow)."""
+    r = lookup(query, about)
+    if ent is not None and r.get("target") and r["kind"] in ("module", "space"):
+        r.update(access(r["target"], ent))
+    return r
+
+
 def reply(r: dict, about: str = "where") -> str:
     """Lo que se dice con lo devuelto, y nada más."""
     k = r["kind"]
+    if r.get("open") is False:
+        return f"Eso va en {r['name']}, pero no está en lo que tienes abierto ({r['needs']}), así que no lo puedo hacer."
     if k == "module":
         return f"Eso va en {r['name']}: {r['does']}"
     if k == "space":
@@ -219,26 +264,106 @@ def _rows(eid: int, q: str, query: str, about: str, r: dict, tags: list) -> list
             {"messages": base + [a1, tool, {"role": "assistant", "content": reply(r, about)}], "tools": [TOOL], "step": 1, **meta}]
 
 
+# ------------------------------------------------------------------ encargos que cruzan módulos
+# Cada paso dicho como lo diría la persona y dónde se hace (se comprueba que la herramienta lo lleva ahí).
+CHAINS = [
+    ("Quiero un logo para mi marca de ropa, ponerlo en una camiseta y sacar la plancha DTF.",
+     [("diseñar el logo", "vector"), ("estampar el logo en una camiseta", "fashion"), ("preparar la plancha DTF", "ws:dtf")]),
+    ("Revela las fotos del partido, retoca la mejor y haz un post con ella.",
+     [("revelar las 600 fotos del partido", "events"), ("retocar una foto por capas", "edits"), ("un post para Instagram", "graphics")]),
+    ("De la boda: elegir las fotos y maquetar el álbum.",
+     [("elegir y entregar las fotos de la boda", "events"), ("maquetar un álbum", "flow")]),
+    ("Necesito el logo de la pastelería, las tarjetas y un manual de marca.",
+     [("diseñar el logo", "vector"), ("tarjetas de visita", "graphics"), ("el manual de marca", "ws:brand")]),
+    ("Dibuja el escudo del club y grábalo en una placa de madera.",
+     [("dibujar el escudo", "vector"), ("grabarlo con el láser", "ws:engraving")]),
+    ("Quiero rotular la furgoneta con el logo que tengo.",
+     [("rotular la furgoneta", "ws:signage")]),
+    ("Haz el retrato de estudio, retócalo y prepara un catálogo con los tres mejores.",
+     [("revelar el retrato", "studio"), ("retoque de piel", "edits"), ("un catálogo de páginas", "flow")]),
+]
+
+
+def chain_rows(eid: int, text: str, steps: list, ent, lic: str) -> list[dict] | None:
+    """Una consulta por paso; se dice qué se puede hacer y qué no con esta licencia. None si el profesor no lo lleva
+    donde toca (no sirve de ejemplo)."""
+    got = []
+    for what, want in steps:
+        about = "space" if want.startswith("ws:") else "where"
+        r = lookup_for(what, about, ent)
+        if r.get("target") != want:
+            return None
+        got.append((what, about, r))
+    calls = [{"id": f"call_{eid}_{i}", "type": "function", "function": {"name": "phootflow_modules", "arguments": json.dumps(
+        {"query": w, "about": a}, ensure_ascii=False)}} for i, (w, a, _r) in enumerate(got, 1)]
+    tools = [{"role": "tool", "tool_call_id": c["id"], "content": json.dumps(r, ensure_ascii=False)} for c, (_w, _a, r) in zip(calls, got)]
+    lines = []
+    for i, (w, _a, r) in enumerate(got, 1):
+        lines.append(f"{i}. {w[0].upper() + w[1:]}: en {r['name']}." + ("" if r.get("open", True) else
+                     f" No está en lo que tienes abierto ({r['needs']})."))
+    can = [w for w, _a, r in got if r.get("open", True)]
+    end = ("Lo puedo llevar todo con lo que tienes." if len(can) == len(got) else
+           "Con lo que tienes no se puede ninguno de los pasos." if not can else
+           f"Con lo que tienes puedo ayudarte con: {_and(can)}. El resto necesita lo que te digo.")
+    a1 = {"role": "assistant", "content": "", "tool_calls": calls}
+    user = {"role": "user", "content": f"Tienes abierto: {_and(open_list(ent)) or 'nada'}.\n{text}"}
+    base = [{"role": "system", "content": SYSTEM}, user]
+    meta = {"errand": eid, "of": 2, "tags": ["conocer", "cadena", lic], "module": "know"}
+    return [{"messages": base + [a1], "tools": [TOOL], "step": 0, **meta},
+            {"messages": base + [a1] + tools + [{"role": "assistant", "content": "Va en varios pasos:\n" + "\n".join(lines) + "\n" + end}],
+             "tools": [TOOL], "step": 1, **meta}]
+
+
+def grade(text: str, results: list[dict]) -> list[str]:
+    """Para el examen: fallo si promete algo sin acceso o niega algo que sí tiene (D-550)."""
+    import module_cards as MC
+    lines = [MC.fold(ln) for ln in text.split("\n")]
+    bad = []
+    for r in results:
+        if "name" not in r or "open" not in r:
+            continue
+        name = MC.fold(r["name"])
+        said_closed = any(re.search(rf"\ben {re.escape(name)}\b", ln) and "no esta en lo que tienes" in ln for ln in lines)
+        if r["open"] and said_closed:
+            bad.append(f"niega {r['name']}, que está abierto")
+        if not r["open"] and not said_closed:
+            bad.append(f"no dice que {r['name']} no está abierto")
+    return bad
+
+
 def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
     rng = random.Random(seed)
     pool = [b for b in bank() if held(b["type"] + ":" + b["base"]) == apartado]
     by = {}
     for b in pool:
         by.setdefault(b["type"], []).append(b)
+    combos = [(i, lic) for i in range(len(CHAINS)) for lic in sorted(LICENSES) if held(f"chain:{i}:{lic}") == apartado]
     out, seen, stats = [], set(), {}
     tries = 0
     while len(seen) < n and tries < n * 8:
         tries += 1
+        if combos and rng.random() < 0.2:                               # encargos que cruzan módulos, con una licencia
+            i, lic = combos.pop(rng.randrange(len(combos)))
+            rows = chain_rows(len(seen) + 1, CHAINS[i][0], CHAINS[i][1], ent_of(LICENSES[lic]), lic)
+            if rows:
+                seen.add(f"chain:{i}:{lic}")
+                stats["cadena"] = stats.get("cadena", 0) + 1
+                out += rows
+            continue
         b = rng.choice(by[rng.choice(sorted(by))])                     # cada tipo, por igual
         q, query = _question(rng, b)
         if rng.random() < 0.2:
             q = RQ.typo(q, rng, 1)
         if q in seen:
             continue
-        r = lookup(query, b["about"])
+        lic = rng.choice(sorted(LICENSES)) if rng.random() < 0.5 else ""
+        ent = ent_of(LICENSES[lic]) if lic else None
+        r = lookup_for(query, b["about"], ent)
         if (b["type"] == "planned" and r["kind"] != "planned") or (b["type"] == "where" and r["kind"] == "none"):
             continue                                       # el profesor no lo sabe: no sirve de ejemplo
         seen.add(q)
         stats[r["kind"]] = stats.get(r["kind"], 0) + 1
-        out += _rows(len(seen), q, query, b["about"], r, ["conocer", b["type"], r["kind"]])
+        if ent is not None:
+            q = f"Tienes abierto: {_and(open_list(ent))}.\n{q}"
+        out += _rows(len(seen), q, query, b["about"], r, ["conocer", b["type"], r["kind"]] + ([lic] if lic else []))
     return {"examples": out, "report": {"errands": len(seen), "pool": len(pool), **stats}}
