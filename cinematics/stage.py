@@ -33,6 +33,7 @@ class Stage(SceneViewer):
     def __init__(self, view, tone: str):
         self.view, self.tone, self.through, self.free = view, tone, False, QRect()
         self._path, self._path_of, self.wide, self._left = None, None, False, ""
+        self.bare = False                         # sin la cámara ni su recorrido encima (el ojo de su fila); el vídeo no cambia
         super().__init__(view)
         self.set_option("grid", False)
         self.set_option("edges", False)
@@ -51,6 +52,8 @@ class Stage(SceneViewer):
     def look_through(self, on: bool) -> None:
         self.through = on
         if on:
+            if self.layout3d.mode == "quad":
+                self.set_mode("single")
             self._back = self.layout3d.cams[self.layout3d.main].state()
             self.show_shot()
         else:
@@ -84,7 +87,7 @@ class Stage(SceneViewer):
 
     def inset(self) -> QRectF | None:
         """El recuadro «Lo que ve la cámara», abajo a la derecha del hueco."""
-        if self.through or self.free.isNull() or self.view.MECH or not self.view.doc["shots"]:
+        if self.through or self.layout3d.mode == "quad" or self.free.isNull() or self.view.MECH or not self.view.doc["shots"]:
             return None
         w, h = self.view.shape()
         part, lo, hi = INSET
@@ -100,11 +103,13 @@ class Stage(SceneViewer):
     def _fit_views(self, only: int | None = None) -> None:
         """Todo lo que importa en el hueco que queda libre: la escena y por dónde pasa la cámara de este plano."""
         way = None if self.through else self.route()
-        if way is None or self.free.isNull():
+        if way is not None and self.view.animating():
+            way = way[:0]                                           # al posar, solo la escena
+        if way is None or self.free.isNull() or self.layout3d.mode == "quad":
             return super()._fit_views(only)
         lo, hi = self.bbox()
         room = NEAR * float(np.linalg.norm(hi - lo))                # la cámara puede estar lejísimos: lo que se mira manda
-        way = way if self.wide else np.clip(way, lo - room, hi + room)
+        way = np.array([lo, hi]) if not len(way) else way if self.wide else np.clip(way, lo - room, hi + room)
         a, b = np.minimum(lo, way.min(axis=0)), np.maximum(hi, way.max(axis=0))
         cam, (w, h) = self.layout3d.cams[self.layout3d.main], (self.width(), self.height())
         r = QRectF(self.free).adjusted(20, 40, -20, -20)
@@ -127,6 +132,19 @@ class Stage(SceneViewer):
         self.free = r
         if not self.through and self._left == self._seen_at():
             self.fit()
+
+    def look(self, name: str) -> None:
+        """Una vista con nombre, o las cuatro; volver a pedir las cuatro deja una sola."""
+        quad = self.layout3d.mode == "quad"
+        if quad or name == "quad":
+            self.set_mode("single" if quad else "quad")
+        if name != "quad":
+            self.set_view(name)
+        self.update()
+
+    def panes(self) -> list[tuple]:
+        """[(cámara, x, y, ancho, alto)] de las vistas que se ven."""
+        return [(self.layout3d.cams[i], *r) for i, r in self.layout3d.rects(self.width(), self.height()).items()]
 
     # ------------------------------------------------------------- elegir: el objeto entero; otro toque en él, una de sus partes
     def select(self, nodes=(), faces=()) -> None:
@@ -166,7 +184,8 @@ class Stage(SceneViewer):
             self._red = red
             self.r.opts["select"] = T.DANGER if red else self._select
             self.r.opts["select_k"] = 3.0 if red else 1.0
-            self.r.select(red or (SC.children(self.sc, self.nodes) if self.sc else set()), ())
+            chosen = SC.children(self.sc, self.nodes) if self.sc and not self.view.figure_open() else set()      # con los huesos encima, la figura se ve como es
+            self.r.select(red or chosen, ())
 
     # ------------------------------------------------------------- pintar
     def _panes(self, w: int, h: int) -> list:
@@ -209,22 +228,34 @@ class Stage(SceneViewer):
             self._path, self._path_of = C.path(self.view.doc, got[0], self.sc), key
         return self._path
 
-    def marks(self) -> list[tuple]:
-        """[(punto de cámara, px)] de los que se ven."""
+    def marks(self, pane: tuple | None = None) -> list[tuple]:
+        """[(punto de cámara, px)] de los que se ven, en todas las vistas o en una (`panes`)."""
         got = self.view.here()
-        if got is None or self.through or self.view.MECH:
+        if got is None or self.through or self.view.MECH or self.bare or self.view.animating():
             return []
         s = got[0]
         eyes = [SH.camera(C.as_shot(self.view.doc, s, k)).eye() for k in s["keys"]]
-        q, ok = GZ.project(self.layout3d.cams[self.layout3d.main], self.width(), self.height(), eyes)
-        return [(k, QPointF(*map(float, at))) for k, at, o in zip(s["keys"], q, ok) if o]
+        out, many = [], len(self.panes()) > 1
+        for cam, x, y, w, h in self.panes() if pane is None else [pane]:
+            q, ok = GZ.project(cam, w, h, eyes)
+            out += [(k, QPointF(x + float(at[0]), y + float(at[1]))) for k, at, o in zip(s["keys"], q, ok) if o and (not many or 0 <= at[0] < w and 0 <= at[1] < h)]
+        return out
 
     def paint_under(self, p: QPainter) -> None:
         if self.through or self.view.here() is None:
             return
-        cam, w, h = self.layout3d.cams[self.layout3d.main], self.width(), self.height()
         p.setRenderHint(QPainter.Antialiasing)
-        if not self.free.isNull():                                   # lo que cae detrás de la línea de tiempo no asoma por debajo
+        for cam, x, y, w, h in self.panes():
+            p.save()
+            if self.layout3d.mode == "quad":
+                p.setClipRect(QRectF(x, y, w, h))
+                p.translate(x, y)
+            self._under(p, cam, w, h)
+            p.restore()
+
+    def _under(self, p: QPainter, cam, w: int, h: int) -> None:
+        clear = not self.free.isNull() and self.layout3d.mode != "quad"
+        if clear:                                   # lo que cae detrás de la línea de tiempo no asoma por debajo
             p.save()
             room, small = QPainterPath(), self.inset()
             room.addRect(QRectF(0, 0, w, self.free.bottom() + 8))
@@ -234,7 +265,7 @@ class Stage(SceneViewer):
                 room -= hole
             p.setClipPath(room)
         tone = QColor(self.tone)
-        way = self.route()
+        way = None if self.bare or self.view.animating() else self.route()      # al posar, la cámara no estorba
         if way is not None and len(way) > 1:
             q, ok = GZ.project(cam, w, h, way)
             line = QPainterPath()
@@ -248,11 +279,12 @@ class Stage(SceneViewer):
             p.drawPath(line)
         self._trail(p, cam, w, h)
         self.view.paint_mech(p, cam, w, h, tone, self.inset())
-        if not self.view.MECH:
+        if not self.view.MECH and not self.bare and not self.view.animating():
             self._pyramid(p, cam, w, h, tone)
-            self._cameras(p)
+            self._cameras(p, cam, w, h)
         self._clashes(p, cam, w, h)
-        if not self.free.isNull():
+        self.view.paint_rig(p, cam, w, h)
+        if clear:
             p.restore()
 
     def _clashes(self, p, cam, w, h) -> None:
@@ -328,12 +360,12 @@ class Stage(SceneViewer):
         lo, hi = self.bbox()
         return max(1.0, float(np.linalg.norm(hi - lo)))
 
-    def _cameras(self, p) -> None:
-        got, on = self.view.marks_state()
+    def _cameras(self, p, cam, w, h) -> None:
+        on = (self.view.tl.key_of() or {}).get("id", "")
         p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
-        for (k, at), text in zip(self.marks(), got):
-            mine = k["id"] == on
-            self._body(p, SH.camera(C.as_shot(self.view.doc, self.view.shot(), k)), self.tone if mine else "#AEB6C8")
+        for k, at in self.marks((cam, 0, 0, w, h)):
+            mine, text = k["id"] == on, when(self.view.doc, self.view.shot(), k)
+            self._body(p, SH.camera(C.as_shot(self.view.doc, self.view.shot(), k)), self.tone if mine else "#AEB6C8", cam, w, h)
             tw = p.fontMetrics().horizontalAdvance(text) + 14
             r = QRectF(at.x() - tw / 2, at.y() + 26, tw, 21)
             back = QColor(T.SURFACE)
@@ -344,9 +376,8 @@ class Stage(SceneViewer):
             p.setPen(QColor(T.TEXT_STRONG))
             p.drawText(r, Qt.AlignCenter, text)
 
-    def _body(self, p, c, color: str) -> None:
+    def _body(self, p, c, color: str, cam, w, h) -> None:
         """Una cámara: una caja que mira hacia donde mira ella, siempre del mismo tamaño en pantalla."""
-        cam, w, h = self.layout3d.cams[self.layout3d.main], self.width(), self.height()
         a, k = c.axes(), GZ.mm_per_px(cam, h, c.eye())
         side = np.array([13., 10., 19.]) * k
         pts = {(x, y, z): c.eye() + a.T @ (side * (x, y, z)) for x in (-1, 1) for y in (-1, 1) for z in (0, 2)}
@@ -413,6 +444,8 @@ class Stage(SceneViewer):
     def mousePressEvent(self, e) -> None:
         at = e.position()
         if e.button() == Qt.LeftButton and self.tool == "select":
+            if not (self.inset() or QRectF()).contains(at) and self.view.limb_press(at.x(), at.y()):
+                return
             r = self.inset()
             if r is not None and r.contains(at):
                 self.view.set_through(True)
@@ -423,11 +456,19 @@ class Stage(SceneViewer):
                 return
         super().mousePressEvent(e)
 
+    def mouseMoveEvent(self, e) -> None:
+        if not self.view.limb_move(e.position().x(), e.position().y()):
+            super().mouseMoveEvent(e)
+
     def mouseReleaseEvent(self, e) -> None:
+        if self.view.limb_release():
+            return
         super().mouseReleaseEvent(e)
         self.released.emit()
 
     def cancel_drag(self) -> bool:
+        if self.view.limb_cancel():
+            return True
         if self._live:
             self._end_drag()
             self.update()

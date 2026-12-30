@@ -22,5 +22,5 @@ CINEMATICS = Workspace(
     status=DEVELOPMENT,
     engines=("document_store",),
     spec="docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md",
-    workflows=(("cinema", "Cinema", DEVELOPMENT), ("animate", "Animate", PLANNED), ("simulate", "Simulate", PLANNED)),
+    workflows=(("cinema", "Cinema", DEVELOPMENT), ("animate", "Animate", DEVELOPMENT), ("faces", "Caras", PLANNED), ("simulate", "Simulate", PLANNED)),
 )

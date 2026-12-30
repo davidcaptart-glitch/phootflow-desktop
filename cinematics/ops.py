@@ -230,3 +230,8 @@ def remove_key(doc: dict, sid: str, kid: str) -> None:
         raise M.CinemaError("Es el único punto de la cámara: sin él no habría plano.")
     s["keys"].remove(k)
     s["move"] = "still" if len(s["keys"]) == 1 else "hand"
+
+
+def show(doc: dict, nid: str, yes: bool) -> None:
+    """Enseña o esconde un objeto, con lo que lleva dentro: en el visor y en el vídeo."""
+    next(n for n in doc["scene"]["nodes"] if n["id"] == nid)["visible"] = bool(yes)

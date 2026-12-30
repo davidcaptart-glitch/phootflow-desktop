@@ -13,9 +13,11 @@ from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 import cinematics.anim as A
 import cinematics.model as M
 import cinematics.ops as O
+import icons as IC
 import shell_buttons as B
 import theme as T
-from motion.timeline import EDGE, GAP, HEAD, KEY, RULER, Lanes
+from render3d import scene as SC
+from motion.timeline import EDGE, EYE, GAP, HEAD, KEY, RULER, Lanes
 
 TALL, PATH = 44, 30
 BLUE, GREEN, WINE, VIOLET = "#1f4d78", "#1f5344", "#6b2f52", "#4a3a86"
@@ -30,6 +32,11 @@ class CinemaLanes(Lanes):
         out = [("shots", "", 0, y, PATH)] if self.view.MECH else [("shots", "", 0, y, TALL), ("camera", "", 0, y + TALL + GAP, PATH)]
         for tr in self.view.doc["tracks"]:
             if self.view.MECH and tr["what"] != "motor":                       # lo demás sigue ahí, y se cambia en CINEMATICS
+                continue
+            if tr["what"] == "bone" and not self.view.animating():             # en Cinema, una sola fila por figura; sus huesos, en Animate
+                if any(k == "figure" and A.limb(self.track(i)["on"])[0] == A.limb(tr["on"])[0] for k, i, *_z in out):
+                    continue
+                out.append(("figure", tr["id"], 0, out[-1][3] + out[-1][4] + GAP, PATH))
                 continue
             out.append((tr["what"], tr["id"], 0, out[-1][3] + out[-1][4] + GAP, PATH))
             if tr["what"] == "motor" and self.view.MECH:            # lo que va con él, debajo
@@ -56,6 +63,16 @@ class CinemaLanes(Lanes):
     def _of(self, tr: dict, tid: str) -> tuple:
         i = tid.partition("|")[2]
         return next(b for b in self.behind(tr) if b[0] == i)
+
+    def node_of(self, what: str, tid: str) -> str:
+        return tid.partition("|")[2] if what == "behind" else A.limb(self.track(tid)["on"])[0] if what in ("bone", "figure") else self.track(tid)["on"]
+
+    def shown(self, what: str, on: str) -> bool:
+        """Si se ve: el objeto en la escena, la luz encendida o la cámara dibujada encima. Es lo mismo que guarda la escena; no hay otra marca."""
+        if what == "camera":
+            return not self.view.stage.bare
+        sc = self.view.doc["scene"]
+        return next((x.get("on", True) for x in sc["lights"] if x["id"] == on), True) if what == "light" else next((n.get("visible", True) for n in sc["nodes"] if n["id"] == on), True)
 
     # ------------------------------------------------------------- elegir (el punto de cámara; el plano es el del cursor)
     def choose(self, ids) -> None:
@@ -104,6 +121,10 @@ class CinemaLanes(Lanes):
                 continue
             if tid:
                 tr = self.track(tid)
+                if HEAD - EYE < p.x() < HEAD and what != "bone":
+                    return "eye", {"what": tr["what"], "on": self.node_of(what, tid)}, None, None
+                if what == "figure":
+                    return "name", {"what": "figure", "on": self.node_of(what, tid)}, None, None
                 if what == "behind":
                     return "name", {"what": "behind", "on": self._of(tr, tid)[0]}, None, None
                 if p.x() < HEAD:
@@ -111,9 +132,9 @@ class CinemaLanes(Lanes):
                 got = min(((abs(self.x(k["t"]) - p.x()), i, k) for i, k in enumerate(tr["keys"])), key=lambda v: v[:2])
                 if got[0] <= 9:
                     return "point", tr, got[2], None
-                return "move" if self.x(tr["keys"][0]["t"]) <= p.x() <= self.x(tr["keys"][-1]["t"]) else "", tr, None, None
+                return "move" if self.x(tr["keys"][0]["t"]) <= p.x() <= self.x(A.end(tr)) else "", tr, None, None
             if p.x() < HEAD:
-                return "head", None, what, None
+                return ("eye", {"what": "camera", "on": ""}, None, None) if what == "camera" and p.x() > HEAD - EYE else ("head", None, what, None)
             if what == "camera":
                 got = min(((abs(self.x(t + k["t"]) - p.x()), i, s, k) for i, (s, t) in enumerate(self.spans()) for k in s["keys"]), key=lambda v: v[:2], default=None)
                 if got and got[0] <= 9:
@@ -131,15 +152,21 @@ class CinemaLanes(Lanes):
         tr = self.track(tid) if tid else None
         if what == "behind":
             tr = {"what": "behind", "on": self._of(tr, tid)[0], "name": self._of(tr, tid)[1]}
+        if what == "figure":
+            tr = {"what": "figure", "on": self.node_of(what, tid), "name": SC.node(self.view.doc["scene"], self.node_of(what, tid))["name"] + " · cuerpo"}
         p.setPen(QPen(QColor(self.tone if tr and self.view.is_picked(tr) else T.EDGE), 1))
         p.setBrush(QColor(T.SURFACE_2))
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 8, 8)
         n = len(self.view.doc["shots"])
+        on = what == "shots" or self.shown(tr["what"] if tr else what, self.node_of(what, tid) if tid else "")
+        ink, wide = QColor(T.TEXT_STRONG if on else T.MUTED), HEAD - (60 if what == "shots" else 38 + EYE)
+        if what not in ("shots", "bone"):
+            p.drawPixmap(QPointF(HEAD - EYE + 6, y + (h - 16) / 2), IC.pixmap("eye" if on else "eye_off", 16, T.TEXT_SOFT if on else T.MUTED))
         name, more = ("Ensayo", "") if self.view.MECH and what == "shots" else ("Planos", str(n)) if what == "shots" else (tr.get("name") or A.name(self.view.doc, tr), "") if tr else ("Cámara", "")
-        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "motor": "motor", "behind": "engranajes", "light": "luces"}[what], 18, self.tone))
+        p.drawPixmap(QPointF(13, y + (h - 18) / 2), B.task_icon({"shots": "claqueta", "camera": "camara", "object": "cubo", "motor": "motor", "behind": "engranajes", "light": "luces", "bone": "esqueleto", "figure": "esqueleto"}[what], 18, self.tone))
         p.setFont(T.ui_font(T.UI_TEXT, 14, 600))
-        p.setPen(QColor(T.TEXT_STRONG))
-        p.drawText(QRectF(38, y, HEAD - 60, h), Qt.AlignVCenter, p.fontMetrics().elidedText(name, Qt.ElideRight, HEAD - 60))
+        p.setPen(ink)
+        p.drawText(QRectF(38, y, wide, h), Qt.AlignVCenter, p.fontMetrics().elidedText(name, Qt.ElideRight, wide))
         p.setPen(QColor(T.TEXT_SOFT))
         p.drawText(QRectF(38, y, HEAD - 56, h), Qt.AlignVCenter | Qt.AlignRight, more)
 
@@ -206,6 +233,9 @@ class CinemaLanes(Lanes):
 
     def _keys(self, p, _what, tid, y, h) -> None:              # lo llama `motion.timeline` en las filas con segundo dato
         tr = self.track(tid)
+        if _what == "figure":
+            self._figure(p, A.limb(tr["on"])[0], y, h)
+            return
         if _what != "behind":
             self._track(p, tr, y, h)
             self._hits(p, tr["on"], y, h)
@@ -218,6 +248,40 @@ class CinemaLanes(Lanes):
         p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
         p.drawText(QRectF(a + 14, y, max(0.0, b - a - 20), h), Qt.AlignVCenter, p.fontMetrics().elidedText(self._of(tr, tid)[2], Qt.ElideRight, int(max(0, b - a - 20))))
         self._hits(p, self._of(tr, tid)[0], y, h)
+
+    def wanted_height(self) -> int:
+        """Al posar, siempre lo mismo (seis filas, tres en una pantalla baja; lo demás, con la rueda): si creciera al arrastrar, la escena se iría de debajo del ratón."""
+        return (6 if self.view.height() > 900 else 3) * 34 + 52 if self.view.animating() and self.view.rigs() else self.full_height()
+
+    def full_height(self) -> int:
+        return super().wanted_height()
+
+    def _lower(self, by: float) -> None:
+        self.down = max(0.0, min(self.down + by, self.full_height() - self.height()))
+        self.update()
+
+    def reveal(self, on: str) -> None:
+        """Que se vea la fila de ese hueso."""
+        for _what, tid, _i, y, h in self.rows():
+            if _what == "bone" and self.track(tid)["on"] == on:
+                self._lower(min(0, y - RULER) or max(0, y + h + 6 - self.height()))
+
+    def _figure(self, p, nid, y, h) -> None:
+        """En Cinema: desde cuándo y hasta cuándo se mueve una figura."""
+        ts = A.bones(self.view.doc, nid)
+        a, b = self.x(min(tr["keys"][0]["t"] for tr in ts)), self.x(max(A.end(tr) for tr in ts))
+        r = QRectF(a, y, max(8.0, b - a), h).adjusted(1, 1, -1, -1)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(WINE))
+        p.drawRoundedRect(r, 7, 7)
+        import cinematics.poses as P
+        got = (self.view.doc["rigs"][nid].get("move") or {}).get("kind")
+        n = len(A.hours(self.view.doc, nid))
+        words = P.CYCLES[got][0] if got else f"{n} postura{'s' * (n != 1)}"
+        p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
+        inside = p.fontMetrics().horizontalAdvance(words) + 24 < r.width()
+        p.setPen(QColor(T.WHITE if inside else T.TEXT_SOFT))
+        p.drawText(QRectF(r.x() + 12, y, r.width(), h) if inside else QRectF(r.right() + 8, y, 160, h), Qt.AlignVCenter, words)
 
     def _hits(self, p, nid, y, h) -> None:
         """En rojo, mientras esa pieza se mete en otra."""
@@ -237,6 +301,12 @@ class CinemaLanes(Lanes):
         """Lo que se mueve un objeto, o cambia una luz: de su primer punto al último, y qué hace."""
         xs = [self.x(k["t"]) for k in tr["keys"]]
         r = QRectF(xs[0], y, max(2 * KEY + 4.0, xs[-1] - xs[0]), h)
+        if tr.get("until"):                                             # lo que se repite, más flojo hasta donde acaba
+            more = QColor(WINE)
+            more.setAlpha(110)
+            p.setPen(Qt.NoPen)
+            p.setBrush(more)
+            p.drawRoundedRect(QRectF(xs[0], y, max(r.width(), self.x(tr["until"]) - xs[0]), h).adjusted(1, 1, -1, -1), 7, 7)
         fill, on = QColor({"light": VIOLET, "motor": GREEN}.get(tr["what"], WINE)), self.view.is_picked(tr)
         p.setPen(QPen(QColor(self.tone), 2) if on else Qt.NoPen)
         p.setBrush(fill)
@@ -258,6 +328,9 @@ class CinemaLanes(Lanes):
         p = e.position()
         what, s, k, _n = self.hit(p)
         if e.button() != Qt.LeftButton or what == "head":
+            return
+        if what == "eye":
+            self.view.show_row(s["what"], s["on"], not self.shown(s["what"], s["on"]))
             return
         if what in ("name", "move", "point"):
             self._press_track(what, s, k, p)
@@ -299,7 +372,7 @@ class CinemaLanes(Lanes):
             if over != self.over:
                 self.over = over
                 self.update()
-            self.setCursor(Qt.SizeHorCursor if what == "right" else Qt.PointingHandCursor if what in ("key", "body", "point", "move", "name") else Qt.ArrowCursor)
+            self.setCursor(Qt.SizeHorCursor if what == "right" else Qt.PointingHandCursor if what in ("key", "body", "point", "move", "name", "eye") else Qt.ArrowCursor)
             return
         if d["what"] == "seek":
             self._seek(p.x())
@@ -368,7 +441,7 @@ class CinemaLanes(Lanes):
         what, s, k, _n = self.hit(e.pos())
         if s is None:
             return
-        if s.get("what") == "behind":
+        if s.get("what") == "behind" or what == "eye":
             return
         if what in ("name", "move", "point"):
             self.view.pick_track(s)
@@ -388,6 +461,10 @@ class CinemaLanes(Lanes):
 
     def tip(self, p) -> str:
         what, s, _k, _n = self.hit(p)
+        if what == "eye":
+            on = self.shown(s["what"], s["on"])
+            return {"light": "Apagar la luz" if on else "Encender la luz", "camera": "Esconder la cámara y su recorrido; el vídeo no cambia" if on else "Enseñar la cámara y su recorrido"
+                    }.get(s["what"], "Esconder: tampoco sale en el vídeo" if on else "Enseñar")
         if what == "name" and s["what"] == "behind":
             return "Va con el motor, por las uniones de Forms"
         if what in ("name", "move"):

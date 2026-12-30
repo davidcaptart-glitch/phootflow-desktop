@@ -4,7 +4,7 @@ La vista (`video.room.Room`) ya nació con esta forma: aquí solo se cambian sus
 el marco; las tareas son sus `TASKS` y cada una hace `view.press(clave)`; el panel enseña las mismas páginas (`view.stack`)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QMenu, QScrollArea, QSizePolicy, QVBoxLayout
 
 import shell_frame_tasks as FT
@@ -259,7 +259,7 @@ class CinemaDeck(VideoDeck):
     (`cinematics.space.SceneSpace`): se ve cuando la página de la escena está delante, y «Más» lleva al inicio y dice lo que vendrá."""
     icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "joints": "uniones", "limits": "limites", "trace": "recorrido", "measure": "medir",
              "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa", "format": "formato",
-             "video": "a_video", "scene": "escena", "more": "mas"}
+             "skeleton": "esqueleto", "pose": "posturas", "moves": "movimiento", "keys": "puntos_clave", "curve": "curva_tiempo", "video": "a_video", "scene": "escena", "more": "mas"}
     words = ()
     overflow = ("env", "lights", "format", "video", "preview", "move", "scene", "joints", "trace")
 
@@ -267,6 +267,35 @@ class CinemaDeck(VideoDeck):
         self.env, self.rest, self.look = "ws:" + view.MODULE, "Lo demás de " + view.TITLE, (view.MODULE, "PF-3D")
         self.space = next(s for s in fc.shell._ws_views().values() if getattr(s, "film", None) is view)
         super().__init__(fc, view)
+
+    def build(self) -> None:
+        super().build()
+        import forms_frame as OF
+        self.names_of = OF.VIEWS
+        OF.FormsDeck._views(self)                          # las vistas junto al nombre, las mismas que en Forms y Render
+        for k, b in self.v_btn.items():                    # allí llaman a `look`, que aquí es la letra y el color
+            b.clicked.disconnect()
+            b.clicked.connect(lambda _=False, k=k: self.view.look_from(k))
+
+    def sync(self) -> None:
+        super().sync()
+        for k in self.view.SOON:                           # lo que aún no existe se ve, apagado
+            if k in self.picks:
+                self.picks[k].setEnabled(False)
+                self.picks[k].setToolTip(self.picks[k].word() + " · " + tr("Próximamente"))
+        lay = self.view.stage.layout3d
+        now = "" if self.view.stage.through else "quad" if lay.mode == "quad" else getattr(lay.cams[lay.active], "view", "")
+        for k, b in self.v_btn.items():
+            b.look(self.fc.color(self.env), k == now, self.fc.mode or "mouse")
+
+    def lay_extra(self, d: dict, show: bool, m: list) -> None:
+        super().lay_extra(d, show, m)
+        self.v_box.setVisible(show and self.alone() and self.view.has())
+        QTimer.singleShot(0, self, self._name_fits)
+
+    def _name_fits(self) -> None:
+        import forms_frame as OF
+        OF.FormsDeck._name_fits(self)
 
     def title(self, key: str) -> str:
         return self.view.page_title(key)
@@ -281,6 +310,9 @@ class CinemaDeck(VideoDeck):
     def fill_more(self, m: QMenu) -> None:
         super().fill_more(m)
         fr = self.space.frame
+        if not self.v_box.isVisible() and self.view.has():           # con la ventana partida no hay sitio junto al nombre
+            for k, text, _s in self.names_of:
+                m.addAction("Vista: " + ("perspectiva" if k == "persp" else tr(text).lower()), lambda k=k: self.view.look_from(k))
         m.addSeparator()
         m.addAction(tr("Inicio de {e}").format(e=self.view.TITLE), lambda: fr.go("panel"))
         for k in fr.keys():

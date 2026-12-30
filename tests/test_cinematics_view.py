@@ -126,6 +126,51 @@ class Cinema(FrameCase):
         QTest.qWait(60)
         return self.v.mc
 
+    def test_the_eye_of_each_row(self):
+        from PySide6.QtCore import QPoint, Qt
+        from motion.timeline import EYE, HEAD
+        self.deck()
+        v = self.v
+        cap, li = next(n["id"] for n in v.sc["nodes"] if n["name"] == "Tapón"), v.doc["scene"]["lights"][0]["id"]
+        v.act("Girar", A.set_move, v.sc, cap, "turn", 0, 2)
+        v.act("Encender", A.switch, li, 1, True)
+        v.tl.resize(900, 260)
+
+        def tap(kind):
+            _w, _t, _d, y, h = next(r for r in v.tl.rows() if r[0] == kind)
+            QTest.mouseClick(v.tl, Qt.LeftButton, pos=QPoint(HEAD - EYE + 14, int(y + h / 2)))
+        at = v.player.t
+        for kind, on in (("object", cap), ("light", li)):
+            tap(kind)
+            self.assertFalse(v.tl.shown(kind, on))
+            v.tl.grab()
+            v.undo()                                                     # un paso
+            self.assertTrue(v.tl.shown(kind, on))
+        doc = v.doc
+        tap("camera")
+        self.assertTrue(v.stage.bare and not v.stage.marks() and v.doc is doc)          # no cambia el rodaje
+        tap("camera")
+        self.assertFalse(v.stage.bare)
+        self.assertEqual(v.player.t, at)
+
+    def test_the_views_beside_the_name(self):
+        d, v = self.deck(), self.v
+        self.sh.frame_c.place()
+        QTest.qWait(200)
+        self.assertTrue(d.v_box.isVisible())
+        self.assertGreaterEqual(d.fc.left.width(), d.fc.left.layout().sizeHint().width())       # caben en el grupo del nombre
+        cam = v.stage.layout3d
+        d.v_btn["top"].click()
+        self.assertEqual((cam.mode, cam.cams[cam.active].view), ("single", "top"))
+        d.v_btn["quad"].click()
+        self.assertEqual((cam.mode, len(v.stage.panes()), v.stage.geometry()), ("quad", 4, v.mc.free))
+        self.assertIsNone(v.stage.inset())
+        v.set_through(True)                                              # por la cámara, una sola
+        self.assertEqual(cam.mode, "single")
+        d.v_btn["persp"].click()
+        self.assertFalse(v.stage.through)
+        self.assertEqual((cam.mode, cam.cams[cam.active].view, v.stage.width()), ("single", "persp", v.width()))
+
     def test_bring_a_scene(self):
         v = self.v
         self.deck()
@@ -418,6 +463,36 @@ class Cinema(FrameCase):
         self.v.save()
         import recent_works as RW
         self.assertIn("Frasco Alba", [w.name for w in RW.collect(self.v.cfg)])
+
+    def test_each_shot_says_how_it_goes(self):
+        self.deck()
+        v = self.v
+        v.show_page("export")
+        ids = [s["id"] for s in v.doc["shots"]]
+        self.assertEqual(list(v.x_cards.rows), ids)
+        self.assertIn("fotogramas", v.x_cards.rows[ids[0]][0].text())
+        e = X.Export(v.films, v.doc, "", "Faro")
+        e.job = mock.Mock()
+        e.job.data, e.job.progress, e.job.is_final = {"paused": False}, .5, False
+        with mock.patch.object(X.Export, "shots", return_value={ids[0]: (100, 100), ids[1]: (7, 50)}), mock.patch.object(e, "pause") as stop:
+            v.job = e
+            try:
+                v.x_cards.follow()
+                (a, off, *_), (b, on, bar, *_) = (v.x_cards.rows[i] for i in ids[:2])
+                self.assertEqual((a.text(), b.text(), off.isHidden(), on.isHidden(), bar.value()), ("✓ Hecho", "7 de 50 fotogramas", True, False, 7))
+                on.click()
+                stop.assert_called_once_with(True)
+                e.job.data["paused"] = True
+                v.x_cards.follow()
+                self.assertEqual((on.text(), e.paused), ("Seguir", True))
+            finally:
+                v.job = None
+        v.x_cards.follow()
+        self.assertTrue(on.isHidden())
+        with mock.patch.object(v, "run_job") as go, mock.patch("free_export_ui.ask", return_value=True), \
+                mock.patch("cinematics.view.QFileDialog.getExistingDirectory", return_value=v.cfg):
+            v.export_photos()
+        self.assertEqual(go.call_args[0][0].task["kind"], "photos")
 
     def test_export_asks_and_goes_on(self):
         """El vídeo va a la cola; si se cierra a medias, se ofrece seguir."""

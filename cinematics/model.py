@@ -1,6 +1,6 @@
 """El proyecto de CINEMATICS (`.pfcinema`), sin Qt.
 
-    doc   = {id, name, w, h, fps: "25", scene, shots: [plano], tracks: [recorrido], mechs, home}      `home`: en qué espacio se abre (`cinematics.home`)
+    doc   = {id, name, w, h, fps: "25", scene, shots: [plano], tracks: [recorrido], mechs, rigs, home}      `home`: en qué espacio se abre (`cinematics.home`)
       scene   la escena tal como la entiende RENDER (`render3d.scene_doc`): objetos, materiales, luces, entorno y de dónde salió cada cosa.
               Su geometría y sus texturas, en `geo` y `tex` del proyecto. Sus tomas no se usan: aquí hay planos
       plano   {id, name, dur, move, ease, aim, focus_on, look, keys: [punto]}      van seguidos, en orden
@@ -9,6 +9,7 @@
         aim       el objeto al que mira siempre, o «»; `focus_on`: el que sale nítido, o «» = lo que mira la cámara
         look      la exposición y el tono de la toma (`render3d.shots`)
       recorrido lo que se mueve un objeto o cambia una luz, por puntos (`cinematics.anim`)
+      rigs      el esqueleto de cada figura (`cinematics.rig`); sus posturas son recorridos de sus huesos
         punto     {id, t, view, focal, fstop, focus}: `t` desde que empieza el plano; lo demás, como en una toma
 
 Los tiempos son fracciones exactas, como en `video.model` (sus mismas funciones); en el archivo, texto. Lo que no se conoce se conserva."""
@@ -119,7 +120,9 @@ def normalize(d: dict) -> dict:
     import cinematics.anim as A
     import engineering.mech as X
     out["mechs"] = X.clean(d.get("mechs"), sc["models"]) if d.get("mechs") else {}
-    out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]})
+    import cinematics.rig as R
+    out["rigs"] = R.clean(d.get("rigs"), targets) if d.get("rigs") else {}
+    out["tracks"] = A.clean(d.get("tracks"), targets, {li["id"] for li in sc["lights"]}, out["rigs"])
     return out
 
 

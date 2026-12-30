@@ -17,6 +17,7 @@ NO_JOINTS = "Eso no trae uniones: se ve, pero no se mueve. Únelo antes en un en
 
 class MechanicsView(MP.MechPages, CV.CinemaView):
     TASKS = [CV.TASKS[0], *MP.TASKS, None, ("scene", "La escena", "Lo que has traído: si ha cambiado en Forms, abrirlo o quitarlo")]
+    PARTS, SOON, part = (), (), ""
     SAMPLES, PANELS = MP.SAMPLES, {**CV.PANELS, **MP.PANELS}
     HEAD = ("El proyecto abierto: su nombre, traer algo más, otro nuevo o los de antes", "Exportar el vídeo del movimiento (Ctrl+E)")
     MODULE, TONE = "engineering", BI.ACCENT["engineering"]

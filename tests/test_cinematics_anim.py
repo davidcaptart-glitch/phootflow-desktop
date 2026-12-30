@@ -5,6 +5,7 @@ import unittest
 from fractions import Fraction as F
 
 import numpy as np
+from PySide6.QtGui import QImage
 
 import cinematics.anim as A
 import cinematics.bring as BR
@@ -50,6 +51,59 @@ class Anim(unittest.TestCase):
         for t in (0, 1, F(5, 2)):
             self.assertTrue(np.allclose(C.center(self.world(t)[1], self.cap), c, atol=.5))
         self.assertTrue(np.allclose((wq @ np.linalg.inv(w0))[:3, :3], A.rotation([0, 90, 0]), atol=1e-6))
+
+    def test_the_eye_takes_it_out_of_the_film(self):
+        import cinematics.to_video as TV
+        sid = self.doc["shots"][0]["id"]
+        was = TV.sig(self.doc, sid)
+        inside = {i for i in SC.children(self.sc, [self.all])}
+        O.show(self.doc, self.all, False)
+        now = SD.resolve(self.doc["scene"], self.blobs)[0]
+        self.assertFalse(inside & {n["id"] for n in SC.visible_nodes(A.pose(self.doc, now, 1))})
+        self.assertNotEqual(TV.sig(self.doc, sid), was)                                    # Video avisa de que el plano ha cambiado
+        O.show(self.doc, self.all, True)
+        self.assertEqual(TV.sig(self.doc, sid), was)
+        self.assertTrue(M.objects(self.doc))
+
+    def test_numbered_photos_whole_or_nothing(self):
+        import os
+        from types import SimpleNamespace as NS
+        d, n = tempfile.mkdtemp(), len(X.times(self.doc))
+        img = QImage(6, 4, QImage.Format_RGB32)
+        img.fill(0)
+        t = {"sid": "", "folder": d, "name": "Faro", "quality": "draft"}
+
+        def broken(*_a):
+            yield img
+            raise RuntimeError("se cortó")
+        with self.assertRaises(RuntimeError):
+            X._photos(NS(doc=self.doc, task=t, sc=self.sc, stills=broken))
+        self.assertEqual(os.listdir(d), [])
+        good = NS(doc=self.doc, task=t, sc=self.sc, stills=lambda _f, k, *_a: (img for _ in range(k)))
+        for name in ("Faro", "Faro-2"):                                                     # la segunda no pisa la primera
+            out = X._photos(good)
+            self.assertEqual(os.path.basename(out), name)
+            got = sorted(os.listdir(out))
+            self.assertEqual((len(got), got[0]), (n, "Faro_0001.png"))
+
+    def test_how_each_shot_goes(self):
+        from types import SimpleNamespace as NS
+        self.doc["shots"] = self.doc["shots"][:2]
+        ids = [s["id"] for s in self.doc["shots"]]
+        a, b = (len(X.times(self.doc, i)) for i in ids)
+        e = X.Export(None, self.doc, "", "Faro")
+        job = lambda ts, p, **kw: NS(progress=p, data={"d": {"doc": M.to_json(self.doc), "tasks": ts}, **kw})
+        for p, want in ((0, (0, 0)), (.98 * a / 2 / (a + b), (a // 2, 0)), (.98 * (a + 3) / (a + b), (a, 3)), (1, (a, b))):
+            e.job = job([e.task], p)
+            got = e.shots()
+            self.assertEqual([got[i][1] for i in ids], [a, b])
+            for i, w in zip(ids, want):
+                self.assertAlmostEqual(got[i][0], w, delta=1)
+        ts = [{"kind": "shot", "sid": i, "done": k == 0} for k, i in enumerate(ids)]
+        e.job = job(ts, .5 + .49 / 2, index=1)
+        self.assertEqual([e.shots()[i][0] for i in ids], [a, b // 2])
+        e.job = job(ts[:1], .1, paused=True)
+        self.assertEqual((e.shots()[ids[0]], e.paused), ((a, a), True))
 
     def test_two_turns_are_two_turns(self):
         A.set_move(self.doc, self.sc, self.cap, "turn", 0, 4, -1)

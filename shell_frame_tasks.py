@@ -430,6 +430,7 @@ class Deck(QObject):
         for k, o in self.picks.items():
             a = m.addAction(o.word(), lambda k=k: self.choose(k))
             a.setToolTip(o.toolTip())
+            a.setEnabled(o.isEnabled())
             a.setCheckable(True)
             a.setChecked(k == self.part)
         m.popup(b.mapToGlobal(QPoint(0, b.height() + 8)))
@@ -784,7 +785,7 @@ class Deck(QObject):
         show, m = self.showing(), [0, 0, 0, 0]
         if self.alone():                                                 # las vistas junto al nombre, solo las del módulo que se ve
             for o in decks(self.fc.shell):
-                if o is not self and getattr(o, "v_box", None) is not None:
+                if o is not self and getattr(o, "v_box", None) is not None and not o.alone():      # un espacio y la escena que lleva dentro están los dos
                     o.v_box.hide()
         side = self.pen_side()
         if not self.view.isVisible():                    # otro módulo en su sitio: nada suyo queda encima

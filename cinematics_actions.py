@@ -41,6 +41,14 @@ def handlers(v) -> dict:
              "panel.clash": need(lambda: v.show_page("clash") if v.bt["clash"].isEnabled() else v.say(NO_MECH if not v.doc["mechs"] else NO_MOTOR))}
         mine = {a.id for a in AC.ENGINEERING}
         return {k: f for k, f in (("engineering." + k, f) for k, f in h.items()) if k in mine}
+    def there(fn):
+        """Lo de Animate, en Animate."""
+        return need(lambda: (v.go_part("animate"), fn()))
+    h.update({"part." + k: (lambda k=k: v.go_part(k)) for k in ("cinema", "animate")})
+    h.update({"panel." + k: there(lambda k=k: v.show_page(k)) for k, _n, _w in AC.ANIMATE})
+    h.update({p + k: there(lambda k=k: v.set_moves(k)) for p, ks in (("figure.", AC.FIGURES), ("loop.", AC.LOOPS)) for k, _n in ks})
+    h.update({"rig.add": there(v.add_rig), "rig.none": there(v.drop_rig), "pose.flip": there(v.flip_pose), "pose.key": there(v.hold_pose), "pose.copy": there(v.copy_pose),
+              "pose.paste": there(v.paste_pose), "pose.clear": there(v.clear_pose), "pose.previous": there(lambda: v.go_pose(-1)), "pose.next": there(lambda: v.go_pose(1))})
     return {"cinematics." + k: f for k, f in h.items()}
 
 

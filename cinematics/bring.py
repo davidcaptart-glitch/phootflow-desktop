@@ -235,7 +235,8 @@ def _still_there(doc: dict, notes: list[str]) -> list[str]:
     for tr in [tr for tr in doc["tracks"] if tr["what"] == "motor" and X.driver_of(doc, tr["on"]) is None]:
         doc["tracks"].remove(tr)
         notes.append("Un motor movía algo que ya no se puede mover así: se ha quitado.")
-    kept = A.clean(doc["tracks"], have, {li["id"] for li in doc["scene"]["lights"]})
+    doc["rigs"] = {k: r for k, r in (doc.get("rigs") or {}).items() if k in have}
+    kept = A.clean(doc["tracks"], have, {li["id"] for li in doc["scene"]["lights"]}, doc["rigs"])
     if len(kept) < len(doc["tracks"]):
         notes.append("Algo que se movía ya no está: se ha quitado su movimiento.")
     doc["tracks"] = kept

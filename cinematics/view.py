@@ -10,10 +10,11 @@ from fractions import Fraction as F
 import numpy as np
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QColorDialog, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QMenu, QMessageBox,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QColorDialog, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
+                               QProgressBar, QSizePolicy, QVBoxLayout, QWidget)
 
 import cinematics.anim as A
+import cinematics.animate_view as AN
 import cinematics.bring as BR
 import cinematics.camera as C
 import cinematics.film as X
@@ -43,8 +44,10 @@ TONE = "#8FF0C4"
 TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colocar", "Mover, girar o cambiar de tamaño lo elegido, a esta hora si ya se mueve, o para todo el rodaje"),
          ("anim", "Movimiento", "Que lo elegido gire, se desplace, suba o aparezca, por puntos"), None,
          ("shots", "Planos", "Los planos del rodaje, en orden"), ("camera", "Cámara", "Cómo se mueve la cámara en este plano, su objetivo y cuánto dura"),
-         ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"), None,
+         ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"),
          ("preview", "Vista previa", "Ver el rodaje entero por la cámara"), ("format", "Formato", "La medida del vídeo")]
+SOON = ("simulate",)                                   # en el selector de arriba, apagado: «Próximamente»
+PARTS = (("cinema", "Cinema", ("select", "move", "anim", "shots", "camera", "lights", "env", "preview", "format", "video")), AN.PART, ("simulate", "Simulate", ()))
 SAMPLES = {"anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
 PANELS = {"anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
 TO_VIDEO = ("video", "A Video", "Los planos, en orden, al vídeo que montas en Video")
@@ -109,8 +112,81 @@ class Card(QAbstractButton):
         p.end()
 
 
-class CinemaView(Room):
-    TASKS, SAMPLES, PANELS, STORE, EDITOR, M = TASKS, SAMPLES, PANELS, STORE, O.Editor, M
+class ShotCards(QWidget):
+    """Los planos que se van a hacer, uno debajo de otro: su imagen, cuánto duran y cómo van."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view, self.key, self.rows, self.made = view, None, {}, set()
+        self.box = QVBoxLayout(self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(6)
+
+    def fill(self, shots: list[dict], made=frozenset()) -> None:
+        v = self.view
+        self.made = set(made)
+        key = [(s["id"], M.label(v.doc, s), s["dur"], v.doc["fps"], (v.thumb_of(s) or QPixmap()).cacheKey()) for s in shots]
+        if key != self.key:
+            self.key, self.rows = key, {}
+            CinemaView._empty(self.box)
+            for s in shots:
+                f, lay = IN.card(8, 4)
+                h = QHBoxLayout()
+                h.setSpacing(10)
+                pic, pm = QLabel(), v.thumb_of(s)
+                if pm is not None:
+                    z = pm.deviceIndependentSize()
+                    k = min(64 / z.width(), 36 / z.height())
+                    pic.setPixmap(pm.scaled(round(z.width() * k * pm.devicePixelRatio()), round(z.height() * k * pm.devicePixelRatio()), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    pic.setFixedSize(round(z.width() * k), round(z.height() * k))
+                    h.addWidget(pic)
+                words = QVBoxLayout()
+                words.setSpacing(0)
+                name, how = IN.text(f"{v.doc['shots'].index(s) + 1} · {s['name'] or M.MOVES[s['move']]}", "inStrong"), IN.text("")
+                words.addWidget(name)
+                words.addWidget(how)
+                h.addLayout(words, 1)
+                stop = IN.button("Pausar", lambda: self.pause())
+                stop.hide()
+                h.addWidget(stop)
+                lay.addLayout(h)
+                bar = QProgressBar()
+                bar.setTextVisible(False)
+                bar.setFixedHeight(5)
+                bar.hide()
+                lay.addWidget(bar)
+                self.rows[s["id"]] = how, stop, bar, len(X.times(v.doc, s["id"])), _secs(float(s["dur"]))
+                self.box.addWidget(f)
+        self.follow()
+
+    def pause(self) -> None:
+        e = self.view.job
+        if isinstance(e, X.Export):
+            e.pause(not e.paused)
+            self.follow()
+            self.view._notices()
+
+    def follow(self) -> None:
+        """Cómo va cada uno."""
+        e = self.view.job
+        now = e.shots() if isinstance(e, X.Export) and e.job is not None else {}
+        turn = next((i for i, (a, n) in now.items() if a < n), "")
+        for i, (how, stop, bar, n, dur) in self.rows.items():
+            got, mine = now.get(i), i == turn
+            how.setText("✓ Hecho" if i in self.made and got is None or got and got[0] >= got[1] else f"{got[0]} de {got[1]} fotogramas" if mine else "En cola" if got else
+                        f"{dur} · {n} fotogramas")
+            stop.setVisible(mine)
+            stop.setText("Seguir" if mine and e.paused else "Pausar")
+            bar.setVisible(mine)
+            if mine:
+                bar.setStyleSheet(f"QProgressBar::chunk {{ background: {IN.tone_of(self)}; }}")
+                bar.setRange(0, got[1])
+                bar.setValue(got[0])
+
+
+class CinemaView(AN.AnimatePages, Room):
+    TASKS, SAMPLES, PANELS, STORE, EDITOR, M = [*TASKS[:-2], *AN.TASKS, None, *TASKS[-2:]], {**SAMPLES, **AN.SAMPLES}, {**PANELS, **AN.PANELS}, STORE, O.Editor, M
+    PARTS, SOON, part = PARTS, SOON, "cinema"
     TONE = TONE
     HEAD = ("El rodaje abierto: su nombre, traer algo más, otro nuevo o los de antes", "Exportar el vídeo (Ctrl+E)")
     MODULE = "cinematics"
@@ -179,10 +255,10 @@ class CinemaView(Room):
     MECH, clash = False, None
 
     def _own_pages(self) -> None:
-        pass
+        self._animate_pages()
 
     def _own_sync(self) -> tuple[dict, dict]:
-        return {}, {}
+        return self._animate_says()
 
     def _own_stop(self) -> tuple:
         return ()
@@ -222,9 +298,9 @@ class CinemaView(Room):
         """La escena a la hora del cursor, o a esa. Sus objetos son copias: el visor los mueve al arrastrar sin tocar el proyecto."""
         if self.sc is None:
             return None
-        key = (self.player.t if t is None else M.T(t), self.stamp)
+        key = (self.player.t if t is None else M.T(t), self.stamp, self.still() if t is None else "")
         if self._posed is None or self._posed[0] != key:
-            sc = A.pose(self.doc, self.sc, key[0])
+            sc = A.pose(self.doc, self.sc, key[0], key[2])
             got = key, sc if sc is not self.sc else {**sc, "nodes": [dict(n) for n in sc["nodes"]]}
             if t is not None:
                 return got[1]
@@ -239,12 +315,6 @@ class CinemaView(Room):
 
     def picked(self) -> list[str]:
         return list(self.stage.nodes)
-
-    def marks_state(self) -> tuple[list[str], str]:
-        """Las horas de los puntos a la vista, y cuál está elegido."""
-        s = self.shot()
-        k = self.tl.key_of()
-        return [when(self.doc, s, q) for q, _at in self.stage.marks()], k["id"] if k else ""
 
     @property
     def im(self) -> QImage | None:
@@ -439,8 +509,15 @@ class CinemaView(Room):
         p.addWidget(self.l_export)
         self.b_film = IN.button("Guardar el MP4…", self.export_film, "inMain")
         p.addWidget(self.b_film)
-        self.b_still = IN.button("Solo la imagen de ahora…", self.export_still)
-        p.addWidget(self.b_still)
+        h = QHBoxLayout()
+        self.b_still = IN.button("Una foto…", self.export_still, tip="La imagen de ahora, en PNG")
+        self.b_photos = IN.button("Fotos numeradas…", self.export_photos, tip="Una carpeta con cada fotograma en PNG")
+        h.addWidget(self.b_still)
+        h.addWidget(self.b_photos)
+        p.addLayout(h)
+        self.x_cards = ShotCards(self)
+        p.addWidget(IN.section("Planos"))
+        p.addWidget(self.x_cards)
         p.addStretch(1)
         # a VIDEO
         p = self._page("video")
@@ -454,6 +531,9 @@ class CinemaView(Room):
         p.addWidget(self.l_video)
         self.b_video = IN.button("Llevar a Video", lambda: self.to_video(), "inMain")
         p.addWidget(self.b_video)
+        self.v_cards = ShotCards(self)
+        p.addWidget(IN.section("Planos"))
+        p.addWidget(self.v_cards)
         p.addWidget(IN.text("Quedan enlazados: si cambias un plano aquí, Video te avisa y tú decides."))
         p.addStretch(1)
 
@@ -505,7 +585,7 @@ class CinemaView(Room):
             b.setFocusPolicy(Qt.TabFocus)
 
     def put_keys(self, w) -> None:
-        self._put_keys(w, {"Delete": self.remove, "Backspace": self.remove, "Ctrl+D": self.duplicate, "Ctrl+I": self.from_disk, "N": self.add_shot, "K": self.add_key,
+        self._put_keys(w, {"Delete": self.remove, "Backspace": self.remove, "Ctrl+D": self.duplicate, "Ctrl+I": self.from_disk, "N": self.add_shot, "K": lambda: self.hold_pose() if self.animating() else self.add_key(),
                            "C": lambda: self.set_through(not self.stage.through), "Ctrl+Z": self.undo, "Ctrl+Y": self.redo, "Ctrl+Shift+Z": self.redo, "Ctrl+E": self.export,
                            "Ctrl+S": self.save, "Ctrl++": lambda: self.tl.zoom(1.4), "Ctrl+-": lambda: self.tl.zoom(1 / 1.4), "Ctrl+0": self.see_all, "Esc": self._esc})
 
@@ -575,6 +655,19 @@ class CinemaView(Room):
         self.player.seek(0)
         self.player.toggle()
 
+    def look_from(self, name: str) -> None:
+        """Una vista de la escena (`forms_frame.VIEWS`); si se miraba por la cámara, se deja."""
+        self.set_through(False)
+        self.stage.look(name)
+        self._placed_views()
+
+    def _placed_views(self) -> None:
+        """Una vista o cuatro: el visor cambia de sitio y se vuelve a encuadrar en él."""
+        if self.mc is not None:
+            self.mc.place()
+            self.mc.soon.start()
+        self.stage.fit()
+
     def set_through(self, on: bool) -> None:
         if on != self.stage.through and (self.doc["shots"] or not on):
             self._steered()
@@ -596,10 +689,15 @@ class CinemaView(Room):
         """El visor va a todo lo ancho hasta la línea de tiempo; `r` es lo que queda a la vista."""
         self.start.setGeometry(r)
         low = self.line.y() - 8 if self.line.isVisibleTo(self) and self.stage.through else self.height()      # el encuadre va centrado en su hueco
-        self.stage.setGeometry(0, 0, self.width(), max(120, low))
-        self.stage.set_free(QRect(r))
-        self.stage.clear = (max(r.x(), self.width() - r.right()) + 4, max(r.y(), self.stage.height() - r.bottom()) + 4)
-        self.stage.cube_off = (max(0, self.width() - r.right() - 8), max(0, r.y() - 8))
+        if self.stage.layout3d.mode == "quad":                     # las cuatro, enteras en el hueco: ningún grupo tapa una
+            self.stage.setGeometry(r)
+            self.stage.set_free(QRect(0, 0, r.width(), r.height()))
+            self.stage.clear, self.stage.cube_off = (0, 0), (0, 0)
+        else:
+            self.stage.setGeometry(0, 0, self.width(), max(120, low))
+            self.stage.set_free(QRect(r))
+            self.stage.clear = (max(r.x(), self.width() - r.right()) + 4, max(r.y(), self.stage.height() - r.bottom()) + 4)
+            self.stage.cube_off = (max(0, self.width() - r.right() - 8), max(0, r.y() - 8))
         self.stage.setVisible(self.has())
         self._shield()
         self._ask()
@@ -902,8 +1000,9 @@ class CinemaView(Room):
         much = _wait(left)
         w, h = X.MO.video_size(self.shape())
         self.l_export.setText(f"{_secs(dur)} · {w} × {h} · tardará unos {much} en este equipo. Puedes seguir trabajando.")
-        self.b_film.setEnabled(self.job is None)
-        self.b_still.setEnabled(self.job is None)
+        for b in (self.b_film, self.b_still, self.b_photos):
+            b.setEnabled(self.job is None)
+        self.x_cards.fill([x for x in self.doc["shots"] if sid in ("", x["id"])])
 
     def _fill_video(self) -> None:
         s, many = self.shot(), len(self.doc["shots"]) > 1
@@ -917,6 +1016,10 @@ class CinemaView(Room):
                              f"{name}{'' if len(todo) == n else f', {n - len(todo)} ya hechos'} · hacer lo que falta tardará unos {_wait(w)}. Puedes seguir trabajando.")
         self.b_video.setText("Llevar a Video" if not todo else "Hacer los planos" if len(todo) > 1 else "Hacer el plano")
         self.b_video.setEnabled(self.job is None and bool(cards))
+        self.b_video.setVisible(self.job is None)            # mientras se hacen, lo dicen sus filas
+        if self.job is not None:
+            self.l_video.setText("Haciéndose. Puedes seguir trabajando.")
+        self.v_cards.fill([M.find(self.doc, c["shot"]) for c in cards], {c["shot"] for c in cards if TV.made(c)})
 
     # ------------------------------------------------------------- tareas
     def menu_of(self, key: str):
@@ -924,6 +1027,7 @@ class CinemaView(Room):
 
     def show_page(self, key: str) -> None:
         self.open_page = key
+        self._pose()                                   # al colocar los huesos, la figura se ve en reposo
         self.panel.setVisible(bool(key) and self.mc is None)
         if key:
             self.p_title.setText(self.page_title(key))
@@ -934,6 +1038,8 @@ class CinemaView(Room):
         self.resizeEvent()
 
     def page_title(self, key: str) -> str:
+        if key in AN.PANELS:
+            return self._animate_title(key)
         if key == "anim" and len(self.picked()) == 1:
             n = SC.node(self.doc["scene"], self.picked()[0])
             return n["name"] if n else self.PANELS[key]
@@ -1115,16 +1221,37 @@ class CinemaView(Room):
 
     # ------------------------------------------------------------- lo que se mueve
     def is_picked(self, tr: dict) -> bool:
+        if tr["what"] == "bone":
+            return self.animating() and A.limb(tr["on"]) == (self.figure(), self.bone)
         return tr["on"] == self.light and self.open_page == "lights" if tr["what"] == "light" else tr["on"] in self.picked()
 
     def pick_track(self, tr: dict) -> None:
-        if tr["what"] == "light":
+        if tr["what"] in ("bone", "figure"):
+            nid, bone = A.limb(tr["on"]) if tr["what"] == "bone" else (tr["on"], self.bone)
+            self.bone = bone
+            self.go_part("animate")
+            self.stage.select([nid])
+            if self.open_page or tr["what"] == "figure":
+                self.show_page("pose" if self.open_page != "curve" else "curve")
+            self._sync()
+        elif tr["what"] == "light":
             self.light = tr["on"]
             self.show_page("lights")
         else:
             self.stage.select([tr["on"]])
             if self.open_page and tr["what"] != "behind":
                 self.show_page("motor" if tr["what"] == "motor" and self.MECH else "anim")
+
+    def show_row(self, what: str, on: str, yes: bool) -> None:
+        """El ojo de una fila."""
+        if what == "camera":
+            self.stage.bare = not yes
+            self.stage.update()
+            self.tl.update()
+        elif what == "light":
+            self.act("Encender" if yes else "Apagar", self._light, on, on=yes)
+        else:
+            self.act("Enseñar" if yes else "Esconder", O.show, on, yes)
 
     def _one(self) -> str:
         """El objeto elegido; sin ninguno, lo dice."""
@@ -1182,7 +1309,7 @@ class CinemaView(Room):
         if got:
             m.addAction("Quitar este punto", self.remove_point)
         on = tr["on"] if tr else self.light if self.open_page == "lights" and not self.picked() else next(iter(self.picked()), self.light)
-        m.addAction("Quitar todo el movimiento", lambda: self.act("Quitar el movimiento", A.remove, on))
+        m.addAction("Quitar el movimiento de este hueso" if tr and tr["what"] == "bone" else "Quitar todo el movimiento", lambda: self.act("Quitar el movimiento", A.remove, on))
         m.exec(at)
 
     # ------------------------------------------------------------- luces y entorno
@@ -1569,6 +1696,8 @@ class CinemaView(Room):
     def _export_step(self) -> None:
         e = self.job
         super()._export_step()
+        for w in (self.x_cards, self.v_cards):
+            w.follow()
         cards = e.cards if self.job is None and e.state == "done" else []
         if cards:                                      # no te saca de donde estés
             self.say("✓  El plano está listo." if len(cards) == 1 else f"✓  {len(cards)} planos listos.", "Ponerlo en Video" if len(cards) == 1 else "Ponerlos en Video",
@@ -1616,6 +1745,17 @@ class CinemaView(Room):
         p = self._where(f"{self.doc['name']} · {M.label(self.doc, s)}" if one else self.doc["name"], "Guardar el vídeo", "mp4")
         if p:
             self.export_to(p, self.x_quality.value(), s["id"] if one else "")
+
+    def export_photos(self) -> None:
+        import free_export_ui as FEU
+        from PySide6.QtCore import QStandardPaths
+        if not FEU.ask(self, "cinematics"):
+            return
+        s, one = self.shot(), self.x_what.value() == "one" and len(self.doc["shots"]) > 1
+        d = QFileDialog.getExistingDirectory(self, "Dónde poner la carpeta de fotos", QStandardPaths.writableLocation(QStandardPaths.PicturesLocation))
+        if d:
+            name = f"{self.doc['name']} · {M.label(self.doc, s)}" if one else self.doc["name"]
+            self.export_to(os.path.join(d, name + ".png"), self.x_quality.value(), s["id"] if one else "", "photos")
 
     def export_still(self) -> None:
         p = self._where(f"{self.doc['name']} · {clock(self.player.t).replace(':', '-')}", "Guardar la imagen", "png")

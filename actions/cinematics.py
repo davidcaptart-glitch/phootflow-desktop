@@ -25,6 +25,11 @@ ANIMS = (("turn", "que gire", "rotar vueltas"), ("slide", "que se desplace", "mo
 PANELS = (("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
           ("lights", "Luces", "iluminar encender"), ("env", "Entorno", "fondo ambiente"), ("scene", "Lo que hay en la escena", "objetos traido enlazado"))
 
+ANIMATE = (("skeleton", "Esqueleto", "huesos rig"), ("pose", "Posar una figura", "postura brazo pierna"), ("moves", "Movimientos ya hechos", "andar saltar saludar respirar flotar"),
+           ("keys", "Puntos de las posturas", "claves horas"), ("curve", "Curva de las posturas", "suave rebote"))
+FIGURES = (("walk", "Andar"), ("jump", "Saltar"), ("wave", "Saludar"), ("breathe", "Respirar"))
+LOOPS = (("float", "Flotar"), ("sway", "Balancear"), ("bounce", "Botar"), ("shake", "Vibrar"))
+
 ACTIONS = [
     _a("file.new", "Rodaje nuevo", effect="disk", keywords="proyecto crear cinematics"),
     _a("file.rename", "Cambiar el nombre del rodaje…", kind="panel", effect="document", undo="history", keywords="renombrar"),
@@ -49,6 +54,17 @@ ACTIONS = [
     *[_a("panel." + k, n, kind="panel", keywords=w) for k, n, w in PANELS],
     _a("view.through", "Mirar por la cámara, o desde fuera", ("C",), keywords="encuadre visor"),
     _a("view.frame_all", "Ver toda la escena", ("Ctrl+0",), keywords="encajar encuadrar"),
+    *[_a("part." + k, "Ir a " + n, kind="panel", keywords="cinematics parte selector") for k, n in (("cinema", "Cinema"), ("animate", "Animate"))],
+    *[_a("panel." + k, n, kind="panel", keywords="animate figura personaje " + w) for k, n, w in ANIMATE],
+    _a("rig.add", "Ponerle esqueleto a la figura", effect="document", undo="history", keywords="animate huesos rig personaje"),
+    _a("rig.none", "Quitar el esqueleto", effect="document", undo="history", keywords="animate huesos"),
+    *[_a("figure." + k, "Figura: " + n.lower(), effect="document", undo="history", keywords="animate personaje movimiento") for k, n in FIGURES],
+    *[_a("loop." + k, "Objeto: " + n.lower(), effect="document", undo="history", keywords="animate repetir movimiento") for k, n in LOOPS],
+    _a("pose.flip", "Dar la vuelta a la postura", effect="document", undo="history", keywords="animate espejo izquierda derecha"),
+    _a("pose.key", "Poner un punto de postura aquí", effect="document", undo="history", keywords="animate clave"),
+    _a("pose.copy", "Copiar la postura", keywords="animate"), _a("pose.paste", "Pegar la postura aquí", effect="document", undo="history", keywords="animate"),
+    _a("pose.clear", "Quitar la postura de esta hora", effect="document", undo="history", keywords="animate"),
+    _a("pose.previous", "Ir a la postura anterior", keywords="animate"), _a("pose.next", "Ir a la postura siguiente", keywords="animate"),
     _a("view.play", "Reproducir o parar", ("Space",), keywords="play pausa ver"),
     _a("view.previous", "Una imagen atrás", ("Left",), repeat=True, keywords="fotograma"),
     _a("view.next", "Una imagen adelante", ("Right",), repeat=True, keywords="fotograma"),

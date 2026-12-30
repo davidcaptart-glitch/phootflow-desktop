@@ -91,7 +91,7 @@ class SceneSpace(QWidget):
     ABOUT = "Graba tus escenas, piezas, figuras y prendas 3D: cámara, planos, luces y movimiento. Aquí manda lo que se ve."
     EMPTY = "Aún no hay ninguno. Empieza uno y trae algo de Render, Forms, Sculpt o Fashion."
     FOOT = "Para saber si algo aguanta, cuánto se calienta o cómo le da el aire, Engineering."
-    SOON = (("animate", "Animate", "Personajes con esqueleto, caras y movimientos ya hechos."),
+    SOON = (("faces", "Caras", "Que una figura hable, sonría y parpadee."),
             ("simulate", "Simulate", "Telas, líquidos, humo y cosas que caen o se rompen. Para que parezca real, no para medirlo."))
     renamed = Signal()
 
