@@ -36,10 +36,10 @@ SEEN = {
     "Graphics": ["graphics.py", "graphics_view*.py", "graphics_home.py", "graphics_frame*.py", "graphics_layout.py", "graphics_*_ui.py", "graphics_dialogs.py",
                  "graphics_widgets.py"],
     "Illustration": ["illustration/view.py", "illustration/*page.py"], "Signage": ["signage/*page.py", "signage/view.py", "signage/page_kit.py"],
-    "Tattoo": ["tattoo/*_ui.py", "tattoo/view.py", "tattoo/stage.py"], "Tattoo/Historial del cliente": ["tattoo/client_ui.py"],
+    "Tattoo": ["tattoo/*_ui.py", "tattoo/view.py", "tattoo/stage.py"],
     "Vector": ["vector.py", "vector_studio.py", "vector_frame*.py", "vector_layout.py", "vector_*_ui.py", "vector_hooks.py", "vector_dibujo.py"],
     "Vector DWG": ["vector_technical_dxf_ui.py"],
-    "Celebration": ["celebration/*view.py", "celebration/*_ui.py"], "Directo": ["live/*view.py", "live/ui_kit.py"], "Live": ["live/*view.py", "live/ui_kit.py"],
+    "Celebration": ["celebration/*view.py", "celebration/*_ui.py"], "Directo": ["live/*view.py", "live/ui_kit.py"],
     "Events": ["events_frame*.py", "events_layout.py", "events_*_ui.py", "events_pick_pages.py", "review*.py", "session_setup_ui.py"],
     "Flow": ["flow.py", "flow_frame*.py", "flow_home.py", "flow_layout.py", "flow_*_ui.py", "flow_extras.py"],
     "Food": ["food/*view.py"], "Nightlife": ["nightlife/*view.py", "nightlife/*_ui.py"], "Portrait": ["portrait/*view.py", "portrait/*_ui.py"],
@@ -50,7 +50,7 @@ SEEN = {
 SPACES = ["workspaces/view_kit.py", "workspaces/view_layout.py", "workspaces/photo_grid.py", "workspaces/photowall.py", "workspaces/cards.py", "workspaces/wall.py"]
 COMMON = ["theme.py", "shell_frame*.py", "shell_buttons.py", "icons.py"]
 IN_SPACE = {"Celebration", "Food", "Nightlife", "Portrait", "Product", "RealEstate", "Sports", "Brand", "DTF", "Engraving", "Illustration", "Signage", "Tattoo",
-            "Jewelry", "Directo", "Live"}
+            "Jewelry", "Directo"}
 PRIVATE = [r"[\w.+-]+@(?!example|[\w-]+\.example)[\w-]+\.\w{2,}", r"[A-Z]:[\\/]Users(?![\\/]Pub[lI]ic)", r"[A-Z]:[\\/]Proyectos", r"dfran", r"captart", r"AppData"]
 
 
