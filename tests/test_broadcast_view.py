@@ -11,7 +11,7 @@ import tests._qt_env as QE
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QPushButton, QStackedWidget
+from PySide6.QtWidgets import QPushButton
 
 import broadcast as BC
 import broadcast.plato as P
@@ -53,20 +53,21 @@ class Screen(unittest.TestCase):
             self.pump(.02)
         self.assertTrue(f())
 
-    def test_its_own_module_and_one_place_decides_where(self):
+    def test_a_space_of_video_and_only_with_its_switch(self):
+        from broadcast.space import BroadcastSpace
+        from workspaces import registry as R
         self.addCleanup(BC.turn, False)
-        base = {"PF-PHO": {"nombre": "Foto", "modulos": ("events",), "espacios": ()}}
+        base = {"PF-VID": {"nombre": "Video", "modulos": ("video", "motion"), "espacios": ()}}
         BC.turn(False)
-        self.assertNotIn("PF-VID", VS.environments(base))
+        self.assertTrue(R.get("broadcast") is None and "ws:broadcast" in VS.asleep())
+        self.assertEqual(VS.environments(base)["PF-VID"]["espacios"], ())
         BC.turn(True)
-        self.assertTrue(VS.has("broadcast") and not VS.has("video"))
-        for where in BC.CODES:
-            with mock.patch.object(BC, "WHERE", where):
-                self.assertEqual(VS.environments(base)[where]["modulos"], ("broadcast",))
-        stack = QStackedWidget()
-        v = VS.build(tempfile.mkdtemp(dir=self.cfg), stack, "broadcast")
-        self.assertEqual(type(v).__name__, "BroadcastView")
-        v.shutdown()
+        self.assertIs(R.get("broadcast").view_class(), BroadcastSpace)
+        self.assertEqual(VS.environments(base)["PF-VID"], {"nombre": "Video", "modulos": ("video", "motion"), "espacios": ("broadcast",)})
+        self.assertTrue(VS.has("ws:broadcast") and "broadcast" not in VS.live() and not VS.has("video"))
+        s = BroadcastSpace(tempfile.mkdtemp(dir=self.cfg))
+        self.assertEqual((s.film.cast.desk.on, s.doc, s.may_close()), (False, None, True))
+        s.shutdown()
 
     def test_nothing_opens_until_asked_and_everything_works(self):
         v = self.view()

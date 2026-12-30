@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
 from PySide6.QtCore import QRect  # noqa: E402
 
+import broadcast as BC  # noqa: E402
 import cinematics_shell as CS  # noqa: E402
 import workspaces.registry as WR  # noqa: E402
 from tests.shell_frame_case import FrameCase, pump  # noqa: E402
@@ -19,8 +20,8 @@ COMMON = ("brand", "celebration", "dtf", "engraving", "food", "illustration", "j
 class Spaces(FrameCase):
     @classmethod
     def setUpClass(cls):
-        """Con CINEMATICS y ENGINEERING encendidos: de fábrica no están, y aquí se miran todos."""
-        env = mock.patch.dict(os.environ, {CS.ENV_VAR: "1"})
+        """Con CINEMATICS, ENGINEERING y BROADCAST encendidos: de fábrica no están, y aquí se miran todos."""
+        env = mock.patch.dict(os.environ, {CS.ENV_VAR: "1", BC.ENV_VAR: "1", "PHOOTFLOW_BROADCAST_SIM": "3"})
         env.start()
         cls.addClassCleanup(CS.turn, False)
         cls.addClassCleanup(env.stop)

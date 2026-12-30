@@ -10,7 +10,7 @@ from shell_frame import EDGE_GAP
 
 
 class CastDeck(FT.Deck):
-    env = "broadcast"
+    env = "ws:broadcast"
     parts = BM.PARTS
     specs = tuple((k, tr(w), tr(t), s, None) for k, w, t, s in BM.TASKS)
     icons = {"bset": "camara", "bdesk": "claqueta", "bdone": "a_video", "btv": "vista_previa"}
@@ -22,6 +22,13 @@ class CastDeck(FT.Deck):
         self.add_tasks(self.specs)
         v.turned.connect(self._turned)
         self._undo.append(lambda: v.turned.disconnect(self._turned))
+
+    def alone(self) -> bool:
+        s = self.fc.shell
+        return self.view.window() is s and self.view.isVisible() and s.stack.currentWidget().isAncestorOf(self.view)
+
+    def showing(self) -> bool:
+        return not self.tucked and self.view.isVisible() and (self.alone() or self.view.window() is not self.fc.shell)
 
     def _turned(self) -> None:
         self.part = self.view.part

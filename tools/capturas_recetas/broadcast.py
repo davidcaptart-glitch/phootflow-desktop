@@ -12,8 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def run(c) -> None:
     from tools.capturas import pump
     sh = c.start("PF-VID")
-    sh.switch("broadcast")
-    v = sh.made("broadcast")
+    sh.switch("ws:broadcast")
+    v = sh._ws_views()["ws:broadcast"].film
     k = v.cast
 
     def until(f, s=40):
@@ -67,7 +67,7 @@ def run(c) -> None:
     v.bring_recording(k.rec)
     pump(3)
     c.save("en_montar", "En Montar, con los cambios puestos", True)
-    sh.switch("broadcast")
+    sh.switch("ws:broadcast")
     k.one_screen()
     k.p["simple"] = True
     k.change()

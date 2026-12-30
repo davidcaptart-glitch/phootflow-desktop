@@ -46,12 +46,12 @@ def on() -> bool:
 
 def has(target: str) -> bool:
     """¿Es algo con interruptor (los módulos VIDEO y MOTION, o los espacios de CINEMATICS), y está encendido?"""
-    return target in live() or target in CS.live()
+    return target in live() or target in (*CS.live(), *BC.live())
 
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((PC.ENV,) if PC.on() else ()), *((BC.ENV,) if BC.on() else ()))
+    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((PC.ENV,) if PC.on() else ()))
 
 
 def asleep() -> tuple:
@@ -107,7 +107,7 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = L
 
 
 def rail() -> list[tuple]:
-    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(PC.RAIL if PC.on() else ()), *(BC.RAIL if BC.on() else ())]
+    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(PC.RAIL if PC.on() else ())]
 
 
 def palette(shell) -> list[tuple]:
@@ -116,7 +116,7 @@ def palette(shell) -> list[tuple]:
     if PC.on():
         out.append(("play", "Ir a Podcast", "modulo podcast charla entrevista camaras microfonos silencios planos", lambda: shell.switch(PC.ENV)))
     if BC.on():
-        out.append(("play", "Ir a Broadcast", "modulo directo grabar webcam camaras plato multipantalla emitir streaming", lambda: shell.switch(BC.ENV)))
+        out.append(("play", "Ir a Broadcast", "modulo directo grabar webcam camaras plato multipantalla emitir streaming", lambda: shell.switch(BC.SPACE)))
     if not _on:
         return out
     return [*out, ("play", "Ir a Video", "modulo video montar cortar pelicula clip musica reel editor", lambda: shell.switch(ENV)),
@@ -139,8 +139,6 @@ def build(cfg: str, stack, env: str = ENV):
         from video.view import VideoView as View
     elif env == PC.ENV:
         from podcast.view import PodcastView as View
-    elif env == BC.ENV:
-        from broadcast.module import BroadcastView as View
     elif env == MU.ENV:
         from music.view import ComposeView as View
     else:
@@ -152,6 +150,4 @@ def build(cfg: str, stack, env: str = ENV):
 
 def title(view) -> str:
     """El nombre de lo que tiene abierto; nada mientras está vacío y sin nombre."""
-    if hasattr(view, "cast"):
-        return view.title()
     return view.doc["name"] if view.has() or view.doc["name"] != view.new_project()["name"] else ""

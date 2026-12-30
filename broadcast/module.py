@@ -1,4 +1,4 @@
-"""BROADCAST como módulo propio: su vista, con lo que el programa espera de cualquiera (nombre, cerrar, exportar, sus tareas). No depende de VIDEO: solo le lleva
+"""BROADCAST: la vista entera, con lo que el programa espera de cualquiera (nombre, cerrar, exportar, sus tareas). No depende de VIDEO: solo le lleva
 lo grabado con «Llevar a Montar». La forma en el marco nuevo la pone `broadcast_frame.CastDeck`."""
 from __future__ import annotations
 
@@ -29,6 +29,12 @@ class BroadcastView(QWidget):
         self.cast.changed.connect(self._changed)
         self.cast.to_editor.connect(self.bring_recording)
         self._name, self.done = "", len(FI.recordings(cfg))
+
+    @staticmethod
+    def deck():
+        """Sus tareas en el marco."""
+        from broadcast_frame import CastDeck
+        return CastDeck
 
     # ------------------------------------------------------------ lo que se ve arriba y en la barra
     @property

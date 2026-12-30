@@ -25,7 +25,7 @@ tr = SL.tr
 MANY = 10                             # con más tareas que estas, la barra se reparte con el selector
 PANEL_W, PINNED_W = 300, 320
 NAME_MIN = 100                        # px: del nombre de lo abierto, su icono, unas letras con «…» y la flecha
-ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "sculpt", "forms", "library", "video", "motion", "music", "podcast", "broadcast")   # los módulos ya repartidos (Video, Motion y Cinematics, solo si están encendidos)
+ENVS = ("studio", "events", "edits", "flow", "graphics", "vector", "fashion", "render", "sculpt", "forms", "library", "video", "motion", "music", "podcast")   # los módulos ya repartidos (Video, Motion y Cinematics, solo si están encendidos)
 DASH = "–"
 AIR = 7                               # lo que se separan los números del borde de su campo
 SIZE_CLASS = {"mouse": ("mouse", "small"), "pen": ("pen", "small"), "touch": ("touch", "touch_slim")}
@@ -1010,12 +1010,11 @@ def _makers() -> dict:
     import graphics_frame as GF
     import library_frame as BF
     import music_frame as UD
-    import broadcast_frame as CD
     import podcast_frame as PD
     import studio_frame as SF
     import vector_frame as CF
     import video_frame as VF
-    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "render": RF.RenderDeck, "sculpt": UF.SculptDeck, "forms": OF.FormsDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck, "motion": VF.MotionDeck, "music": UD.MusicDeck, "podcast": PD.PodcastDeck, "broadcast": CD.CastDeck}
+    return {"studio": SF.StudioDeck, "events": EF.EventsDeck, "edits": DF.EditsDeck, "flow": LF.FlowDeck, "graphics": GF.GraphicsDeck, "vector": CF.VectorDeck, "fashion": MF.FashionDeck, "render": RF.RenderDeck, "sculpt": UF.SculptDeck, "forms": OF.FormsDeck, "library": BF.LibraryDeck, "video": VF.VideoDeck, "motion": VF.MotionDeck, "music": UD.MusicDeck, "podcast": PD.PodcastDeck}
 
 
 def _view(shell, env: str):
@@ -1054,7 +1053,7 @@ def sync(fc) -> None:
         new = getattr(v, "mc", None) is None
         if new:
             import video_frame as VF
-            VF.CinemaDeck(fc, v)
+            (v.deck() if hasattr(v, "deck") else VF.CinemaDeck)(fc, v)          # la vista puede decir cuál es el suyo
         if new or _seen(fc, v):
             v.mc.sync()
     for k, v in WF.views(fc.shell).items():
