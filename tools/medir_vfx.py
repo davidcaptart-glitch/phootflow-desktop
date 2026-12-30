@@ -90,10 +90,30 @@ def simple(img, _p):
 
 
 def person(img, _p):
+    """Prototipo sin tela: el modelo de personas que ya usa PhootFlow en las fotos. Aquí no se descarga nada."""
     import masks
-    a = masks.segment(img[..., ::-1].astype(np.float32) / 255)
-    a = 1 - a[..., 0]
+    d = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/Library/Application Support"), "PhootFlow", "modelos")
+    if not os.path.exists(os.path.join(d, masks.SEG_FILE)):
+        sys.exit("Falta el modelo de personas: se descarga desde Studio.")
+    masks._CFG["model_dir"] = d
+    a = 1 - masks.segment(img[..., ::-1].astype(np.float32) / 255)[..., 0]
     return img.astype(np.float32) * a[..., None], a
+
+
+def steady():
+    """Lo mismo, con el borde llevado al de la imagen y apoyado en lo de las imágenes anteriores donde nada se ha movido."""
+    from cutout_edit import guided
+    was = {}
+
+    def fn(img, p):
+        y = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+        a = np.clip(guided(y, person(img, p)[1], max(2, img.shape[1] // 240), 1e-3), 0, 1)
+        if was:
+            still = np.exp(-(cv2.GaussianBlur(np.abs(y - was["y"]), (0, 0), 3) / .012) ** 2) * .8
+            a = a * (1 - still) + was["a"] * still
+        was.update(a=a, y=y)
+        return img.astype(np.float32) * a[..., None], a
+    return fn
 
 
 def measure(name, fn, w, h, screen, back=None, move=1.0, show=""):
@@ -141,6 +161,7 @@ def main():
     if "persona" in args:
         for move in (0.0, 1.0):
             measure(f"sin tela {'quieta' if not move else 'moviéndose'}", person, w, h, screen, room(w, h), move, show)
+            measure(f"  y suavizado {'quieta' if not move else 'moviéndose'}", steady(), w, h, screen, room(w, h), move, show)
         return
     from vfx import key as K
     for move in (0.0, 1.0):
