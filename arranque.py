@@ -13,5 +13,8 @@ if __name__ == "__main__":
     if "--music-tocar" in sys.argv:        # el proceso que suena al tocar en Compose (music/live.py): sin ventana
         from music.live_child import main
         sys.exit(main())
+    if "--broadcast-mesa" in sys.argv:     # la mesa de Broadcast (broadcast/link.py): cámaras y micrófonos, sin ventana
+        from broadcast.desk_child import main
+        sys.exit(main(sys.argv[sys.argv.index("--broadcast-mesa") + 1]))
     import app
     app.main()
