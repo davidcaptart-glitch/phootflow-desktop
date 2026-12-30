@@ -549,10 +549,14 @@ class IllustrationView(QWidget):
         w.bar.addWidget(self.c_guide1)
         w.bar.addWidget(self.c_mine1)
         w.bar.addStretch(1)
+        self.b_zoom = []
         for t, k, tip in (("−", .8, "Alejar"), ("+", 1.25, "Acercar (o la rueda)")):
             b = VK.button(t, "ghost", None, tip)
+            self.b_zoom.append(b)
             b.clicked.connect(lambda _=False, k=k: self.st_body.set_zoom(self.st_body.zoom * k))
             w.bar.addWidget(b)
+        self.b_zoom[0].setEnabled(False)                           # ya se ve entero
+        self.st_body.zoomed.connect(lambda z: [b.setEnabled(on) for b, on in zip(self.b_zoom, (z > 1.001, z < self.st_body.NEAR - .001))])
         w.mid.addWidget(self.st_body, 1)
         w.mid.addWidget(_lab("Arrastra un punto azul para cambiar esa medida", "muted", False), 0, Qt.AlignHCenter)
         w.right.addWidget(_head("Capas"))

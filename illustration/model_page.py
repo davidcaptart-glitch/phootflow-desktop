@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QStackedWidget, QVBoxLayout, QWidget)
 
+import avisos
 import icons as I
 import theme as T
 import ui as UI
@@ -378,7 +379,7 @@ class ModelPage(QWidget):
             self._ask(p)
         doc = self.owner.doc
         if doc and not doc["model"] and doc["character"]:          # la primera vez, en la postura de tu personaje
-            self.use_character_pose()
+            self.use_character_pose(False)
 
     def close(self) -> None:
         self._closed = True
@@ -435,18 +436,21 @@ class ModelPage(QWidget):
         self._cards()
         if k == self._want:
             self._want = ""
+            was = self.m
             self._set({"pose": r["pose"], "yaw": r["yaw"], "from": r["from"]}, "Postura del modelo")
             self._commit()
+            if self.m == was and self.ready and self._asked_for:
+                avisos.say(self.stage, "El modelo ya está en esa postura.")
 
-    def use_pose(self, p: dict, face: dict | None = None) -> None:
+    def use_pose(self, p: dict, face: dict | None = None, asked: bool = True) -> None:
         k = self._ask(p, face)
-        self._want = k
+        self._want, self._asked_for = k, asked
         if k in self._fits:
             self._fitted(k, self._fits[k])
 
-    def use_character_pose(self) -> None:
+    def use_character_pose(self, asked: bool = True) -> None:
         c = self.owner.doc["character"]
-        self.use_pose(c["pose"], c["face"])
+        self.use_pose(c["pose"], c["face"], asked)
 
     # ---------------------------------------------------------------- 1 · cuerpo y postura
     def _shell(self, left: int, right: int, step: str):

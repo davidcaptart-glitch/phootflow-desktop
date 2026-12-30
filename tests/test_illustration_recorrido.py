@@ -81,6 +81,18 @@ class Recorrido(TI.TestVentana):
         self.assertIn("pintura", self.src())
         self.assertTrue(os.listdir(old))                                            # lo de antes no se toca
 
+    def test_lo_que_no_tiene_nada_que_hacer_lo_dice(self):
+        self.begin()
+        self.v.frame.go("measures")
+        less, more = self.v.b_zoom
+        self.assertEqual((less.isEnabled(), more.isEnabled()), (False, True))
+        for _ in range(9):
+            more.click()
+        self.assertEqual((less.isEnabled(), more.isEnabled()), (True, False))
+        for _ in range(9):
+            less.click()
+        self.assertEqual((less.isEnabled(), more.isEnabled()), (False, True))
+
     def test_pixeles_danados(self):
         a = self.paint()
         f = max(glob.glob(self.src() + "/*.png"), key=os.path.getsize)

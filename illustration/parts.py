@@ -340,7 +340,9 @@ class Stage(QWidget):
     moved = Signal(dict)
     dropped = Signal()
     picked = Signal(str)
+    zoomed = Signal(float)
 
+    NEAR = 5.0                                                     # lo más que se acerca
     VIEW = QRectF(330, 330, SC.SIDE - 660, SC.SIDE - 480)          # lo que se ve del papel sin acercarse
 
     def __init__(self, mode: str):
@@ -384,12 +386,13 @@ class Stage(QWidget):
         return ((q.x() - self.width() / 2 - self.pan.x()) / k + c.x(), (q.y() - self.height() / 2 - self.pan.y()) / k + c.y())
 
     def set_zoom(self, z: float, at=None) -> None:
-        z = min(5.0, max(1.0, z))
+        z = min(self.NEAR, max(1.0, z))
         at = at or QPointF(self.width() / 2, self.height() / 2)
         x, y = self.to_paper(at)
         self.zoom = z
         self.pan = QPointF(0, 0) if z <= 1.001 else self.pan + (at - self.to_view(x, y))
         self.update()
+        self.zoomed.emit(z)
 
     # ---------------------------------------------------------------- pintar
     def joints(self) -> dict:
