@@ -18,6 +18,7 @@ import brand_icons as BI
 import music as MU
 import music.live as ML
 import music.model as M
+import music.ops as O
 import music.starts as MS
 import shell_frame as F
 import shell_open as SO
@@ -226,8 +227,37 @@ class Compose(FrameCase):
             w.setpos(M.at(v.doc, M.length(v.doc) - b // 2))
             self.assertTrue(any(w.readframes(2000)))                         # el último compás suena
 
+    def test_a_changed_chord_offers_to_put_the_rest_again(self):
+        v = self.room()
+        b = M.bar(v.doc)
+        v.seek(4 * b)
+        v.notes.chord = 4 * b
+        v.show_page("chords")
+        pump(5)
+        self.assertFalse(v.b_follow.isVisible())
+        v.put_chord("Mi")
+        pump(5)
+        self.assertTrue(v.b_follow.isVisible())
+        v.show_page("")
+        self.assertIn("acordes de antes", v.l_notice.text())
+        v.later.update(O.behind(v.doc))                                      # «Ahora no»
+        v._sync()
+        self.assertNotIn("acordes de antes", v.l_notice.text())
+        v.show_page("chords")
+        pump(5)
+        was = M.clone(v.doc["tracks"])
+        QTest.mouseClick(v.b_follow, Qt.LeftButton)
+        self.assertNotEqual(v.doc["tracks"], was)
+        self.assertFalse(v.b_follow.isVisible())
+        v.undo()
+        self.assertEqual(v.doc["tracks"], was)                               # un solo paso
+        v.undo()
+        self.assertFalse(v.b_follow.isVisible())
+
     def test_panels_fit_with_mouse_pen_and_finger(self):
         v = self.room()
+        v.put_chord("Mi")                                                    # con el botón de los acompañamientos a la vista
+        self.assertTrue(O.behind(v.doc))
         try:
             for size in ((1500, 900), (1366, 768)):
                 self.sh.resize(*size)

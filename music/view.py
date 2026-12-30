@@ -105,7 +105,7 @@ class ComposeView(Room):
         self.pcm = MX.files(cfg)
         self.tool, self.grid, self.looping, self._filling = "pick", GRIDS["16"][1], False, False
         self.where, self.each, self.taking, self.reading = "8", 1, None, None
-        self.bits, self.taps, self.asked = 24, [], set()
+        self.bits, self.taps, self.asked, self.later = 24, [], set(), set()
         self.live, self.live_on, self.live_of, self.lit = None, False, "", set()
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
@@ -347,11 +347,12 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         p.addWidget(self.e_chord)
         self.b_nochord = IN.button("Quitar el de aquí", self.remove_chord, "inQuiet")
         p.addWidget(self.b_nochord)
+        self.b_follow = IN.button("Volver a poner acompañamientos", self.follow_chords, "inMain", "Con los acordes de ahora. Lo que hayas escrito o cambiado a mano se queda como está")
+        p.addWidget(self.b_follow)
         p.addWidget(IN.section("Cuatro de golpe, desde aquí"))
         self.w_prog = QVBoxLayout()
         self.w_prog.setSpacing(6)
         p.addLayout(self.w_prog)
-        self._page_text(p, "Los bajos y acompañamientos que ya pusiste no cambian solos: vuelve a ponerlos desde Ritmos.")
         p.addStretch(1)
         self._chords_of = None
         # tocar
@@ -843,6 +844,12 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
             self.note_on(p, 84, False)
         QTimer.singleShot(700, lambda: [self.note_off(p) for p in ps])
 
+    def follow_chords(self) -> None:
+        """Un clic y un solo paso de Ctrl+Z."""
+        n = self.act("Volver a poner los acompañamientos", O.follow_chords)
+        if n:
+            self.say("✓  El acompañamiento ya sigue los acordes de ahora." if n == 1 else f"✓  {n} trozos de acompañamiento ya siguen los acordes de ahora.")
+
     def remove_chord(self) -> None:
         self.act("Quitar un acorde", O.clear_chords, self.notes.chord, self.chord_len())
 
@@ -1018,7 +1025,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
     # ------------------------------------------------------------- empezar, traer y abrir
     def begin(self, style: str) -> None:
         c = self.first.cards[style]
-        self.act("Empezar una canción", MS.begin, c.song)
+        self.act("Empezar una canción", lambda d: (MS.begin(d, c.song), MS.level(d)))
         c.renew()                                             # la próxima, otra
         self._opened()
         self.play(0)
@@ -1130,6 +1137,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
         self.player.seek(0)
+        self.later = set()
         self.show_page("")
         self._changed(first=True)
         self._opened()
@@ -1346,6 +1354,8 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
             self._show_notice("Leyendo el sonido…", "Dejarlo", lambda: setattr(self.reading, "over", True))
         elif lost:
             self._show_notice(f"⚠  Falta «{lost[0]['name']}»: no está en su sitio" + (f", y {len(lost) - 1} más." if len(lost) > 1 else "."), "Buscarlo…", lambda: self.find_sound(lost[0]), True)
+        elif self.open_page != "chords" and self.has() and (old := O.behind(self.doc)) and set(old) - self.later:      # en Acordes, el botón está en el panel
+            self._show_notice("Los acompañamientos llevan los acordes de antes.", "Volver a ponerlos", self.follow_chords, later=lambda: (self.later.update(old), self._sync()))
         else:
             self._show_notice("")
 
@@ -1451,6 +1461,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         c = next((c for c in self.doc["chords"] if c["start"] <= at < c["start"] + c["len"]), None)
         self.l_chord.setText(f"Compás {at // b + 1}" + (f", ahora {c['name']}." if c else ", sin acorde.") + " Al poner uno, pasa al siguiente.")
         self.b_nochord.setEnabled(c is not None)
+        self.b_follow.setVisible(bool(O.behind(self.doc)))
         key = self.the_key()
         if self._chords_of == key:
             return

@@ -40,6 +40,7 @@ ACTIONS = [
     _doc("part.after", "Poner la parte elegida después", keywords="ordenar mover verso estribillo"),
     _doc("part.repeat", "Repetir la parte elegida", keywords="duplicar copiar verso estribillo"),
     _doc("part.cut", "Quitar la parte elegida con su música", keywords="borrar verso estribillo"),
+    _doc("chords.follow", "Volver a poner los acompañamientos con los acordes de ahora", keywords="bajo arpegio actualizar"),
     _doc("song.up", "Toda la canción más aguda", keywords="transportar semitono subir tono"),
     _doc("song.down", "Toda la canción más grave", keywords="transportar semitono bajar tono"),
     _a("notes.all", "Elegir todas las notas de la pista", ("Ctrl+A",)),

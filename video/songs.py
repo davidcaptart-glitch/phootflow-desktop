@@ -32,7 +32,7 @@ def sig(doc: dict) -> str:
     from music.mix import heard
 
     def part(p):
-        out = {k: v for k, v in p.items() if k not in ("id", "name", "notes", "media")}
+        out = {k: v for k, v in p.items() if k not in ("id", "name", "notes", "media", "follow")}
         if "media" in p:
             out["file"] = _file(doc["media"][p["media"]])
         else:

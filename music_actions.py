@@ -37,6 +37,7 @@ def handlers(v) -> dict:
         **{"grid." + k: (lambda k=k: v.set_grid(k)) for k, _n in AM.GRIDS}, "tool.pick": need(lambda: v.pick_tool("pick")), "tool.pencil": need(lambda: v.pick_tool("pencil")),
         **{"panel." + k: page(k) for k, _n, _w in AM.PANELS}, "part.song": need(lambda: v.go_part("song")), "part.mix": need(lambda: v.go_part("mix")),
         "part.before": need(lambda: v.move_section(-1)), "part.after": need(lambda: v.move_section(1)), "part.repeat": need(v.repeat_section), "part.cut": need(v.cut_section),
+        "chords.follow": need(lambda: v.follow_chords() if O.behind(v.doc) else v.say("Los acompañamientos ya siguen los acordes de ahora.")),
         "song.up": need(lambda: v.act("Subir la canción", O.transpose, 1)), "song.down": need(lambda: v.act("Bajar la canción", O.transpose, -1)),
         "view.play": v.play_or_stop, "view.loop": v.toggle_loop, "view.click": v.toggle_click, "play.take": v.toggle_take,
         "view.previous": need(lambda: v.step(-1)), "view.next": need(lambda: v.step(1)), "view.start": lambda: v.seek(0), "view.end": lambda: v.seek(M.length(v.doc)), "view.fit": v.tl.fit,

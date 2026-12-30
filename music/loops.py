@@ -115,8 +115,10 @@ def _vary_tune(lid: str, rng) -> tuple:
         return out
     one = bass if kind == "bass" else chords if lid in SHAPES else arp
     a, b = one(), one()
-    b = [x for x in a if x[0] < 8 and x[0] + x[1] <= 8] + [x for x in b if x[0] >= 8] if rng.random() < .7 else b
-    return a, b or a
+    if rng.random() < .7:                                           # empieza igual y acaba distinto; si el primer golpe dura más de medio compás, no se corta
+        first = [x for x in a if x[0] < 8 and x[0] + x[1] <= 8]
+        b = first + [x for x in b if x[0] >= 8] if first and first[0][0] == a[0][0] and any(x[0] >= 8 for x in b) else b
+    return a, b
 
 
 def vary(lid: str, rng):
@@ -134,8 +136,9 @@ def drums(doc: dict, lid: str, made: dict | None = None) -> list[dict]:
     return out
 
 
-def write(doc: dict, lid: str, start: int, length: int, made=None) -> list[dict]:
-    """Las notas de un bajo o un acompañamiento entre dos pasos, con los acordes que hay puestos ahí. `at` cuenta desde `start`. `made` = `vary`."""
+def write(doc: dict, lid: str, start: int, length: int, made=None, skip: int = 0) -> list[dict]:
+    """Las notas de un bajo o un acompañamiento entre dos pasos, con los acordes que hay puestos ahí. `at` cuenta desde `start`. `made` = `vary`; `skip`, los compases de
+    esa versión que ya han pasado."""
     kind, bars = TUNES[lid][1], made or (TUNES[lid][2],)
     out, before, b = [], None, M.bar(doc)
     for c in doc["chords"]:
@@ -148,7 +151,7 @@ def write(doc: dict, lid: str, start: int, length: int, made=None) -> list[dict]
         else:
             before = H.voicing(ch, before)
         for bar0 in range(a0 // b * b, a1, b):
-            for s, n, which, vel in bars[(bar0 - start) // b % len(bars)]:
+            for s, n, which, vel in bars[((bar0 - start) // b + skip) % len(bars)]:
                 t = bar0 + s * STEP
                 e = min(t + n * STEP, bar0 + b, a1)
                 if not (a0 <= t < a1 and t < bar0 + b):

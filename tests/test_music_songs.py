@@ -78,6 +78,8 @@ class Distinct(unittest.TestCase):
             for k in range(60):
                 made = LP.vary(lid, random.Random(k))
                 ns = LP.drums(d, lid, made) if lid in LP.DRUMS else LP.write(d, lid, 0, 8 * M.bar(d), made)
+                if lid in LP.TUNES and lid != "offbeat":                  # ningún compás se queda sin su primer golpe
+                    self.assertEqual({n["at"] for n in ns if n["at"] % M.bar(d) == 0}, set(range(0, 8 * M.bar(d), M.bar(d))), (lid, k))
                 kinds.add(tuple((n["at"], n["pitch"], n["len"]) for n in ns))
                 if lid in LP.TUNES:
                     for n in ns:
@@ -98,6 +100,97 @@ class Distinct(unittest.TestCase):
             q = O.add_loop(d, u["id"], 0, 4 * M.bar(d), "arp_up", made=LP.vary("arp_up", random.Random(2)))
             self.assertEqual(p["loop"], 4 * M.bar(d))
             self.assertTrue(all(n["at"] < 4 * M.bar(d) for n in p["notes"] + q["notes"]))
+
+
+class Follow(unittest.TestCase):
+    """Cambiar un acorde y volver a poner el acompañamiento."""
+
+    def setUp(self):
+        self.d = song("pop", 3)
+
+    def fits(self, d, skip=()):
+        for t in d["tracks"]:
+            if t["instrument"] != M.DRUMS:
+                for p in t["parts"]:
+                    if p["id"] not in skip:
+                        for n in p["notes"]:
+                            c = next(c for c in d["chords"] if c["start"] <= p["start"] + n["at"] < c["start"] + c["len"])
+                            self.assertIn((n["pitch"] - H.parse(c["name"]).root) % 12, H.parse(c["name"]).tones)
+
+    def test_only_what_is_behind_and_never_what_is_yours(self):
+        d, b = self.d, M.bar(self.d)
+        self.assertEqual(O.behind(d), [])
+        at = d["sections"][1]["start"]
+        O.set_chord(d, at, b, "Re m7")
+        old = O.behind(d)
+        self.assertTrue(old and all(p["start"] <= at < p["start"] + p["len"] for p in (M.find_part(d, i)[1] for i in old)))
+        mine = old[0]
+        O.move_notes(d, mine, [M.find_part(d, mine)[1]["notes"][-1]["id"]], tones=1)
+        was, others = M.clone(M.find_part(d, mine)[1]), {p["id"]: M.clone(p) for t in d["tracks"] for p in t["parts"] if p["id"] not in old}
+        self.assertEqual(O.behind(d), old[1:])
+        self.assertEqual(O.follow_chords(d), len(old) - 1)
+        self.assertEqual((O.behind(d), M.find_part(d, mine)[1]), ([], was))
+        self.assertTrue(all(M.find_part(d, i)[1] == p for i, p in others.items()))
+        self.fits(d, {mine})
+
+    def test_back_to_the_same_chord_gives_the_same_notes(self):
+        d, b = self.d, M.bar(self.d)
+        was, c = heard(d), next(c for c in d["chords"] if c["start"] == d["sections"][1]["start"])
+        O.set_chord(d, c["start"], b, "Mi")
+        O.follow_chords(d)
+        self.assertNotEqual(heard(d), was)
+        O.set_chord(d, c["start"], b, c["name"])
+        O.follow_chords(d)
+        self.assertEqual(heard(d), was)
+
+    def test_moving_splitting_transposing_and_reopening(self):
+        d, b = self.d, M.bar(self.d)
+        O.move_section(d, d["sections"][1]["id"], 1)
+        O.repeat_section(d, d["sections"][2]["id"])
+        O.transpose(d, 2)
+        p = next(t for t in d["tracks"] if t["instrument"] == "bass")["parts"][0]
+        O.split_part(d, p["id"], p["start"] + 3 * b)
+        d = M.normalize(json.loads(json.dumps(d)))
+        self.assertEqual(O.behind(d), [])                                    # nada de eso cambia los acordes que lleva debajo
+        was = heard(d)
+        for c in list(d["chords"]):
+            O.set_chord(d, c["start"], c["len"], "Sol")
+        self.assertGreater(O.follow_chords(d), 5)
+        self.fits(d)
+        self.assertEqual([x[:2] for x in heard(d) if d["tracks"][x[0]]["instrument"] == "bass"], [x[:2] for x in was if d["tracks"][x[0]]["instrument"] == "bass"])      # el mismo dibujo
+        O.clear_chords(d, 0, M.length(d))
+        self.assertEqual(O.behind(d), [])                                    # sin acordes no hay nada que seguir
+
+    def test_longer_part_is_filled(self):
+        d = M.new_project()
+        b = M.bar(d)
+        t = O.add_track(d, instrument="piano")
+        O.put_progression(d, 0, ["Do", "Fa", "Sol", "Do"])
+        p = O.add_loop(d, t["id"], 0, 2 * b, "beats")
+        O.set_length(d, p["id"], b)
+        self.assertEqual(O.behind(d), [])
+        O.set_length(d, p["id"], 4 * b)
+        self.assertEqual(O.follow_chords(d), 1)
+        self.assertEqual({n["at"] // b for n in p["notes"]}, {0, 1, 2, 3})
+
+
+class Loud(unittest.TestCase):
+    def test_all_styles_start_at_about_the_same_level_and_end_well(self):
+        import numpy as np
+        import music.mix as X
+        from sound_core.levels import measure
+        got = []
+        for style in MS.STYLES:
+            d = song(style, 5)
+            MS.level(d)
+            m = X.Mixer(d)
+            n = m.total()
+            lufs, peak = measure(m.read, n)
+            got.append(lufs)
+            self.assertLessEqual(peak, -.9, style)
+            self.assertLess(np.abs(m.read(n - 2400, 2400)).max(), .004, style)      # se apaga sola, sin corte
+            self.assertGreater(n, M.at(d, M.length(d)) - 1)
+        self.assertLess(max(got) - min(got), 3, got)
 
 
 class Where(unittest.TestCase):

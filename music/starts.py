@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import random
 
+import numpy as np
+
 import music.harmony as H
 import music.loops as LP
 import music.model as M
@@ -17,13 +19,13 @@ STYLES = {
             (("piano", "beats"), ("guitar", "arp_up"), ("epiano", "beats")), (("synth", "arp_up"), ("strings", "pad"), ("marimba", "arp_wave"), ("organ", "pad"))),
     "ballad": ("Balada", "Despacio, para emocionar", (62, 80), ("Sol", "Do", "Re", "La m", "Mi m", "Fa"), ((1, 6, 4, 5), (1, 4, 6, 5), (1, 3, 6, 4), (6, 4, 1, 5)),
                ((1, 5, 6, 4), (4, 5, 1, 6), (4, 1, 5, 6), (6, 5, 4, 5)), ("slow",), ("bass_root",),
-               (("piano", "arp_up"), ("guitar", "arp_up"), ("piano", "pad"), ("epiano", "arp_up")), (("strings", "pad"), ("flute", "arp_up"), ("organ", "pad"))),
+               (("piano", "arp_up"), ("guitar", "arp_up"), ("piano", "beats"), ("epiano", "arp_up")), (("strings", "pad"), ("flute", "arp_up"), ("organ", "pad"))),
     "dance": ("Baile", "Para una fiesta", (118, 130), ("La m", "Sol m", "Fa# m", "Re m", "Mi m"), ((1, 6, 3, 7), (1, 7, 6, 7), (6, 7, 1, 3), (1, 3, 7, 4)),
               ((6, 7, 1, 1), (6, 3, 7, 1), (1, 6, 3, 7), (4, 6, 1, 7)), ("dance",), ("bass_jump", "bass_beat"),
               (("epiano", "offbeat"), ("organ", "offbeat"), ("synth", "offbeat"), ("piano", "beats")), (("synth", "arp_wave"), ("marimba", "arp_wave"), ("epiano", "arp_wave"))),
     "urban": ("Urbano", "Con el bajo delante", (84, 100), ("Mi m", "Re m", "Fa m", "Sol m", "Si m"), ((1, 7, 6, -5), (1, 6, 7, 1), (1, 4, 6, -5), (6, 7, 1, 1)),
               ((1, 6, 3, 7), (6, 3, 7, 1), (4, 6, 1, 7), (1, 7, 6, 7)), ("urban", "break"), ("bass_jump", "bass_root"),
-              (("epiano", "pad"), ("guitar", "arp_up"), ("piano", "pad"), ("strings", "pad")), (("marimba", "arp_up"), ("flute", "arp_up"), ("synth", "arp_wave"))),
+              (("epiano", "pad"), ("guitar", "arp_up"), ("piano", "beats"), ("strings", "pad")), (("marimba", "arp_up"), ("flute", "arp_up"), ("synth", "arp_wave"))),
     "calm": ("Tranquila", "De fondo, sin batería", (70, 92), ("Re", "Sol", "Do", "La", "Mi m"), ((1, 4, 1, 5), (1, 6, 4, 1), (1, 3, 4, 1), (1, 5, 4, 1)),
              ((6, 4, 1, 5), (4, 1, 6, 5), (4, 5, 6, 4), (6, 3, 4, 5)), ("",), ("bass_root",),
              (("guitar", "arp_up"), ("piano", "arp_up"), ("marimba", "arp_up"), ("epiano", "arp_up")), (("strings", "pad"), ("flute", "arp_up"), ("organ", "pad")))}
@@ -53,6 +55,24 @@ def draw(style: str, rng=None) -> dict:
             "chords": (ins, how, LP.vary(how, rng)), "extra": (extra[0], extra[1], LP.vary(extra[1], rng))}
 
 
+TARGET = -18.0                                       # LUFS: todas empiezan igual de fuertes, y queda sitio para una voz
+END = {"bass": [[[0, 16, 0, 104]]], "chords": [[[0, 16, "todas", 92]]]}
+
+
+def level(doc: dict) -> None:
+    """Sube o baja todas las pistas a la vez hasta que el estribillo suena a `TARGET`. Se mide de verdad: en torno a medio segundo."""
+    from music.mix import Mixer
+    from sound_core.levels import measure
+    s = next((s for s in doc["sections"] if s["name"] == "Estribillo"), None)
+    if s is None:
+        return
+    m, a = Mixer(doc), M.at(doc, s["start"])
+    lufs, _peak = measure(lambda i, n: m.mix(a + i, n).astype(np.float32), M.at(doc, s["start"] + min(s["len"], 4 * M.bar(doc))) - a)
+    k = min(10 ** ((TARGET - lufs) / 20), min(M.MAX_VOLUME / max(t["volume"], .01) for t in doc["tracks"]))
+    for t in doc["tracks"]:
+        t["volume"] = round(t["volume"] * k, 3)
+
+
 def begin(doc: dict, song: dict | str) -> None:
     """Escribe en `doc`, que está vacía, una canción de `draw` (o una nueva de ese estilo)."""
     s = draw(song) if isinstance(song, str) else song
@@ -70,10 +90,14 @@ def begin(doc: dict, song: dict | str) -> None:
         t = O.add_track(doc, instrument=instrument, name=Y.INSTRUMENTS[instrument].name, **kw)
         for title, a, ln in spans:
             if title in where:
-                O.add_loop(doc, t["id"], a, ln, loop, made=made)
-    up = 1 if s["drums"] else 1.7                                      # sin batería, los demás pueden sonar más fuerte
+                last = b if title == "Final" else 0
+                O.add_loop(doc, t["id"], a, ln - last, loop, made=made)
+                if last and instrument == M.DRUMS:                    # y el último compás, un golpe y a dejarlo sonar
+                    O.add_part(doc, t["id"], a + ln - b, b, [dict(at=0, len=LP.STEP, pitch=p, vel=v) for p, v in ((36, 112), (49, 88))])
+                elif last:
+                    O.add_loop(doc, t["id"], a + ln - b, b, "bass_root" if instrument == "bass" else "pad", made=END["bass" if instrument == "bass" else "chords"])
     if s["drums"]:
         track("drums", *s["drums"], ("Verso", "Estribillo", "Final"), volume=.9)
-    track("bass", *s["bass"], ("Verso", "Estribillo", "Puente", "Final"), volume=round(.85 * up, 2))
-    track(*s["chords"], [x for x, _n in s["sections"]], volume=round(.8 * up, 2), room=.15)
-    track(*s["extra"], ("Estribillo",), volume=round(.55 * up, 2), pan=.2, room=.25)
+    track("bass", *s["bass"], ("Verso", "Estribillo", "Puente", "Final"), volume=.85)
+    track(*s["chords"], [x for x, _n in s["sections"]], volume=.8, room=.15)
+    track(*s["extra"], ("Estribillo",), volume=.55, pan=.2, room=.25)

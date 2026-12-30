@@ -2,6 +2,8 @@
 Todo pasa por `Editor.do(nombre, función, …)`, que trabaja en una copia: si algo falla, la canción queda como estaba."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 
 import music.harmony as H
@@ -136,7 +138,7 @@ def set_length(doc: dict, pid: str, length: int) -> None:
 def split_part(doc: dict, pid: str, step: int) -> dict:
     """En dos, por ese paso de la canción. Una nota que lo cruza se parte también."""
     t, p = M.find_part(doc, pid)
-    cut = step - p["start"]
+    cut, whole = step - p["start"], "media" not in p and untouched(p)
     if not 0 < cut or step >= M.part_end(doc, p):
         raise MusicError("Pon la línea dentro del trozo para partirlo.")
     q = dict(p, id=M.new_id("p"), start=step)
@@ -163,6 +165,11 @@ def split_part(doc: dict, pid: str, step: int) -> dict:
                 if over > 0:
                     right.append(dict(n, id=M.new_id("n"), at=0, len=over))
         p["notes"], q["notes"] = left, right
+        f = q.pop("follow", None)
+        if whole:                                                   # las dos mitades siguen siendo el mismo acompañamiento
+            if cut % M.bar(doc) == 0:
+                q["follow"] = dict(f, skip=f["skip"] + cut // M.bar(doc), seen=[[a - cut, n, c] for a, n, c in f["seen"] if a + n > cut], sig=_sig(q))
+            p["follow"] = dict(f, sig=_sig(p))
     _put(doc, t, q)
     return q
 
@@ -190,15 +197,76 @@ def add_loop(doc: dict, tid: str, start: int, length: int, lid: str, cfg: str = 
     if lid in LP.DRUMS:
         if M.find_track(doc, tid).get("instrument") != M.DRUMS:
             raise MusicError("Ese ritmo es para una pista de batería.")
-        return add_part(doc, tid, start, length, LP.drums(doc, lid, made), M.bar(doc) * (len(next(iter(made.values()))) // 16 if made else 1))
+        turn = min(length, M.bar(doc) * (len(next(iter(made.values()))) // 16 if made else 1))
+        return add_part(doc, tid, start, length, [n for n in LP.drums(doc, lid, made) if n["at"] < turn], turn)
     if lid in LP.TUNES:
         if M.find_track(doc, tid).get("instrument") == M.DRUMS:
             raise MusicError("Eso no se puede tocar con la batería.")
-        return add_part(doc, tid, start, length, LP.write(doc, lid, start, length, made))
+        p = add_part(doc, tid, start, length, LP.write(doc, lid, start, length, made))
+        p["follow"] = {"id": lid, "made": json.loads(json.dumps(made)), "skip": 0, "seen": _under(doc, start, length), "sig": _sig(p)}
+        return p
     got = next((x for x in LP.own(cfg) if x["id"] == lid), None) if cfg else None
     if got is None:
         raise MusicError("Ese bucle ya no está.")
     return add_part(doc, tid, start, length, got["notes"], got["len"])
+
+
+# --- los bajos y acompañamientos se acuerdan de qué son y con qué acordes se escribieron (`follow`), hasta que alguien toca sus notas
+def _sig(p: dict) -> str:
+    return hashlib.sha256(repr(sorted((n["at"], n["len"], n["pitch"], n["vel"]) for n in p["notes"])).encode()).hexdigest()[:16]
+
+
+def _under(doc: dict, start: int, length: int) -> list:
+    """Los acordes de debajo de un tramo: [[desde su principio, cuánto, cuál]…]; dos seguidos iguales son uno."""
+    return _joined([[c["start"] - start, c["len"], c["name"]] for c in doc["chords"]], length)
+
+
+def _joined(rows, length: int) -> list:
+    out = []
+    for a, n, name in rows:
+        a, z, c = max(0, a), min(length, a + n), H.parse(name)
+        if z <= a or c is None:
+            continue
+        if out and out[-1][0] + out[-1][1] == a and H.parse(out[-1][2]).root == c.root and H.parse(out[-1][2]).kind == c.kind:
+            out[-1][1] += z - a
+        else:
+            out.append([a, z - a, name])
+    return out
+
+
+def _same(a, b) -> bool:
+    def key(rows):
+        return [(x, n, H.parse(name).root, H.parse(name).kind) for x, n, name in rows]
+    return key(a) == key(b)
+
+
+def untouched(p: dict) -> bool:
+    """¿Es un acompañamiento tal como se puso? Con una sola nota cambiada a mano, ya no."""
+    f = p.get("follow")
+    return bool(f) and not p["loop"] and f["id"] in LP.TUNES and f["sig"] == _sig(p)
+
+
+def behind(doc: dict) -> list[str]:
+    """Los trozos que suenan con acordes que ya no están puestos ahí. Los tocados a mano no cuentan."""
+    out = []
+    for t in doc["tracks"]:
+        for p in t["parts"] if t["kind"] == "notes" and t["instrument"] != M.DRUMS else ():
+            if p.get("follow") and not p["loop"]:
+                now = _under(doc, p["start"], p["len"])
+                if now and not _same(now, _joined(p["follow"]["seen"], p["len"])) and untouched(p):
+                    out.append(p["id"])
+    return out
+
+
+def follow_chords(doc: dict) -> int:
+    """Escribe otra vez, con los acordes de ahora, los acompañamientos que se quedaron atrás: el mismo dibujo. Cuántos."""
+    ids = behind(doc)
+    for pid in ids:
+        p = M.find_part(doc, pid)[1]
+        f, p["notes"] = p["follow"], []
+        add_notes(doc, pid, LP.write(doc, f["id"], p["start"], p["len"], f["made"], f["skip"]))
+        p["follow"] = dict(f, seen=_under(doc, p["start"], p["len"]), sig=_sig(p))
+    return len(ids)
 
 
 # ------------------------------------------------------------------ acordes
@@ -452,6 +520,7 @@ def transpose(doc: dict, tones: int) -> None:
     ns = [n for t in doc["tracks"] if t["kind"] == "notes" and t["instrument"] != M.DRUMS for p in t["parts"] for n in p["notes"]]
     if any(not 0 <= n["pitch"] + tones <= 127 for n in ns):
         raise MusicError("No hay notas más allá.")
+    own = [p for t in doc["tracks"] if t["kind"] == "notes" for p in t["parts"] if untouched(p)]
     for n in ns:
         n["pitch"] += tones
 
@@ -463,6 +532,8 @@ def transpose(doc: dict, tones: int) -> None:
     for c in doc["chords"]:
         x = H.parse(up(c["name"]))
         c["name"] = H.name_of(H.Chord(x.root, x.kind, bool(k and k.flat))) if x else c["name"]
+    for p in own:
+        p["follow"] = dict(p["follow"], seen=[[a, n, up(c)] for a, n, c in p["follow"]["seen"]], sig=_sig(p))
 
 
 def relink(doc: dict, mid: str, rec: dict) -> None:
