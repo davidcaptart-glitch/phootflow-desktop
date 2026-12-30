@@ -53,6 +53,13 @@ class TestEnvironments(unittest.TestCase):
         self.assertIn("PHOOTFLOW DESIGN", acc.message)
         self.assertTrue(G.short_offer(acc).startswith("Incluido en "))
 
+    def test_offer_uses_the_environment_names(self):
+        self.assertEqual(G.offer_for("fashion"), "Viene con Style o Completo")
+        self.assertEqual(G.offer_for("ws:dtf"), "Se añade a Graphic Design o Style; Completo lo trae")
+        self.assertNotIn("Graphic Design", G.offer_for("edits", product_rights("PF-CRV")))   # no le ofrece lo que ya tiene
+        self.assertNotIn("PHOOTFLOW", G.offer_for("vector"))
+        self.assertIn("Photography", G.offer_for("ws:real-estate", product_rights("PF-PHO")))    # un espacio se añade
+
     def test_an_add_on_is_not_said_to_be_included(self):
         acc = G.target_access("ws:dtf", product_rights("PF-DES"))
         self.assertFalse(acc.ok)

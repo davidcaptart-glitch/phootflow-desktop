@@ -103,6 +103,37 @@ def short_offer(acc: R.Access, catalogo: dict | None = None) -> str:
     return "; ".join(parts) if parts else "No está en tu licencia"
 
 
+def _either(xs: list) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " o " + xs[-1]
+
+
+def _has(code: str, ent) -> bool:
+    """¿Tiene ya ese entorno (todo lo que da su producto del catálogo)? Para no ofrecerle lo que ya tiene."""
+    if ent is None:
+        return False
+    try:
+        cat = _cat(None)
+        if code not in cat["productos"]:
+            return False
+        return all(ent.allowed(g) for g in D.current_composition(cat, code)["derechos"])
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def offer_for(target: str, ent=None) -> str:
+    """Lo que se le dice a la persona de dónde sale lo que no tiene, con los nombres de los entornos (D-473), no los
+    del catálogo: «Viene con Photography, Graphic Design o Completo», «Se añade a Photography; Completo lo trae»; con `ent`, un
+    módulo no se ofrece en un entorno que ya tiene (el catálogo de hoy no siempre trae todo lo de D-473); un espacio sí,
+    porque se añade aparte. Un solo sitio
+    para el nombre visible (`derechos.ENTORNOS_APP`); el catálogo no cambia. Sin precios."""
+    if target.startswith("ws:"):
+        wid = target[3:]
+        envs = [e["nombre"] for e in D.ENTORNOS_APP.values() if wid in e["espacios"]]      # se añade también al que ya tiene
+        return f"Se añade a {_either(envs)}; Completo lo trae" if envs else "Completo lo trae"
+    envs = [D.ENTORNOS_APP[c]["nombre"] for c in D.entornos_de(target) if not _has(c, ent)]
+    return f"Viene con {_either(envs + ['Completo'])}" if envs else "No está en tu licencia"
+
+
 def open_names(ent, catalogo: dict | None = None, ahora: float | None = None) -> list[str]:
     """Lo que la persona tiene abierto, por su nombre: los módulos y luego los espacios que funcionan (para decírselo a
     la IA; el acceso lo sigue decidiendo `target_access`). Sin precios ni nada de la persona."""

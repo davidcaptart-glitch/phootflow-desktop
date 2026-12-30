@@ -242,8 +242,7 @@ def closed_refusal(module: str, ent) -> str:
     if acc.ok:
         return ""
     name = ER.words(module)["name"] or module.capitalize()
-    return f"{name} no está en lo que tienes abierto, así que la IA tampoco trabaja en él. " + \
-        (acc.message or WG.short_offer(acc))
+    return f"{name} no está en lo que tienes abierto, así que la IA tampoco trabaja en él. {WG.offer_for(module, ent)}."
 
 
 @dataclass

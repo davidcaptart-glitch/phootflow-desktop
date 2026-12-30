@@ -34,10 +34,19 @@ class Know(unittest.TestCase):
         self.assertTrue(K.grade("1. en Vector. No está en lo que tienes abierto.", res))              # niega
 
     def test_planned_is_never_offered_as_done(self):
+        n = 0
         for b in K.bank():
             if b["type"] == "planned":
-                text = K.reply(K.lookup(K._question(__import__("random").Random(1), b)[1], "space"))
-                self.assertIn("todavía no se puede usar", text)
+                r = K.lookup(K._question(__import__("random").Random(1), b)[1], "space")
+                if r.get("name") == b["space"]:                       # las que el profesor no lleva a su sitio no salen
+                    n += 1
+                    self.assertIn("todavía no se puede usar", K.reply(r))
+        self.assertGreater(n, 3)
+
+    def test_no_old_product_names_in_what_is_learned(self):
+        res = K.generate(60, seed=9)
+        self.assertNotRegex(json.dumps(res["examples"], ensure_ascii=False),
+                            r"PHOOTFLOW (PHOTOGRAPHY|DESIGN|CREATIVE|FASHION SUITE|COMPLETE)")
 
     def test_held_out_never_overlaps(self):
         tr = {(b["type"], b["base"]) for b in K.bank() if not K.held(b["type"] + ":" + b["base"])}

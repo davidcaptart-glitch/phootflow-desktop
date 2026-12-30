@@ -66,6 +66,20 @@ GENERIC = set("de del la las el los y o en con para por un una sus su sobre foto
               "eventos proyecto diseno disenos imagen imagenes studio edits events graphics vector flow".split())
 
 
+def _fit(card: dict, query: str) -> str:
+    """La frase de la ficha que más contesta a lo pedido (cuándo, si vienes de…, qué sale): no la de siempre."""
+    import module_cards as MC
+    want = {w[:6] for w in MC.fold(query).split() if len(w) > 3} - GENERIC
+    cands = list(card.get("use_when", [])) + [f"Si vienes de {x['program']}: {x['text']}" for x in card.get("coming_from", [])] + \
+        [f"Sale {o[0].lower() + o[1:]}" for o in card.get("outputs", [])]
+    best, got = "", 0
+    for c in cands:
+        n = len(want & {w[:6] for w in MC.fold(c).split()})
+        if n > got:
+            best, got = c, n
+    return best
+
+
 def lookup(query: str, about: str = "where") -> dict:
     """Lo que devuelve la herramienta. Solo datos de las fuentes; nada de teclas ni botones."""
     import module_cards as MC
@@ -79,7 +93,8 @@ def lookup(query: str, about: str = "where") -> dict:
         want = stems(q)
         best, hits = None, 0
         for s in _spaces():
-            h = 9 if MC.fold(s["name"]) in q else len(want & stems(MC.fold(s.get("keywords") or "") + " " + MC.fold(s["description"])))
+            kw = stems(MC.fold(s.get("keywords") or ""))
+            h = 9 if MC.fold(s["name"]) in q else 2 * len(want & kw) + 0.5 * len(want & (stems(MC.fold(s["description"])) - kw))
             if h > hits:
                 best, hits = s, h
         if best is None:
@@ -87,7 +102,7 @@ def lookup(query: str, about: str = "where") -> dict:
         s = best
         if True:
             st = s["state"]
-            r = {"kind": "space", "target": "ws:" + s["id"], "name": s["name"], "does": s["description"],
+            r = {"kind": "space", "target": "ws:" + s["id"], "name": s["name"], "does": _space_topic(s),
                  "works_on": [_name(m) for m in s.get("requires") or []]}
             if not st.get("functional"):
                 r.update(kind="planned", text=f"{s['name']} está previsto, pero todavía no se puede usar.")
@@ -103,6 +118,9 @@ def lookup(query: str, about: str = "where") -> dict:
         if about == "next" and named:
             c = cards[named[0]]
             return {"kind": "next", "name": c["name"], "next": [{"name": _name(n["module"]), "why": n["why"]} for n in c.get("next", [])]}
+    for c in COMING:                                           # hecho en parte y apagado: llegará
+        if any(w in q for w in c["words"]):
+            return {"kind": "coming", "name": c["name"], "does": c["does"], **({"meanwhile": c["meanwhile"]} if c["meanwhile"] else {})}
     no = MC.out_of_scope(query)
     if no:
         for o in _elegir()["out_of_scope"]:
@@ -113,7 +131,7 @@ def lookup(query: str, about: str = "where") -> dict:
     r = r0
     if r.kind == "module" and r.module in cards:
         c = cards[r.module]
-        return {"kind": "module", "target": r.module, "name": c["name"], "does": c["tagline"], "why": r.reason}
+        return {"kind": "module", "target": r.module, "name": c["name"], "does": c["tagline"], "fit": _fit(c, query)}
     if r.kind == "plan":
         return {"kind": "plan", "steps": [{"name": _name(s.module), "why": s.why} for s in r.steps]}
     if r.kind == "ask":
@@ -149,7 +167,12 @@ def ent_of(products: list) -> object:
 def access(target: str, ent) -> dict:
     from workspaces import gate as WG
     acc = WG.target_access(target, ent)
-    return {"open": True} if acc.ok else {"open": False, "needs": WG.short_offer(acc)}
+    return {"open": True} if acc.ok else {"open": False, "needs": WG.offer_for(target, ent)}      # entornos, no productos
+
+
+def WG_offer(target: str, ent=None) -> str:
+    from workspaces import gate as WG
+    return WG.offer_for(target, ent)
 
 
 def open_list(ent) -> list[str]:
@@ -163,6 +186,12 @@ def lookup_for(query: str, about: str, ent) -> dict:
     r = lookup(query, about)
     if ent is not None and r.get("target") and r["kind"] in ("module", "space"):
         r.update(access(r["target"], ent))
+    if ent is not None and r["kind"] == "next":                       # lo que sigue, también con la licencia
+        import module_cards as MC
+        ids = {c["name"]: m for m, c in MC.cards().items() if c.get("kind") == "module"}      # Library es de todos
+        for n in r["next"]:
+            if n["name"] in ids and not access(ids[n["name"]], ent)["open"]:
+                n.update(open=False, needs=WG_offer(ids[n["name"]], ent))
     return r
 
 
@@ -172,19 +201,24 @@ def reply(r: dict, about: str = "where") -> str:
     if r.get("open") is False:
         return f"Eso va en {r['name']}, pero no está en lo que tienes abierto ({r['needs']}), así que no lo puedo hacer."
     if k == "module":
-        return f"Eso va en {r['name']}: {r['does']}"
+        return f"Eso se hace en {r['name']}." + (f" {r['fit']}" if r.get("fit") else f" {r['does']}")
+    if k == "coming":
+        return (f"{r['name']} está por llegar: servirá para {r['does']}. Todavía no se puede usar."
+                + (f" Mientras, {r['meanwhile']}." if r.get("meanwhile") else " Mientras, eso queda fuera de PhootFlow."))
     if k == "space":
-        out = f"Para eso está {r['name']}: {r['does']}"
+        out = f"Para eso está {r['name']}, para {r['does']}."
         if r.get("works_on"):
             out += f" Trabaja sobre {_and(r['works_on'])}."
         return out + (f" {r['note']}" if r.get("note") else "")
     if k == "planned":
-        out = f"{r['text']} Será para esto: {r['does']}"
+        out = f"{r['text']} Será para {r['does']}."
         if r.get("works_on"):
             out += f" Mientras, puedes hacerlo con {_and(r['works_on'])}."
         return out
     if k == "next":
-        return f"Después de {r['name']}, lo habitual:\n" + "\n".join(f"- {n['name']}: {n['why']}" for n in r["next"])
+        return f"Después de {r['name']}, lo habitual:\n" + "\n".join(
+            f"- {n['name']}: {n['why']}" + ("" if n.get("open", True) else f" (no está en lo que tienes abierto: {n['needs']})")
+            for n in r["next"])
     if k == "compare":
         return r["rule"]
     if k == "plan":
@@ -194,6 +228,79 @@ def reply(r: dict, about: str = "where") -> str:
     if k == "out":
         return r["text"] + (f" En su lugar: {r['instead']['name']}. {r['instead']['why']}" if r.get("instead") else "")
     return r["text"]
+
+
+# Cómo lo pregunta la gente, escrito a mano (inventado): por espacio, por lo que PhootFlow no hace y por lo que llegará.
+SPACE_ASK = {
+    "accessory": ["Diseño bolsos de piel, ¿tenéis algo para eso?", "quiero hacer una colección de mochilas"],
+    "automotive": ["Hago fotos de coches para un concesionario, ¿qué uso?", "¿puedo cambiar el color de un coche en las fotos?"],
+    "brand": ["Le estoy haciendo la identidad a una cafetería", "necesito el manual de marca de un cliente"],
+    "celebration": ["Tengo una boda el sábado y quiero llevarla entera desde aquí", "organizar la comunión de mi sobrina, fotos y todo"],
+    "dtf": ["Imprimo camisetas en DTF y quiero montar las planchas", "como preparo un archivo para dtf"],
+    "engraving": ["Tengo una láser de diodo y grabo tablas de madera", "quiero grabar un nombre en un vaso"],
+    "food": ["Hago fotos de platos para la carta de un restaurante", "las fotos de comida me salen apagadas"],
+    "footwear": ["Diseño zapatillas, ¿hay algo para eso?", "quiero hacer unas sandalias desde cero"],
+    "illustration": ["Quiero dibujar un personaje para un cuento", "hacer la hoja de un personaje con sus poses"],
+    "print3d": ["Tengo una impresora 3D y quiero preparar una pieza", "como saco una pieza para imprimirla en 3d"],
+    "interior-design": ["Quiero distribuir los muebles de un salón", "hago reformas y quiero enseñar cómo quedaría la cocina"],
+    "jewelry": ["Quiero diseñar un anillo de compromiso", "hago joyas de plata, ¿tenéis algo?"],
+    "live": ["Quiero ir enseñando las fotos de la fiesta mientras disparo", "fotos en directo en una pantalla del evento"],
+    "nightlife": ["Hago fotos en una discoteca todos los fines de semana", "fiestas en salas, con flash, ¿qué uso?"],
+    "portrait": ["Hago sesiones de retrato en estudio con clientes", "una sesión de fotos de embarazo de principio a fin"],
+    "product": ["Hago fotos de producto para una tienda online", "necesito fotos de zapatos con fondo blanco para la web"],
+    "real-estate": ["Hago fotos de pisos para una inmobiliaria", "las fotos de la casa salen con las ventanas quemadas"],
+    "signage": ["Quiero rotular la furgoneta del taller", "un vinilo para el escaparate de la tienda"],
+    "sports": ["Hago fotos de los partidos de un equipo de fútbol", "llevo las fotos de un club de baloncesto toda la temporada"],
+    "tattoo": ["Soy tatuador y quiero preparar el stencil", "quiero ver cómo queda un tatuaje en el brazo"],
+}
+# Para qué es cada espacio, en pocas palabras (las descripciones del catálogo son largas o empiezan con un verbo).
+SPACE_FOR = {"food": "fotografía de comida y platos", "illustration": "dibujar personajes y su hoja de poses",
+             "print3d": "preparar piezas para la impresora 3D", "jewelry": "diseñar anillos y joyas",
+             "live": "fotos en directo durante el evento", "dtf": "preparar diseños y planchas para impresión DTF"}
+OUT_ASK = {
+    "web": ["¿Me haces la página web de la tienda?", "necesito una app para el restaurante"],
+    "admin": ["¿Puedo llevar las facturas de los clientes aquí?", "quiero hacer presupuestos para las bodas"],
+    "send": ["Mándale las fotos al cliente por correo", "publícalo tú en Instagram"],
+    "genai": ["Hazme una imagen de un gato astronauta con IA", "genera una foto de una playa que no existe"],
+    "translate": ["Tradúceme el folleto al inglés", "pasa el menú a francés"],
+    "print_service": ["Pídeme 100 tarjetas a la imprenta", "¿me lo imprimes y me lo mandan a casa?"],
+}
+# Lo que está hecho en parte y apagado (D-479, D-509, D-542, D-543): se dice que llegará y qué usar mientras.
+COMING = [
+    {"id": "video", "name": "Video", "does": "montar vídeos con tus fotos y clips: cortar, ordenar, textos, música y color",
+     "meanwhile": "Graphics anima un diseño y lo saca en MP4 o GIF", "words": ["video", "clips"],
+     "ask": ["¿Puedo montar el vídeo de la boda aquí?", "quiero cortar unos clips y ponerles música"]},
+    {"id": "motion", "name": "Motion", "does": "animar textos, formas y fotos", "meanwhile": "Graphics tiene animaciones de entrada y saca MP4 o GIF",
+     "words": ["animar el logo", "animar un logo", "animacion de texto"], "ask": ["quiero animar el logo para la intro"]},
+    {"id": "podcast", "name": "Podcast", "does": "grabar y arreglar la voz de un podcast", "meanwhile": "",
+     "words": ["podcast", "grabacion de voz", "la voz"], "ask": ["¿Puedo grabar un podcast con PhootFlow?", "quiero limpiar el ruido de una grabación de voz"]},
+    {"id": "music", "name": "Music", "does": "hacer canciones: acordes, instrumentos, ritmos y mezcla", "meanwhile": "",
+     "words": ["musica", "cancion", "componer"], "ask": ["quiero componer la música para un anuncio", "hacer una base para una canción"]},
+    {"id": "cinematics", "name": "CINEMATICS", "does": "cámaras, planos y animación de escenas 3D",
+     "meanwhile": "Render saca imágenes y giros de 360 grados de una pieza", "words": ["camara alrededor", "plano de cine", "animacion 3d"],
+     "ask": ["quiero mover la cámara alrededor de un coche en 3D", "hacer un plano de cine con mi escena 3D"]},
+    {"id": "engineering", "name": "ENGINEERING", "does": "calcular mecanismos, resistencia, calor y aerodinámica (orientativo)",
+     "meanwhile": "Forms hace la pieza con sus medidas", "words": ["aguantaria", "se rompe", "resistencia", "aerodinamica"],
+     "ask": ["¿aguantaría esta pieza 50 kilos?", "quiero ver por dónde se rompe este soporte"]},
+]
+COMING_OUT = ("video", "audio")      # lo que antes «no hacía» y ahora llegará (elegir.json se corrige aparte)
+
+
+def natural(text: str, rng: random.Random) -> str:
+    """Faltas como las de verdad: sin tildes ni «¿», en minúscula, «q», «xa», «porfa»; nunca letras cambiadas al azar."""
+    import unicodedata
+    t = text
+    if rng.random() < 0.5:
+        t = unicodedata.normalize("NFC", "".join(c for c in unicodedata.normalize("NFD", t)
+                                               if unicodedata.category(c) != "Mn" or c == "\u0303"))
+    if rng.random() < 0.5:
+        t = t.replace("¿", "")
+    if rng.random() < 0.4:
+        t = t[:1].lower() + t[1:]
+    for a, b, p in ((" que ", " q ", 0.25), ("para ", "xa ", 0.1), (" por favor", " porfa", 0.5), ("?", "??", 0.1)):
+        if rng.random() < p:
+            t = t.replace(a, b, 1)
+    return t
 
 
 NEXT_Q = ["Ya lo tengo en {m}, ¿y ahora qué?", "¿Con qué sigo después de {m}?", "Terminé en {m}. ¿Dónde lo llevo?",
@@ -207,7 +314,7 @@ OUT_Q = ["¿PhootFlow sirve para {x}?", "Necesito algo de {x}, ¿se puede?", "¿
 def _space_topic(s: dict) -> str:
     import re
     d = re.split(r"[:.,(]| sobre ", s["description"])[0].strip()
-    return d[0].lower() + d[1:]
+    return SPACE_FOR.get(s["id"]) or d[0].lower() + d[1:]
 
 
 def bank() -> list[dict]:
@@ -221,18 +328,21 @@ def bank() -> list[dict]:
         battery = set()
     for m, c in MC.cards().items():
         for ex in c.get("examples", []):
-            if MC.fold(ex) not in battery:
+            rt = MC.route(ex)
+            if MC.fold(ex) not in battery and rt.kind == "module" and rt.module == m:      # si route no lo lleva a su ficha, no
                 out.append({"type": "where", "base": ex, "about": "where"})
         if c.get("next"):
             out.append({"type": "next", "base": c["name"], "about": "next"})
     for c in _elegir().get("confusions", []):
         out.append({"type": "compare", "base": " ".join(c["pair"]), "pair": [_name(m) for m in c["pair"]], "about": "compare"})
     for o in _elegir()["out_of_scope"]:
-        for w, _weight in o["words"][:3]:
-            out.append({"type": "out", "base": w, "about": "where"})
+        if o["id"] not in COMING_OUT:
+            out += [{"type": "out", "base": q, "about": "where"} for q in OUT_ASK.get(o["id"], [])]
+    for c in COMING:
+        out += [{"type": "coming", "base": q, "about": "where"} for q in c["ask"]]
     for s in _spaces():
-        out.append({"type": "planned" if not s["state"].get("functional") else "space", "base": s["name"],
-                    "topic": _space_topic(s), "about": "space"})
+        out += [{"type": "planned" if not s["state"].get("functional") else "space", "base": q, "space": s["name"],
+                 "about": "space"} for q in SPACE_ASK.get(s["id"], [])]
     return out
 
 
@@ -246,9 +356,7 @@ def _question(rng: random.Random, b: dict) -> tuple[str, str]:
     if t == "compare":
         a, c = b["pair"]
         return rng.choice(CMP_Q).format(a=a, b=c), f"{a} {c}"
-    if t == "out":
-        return rng.choice(OUT_Q).format(x=b["base"]), b["base"]
-    return rng.choice(SPACE_Q).format(x=b["topic"]), b["topic"]         # espacio: se busca por lo que se pide
+    return b["base"], b["base"]                                       # escritas a mano: tal cual
 
 
 def _rows(eid: int, q: str, query: str, about: str, r: dict, tags: list) -> list[dict]:
@@ -350,14 +458,15 @@ def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
             continue
         b = rng.choice(by[rng.choice(sorted(by))])                     # cada tipo, por igual
         q, query = _question(rng, b)
-        if rng.random() < 0.2:
-            q = RQ.typo(q, rng, 1)
+        if rng.random() < 0.4:
+            q = natural(q, rng)
         if q in seen:
             continue
         lic = rng.choice(sorted(LICENSES)) if rng.random() < 0.5 else ""
         ent = ent_of(LICENSES[lic]) if lic else None
         r = lookup_for(query, b["about"], ent)
-        if (b["type"] == "planned" and r["kind"] != "planned") or (b["type"] == "where" and r["kind"] == "none"):
+        want = {"planned": "planned", "space": "space", "coming": "coming", "out": "out"}.get(b["type"])
+        if (want and r["kind"] != want) or (b.get("space") and r.get("name") != b["space"]) or r["kind"] == "none":
             continue                                       # el profesor no lo sabe: no sirve de ejemplo
         seen.add(q)
         stats[r["kind"]] = stats.get(r["kind"], 0) + 1
