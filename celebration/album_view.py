@@ -317,7 +317,7 @@ class AlbumSection(QObject):
         self.side = QWidget()
         self.side.setFixedWidth(220)
         sv = QVBoxLayout(self.side)
-        sv.setContentsMargins(12, 18, 0, 12)
+        sv.setContentsMargins(12, 12, 8, 12)
         sv.addWidget(_label("Capítulos", "h2"))
         self.list = QListWidget()
         self.list.setFrameShape(QFrame.NoFrame)
@@ -327,7 +327,7 @@ class AlbumSection(QObject):
         self.list.itemClicked.connect(lambda it: self.go_chapter(it.data(ROLE)))
         sv.addWidget(self.list, 1)
         sv.addWidget(_label("El orden y los nombres vienen de «La historia», en Selección.", "muted"))
-        h.addWidget(self.side)
+        h.addWidget(self.v.float_list(self.side, self.list, "Capítulos"))
         self.stack = QStackedWidget()
         self.screens = {}
         for k, fn in (("create", self._b_create), ("album", self._b_album), ("page", self._b_page),

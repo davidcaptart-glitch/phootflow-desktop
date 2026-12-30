@@ -14,8 +14,8 @@ from __future__ import annotations
 import os
 import re
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QSizePolicy, QDialogButtonBox, QFileDialog,
                                QHBoxLayout, QHeaderView, QInputDialog, QListView, QListWidget, QListWidgetItem,
                                QMenu, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -147,6 +147,19 @@ class SyncDialog(QDialog):
         return (a.data(Qt.UserRole), b.data(Qt.UserRole)) if a and b else None
 
 
+class _Fit(QObject):
+    """La rejilla de todas las fotos: el ancho justo para que llenen la fila; con pocas, más grandes."""
+
+    def __init__(self, sec):
+        super().__init__()
+        self.sec = sec
+
+    def eventFilter(self, w, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Resize:
+            self.sec.fit_grid()
+        return False
+
+
 class PhotosSection:
     """La página «Fotos» de `CelebrationView`; usa sus `doc`, `_changed`, `save_now`, `_info`, `_ask` y `host`."""
 
@@ -155,6 +168,7 @@ class PhotosSection:
         self.photos: list[dict] = []
         self.assigned: dict = {}
         self._thread: _ImportThread | None = None
+        self._fit = _Fit(self)
         page = self.page = VK.Page("Fotos", "Las sesiones de Events de cada cámara y fotógrafo, juntas por la hora "
                                             "corregida y repartidas por los momentos de la cronología.")
         b = page.primary("  Enlazar sesión de Events…", "events")
@@ -167,6 +181,7 @@ class PhotosSection:
             "Todavía no hay fotos. Enlaza la carpeta de cada cámara o fotógrafo: cada una es una sesión de Events, "
             "que es donde se analizan y se editan. Aquí solo se juntan.", "empty"))
 
+        page.fill()
         card = page.card("Fuentes")
         row = UI.FlowLayout()                  # los que no caben siguen debajo
         for text, icon, fn, tip in (
@@ -194,7 +209,7 @@ class PhotosSection:
         self.t.verticalHeader().setVisible(False)
         self.t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.t.horizontalHeader().setStretchLastSection(True)
-        self.t.setMinimumHeight(140)
+        self.t.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.t.cellDoubleClicked.connect(lambda *_: self.edit_source())
         VK.needs(self.t, src_row[0], src_row[1], src_row[2], src_row[4], when=lambda: self._cur_source() is not None,
                  tip="Elige antes una fuente de la tabla")
@@ -229,7 +244,8 @@ class PhotosSection:
         self.grid.setResizeMode(QListView.Adjust)
         self.grid.setUniformItemSizes(True)
         self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.grid.setMinimumHeight(360)
+        self.grid.setMinimumHeight(300)
+        self.grid.installEventFilter(self._fit)
         grid.add(self.grid, 1)
 
     # ------------------------------------------------------------------ estado
@@ -325,6 +341,8 @@ class PhotosSection:
                 self.t.setItem(r, c, it)
             if s["id"] == keep:
                 self.t.selectRow(r)
+        self.t.setFixedHeight(self.t.horizontalHeader().sizeHint().height() + sum(self.t.rowHeight(r) for r in range(min(len(rows), 5))) + 20)
+        self.t.setVisible(bool(rows))
         if self.t.currentRow() < 0 and rows:
             self.t.selectRow(0)
 
@@ -360,6 +378,19 @@ class PhotosSection:
                           person=self.f_person.currentData() or "", kept=self.f_kept.isChecked(),
                           fav=self.f_fav.isChecked())
 
+    def fit_grid(self) -> None:
+        W, H, n = self.grid.width() - 22, self.grid.height() - 8, max(1, self.grid.count())
+        cols = most = max(1, W // (THUMB + 28))
+        for k in range(max(1, W // 330), most + 1):
+            if -(-n // k) * (W // k * .68 + 26) <= H:
+                cols = k
+                break
+        w = W // cols
+        z = QSize(w, round((w - 16) * .68) + 32)
+        if self.grid.gridSize() != z:
+            self.grid.setIconSize(QSize(w - 16, round((w - 16) * .68)))
+            self.grid.setGridSize(z)
+
     def fill_grid(self) -> None:
         ps = self.shown()
         self.grid.clear()
@@ -372,6 +403,7 @@ class PhotosSection:
             it.setToolTip(f"{p['name']} · {p['camera']}\n{moments.get(mid, 'Sin momento')}" +
                           (" (a mano)" if p["key"] in manual else "") + ("" if p["keep"] else "\nDescartada"))
             self.grid.addItem(it)
+        self.fit_grid()
         extra = f" · se muestran las {MAX_SHOWN} primeras: filtra para ver el resto" if len(ps) > MAX_SHOWN else ""
         self.count.setText(CM.count(len(ps), "foto") + extra if self.photos else "")
         self.b_assign.setEnabled(bool(ps))

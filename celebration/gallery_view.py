@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLineEdit, QL
 import celebration.delivery as CD
 import celebration.thumbs as CT
 import theme
+import ui as UI
 import workspaces.view_kit as VK
 from textos import claro
 
@@ -71,7 +72,14 @@ class GallerySection(QObject):
                                   "digan cuáles quieren. Los originales no se tocan.")
         self.b_send = page.primary("Enviar la galería…", "send")
         self.b_send.clicked.connect(lambda: self.send())
-        card = page.card("Qué se envía")
+        self.c_ok, side = page.row("Salen", "", stretches=(5, 4))
+        side.setObjectName("")
+        side.lay.setContentsMargins(0, 0, 0, 0)
+        side.lay.setSpacing(14)
+
+        def box(title):
+            return side.add(VK.Card(title))
+        card = box("Qué se envía")
         self.count = card.add(VK.note("", "muted"))
         self.count.setStyleSheet(f"color: {theme.TEXT_STRONG}; font-weight: 600;")
         row = QHBoxLayout()
@@ -99,13 +107,13 @@ class GallerySection(QObject):
         self.notes = card.add(VK.note("", "warn"))
         self.doubts = QVBoxLayout()
         self.doubts.setSpacing(16)
-        page.add(self.doubts)
-        self.c_out = page.card("No salen")
+        side.add(self.doubts)
+        self.c_out = box("No salen")
         self.out = self.c_out.add(VK.note("", "muted"))
         self.b_forget = VK.button("Volver a revisar quién sale", "ghost", "undo")
         self.b_forget.clicked.connect(self.forget)
         self.c_out.add(self._line(self.b_forget))
-        self.c_link = page.card("Galería compartida")
+        self.c_link = box("Galería compartida")
         self.link = self.c_link.add(VK.note("", "muted"))
         self.stale = self.c_link.add(VK.note("", "warn"))
         self.b_copy = VK.button("Copiar el enlace", "ghost", "paste")
@@ -115,7 +123,7 @@ class GallerySection(QObject):
         self.b_links = VK.button("Enlaces compartidos ›", "ghost", None, "Todo lo que has compartido, y su caducidad")
         self.b_links.clicked.connect(self._open_links)
         self.c_link.add(self._line(self.b_copy, self.b_close, self.b_links))
-        self.c_ans = page.card("Lo que contestan")
+        self.c_ans = box("Lo que contestan")
         self.a_note = self.c_ans.add(VK.note("", "muted"))
         self.ans = QListWidget()
         self.ans.setObjectName("list")
@@ -135,18 +143,17 @@ class GallerySection(QObject):
         self.b_no = VK.button("Descartar el comentario", "ghost", "x")
         self.b_no.clicked.connect(lambda: self.decide("dismiss"))
         self.c_ans.add(self._line(self.b_look, self.b_all, self.b_yes, self.b_change, self.b_no))
-        self.c_ok = page.card("Salen")
-        self.grid = CT.PhotoGrid(self.sel.thumbs, theme.ACCENT, 150)
+        side.lay.addStretch(1)
+        self.grid = CT.PhotoGrid(self.sel.thumbs, theme.ACCENT, 190)
         self.c_ok.add(self.grid)
+        self.c_ok.lay.addStretch(1)
         return page
 
     @staticmethod
-    def _line(*ws) -> QHBoxLayout:
-        h = QHBoxLayout()
-        h.setSpacing(6)
+    def _line(*ws) -> UI.FlowLayout:
+        h = UI.FlowLayout()                    # los que no caben siguen debajo
         for w in ws:
             h.addWidget(w)
-        h.addStretch(1)
         return h
 
     # ------------------------------------------------------------------ leer y pintar

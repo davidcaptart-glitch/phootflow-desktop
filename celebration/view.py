@@ -26,8 +26,8 @@ from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-                               QPlainTextEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QSizePolicy, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 import celebration.album_view as CAV
 import celebration.delivery as CD
@@ -39,10 +39,12 @@ import celebration.photos_view as CPV
 import celebration.profiles as CP
 import celebration.selection_view as CSV
 import celebration.store as CS
+import celebration.thumbs as CT
 import flow_history as FH
 import icons as I
 import ui as UI
 import workspaces.space_help as SHELP
+import workspaces.cards as WC
 import workspaces.view_kit as VK
 from workspaces.strip_icons import LazyIcons, blank, fit_to_current
 from textos import claro
@@ -302,12 +304,13 @@ class RecordTable(QWidget):
     """Tabla de una colección con Añadir / Editar / Quitar (y subir y bajar si `movable`). Doble clic = editar."""
 
     def __init__(self, view: "CelebrationView", coll: str, title: str, columns: list, rows=None,
-                 movable: bool = False, add_text: str = "Añadir"):
+                 movable: bool = False, add_text: str = "Añadir", card=None, thumbs=None, empty: str = ""):
+        """`card(x)` → `workspaces.cards.Item`: se ve en fichas (con su foto) y la tabla queda a un clic."""
         super().__init__()
         self.view, self.coll, self.columns, self.rows_fn = view, coll, columns, rows
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        head = QHBoxLayout()
+        head = self.head = QHBoxLayout()
         if title:
             head.addWidget(_label(title.upper(), "blockTitle"))
         head.addStretch(1)
@@ -348,6 +351,37 @@ class RecordTable(QWidget):
             VK.needs(self.t, moves[1], when=lambda: bool(self.current()) and self.t.currentRow() < self.t.rowCount() - 1,
                      tip="Elige antes una fila que no sea la última")
         v.addWidget(self.t, 1)
+        self.card, self.cards = card, None
+        if card is not None:
+            c = self.cards = WC.Cards(VK.space_color(view.frame.ws), thumbs, title or f"Fichas de {self.b_add.text().lower()}", empty=empty)
+            c.picked.connect(self._picked)
+            c.opened.connect(lambda iid: (self._picked(iid), self.t.cellDoubleClicked.emit(self.t.currentRow(), 0)))
+            self.t.itemSelectionChanged.connect(lambda: c.current() != (self.current() or "") and c.set_current(self.current() or ""))
+            v.addWidget(c, 1)
+            self.b_look = UI.icon_button("layers", "")
+            self.b_look.clicked.connect(lambda: self.show_cards(self.cards.isHidden()))
+            head.addWidget(self.b_look)
+            self.show_cards(True)
+
+    def show_cards(self, on: bool) -> None:
+        """En fichas, con su foto, o en una tabla con todas las columnas."""
+        self.cards.setVisible(on)
+        self.t.setVisible(not on)
+        tip = "Ver la tabla, con todas las columnas" if on else "Ver las fichas"
+        self.b_look.setIcon(I.icon("menu" if on else "grid", 18))
+        self.b_look.setToolTip(tip)
+        self.b_look.setAccessibleName(tip)
+
+    def _picked(self, iid: str) -> None:
+        row = next((r for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) == iid), -1)
+        if row >= 0 and row != self.t.currentRow():
+            self.t.selectRow(row)
+
+    def fill_cards(self) -> None:
+        if self.cards is not None:
+            doc = self.view.doc
+            rows = (self.rows_fn() if self.rows_fn else doc[self.coll]) if doc else []
+            self.cards.fill([self.card(x) for x in rows], self.current() or "")
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -380,6 +414,7 @@ class RecordTable(QWidget):
                 self.t.selectRow(r)
         self.t.blockSignals(False)
         self._fit_last()
+        self.fill_cards()
         self.b_add.setEnabled(doc is not None)
         self.t.needs_sync()
 
@@ -396,7 +431,10 @@ class CelebrationView(QWidget):
         self._loading = False
         self.tables: dict[str, list[RecordTable]] = {}
         self._moment_photos: dict[str, int] = {}
+        self._moment_pic: dict[str, str] = {}              # la foto de cada momento
+        self.thumbs = CT.Thumbs(self, 640)
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+        self.lists = []                                       # las listas propias de Selección y Álbum: flotan con los lados
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -431,9 +469,10 @@ class CelebrationView(QWidget):
     def _topbar(self) -> None:
         """Cabecera del kit: celebraciones, nombre editable, estado de guardado, deshacer y rehacer."""
         fr = self.frame
-        b = UI.icon_button("folder", "Celebraciones: nueva, abrir, duplicar, eliminar, versiones")
-        b.setPopupMode(QToolButton.InstantPopup)
+        b = VK.button("Celebraciones", "ghost", "folder", "Celebraciones: nueva, abrir otra, duplicar, eliminar, versiones")
         m = QMenu(b)
+        self.m_open = m.addMenu(I.icon("wedding", 16), "Abrir otra celebración")
+        m.aboutToShow.connect(self._fill_open)
         m.addAction(I.icon("plus", 16), "Nueva celebración", self.new_project)
         m.addAction(I.icon("open", 16), "Abrir un archivo de celebración…", self.open_file)
         a1 = m.addAction("Duplicar como plantilla (sin personas ni consentimientos)", self.duplicate_project)
@@ -464,6 +503,16 @@ class CelebrationView(QWidget):
         fr.header_right(self.b_redo)
         self.b_help = SHELP.install(fr)              # «?» y F1: la ficha del espacio
 
+    def _fill_open(self) -> None:
+        """Las celebraciones guardadas, con la abierta señalada."""
+        self.m_open.clear()
+        ps = CS.list_projects(self.cfg)
+        for p in ps:
+            a = self.m_open.addAction(p["name"], lambda i=p["id"]: self.open_project(i))
+            a.setCheckable(True)
+            a.setChecked(self.doc is not None and p["id"] == self.doc["id"])
+        self.m_open.setEnabled(bool(ps))
+
     def _sides(self) -> None:
         """La tira de momentos y las propiedades con el siguiente paso (distribución aprobada, estilo_comun §6)."""
         fr = self.frame
@@ -480,10 +529,24 @@ class CelebrationView(QWidget):
             self.props.fact(key, title)
         self.props.table("Celebración", [("event", "Evento"), ("moments", "Momentos"), ("people", "Personas"),
                                          ("consent", "Permisos")])
-        fr.sides_for("privacy", strip=False)
+        for key in ("event", "timeline", "people", "groups", "privacy"):         # las fichas ya enseñan los momentos o no van con ellos
+            fr.sides_for(key, strip=False)
         for key in ("selection", "gallery", "album", "delivery"):       # sus láminas ya traen su propia lista y su derecha
             fr.sides_for(key, strip=False, props=False)
         fit_to_current(fr)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._float_lists()
+
+    def _float_lists(self) -> None:
+        for h in self.lists:
+            h.follow(self.frame)
+
+    def float_list(self, side: QWidget, lst: QListWidget, title: str) -> QWidget:
+        """La lista propia de Selección o de Álbum, que flota con el marco nuevo."""
+        self.lists.append(WC.FloatList(side, lst, title))
+        return self.lists[-1]
 
     def current_moment(self) -> str:
         return self.tables["moments"][0].current() or ""
@@ -523,7 +586,7 @@ class CelebrationView(QWidget):
 
     def _refresh_strip(self) -> None:
         """Los momentos en orden, cada uno con su primera foto (la favorita si la hay) y cuántas tiene."""
-        d, items, self._moment_photos = self.doc, [], {}
+        d, items, self._moment_photos, self._moment_pic = self.doc, [], {}, {}
         if d:
             photos = CPH.collect(d) if d["sources"] else []
             groups = {m["id"]: ps for m, ps in CPH.by_moment(d, photos) if m}
@@ -532,11 +595,15 @@ class CelebrationView(QWidget):
                 self._moment_photos[m["id"]] = len(ps)
                 kept = [p for p in ps if p["keep"]] or ps
                 first = next((p for p in kept if p["fav"]), kept[0] if kept else None)
+                self._moment_pic[m["id"]] = (first["thumb"] or "") if first else ""
                 done = {"hecho": "✓ ", "omitido": "Omitido · "}.get(m["status"], "")
                 items.append((m["id"], m["name"], done + (m["start"] or "Sin hora") +
                               (f" · {len(ps)} fotos" if len(ps) > 1 else " · 1 foto" if ps else ""),
                               (first["thumb"] or "") if first else ""))
         self.strip_icons.fill(items, self.current_moment())
+        for t in self.tables["moments"]:
+            t.fill_cards()
+        self._fill_panel_moments()
 
     def _refresh_props(self) -> None:
         d, pr = self.doc, self.props
@@ -579,19 +646,43 @@ class CelebrationView(QWidget):
         self.p_title, self.p_sub = page.h1, page.sub
         b_new = page.primary("  Nueva celebración", "plus")
         b_new.clicked.connect(self.new_project)
-        state, lst = page.row("Estado", "Celebraciones", stretches=(3, 2))
-        self.p_state = state
+        self.b_new = b_new
+        color = VK.space_color(self.frame.ws)
+        hero = self.p_hero = page.card()
+        h = QHBoxLayout()
+        h.setSpacing(22)
+        self.p_cover = WC.Cover(self.thumbs, color, "Ver las fotos")
+        self.p_cover.setFixedHeight(230)
+        self.p_cover.setMaximumWidth(380)
+        self.p_cover.clicked.connect(lambda: self.show_section("photos"))
+        h.addWidget(self.p_cover, 2)
+        state = self.p_state = VK.Card()
+        state.setObjectName("")
+        state.lay.setContentsMargins(0, 4, 0, 4)
+        h.addWidget(state, 5)
+        hero.add(h)
         self.steps_row = UI.FlowLayout()        # si no caben en una línea, siguen debajo
         state.add(self.steps_row)
         self.p_summary = state.add(_label("", ""))
         self.p_next = state.add(_label("", ""))
         self.p_warn = state.add(VK.note("", "warn"))
-        self.p_empty = state.add(VK.note(
-            "Todavía no hay ninguna celebración abierta. Una celebración reúne la ficha del evento, la cronología, "
-            "las personas y sus consentimientos; las fotos siguen en Events.", "empty"))
+        state.lay.addStretch(1)
+        self.p_moments, first, lst = page.row("Los momentos", "", "Celebraciones", stretches=(4, 4, 1))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
+        self.p_wall = self.p_moments.add(WC.Cards(color, self.thumbs, "Los momentos", empty="La cronología está vacía: aplica un perfil en «Evento» o "
+                                                                                          "añade el primer momento en «Cronología»."), 1)
+        self.p_wall.setToolTip("Doble clic: verlo en Cronología")
+        self.p_wall.opened.connect(lambda mid: (self.show_section("timeline"), self.pick_moment(mid)))
+        self.p_wall.menuAsked.connect(self._moment_menu)
+        self.p_first = first
+        self.p_empty = first.add(VK.Blank("celebration", "Tu próxima celebración", "Reúne la ficha del evento, la cronología, las personas y sus "
+                                          "permisos; las fotos siguen en Events.", "Nueva celebración", self.new_project), 1)
+        self.p_list = lst
+        lst.setMinimumWidth(250)
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
-        self.proj_list.setMinimumHeight(220)
+        self.proj_list.setMinimumHeight(120)
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
         lst.add(self.proj_list, 1)
         row = QHBoxLayout()
@@ -642,11 +733,9 @@ class CelebrationView(QWidget):
         self.e_client.setPlaceholderText("Nombre de quien contrata")
         self.e_client.editingFinished.connect(lambda: self._set_client("name", self.e_client.text().strip()))
         self.e_client_notes = QPlainTextEdit()
-        self.e_client_notes.setMaximumHeight(70)
         self.e_client_notes.setPlaceholderText("Presupuesto, forma de contacto preferida, condiciones…")
         self.e_client_notes.textChanged.connect(lambda: self._set_client("notes", self.e_client_notes.toPlainText()))
         self.e_notes = QPlainTextEdit()
-        self.e_notes.setMaximumHeight(90)
         self.e_notes.setPlaceholderText("Lo que hay que saber del evento")
         self.e_notes.textChanged.connect(lambda: self._set_field("notes", self.e_notes.toPlainText(), "Notas",
                                                                  key="notes", refresh=False))
@@ -655,9 +744,15 @@ class CelebrationView(QWidget):
         f.addRow("Fecha", drow)
         f.addRow("Estado", self.e_status)
         f.addRow("Cliente", self.e_client)
-        f.addRow("Notas del cliente", self.e_client_notes)
-        f.addRow("Notas del evento", self.e_notes)
-        page.card("Ficha").add(f)
+        left, right = page.row("Ficha", "Notas", stretches=(3, 2))
+        left.add(f)
+        left.lay.addStretch(1)
+        for text, w in (("Del cliente", self.e_client_notes), ("Del evento", self.e_notes)):
+            w.setMinimumHeight(64)
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+            w.setAccessibleName("Notas " + text[0].lower() + text[1:])
+            right.add(_label(text, "muted"))
+            right.add(w, 1)
         cols = {
             "places": ("Lugares", [("Lugar", _name), ("Dirección", lambda x: x["address"])]),
             "contacts": ("Contactos", [("Nombre", _name), ("Relación", lambda x: x["relation"]),
@@ -669,32 +764,36 @@ class CelebrationView(QWidget):
         items = list(cols.items())
         for pair in (items[:2], items[2:]):
             cards = page.row(*(title for _, (title, _) in pair))
+            page._cards.setStretch(page._cards.count() - 1, 1)
             for card, (coll, (_, columns)) in zip(cards, pair):
                 t = self._table(coll, "", columns, movable=coll != "places")
-                t.setMinimumHeight(190)
+                t.setMinimumHeight(170)
                 card.add(t, 1)
+        page.fill()
         return page
 
     def _timeline_page(self) -> QWidget:
         page = VK.Page("Cronología", "Los momentos que hay que cubrir, ordenados por hora. La cronología de partida "
                                      "sale del perfil; cámbiala a tu manera. Los momentos sin hora van al final.")
         self.t_warn = page.add(VK.note("", "warn"))
-        card = page.card("Momentos", 1)
+        page.fill()
+        card = page.card("", 1)
         row = QHBoxLayout()
         for status, text in (("hecho", "Marcar hecho"), ("pendiente", "Marcar pendiente"), ("omitido", "Omitir")):
             b = VK.button(text, "ghost")
             b.clicked.connect(lambda _=False, s=status: self._set_moment_status(s))
             row.addWidget(b)
-        row.addStretch(1)
-        card.add(row)
         t = self._table("moments", "", [
             ("Hora", _time_span), ("Momento", _name), ("Tipo", lambda m: CM.MOMENT_KINDS[m["kind"]]),
             ("Lugar", lambda m: self._ref_name("places", m["place"])),
             ("Responsable", lambda m: self._ref_name("team", m["assignee"])),
             ("Personas", self._people_text),
             ("Foto", lambda m: CM.SHOTS[m["shot"]]), ("Prioridad", lambda m: CM.PRIORITIES[m["priority"]]),
-            ("Estado", lambda m: CM.MOMENT_STATUS[m["status"]])], movable=True, add_text="Añadir momento")
-        t.setMinimumHeight(420)
+            ("Estado", lambda m: CM.MOMENT_STATUS[m["status"]])], movable=True, add_text="Añadir momento",
+            card=self._moment_card, thumbs=self.thumbs,
+            empty="Aún no hay momentos. Añade el primero o aplica un perfil en «Evento».")
+        t.cards.menuAsked.connect(self._moment_menu)
+        t.head.insertLayout(0, row)
         VK.needs(t.t, row, when=lambda: bool(t.current()), tip=PICK_ROW)
         card.add(t, 1)
         return page
@@ -717,18 +816,24 @@ class CelebrationView(QWidget):
         row.addWidget(self.f_query, 2)
         row.addWidget(self.f_role, 1)
         row.addWidget(self.f_group, 1)
-        page.card("Buscar").add(row)
-        left, right = page.row("Personas", "En la celebración", stretches=(3, 2))
+        left, right = page.row("", "En la celebración", stretches=(5, 2))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
+        left.add(row)
         t = self._table("participants", "", [
             ("Nombre", _name), ("Papel", lambda p: CM.ROLES[p["role"]]), ("Menor", lambda p: "Sí" if p["minor"] else ""),
             ("Grupos", lambda p: ", ".join(g["name"] for g in CM.groups_of(self.doc, p["id"]))),
             ("Consentimiento", lambda p: CM.CONSENT_TEXT[CM.consent_state(p)])],
             rows=lambda: CM.find_people(self.doc, self.f_query.text(), self.f_role.currentData() or "",
-                                        self.f_group.currentData() or ""), add_text="Añadir persona")
-        t.setMinimumHeight(380)
+                                        self.f_group.currentData() or ""), add_text="Añadir persona",
+            card=self._person_card, empty="Aún no hay nadie con lo que buscas. Añade a la pareja, la familia y los invitados que importan.")
         left.add(t, 1)
         self.person_info = _label("Elige una persona para ver en qué momentos, grupos y fotos de grupo está.", "muted")
         self.person_info.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.person_face = right.add(WC.Cover(self.thumbs, VK.space_color(self.frame.ws), "Editar su ficha"))
+        self.person_face.setFixedHeight(150)
+        self.person_face.clicked.connect(lambda: self.edit_record("participants", t.current()))
+        self.person_face.hide()
         right.add(self.person_info, 1)
         return page
 
@@ -738,16 +843,19 @@ class CelebrationView(QWidget):
                                                   "y las que tienen los papeles marcados.")
         t = self._table("groups", "", [
             ("Grupo", _name), ("Tipo", lambda g: CM.GROUP_KINDS[g["kind"]]),
-            ("Miembros", lambda g: self._names(g["members"]))], add_text="Añadir grupo")
-        t.setMinimumHeight(220)
-        page.card("Grupos").add(t, 1)
+            ("Miembros", lambda g: self._names(g["members"]))], add_text="Añadir grupo", card=self._group_card,
+            empty="Aún no hay grupos. Junta a cada familia o a los amigos para pedir sus fotos de una vez.")
+        left, right = page.row("Grupos", "Fotos de grupo", stretches=(2, 3))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
+        left.add(t, 1)
         t = self._table("group_shots", "", [
             ("Foto", _name), ("Salen", lambda f: ", ".join(p["name"] for p in CM.shot_people(self.doc, f)) or
                                                  ", ".join(CM.ROLES[r] for r in f["roles"])),
             ("Momento", lambda f: self._ref_name("moments", f["moment"])),
-            ("Estado", lambda f: CM.SHOT_STATUS[f["status"]])], movable=True, add_text="Añadir foto de grupo")
-        t.setMinimumHeight(280)
-        page.card("Fotos de grupo").add(t, 1)
+            ("Estado", lambda f: CM.SHOT_STATUS[f["status"]])], movable=True, add_text="Añadir foto de grupo",
+            card=self._shot_card, thumbs=self.thumbs, empty="Aún no hay fotos de grupo apuntadas.")
+        right.add(t, 1)
         return page
 
     def _privacy_page(self) -> QWidget:
@@ -775,26 +883,33 @@ class CelebrationView(QWidget):
         f.addRow(self.pv_faces)
         f.addRow("Conservar los datos hasta", self.pv_retention)
         f.addRow("Notas", self.pv_notes)
-        page.card("Privacidad de esta celebración").add(f)
-        self.pv_summary = page.add(VK.note("", "warn"))
+        left, right = page.row("Consentimientos", "Privacidad de esta celebración", stretches=(5, 3))
+        page.fill()
+        page._cards.setStretch(page._cards.count() - 1, 1)
+        right.add(f)
+        self.pv_summary = right.add(VK.note("", "warn"))
+        right.lay.addStretch(1)
         yn = lambda p, k: CM.CONSENT[p["consent"][k]]  # noqa: E731
         self.pv_table = RecordTable(self, "participants", "", [
             ("Nombre", _name), ("Menor", lambda p: "Sí" if p["minor"] else ""), ("Imagen", lambda p: yn(p, "image")),
             ("Publicar", lambda p: yn(p, "publish")), ("Caras", lambda p: "Sí" if p["consent"]["faces"] else "No"),
             ("Firma", lambda p: p["consent"]["by"]), ("Fecha", lambda p: p["consent"]["date"]),
-            ("Estado", lambda p: CM.CONSENT_TEXT[CM.consent_state(p)])])
+            ("Estado", lambda p: CM.CONSENT_TEXT[CM.consent_state(p)])], card=self._consent_card,
+            empty="Aún no hay personas. Añádelas aquí o en «Personas».")
         self.pv_table.t.cellDoubleClicked.disconnect()
         self.pv_table.t.cellDoubleClicked.connect(
             lambda r, _c: self._edit_consent(self.pv_table.t.item(r, 0).data(Qt.UserRole)))
         self.tables.setdefault("participants", []).append(self.pv_table)
-        self.pv_table.setMinimumHeight(300)
         VK.needs(self.pv_table.t, b_cons, when=lambda: bool(self.pv_table.current()),
                  tip="Elige antes una persona de la tabla")
-        page.card("Consentimientos", 1).add(self.pv_table, 1)
+        left.add(self.pv_table, 1)
         return page
 
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
+        self._float_lists()
+        if key == "people" and not self.tables["participants"][0].current() and self.tables["participants"][0].t.rowCount():
+            self.tables["participants"][0].t.selectRow(0)
         if key == "panel":
             self._refresh_panel()
         elif key == "selection":
@@ -807,7 +922,7 @@ class CelebrationView(QWidget):
             self.final.reload()
         elif key == "photos":
             self.photos.reload()      # lo que se haya analizado en Events mientras tanto
-        if key in ("event", "timeline", "people", "groups", "photos", "privacy"):
+        if key in ("panel", "event", "timeline", "people", "groups", "photos", "privacy"):
             self._refresh_strip()
             self._refresh_props()
 
@@ -990,6 +1105,7 @@ class CelebrationView(QWidget):
         self.album.stop()
         self.final.stop()
         self.selection.stop()
+        self.thumbs.stop()
         self.save_now()
 
     # avisos y preguntas: métodos aparte para que las pruebas y el selftest los sustituyan sin ventanas modales
@@ -1229,6 +1345,9 @@ class CelebrationView(QWidget):
     def _refresh_person_info(self) -> None:
         t = self.tables["participants"][0]
         p = CM.item(self.doc, "participants", t.current()) if self.doc and t.current() else None
+        self.person_face.setVisible(p is not None)
+        if p is not None:
+            self.person_face.show_photo("", (p["name"],))
         if p is None:
             self.person_info.setText("Elige una persona para ver en qué momentos, grupos y fotos de grupo está.")
             return
@@ -1338,7 +1457,10 @@ class CelebrationView(QWidget):
 
     def _refresh_panel(self) -> None:
         d = self.doc
-        self.p_empty.setVisible(d is None)
+        self.p_first.setVisible(d is None)
+        self.b_new.setVisible(d is not None)
+        self.p_hero.setVisible(d is not None)
+        self.p_moments.setVisible(d is not None)
         for w in (self.p_summary, self.p_next, self.p_warn):
             w.setVisible(d is not None)
         VK.clear_layout(self.steps_row)
@@ -1388,6 +1510,7 @@ class CelebrationView(QWidget):
             warns.append(CM.count(pend, "persona") + " con el consentimiento pendiente.")
         self.p_warn.setText("\n".join(warns[:6]))
         self.t_warn.setText("\n".join(w for w in warns if "a la vez" in w))
+        self.t_warn.setVisible(bool(self.t_warn.text()))
         self._fill_projects()
 
     def _fill_projects(self) -> None:
@@ -1400,3 +1523,43 @@ class CelebrationView(QWidget):
             self.proj_list.addItem(it)
             if self.doc and p["id"] == self.doc["id"]:
                 self.proj_list.setCurrentItem(it)
+        self.p_list.setVisible(self.proj_list.count() > 0)
+
+    # ------------------------------------------------------------------ fichas con foto
+    def _moment_card(self, m: dict) -> WC.Item:
+        who = [self._ref_name("participants", i) for i in m["people"]] or [self._ref_name("groups", g) for g in m["groups"]]
+        n = self._moment_photos.get(m["id"], 0)
+        bits = [self._ref_name("places", m["place"]) or CM.MOMENT_KINDS[m["kind"]], self._ref_name("team", m["assignee"])]
+        state = {"hecho": "Hecho", "omitido": "Omitido"}.get(m["status"], "")
+        mark = " · ".join(x for x in (state, CM.count(n, "foto") if n else "", self._people_text(m)) if x)
+        return WC.Item(m["id"], _name(m), " · ".join(x for x in bits if x), _time_span(m) if m["start"] else "Sin hora", self._moment_pic.get(m["id"], ""),
+                       tuple(who), mark=mark or CM.SHOTS[m["shot"]], kind="ok" if m["status"] == "hecho" else "", dim=m["status"] == "omitido")
+
+    def _person_card(self, p: dict) -> WC.Item:
+        s = CM.consent_state(p)
+        return WC.Item(p["id"], _name(p), CM.ROLES[p["role"]], "Menor" if p["minor"] else "", who=(p["name"],),
+                       mark=CM.CONSENT_TEXT[s], kind="ok" if s == "ok" else "warn")
+
+    def _consent_card(self, p: dict) -> WC.Item:
+        c = self._person_card(p)
+        k = p["consent"]
+        c.note = f"Imagen: {CM.CONSENT[k['image']].lower()} · Publicar: {CM.CONSENT[k['publish']].lower()}"
+        return c
+
+    def _group_card(self, g: dict) -> WC.Item:
+        return WC.Item(g["id"], _name(g), CM.GROUP_KINDS[g["kind"]] + f" · {CM.count(len(g['members']), 'persona')}",
+                       who=tuple(self._ref_name("participants", i) for i in g["members"]), mark=self._names(g["members"]))
+
+    def _shot_card(self, f: dict) -> WC.Item:
+        who = [p["name"] for p in CM.shot_people(self.doc, f)]
+        return WC.Item(f["id"], _name(f), ", ".join(who[:3]) + (f" y {len(who) - 3} más" if len(who) > 3 else "") if who else
+                       ", ".join(CM.ROLES[r] for r in f["roles"]), self._ref_name("moments", f["moment"]), who=tuple(who),
+                       mark=CM.SHOT_STATUS[f["status"]], kind="ok" if f["status"] == "hecha" else "")
+
+    def _fill_panel_moments(self) -> None:
+        d = self.doc
+        ms = d["moments"] if d else []
+        self.p_wall.fill([self._moment_card(m) for m in ms], self.current_moment())
+        pic = next((self._moment_pic[m["id"]] for m in ms if self._moment_pic.get(m["id"])), "")
+        self.p_cover.show_photo(pic, [p["name"] for p in d["participants"][:2]] if d else ())
+

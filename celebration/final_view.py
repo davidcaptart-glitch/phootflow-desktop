@@ -24,6 +24,7 @@ import celebration.model as CM
 import celebration.thumbs as CT
 import icons as I
 import theme
+import workspaces.cards as WC
 import workspaces.view_kit as VK
 from celebration.gallery_view import NO_DRIVE, _Job, _n
 from celebration.selection_view import _label, _scroll
@@ -439,8 +440,15 @@ class DeliverySection(QObject):
         self.d_doubt = self.c_drive.add(Notice("warn", "Contestar", lambda: self.ask_who()))
         self.d_out = self.c_drive.add(Notice("plain", "Verlo", lambda: self.ask_who()))
         self.d_album = self.c_drive.add(Notice("warn"))
+        self.r_what = self._cap("Lo que lleva")
+        self.r_wall = WC.Cards(VK.space_color(VK._ws("celebration")), self.sel.thumbs, "Lo que lleva la entrega")
+        self.r_wall.setMinimumHeight(280)
+        self.r_wall.setToolTip("Doble clic: abrir la carpeta")
+        self.r_wall.opened.connect(lambda _i: self.open_dest())
         self.d_cut = self.c_drive.add(Notice("warn", "Seguir", lambda: self.share(again=True)))
         lay.addWidget(self.c_drive)
+        lay.addWidget(self.r_what)
+        lay.addWidget(self.r_wall, 100)
 
     # ------------------------------------------------------------------ leer
     def entry(self) -> dict | None:
@@ -670,6 +678,10 @@ class DeliverySection(QObject):
         news = bool(ts or album) and not lost
         self.r_sub.setText("Faltan fotos" if lost else "" if not there else "Leyendo las fotos…" if x is None else
                            "Hay cambios desde que la preparaste" if news else "Está al día")
+        fs = x["folders"] if x and there else []
+        self.r_wall.fill([WC.Item(str(i), f["name"], CM.count(f["photos"], "foto"), pic=f["thumb"]) for i, f in enumerate(fs)])
+        self.r_what.setVisible(bool(fs))
+        self.r_wall.setVisible(bool(fs))
         self.b_edit.setEnabled(idle)
         self.b_edit.setVisible(there)
         pv = x and x["pv"]

@@ -337,7 +337,7 @@ class SelectionSection(QObject):
         self.list.itemClicked.connect(self._row_clicked)
         lv.addWidget(self.list, 1)
         self.side = left
-        h.addWidget(left)
+        h.addWidget(self.v.float_list(left, self.list, "Momentos"))
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)

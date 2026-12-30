@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 import threading
 from collections import OrderedDict
@@ -192,6 +193,7 @@ class PhotoGrid(QWidget):
     asked = Signal(str, QPointF)            # clic derecho
 
     GAP, CAP = 12, 22
+    max_w = 400
 
     def __init__(self, thumbs: Thumbs, accent: str, min_w: int = 190):
         super().__init__()
@@ -208,7 +210,9 @@ class PhotoGrid(QWidget):
 
     # tamaño
     def cols(self) -> int:
-        return max(1, (self.width() + self.GAP) // (self.min_w + self.GAP))
+        """Las que caben; si hay pocas fotos, menos columnas y más grandes."""
+        fit = max(1, (self.width() + self.GAP) // (self.min_w + self.GAP))
+        return min(fit, max(len(self.tiles), 1, math.ceil((self.width() + self.GAP) / (self.max_w + self.GAP))))
 
     def cell(self) -> tuple[float, float]:
         w = (self.width() - self.GAP * (self.cols() - 1)) / self.cols()
