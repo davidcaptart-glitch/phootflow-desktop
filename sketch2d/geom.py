@@ -223,8 +223,10 @@ class Ellipse(Curve):
         self.m = (-self.M[1] * ratio, self.M[0] * ratio)       # semieje menor: el mayor girado 90°, escalado
         self.t0 = float(t0)
         t1 = float(t1)
-        while t1 <= self.t0:
-            t1 += tol.TAU
+        if t1 <= self.t0:                                     # las vueltas que falten, de golpe: con un número enorme, de una en una no acaba
+            t1 += math.floor((self.t0 - t1) / tol.TAU) * tol.TAU
+            if t1 <= self.t0:
+                t1 += tol.TAU
         self.t1 = t1
         self.closed = abs((self.t1 - self.t0) - tol.TAU) <= tol.ANGULAR
 

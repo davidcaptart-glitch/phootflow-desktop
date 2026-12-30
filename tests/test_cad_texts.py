@@ -227,6 +227,26 @@ class TextsTest(unittest.TestCase):
         self.assertIn("presentaciones", rep["notes"][-1])
         self.assertEqual(sum(e["type"] == "line" for e in D.parse(dxf(sheet))[0]["entities"]), 1)
 
+    def test_the_object_inside_a_2018_text_is_not_read_as_the_text(self):
+        inside = "101\nEmbedded Object\n70\n1\n10\n1\n20\n0\n11\n0\n21\n1500\n40\n9\n"
+        long = "101\nEmbedded Object\n10\n10\n20\n30\n40\n5\n41\n110\n71\n1\n1\nVER\\PDETALLE 4\n44\n1\n"
+        attr = dict(_8="Datos", _10=10, _20=25, _40=5, _1="", _2="NOTA")
+        doc, rep, ns = self.open(LINE + tags("MTEXT", _8="0", _10=0, _20=20, _40=5, _71=1, _1="Recto") + inside
+                                 + tags("ATTRIB", _70=0, **attr) + long + tags("ATTRIB", _70=1, **attr) + long)
+        a, b = sorted(ns, key=lambda n: n["text"])
+        self.assertEqual((a["text"], a["transform"], b["text"]), ("Recto", list(VM.IDENTITY), "VER\nDETALLE 4"))
+        self.assertAlmostEqual(self.box(a).top(), self.mm(doc, 0, 20)[1], delta=1.0)
+        self.assertEqual([L["name"] for L in VM.layers(doc)][0], "Datos")
+
+    def test_a_huge_angle_does_not_hang(self):
+        e = dict(_8="0", _10=0, _20=0, _11=10, _21=0, _40=0.5)
+        sk, rep = D.parse(dxf(LINE + tags("ELLIPSE", _41="1e300", _42=0, **e) + tags("ELLIPSE", _41=1, _42="-1e17", **e) + tags("ELLIPSE", _41=7, _42=1, **e)))
+        self.assertEqual((rep["skipped"], sum(x["type"] == "ellipse" for x in sk["entities"])), ({"Números no válidos": 2}, 1))
+        from sketch2d import geom as GE
+        for t0, t1 in ((1e300, 0.0), (0.0, -1e17), (3.0, 3.0), (7.0, 1.0)):
+            GE.Ellipse((0, 0), (1, 0), 0.5, t0, t1)
+        self.assertTrue(GE.Ellipse((0, 0), (1, 0), 0.5, 3.0, 3.0).closed)
+
     def test_broken_texts_never_break(self):
         for s in ("\\", "\\S", "\\H;", "\\fsin fin", "{{{", "\\U+ZZZZ", "%%", "%%9", "^J^J", "\\S1", "\\M+1", "\\A1;x" * 500):
             CT.mtext(s)

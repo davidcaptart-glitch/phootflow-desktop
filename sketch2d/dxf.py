@@ -109,16 +109,29 @@ def _pairs(text: str):
 
 def _records(pairs):
     """Agrupa en (tipo, [(código, valor)…]) por cada «0»."""
-    cur = None
+    kind, tags, inner = None, [], None
     for code, val in pairs:
         if code == 0:
-            if cur is not None:
-                yield cur
-            cur = (val, [])
-        elif cur is not None:
-            cur[1].append((code, val))
-    if cur is not None:
-        yield cur
+            if kind is not None:
+                yield _outer(kind, tags, inner)
+            kind, tags, inner = val, [], None
+        elif kind is None:
+            continue
+        elif code == 101:                      # «Embedded Object» (DXF de 2018): los mismos códigos, con otro sentido
+            inner = []
+        elif inner is not None and code < 1000:
+            inner.append((code, val))
+        else:
+            tags.append((code, val))
+    if kind is not None:
+        yield _outer(kind, tags, inner)
+
+
+def _outer(kind: str, tags: list, inner: list | None) -> tuple[str, list]:
+    """La entidad sin su objeto de dentro; salvo un dato de cajetín de varias líneas a la vista, cuyo párrafo solo está ahí."""
+    if inner and kind == "ATTRIB" and any(c == 1 for c, _ in inner) and not any(c == 70 and v.strip() in ("1", "3", "5", "7", "9") for c, v in tags):
+        return "MTEXT", [(c, v) for c, v in tags if c in (6, 7, 8, 62, 67)] + inner
+    return kind, tags
 
 
 def _f(tags, code, default=0.0):
@@ -201,6 +214,8 @@ def _entity(kind, tags, rep):
         mx, my = _f(tags, 11), _f(tags, 21)
         ratio = _f(tags, 40, 1.0)
         t0, t1 = _f(tags, 41, 0.0), _f(tags, 42, tol.TAU)
+        if max(abs(t0), abs(t1)) >= 1e6:             # archivo dañado: sumar vueltas no acabaría nunca
+            raise _Bad("ángulo")
         while t1 <= t0:
             t1 += tol.TAU
         sg = -1.0 if ez < 0 else 1.0
