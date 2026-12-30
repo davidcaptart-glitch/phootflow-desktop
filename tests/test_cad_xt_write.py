@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cad_read import brep, solid, xt, xt_write
+from cad_read import brep, occt_neutral, solid, xt, xt_write
 from cad_read import convert as C
 from cad_read import registry as R
 from cad_read.errors import CadError
@@ -72,6 +72,13 @@ class TestText(unittest.TestCase):
         x = xt.read(xt_write.write([both]))
         self.assertEqual([r["type"] for r in x.chain(x.get(1)["region"])], ["V", "S", "V"])
 
+    def test_an_edge_belongs_to_two_faces(self):
+        a, b = (0, 0, 0, True), (1, 0, 0, False)
+        occt_neutral._two([a, b])
+        for bad, why in (([a, b, a, b], "se toca a sí misma"), ([a], "no separa"), ([a, a], "no separa")):
+            with self.assertRaisesRegex(ValueError, why):
+                occt_neutral._two(bad)
+
     def test_what_does_not_fit_is_refused(self):
         far = tube()
         far["faces"][0]["surface"]["p"] = [0, 0, 600_000.0]
@@ -129,13 +136,6 @@ class TestThereAndBack(unittest.TestCase):
         src = self.step("cruce", "BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0,0,-20),gp_Dir(0,0,1)),6.,40.).Shape(),"
                                  "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-20,1,0),gp_Dir(1,0,0)),4.,40.).Shape()).Shape()")
         self.trip(src)
-
-    def test_a_part_that_touches_itself_along_a_line_is_refused(self):
-        src = self.step("dos", "BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(40.,20.,5.).Shape(),BRepAlgoAPI_Fuse("
-                               "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12,10,0),gp_Dir(0,0,1)),8.,5.).Shape(),"
-                               "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(28,10,0),gp_Dir(0,0,1)),8.,5.).Shape()).Shape()).Shape()")
-        with self.assertRaisesRegex(CadError, "se toca a sí misma"):
-            solid.run({"neutral": [src]}, tempfile.mkdtemp(dir=self.dir))
 
     def test_a_part_made_in_forms(self):
         from forms import doc as D

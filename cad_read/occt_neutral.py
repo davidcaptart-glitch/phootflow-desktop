@@ -286,6 +286,14 @@ def _cut(seq: list, seam) -> list[list]:
     return [seq] if seq else []
 
 
+def _two(uses: list) -> None:
+    """Una arista de un sólido la usan dos caras, una en cada sentido."""
+    if len(uses) > 2:
+        raise ValueError("la pieza se toca a sí misma en una línea, y Parasolid no lo admite")
+    if len(uses) != 2 or uses[0][3] == uses[1][3]:
+        raise ValueError("una arista no separa dos caras")
+
+
 def part(solid) -> dict:
     from occt_solid import each
     from OCP.BRep import BRep_Tool
@@ -345,8 +353,7 @@ def part(solid) -> dict:
             topo.append((plain, to, ShapeAnalysis_Surface(BRep_Tool.Surface_s(plain))))
     edges, ends, used = [], [], {}
     for e, uses in raw:
-        if len(uses) != 2 or uses[0][3] == uses[1][3]:
-            raise ValueError("la pieza se toca a sí misma en una línea, y Parasolid no lo admite" if len(uses) > 2 else "una arista no separa dos caras")
+        _two(uses)
         e = TopoDS.Edge(e.Oriented(TopAbs_FORWARD))
         lo, hi = BRep_Tool.Range_s(e)
         c = BRep_Tool.Curve_s(e, lo, hi)
