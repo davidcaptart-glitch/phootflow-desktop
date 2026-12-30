@@ -114,9 +114,10 @@ class _Controls(QWidget):
 
     add = VK.Card.add
 
-    def form(self) -> QFormLayout:
+    def form(self, over: bool = True) -> QFormLayout:
+        """`over`: el nombre, encima de su campo. Con unos encima y otros al lado, Qt mide mal el alto en un panel lleno y las filas se montan."""
         f = QFormLayout()
-        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        f.setRowWrapPolicy(QFormLayout.WrapAllRows if over else QFormLayout.WrapLongRows)
         return self.add(f)
 
 
@@ -502,7 +503,7 @@ class RealEstateView(QWidget):
         self.ph_list.itemDoubleClicked.connect(lambda _: self.open_item("studio"))
         grid.add(self.ph_list, 1)
         self.ph_empty = grid.add(VK.note("Aún no hay archivos en esta propiedad.", "empty"))
-        f = side.form()
+        f = side.form(False)
         self.i_name = QLineEdit()
         self.i_name.editingFinished.connect(lambda: self._set_item(name=self.i_name.text().strip()))
         self.i_room = QComboBox()
