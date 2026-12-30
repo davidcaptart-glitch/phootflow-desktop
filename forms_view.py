@@ -1375,6 +1375,9 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         return True
 
     def toggle_off(self, fid: str) -> None:
+        if D.get(self.part, fid).get("off") and D.get(self.part, fid).get("original"):       # saldría dos veces, una encima de otra
+            self.ui.say(tr("Es la pieza tal como se trajo. Para volver a ella: Quitar lo reconocido"))
+            return
         def go(p):
             f = D.get(p, fid)
             if f.pop("off", None) is None:
@@ -1605,7 +1608,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
                     self._warn(claro(err))
                 return
             if box["part"] is None:
-                self.ui.say(" ".join(tr(t) for t in ("No hay redondeos, chaflanes ni agujeros que reconocer.", RZ.left(box)) if t))
+                self.ui.say(" ".join(tr(t) for t in ("No hay operaciones que reconocer: la pieza se queda como forma.", RZ.left(box)) if t))
                 return
             self.sel = ""
             self._show()

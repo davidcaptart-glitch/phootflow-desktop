@@ -1,4 +1,4 @@
-"""FORMS: reconocer redondeos, chaflanes y agujeros en una pieza traída (D-530, tanda 1). Piezas hechas aquí mismo."""
+"""FORMS: reconocer operaciones en una pieza traída (D-530): agujeros, chaflanes, redondeos, extrusiones y cortes. Piezas hechas aquí mismo."""
 import copy
 import math
 import os
@@ -14,7 +14,34 @@ from forms import importer as I
 from forms import package as PK
 from forms import recognize as R
 from forms import session as SS
+from forms import sketch_guess as SG
+from forms import solve as SO
 from tests import forms_parts as P
+
+
+def lines(ps):
+    return [{"k": "line", "a": a, "b": b} for a, b in zip(ps, ps[1:] + ps[:1])]
+
+
+def box(x, y, w, h):
+    return [lines([(x, y), (x + w, y), (x + w, y + h), (x, y + h)])]
+
+
+class Croquis(unittest.TestCase):
+    """El croquis que se propone para un contorno, sin motor."""
+
+    def test_relaciones_y_cotas_justas(self):
+        slot = [{"k": "line", "a": (0, -5), "b": (30, -5)}, {"k": "arc", "a": (30, -5), "b": (30, 5), "c": (30, 0), "ccw": True},
+                {"k": "line", "a": (30, 5), "b": (0, 5)}, {"k": "arc", "a": (0, 5), "b": (0, -5), "c": (0, 0), "ccw": True}]
+        hole = [{"k": "circle", "c": (45, 30), "r": 20}]
+        for loops, ties, dims in (([slot], {"tangent", "horizontal", "fixed"}, [5, 30]), ([*box(0, 0, 90, 60), hole], {"midpoint", "horizontal", "vertical", "fixed"}, [40, 60, 90]),
+                                  ([lines([(0, 0), (40, 0), (10, 30)])], {"horizontal", "fixed"}, None)):
+            sk = SG.relate(SG.draw(loops))
+            rep = SO.solve(sk)[1]
+            self.assertEqual((rep.ok, rep.dof, rep.redundant), (True, 0, []))
+            self.assertEqual({c["type"] for c in sk["constraints"]}, ties)
+            if dims:
+                self.assertEqual(sorted(d["value"] for d in sk["dims"]), dims)
 
 
 @unittest.skipUnless(P.HAS, P.WHY)
@@ -84,14 +111,14 @@ class Reconocer(unittest.TestCase):
         was = copy.deepcopy(part)
         got = R.propose(self.e, part, fid, self.dir.name)
         self.assertEqual(part, was)                                          # proponer no toca la pieza
-        self.assertEqual(R.say(got["ops"]), "6 agujeros, 1 chaflán y 5 redondeos")
+        self.assertEqual(R.say(got["ops"]), "1 extrusión, 6 agujeros, 1 chaflán y 5 redondeos")
         self.assertEqual(R.left(got), "")
         self.assertEqual([(o["type"], round(o["size"], 4), o["n"]) for o in got["ops"]],
-                         [("hole", 20, 1), ("hole", 6, 4), ("hole", 10, 1), ("chamfer", 1, 1), ("fillet", 5, 4), ("fillet", 2, 1)])
+                         [("extrude", 20, 1), ("hole", 20, 1), ("hole", 6, 4), ("hole", 10, 1), ("chamfer", 1, 1), ("fillet", 5, 4), ("fillet", 2, 1)])
         new = got["part"]
         s = self.session(new)
         self.assertAlmostEqual(s.shown["body"]["volume"], self.volume, delta=1e-3)
-        self.assertEqual(len(D.get(new, fid)["faces"]), 6)                    # debajo queda el bloque
+        self.assertTrue(D.get(new, fid)["off"])                              # la que se trajo se guarda, apagada: el bloque sale de su croquis
         four = next(f for f in new["features"] if f["type"] == "hole" and f["diameter"] == 6)
         sk = D.get(new, four["sketch"])["sketch"]
         self.assertEqual((len(sk["entities"]), len(sk["dims"]), len(sk["constraints"])), (4, 4, 3))     # el primero fijo; los demás, a su distancia o alineados
@@ -111,7 +138,7 @@ class Reconocer(unittest.TestCase):
         self.assertEqual(R.target(back), fid)                                # y se puede volver a pedir
         one = next(f for f in new["features"] if f["type"] == "hole" and f["diameter"] == 6)
         got = R.undo_one(self.e, new, one["id"], self.dir.name)
-        self.assertEqual(R.say(got["ops"]), "2 agujeros, 1 chaflán y 5 redondeos")
+        self.assertEqual(R.say(got["ops"]), "1 extrusión, 2 agujeros, 1 chaflán y 5 redondeos")
         self.assertAlmostEqual(self.session(got["part"]).shown["body"]["volume"], self.volume, delta=1e-3)
         got = R.undo_one(self.e, got["part"], next(f["id"] for f in got["part"]["features"] if f["type"] == "chamfer"), self.dir.name)
         self.assertNotIn("chaflán", R.say(got["ops"]))                       # y la anterior sigue sin volver
@@ -130,14 +157,65 @@ class Reconocer(unittest.TestCase):
 
     def test_si_no_hay_nada_o_no_toca_se_dice(self):
         s = self.start()
-        flat = os.path.join(self.dir.name, "bloque.step")
-        X.export(self.e, s.part, flat)
+        flat = os.path.join(self.dir.name, "cuña.step")
+        p = D.new_part("Cuña")                                               # una pirámide truncada: ni detalles ni paredes rectas
+        D.add(p, "extrude", sketch=D.add(p, "sketch", plane="XY", sketch=P.rect_sketch(w=80, h=50, dw="80", dh="50")[0]), op="new", distance=20)
+        D.add(p, "draft", faces="sides", angle=10, plane="XY")
+        X.export(self.e, p, flat)
         part, fid = self.bring(flat)
         self.assertEqual(R.propose(self.e, part, fid, self.dir.name), {"part": None, "ops": [], "left": {"fillet": 0, "chamfer": 0, "hole": 0}})
         self.assertIn("traída", R.can(s.part, s.part["features"][0]["id"]))
         D.add(part, "fillet", radius=1, edges=[])
         self.assertIn("encima", R.can(part, fid))
         self.assertEqual(R.target(part), "")
+
+    def made(self, *ops):
+        """Una pieza hecha con esos croquis, exportada, traída y reconocida."""
+        p = D.new_part("P")
+        for loops, plane, off, op, dist in ops:
+            D.add(p, "extrude", sketch=D.add(p, "sketch", plane=plane, offset=off, sketch=SG.draw(loops)), op=op, distance=dist)
+        path = os.path.join(self.dir.name, "p.step")
+        X.export(self.e, p, path)
+        part, fid = self.bring(path)
+        return part, fid, R.propose(self.e, part, fid, self.dir.name)
+
+    def test_extrusiones_y_cortes_con_sus_croquis_acotados(self):
+        part, fid, got = self.made((box(0, 0, 80, 50), "XY", 0, "new", 30), (box(5, 5, 70, 40), "XY", 30, "cut", -26),
+                                   ([[{"k": "circle", "c": (20, 25), "r": 6}]], "XY", 4, "add", 15), (box(15, 10, 20, 10), "YZ", 0, "cut", 6))
+        self.assertEqual(R.say(got["ops"]), "2 extrusiones y 2 cortes")
+        new = got["part"]
+        for f in new["features"]:
+            if f["type"] == "sketch":
+                rep = SO.solve(f["sketch"])[1]
+                self.assertEqual((rep.ok, rep.dof, rep.redundant), (True, 0, []))        # todo acotado, y nada de más
+        s = self.session(new)
+        was = s.shown["body"]["volume"]
+        low = next(f for f in new["features"] if f["type"] == "extrude" and f["distance"] == -26)
+        s.change("Hondo", lambda p: D.get(p, low["id"]).update(distance=-20))
+        self.assertEqual(s.failed, [])
+        self.assertGreater(s.shown["body"]["volume"], was + 5000)
+        back = copy.deepcopy(new)
+        R.undo(back, fid)
+        self.assertEqual({k: v for k, v in back.items() if k != "next"}, {k: v for k, v in part.items() if k != "next"})
+        one = R.undo_one(self.e, new, next(o["id"] for o in got["ops"] if D.get(new, o["id"])["seen"] == "whole"), self.dir.name)
+        self.assertNotIn("off", D.get(one["part"], fid))                     # el bloque vuelve a ser el que se trajo; lo demás sigue
+        self.assertEqual(R.say(one["ops"]), "1 extrusión y 2 cortes")
+        self.assertAlmostEqual(self.session(one["part"]).shown["body"]["volume"], was, delta=1e-3)
+
+    def test_con_una_cara_pintada_el_cuerpo_se_queda(self):
+        part, fid = self.bring()
+        part["paint"] = {"faces": [{"id": "x1", "ref": {"names": [f"{fid}/face/1"]}, "color": "#FF0000", "at": 1}]}
+        got = R.propose(self.e, part, fid, self.dir.name)
+        self.assertEqual(R.say(got["ops"]), "6 agujeros, 1 chaflán y 5 redondeos")
+        self.assertNotIn("off", D.get(got["part"], fid))
+        self.assertEqual(len(D.get(got["part"], fid)["faces"]), 6)
+
+    def test_un_perfil_en_l_es_una_sola_extrusion(self):
+        ele = [(0, 0), (50, 0), (50, 8), (8, 8), (8, 40), (0, 40)]
+        _p, _f, got = self.made(([lines(ele)], "XZ", 0, "new", 30))
+        self.assertEqual([(o["type"], o["size"]) for o in got["ops"]], [("extrude", 30)])
+        sk = next(f for f in got["part"]["features"] if f["type"] == "sketch")
+        self.assertEqual((sk["plane"], sorted(d["value"] for d in sk["sketch"]["dims"])), ("XZ", [32, 40, 42, 50]))
 
     def test_si_la_pieza_no_sale_igual_no_se_propone(self):
         part, fid = self.bring()

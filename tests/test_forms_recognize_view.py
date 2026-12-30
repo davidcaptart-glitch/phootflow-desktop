@@ -37,20 +37,23 @@ class Reconocer(V.Ventana):
         w.import_file(p)
         self.assertTrue(V.wait(until=lambda: not w.busy and RZ.found(w.part), most=60000))
         self.idle()
-        self.assertIn("2 agujeros y 1 redondeo", asked[0])
+        self.assertIn("extrusiones con 2 agujeros y 1 redondeo", asked[0])
         self.assertIn("propuesta de PhootFlow", asked[0])
-        self.assertEqual(self.types, ["import", "sketch", "hole", "fillet"])
+        self.assertEqual(self.types, ["import", "sketch", "extrude", "sketch", "hole", "fillet"])
         self.assertAlmostEqual(self.vol, vol, delta=1e-3)
-        hole = w.part["features"][2]
+        w.toggle_off(w.part["features"][0]["id"])             # la que se trajo no se enciende: saldría dos veces
+        self.idle()
+        self.assertTrue(w.part["features"][0]["off"])
+        hole = w.part["features"][4]
         w.select(hole["id"])
         self.assertIn("Dejarla como venía", [b.text() for b in w.ui.props.findChildren(QPushButton)])
         w.unrecognize(hole["id"])                             # solo esa
         self.idle()
-        self.assertEqual(self.types, ["import", "fillet"])
+        self.assertEqual(self.types, ["import", "sketch", "extrude", "fillet"])      # los agujeros, dentro del croquis de la base
         self.assertAlmostEqual(self.vol, vol, delta=1e-3)
         w.undo()
         self.idle()
-        self.assertEqual(self.types, ["import", "sketch", "hole", "fillet"])
+        self.assertEqual(self.types, ["import", "sketch", "extrude", "sketch", "hole", "fillet"])
         w.change("Diámetro", lambda q: next(f for f in q["features"] if f["type"] == "hole").update(diameter=10))
         self.idle()
         self.assertLess(self.vol, vol - 500)
@@ -63,7 +66,7 @@ class Reconocer(V.Ventana):
         w.save_now()
         self.assertTrue(w.recognize())                        # y se puede volver a pedir
         self.idle()
-        self.assertEqual(self.types, ["import", "sketch", "hole", "fillet"])
+        self.assertEqual(self.types, ["import", "sketch", "extrude", "sketch", "hole", "fillet"])
         pid = w.s.doc["id"]
         w.save_now()
         w.new_doc()

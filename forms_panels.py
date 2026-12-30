@@ -1620,7 +1620,7 @@ class Ui(QObject):
             getattr(self, "_f_" + f["type"], lambda f: None)(f)
             if f.get("seen"):                                  # reconocida por PhootFlow (D-530)
                 self.p_lay.addWidget(label("Reconocida por PhootFlow a partir de la forma."))
-                self.p_lay.addWidget(button("Dejarla como venía", lambda: self.v.unrecognize(f["id"]), "Solo esta: vuelve a ser parte de la forma. Se puede deshacer"))
+                self.p_lay.addWidget(button("Dejarla como venía", lambda: self.v.unrecognize(f["id"]), ("La forma de base vuelve a ser la que se trajo, sin sus croquis" if f["seen"] == "whole" else "Solo esta: vuelve a ser parte de la forma") + ". Se puede deshacer"))
             if f.get("source"):
                 self._source(f)
             CUI.fill(self, self.p_lay)
@@ -1942,7 +1942,7 @@ class Ui(QObject):
             self.p_lay.addWidget(label(RZ.LEAD))
             self.p_lay.addWidget(button("Quitar lo reconocido", self.v.unrecognize, "La pieza queda otra vez tal como se trajo. Se puede deshacer"))
         elif not RZ.can(self.v.part, f["id"]):
-            self.p_lay.addWidget(button("Reconocer operaciones", self.v.recognize, "Busca sus redondeos, chaflanes y agujeros y los pone como operaciones que se pueden cambiar"))
+            self.p_lay.addWidget(button("Reconocer operaciones", self.v.recognize, "Busca sus extrusiones, cortes, agujeros, chaflanes y redondeos y los pone como operaciones que se pueden cambiar"))
 
     def _source(self, f: dict) -> None:
         import os
