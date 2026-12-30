@@ -942,6 +942,10 @@ class VectorCanvas(QWidget):
             self.do("Apariencia", lambda tx: VO.set_style(tx, self.doc, self.sel, key, value), merge=merge)
 
     # ------------------------------------------------------------------ pintar
+    def theme_changed(self) -> None:
+        """El fondo de alrededor de las mesas va dentro de la imagen guardada: se vuelve a pintar."""
+        self._cache = self._live = self._job = None
+
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(CANVAS_BG))

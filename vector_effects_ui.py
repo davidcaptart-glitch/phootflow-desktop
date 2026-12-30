@@ -86,6 +86,7 @@ class EffectsPanel(QWidget):
             self.spins[key] = s
             f.addRow(label, s)
         self.b_color = QPushButton()
+        self.b_color.setProperty("ownColors", True)
         self.b_color.clicked.connect(self._pick_color)
         f.addRow("Color", self.b_color)
         self.opacity = QSlider(Qt.Horizontal)
@@ -176,7 +177,9 @@ class EffectsPanel(QWidget):
             self._busy = False
 
     def _toggled(self, it: QListWidgetItem) -> None:
-        if self._busy:
+        n, i = self.node(), self.list.row(it)
+        fx = VFX.effects(n) if n else []
+        if self._busy or i >= len(fx) or fx[i].get("on", True) == (it.checkState() == Qt.Checked):      # solo si cambia la casilla
             return
         self._set("on", it.checkState() == Qt.Checked)
 

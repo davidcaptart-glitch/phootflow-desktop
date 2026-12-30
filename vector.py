@@ -2513,7 +2513,8 @@ class VectorView(QWidget):
             return
         n, _, _ = VM.find(self.doc, it.data(0, Qt.UserRole))
         name = it.text(0).strip()
-        if n is not None and name and name != n.get("name"):
+        shown = n is not None and (n.get("name") or VM.TYPE_NAMES.get(n["type"], ""))      # sin nombre se ve su tipo: que cambie el dibujo de la fila no es ponerle nombre
+        if n is not None and name and name != shown:
             self._do("Renombrar", lambda tx: tx.set(n, "name", name))
 
     def add_layer(self) -> None:

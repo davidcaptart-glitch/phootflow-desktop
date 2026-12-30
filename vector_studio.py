@@ -819,6 +819,9 @@ class _NavView(QWidget):
             return None
         return min(xs), min(ys), max(xs), max(ys)
 
+    def theme_changed(self):
+        self.rebuild()
+
     def rebuild(self):
         box = self._world_box()
         if box is None or self.width() < 10 or self.height() < 10:
@@ -1130,7 +1133,8 @@ class ContextBar(QFrame):
 
 # ------------------------------------------------------------------ modos (personas)
 # ------------------------------------------------------------------ pinceles
-def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = T.TEXT, size: float | None = None) -> QPixmap:
+@T.picture
+def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = "", size: float | None = None) -> QPixmap:
     """Una «S» pintada con el pincel (miniatura de la lista)."""
     import vector_brush as VB
     pm = QPixmap(w, h)
@@ -1138,7 +1142,7 @@ def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = T.TEXT, size
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(color))
+    p.setBrush(QColor(color or T.TEXT))
     sz = size if size is not None else min(h * 0.45, max(2.0, float(prm.get("size", 6)) * 1.2))
     for poly in VB.outline(VB.sample_points(w, h), sz, prm):
         path = QPainterPath()
