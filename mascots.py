@@ -3,6 +3,8 @@
 Un paquete = una carpeta con `mascota.json` y sus imágenes:
   {id, name, tagline, color, version, still, poses {pose: archivo}, transitions {"a>b": archivo[#rev]},
    states {estado: pose}, badges {estado: distintivo}, expressions {}}
+- Una transición sale de la postura en que acaba la pose `a` y llega a la de `b`. No hace falta una por pareja: `route` encadena las
+  que haya (Pula se sienta en reposo, habla de pie, saca el ordenador de pie y acaba sentada; D-538).
 - Incluidas: `assets/ai/mascotas/<id>/` (D-170: las generadas con Gemini, recortadas a WebP animado de 288 px y
   ≤ 1,6 MB por clip; procedencia en `assets/ai/mascotas/LEEME.md`). Pula completa; DIXI y VALLY solo con idle (D-169).
 - Instaladas o propias: `%APPDATA%\\PhootFlow\\ia\\mascotas\\<id>\\`, que mandan por id; un paquete instalado sin
@@ -29,7 +31,6 @@ DEFAULT_BEHAVIOR = PROACTIVE   # D-171 B: sugerencias proactivas encendidas por 
 
 STATES = ("idle", "listening", "thinking", "working", "suggesting", "waiting_approval", "completed", "error")
 POSES = ("idle", "working", "speaking")          # las que pide el contrato a una mascota completa
-TRANSITIONS = ("idle>working", "working>idle", "idle>speaking", "speaking>idle")
 BADGES = {"listening": "waves", "thinking": "dots", "suggesting": "bulb", "waiting_approval": "hand",
           "completed": "check", "error": "warn"}
 MEDIA_EXT = (".webp", ".png", ".gif", ".apng")
@@ -60,8 +61,21 @@ class Mascot:
 
     @property
     def complete(self) -> bool:
-        """Tiene sus tres poses y las cuatro transiciones: si no, «Animaciones en preparación»."""
-        return all(p in self.poses for p in POSES) and all(t in self.transitions for t in TRANSITIONS)
+        """Tiene sus tres poses y se llega de cualquiera a cualquiera sin saltos: si no, «Animaciones en preparación»."""
+        return all(p in self.poses for p in POSES) and all(self.route(a, b) for a in POSES for b in POSES if a != b)
+
+    def route(self, a: str, b: str) -> list[str]:
+        """Las transiciones («a>c», «c>b») que llevan de una pose a otra, las menos posibles; [] si no se puede."""
+        ways, seen = [(a, [])], {a}
+        for at, done in ways:
+            for t in self.transitions:
+                x, y = t.split(">", 1)
+                if x == at and y not in seen:
+                    if y == b:
+                        return done + [t]
+                    seen.add(y)
+                    ways.append((y, done + [t]))
+        return []
 
     def pose_of(self, state: str) -> str:
         """La pose de un estado (una pose que falta cae en idle)."""

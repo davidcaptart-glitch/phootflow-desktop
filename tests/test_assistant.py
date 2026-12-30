@@ -257,6 +257,46 @@ class Pantalla(unittest.TestCase):
         a.show_state(S.AssistantState("error", time.time(), message="x"))
         self.assertEqual(a.pose, "speaking")
 
+    def test_pula_no_salta(self):
+        """D-538: sale de cada postura por su vídeo; lo que está a medias se ve entero, y guarda el ordenador antes de contarlo."""
+        import assistant_state as S
+        import mascots as MS
+        from PySide6.QtCore import QCoreApplication
+        m = MS.get("", "pula")
+        self.assertEqual(m.route("idle", "working"), ["idle>speaking", "speaking>working"])
+        self.assertEqual(m.route("working", "speaking"), ["working>idle", "idle>speaking"])
+        self.assertEqual(m.route("speaking", "idle"), ["speaking>idle"])
+        self.assertTrue(m.complete)
+        self.assertEqual(MS.get("", "dixi").route("idle", "working"), [])
+        sh = self.make()
+        sh.s.setValue("ai/motion", "full")
+        sh.show()
+        a, steps = sh.assistant, []
+        play = a._play_once
+
+        def fast(step):                                  # cada vídeo, a su último fotograma
+            steps.append(step)
+            play(step)
+            a._end_transition()
+        a._play_once = fast
+
+        def until(pose):
+            t0 = time.time()
+            while a.pose != pose and time.time() - t0 < 8:
+                QCoreApplication.processEvents()
+        a.show_state(S.AssistantState("working", time.time()))
+        until("working")
+        a.show_state(S.AssistantState("completed", time.time(), message="Hecho"))
+        until("speaking")
+        a.show_state(S.AssistantState("idle", time.time()))
+        until("idle")
+        self.assertEqual(steps, ["idle>speaking", "speaking>working", "working>idle", "idle>speaking", "speaking>idle"])
+        steps.clear()
+        sh.s.setValue("ai/motion", "reduced")
+        a.show_state(S.AssistantState("working", time.time()))
+        self.assertEqual((a.pose, steps), ("working", []))
+        sh.close()
+
     def test_demo(self):
         import assistant_ui as AU
         sh = self.make("manual")

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QBitmap, QCursor, QGuiApplication, QImage, QMovie, QRegion
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsOpacityEffect,
                                QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout, QWidget)
@@ -37,6 +37,10 @@ PERCH_NARROW, PERCH_MIN = 72, 44
 WATCH_MS = 60             # cada cuánto mira dónde está el puntero (solo con el marco nuevo): sin escuchar todos los eventos del programa
 NEAR, FAR = 14, 34        # se aparta al entrar en su zona y vuelve al salir de una algo mayor: sin parpadeos
 BUSY_S, REST_S = 4.0, 1.6    # se sigue trabajando hasta 4 s después de soltar; quieto 1,6 s, vuelve
+EDGE = 4                  # fotogramas junto al principio de un bucle en los que se puede salir de él sin que se note
+HURRY = 250               # % de velocidad con que acaba el gesto antes de cambiar de postura
+SIT_MS = 700              # sentada un momento al guardar el ordenador, antes de levantarse a contarlo
+SLIDE_MS = 450            # el ordenador ocupa más: se corre despacio, sin dar un salto
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 QSS = f"""
@@ -178,12 +182,23 @@ class Assistant(QWidget):
         self._movie: QMovie | None = None
         self._rev = QTimer(self)
         self._rev.timeout.connect(self._rev_step)
+        self.want = "idle"                  # adónde va; `pose` es la postura en la que está
+        self._step = ""                     # la transición que se ve ahora
+        self._held = False                  # parada mientras se dibuja encima
+        self._sit = QTimer(self, singleShot=True, interval=SIT_MS, timeout=self._go)
+        self._slide = QVariantAnimation(self, duration=SLIDE_MS)
+        self._slide.valueChanged.connect(self._slid)
+        self._off = None                    # del borde derecho de su hueco al origen de la imagen (`_trim`)
         self.show_state(self.state)
 
     # ------------------------------------------------------------------ estado
     def set_mascot(self, mid: str) -> None:
         self.mascot = MS.get(self.cfg, mid)
-        self.view.set_mascot(self.mascot, self.pose)
+        self._stop_transition()
+        self._sit.stop()
+        self.pose = self.want = "idle"
+        self.view.set_mascot(self.mascot, "idle")
+        self._off = None
         self._trim()
         self.show_state(self.state)
 
@@ -222,44 +237,100 @@ class Assistant(QWidget):
             self.bubble.hide()
         self._place()
 
+    # ------------------------------------------------------------------ vídeos encadenados por postura (D-538)
     def _go_pose(self, pose: str) -> None:
-        if pose == self.pose and self.view.pose:
-            return
-        old, self.pose = self.pose, pose
-        tr = self.mascot.transition(old, pose) if self.mascot else None
-        if tr and not _reduced(self.shell.s):
-            self._play_once(tr[0], tr[1], pose)
-        else:
+        """Lleva la mascota a `pose` pasando por las transiciones que haga falta. Lo que esté a medias se ve entero, y al acabar se
+        mira otra vez adónde hay que ir: así nunca salta."""
+        self.want = pose
+        if _reduced(self.shell.s) or not self.isVisible():
+            self._settle(pose)
+        elif self._movie is None and not self._sit.isActive():
+            self._next()
+
+    def _settle(self, pose: str) -> None:
+        """La pone en su pose sin transición."""
+        self._stop_transition()
+        self._sit.stop()
+        same = pose == self.pose and self.view.pose == pose
+        self.pose = pose
+        if not same:
             self.view.pose = ""
             self.view.show_pose(pose)
-            self._trim()
+        self._trim()
 
-    def _play_once(self, path: str, reverse: bool, then: str) -> None:
+    def _next(self) -> None:
+        """El siguiente tramo del camino, cuando el bucle de ahora vuelva a su principio."""
+        if self.pose == self.want:
+            if self.view.pose != self.pose:
+                self._settle(self.pose)
+            return
+        way = self.mascot.route(self.pose, self.want) if self.mascot else []
+        if not way:
+            self._settle(self.want)
+            return
+        mv = self.view.movie
+        if self.view.pose == self.pose and mv is not None and mv.state() != QMovie.NotRunning and mv.frameCount() > 1 and mv.currentFrameNumber() > EDGE:
+            if mv.speed() != HURRY:
+                mv.setSpeed(HURRY)                   # termina el gesto, deprisa
+                mv.frameChanged.connect(self._at_edge)
+            return
+        self._play_once(way[0])
+
+    def _at_edge(self, i: int) -> None:
+        mv = self.view.movie
+        if mv is not None and self.sender() in (None, mv) and (i >= mv.frameCount() - 1 or i <= EDGE):
+            mv.frameChanged.disconnect(self._at_edge)
+            mv.setSpeed(100)
+            if self.pose != self.want and self._movie is None:
+                mv.setPaused(True)
+                QTimer.singleShot(0, self, self._go)
+
+    def _go(self) -> None:
+        if self._movie is None:
+            way = self.mascot.route(self.pose, self.want) if self.mascot and self.pose != self.want else []
+            if way:
+                self._play_once(way[0])
+            else:
+                self._settle(self.want)
+
+    def _play_once(self, step: str) -> None:
+        path, reverse = self.mascot.transition(*step.split(">", 1))
         self._stop_transition()
+        self._step = step
         mv = QMovie(path)
         if not mv.isValid() or mv.frameCount() < 2:
-            self.view.pose = ""
-            self.view.show_pose(then)
+            self._end_transition()
             return
         mv.jumpToFrame(0)
-        fs = mv.currentImage().size()
-        if fs.height() > 0:
-            px = round(self.side * self.view.ratio())
-            mv.setScaledSize(QSize(round(fs.width() * px / fs.height()), px))
-        self._movie, self._then = mv, then
+        self._native = mv.currentImage().size()
+        self.view._stop()                    # el bucle de antes no sigue pintando por debajo
+        self._movie = mv
         self.view.pose = "transition"
+        self._trim()
         if reverse:                          # hacia atrás QMovie no reduce el fotograma: se reduce aquí
-            mv.setScaledSize(QSize())
             self._frame = mv.frameCount() - 1
             mv.jumpToFrame(self._frame)
             self._show_frame()
             self._rev.start(max(20, mv.nextFrameDelay() or 42))
         else:
+            self._scale_clip()
             self.view.play(mv)
-            mv.frameChanged.connect(lambda i: i >= mv.frameCount() - 1 and QTimer.singleShot(0, self._end_transition))
+            mv.frameChanged.connect(self._clip_frame)
             mv.start()
 
+    def _scale_clip(self) -> None:
+        fs, px = self._native, round(self.side * self.view.ratio())
+        if fs.height() > 0:
+            self._movie.setScaledSize(QSize(round(fs.width() * px / fs.height()), px))
+
+    def _clip_frame(self, i: int) -> None:
+        if self._movie is not None and i >= self._movie.frameCount() - 1:
+            self._movie.setPaused(True)
+            QTimer.singleShot(0, self, self._end_transition)
+
     def _rev_step(self) -> None:
+        if self._held:
+            return
         self._frame -= 1
         if self._movie is None or self._frame < 0:
             self._end_transition()
@@ -270,20 +341,32 @@ class Assistant(QWidget):
     def _show_frame(self) -> None:
         pm = self._movie.currentPixmap()
         if not pm.isNull():
-            r = self.devicePixelRatioF()
+            r = self.view.ratio()
             pm = pm.scaledToHeight(round(self.side * r), Qt.SmoothTransformation)
             pm.setDevicePixelRatio(r)
             self.view.setPixmap(pm)
 
     def _end_transition(self) -> None:
-        then = getattr(self, "_then", self.pose)
+        if not self._step:
+            return
+        was, self.pose = self._step.split(">", 1)
         self._stop_transition()
+        if self.pose != self.want and self.pose == "idle" and was == "working":
+            self._loop()                     # un momento sentada antes de levantarse a contarlo
+            self._sit.start()
+        elif self.pose != self.want:
+            self._go()
+        else:
+            self._loop()
+
+    def _loop(self) -> None:
         self.view.pose = ""
-        self.view.show_pose(then)
+        self.view.show_pose(self.pose)
         self._trim()
 
     def _stop_transition(self) -> None:
         self._rev.stop()
+        self._step = ""
         if self._movie is not None:
             self._movie.stop()
             self.view.setMovie(None)
@@ -328,13 +411,16 @@ class Assistant(QWidget):
             return
         import icons
         self.small, self.side = on, side
-        self._stop_transition()
         self.holder.setFixedSize(self.side, self.side)
         self.view.setGeometry(0, 0, self.side, self.side)
         self.view.h = self.side
-        self.view.pose = ""
-        self.view.show_pose(self.pose)
-        self._trim()
+        self._off = None
+        if self._movie is None:
+            self._loop()
+        else:                               # a medias de un vídeo: sigue por donde va, al tamaño nuevo
+            if not self._rev.isActive():
+                self._scale_clip()
+            self._trim()
         b = 15 if on else 26
         self.badge.setFixedSize(b, b)
         self.badge.setStyleSheet(f"border-radius: {b // 2}px;")
@@ -379,18 +465,49 @@ class Assistant(QWidget):
         r = body_box(self.mascot, "idle")
         return round(body / max(0.5, r[3] - r[1])) if r else body
 
+    def _box(self):
+        """La parte de la imagen que ocupa ahora; en una transición, la de sus dos posturas."""
+        got = [b for b in (body_box(self.mascot, k) for k in (self._step.split(">") if self._step else [self.pose])) if b]
+        if not got:
+            return 0.0, 0.0, 1.0, 1.0, 1.0
+        return min(b[0] for b in got), min(b[1] for b in got), max(b[2] for b in got), max(b[3] for b in got), got[0][4]
+
     def _trim(self) -> None:
-        """Con el marco nuevo ocupa lo que mide su dibujo en esa postura, no un cuadrado: ni sale cortada ni tapa de más."""
+        """Con el marco nuevo ocupa lo que mide su dibujo en esa postura, no un cuadrado: ni sale cortada ni tapa de más. Al cambiar de
+        ancho (el ordenador) se corre poco a poco hasta su sitio."""
+        self._slide.stop()
         if not self.framed:
             self.view.setGeometry(0, 0, self.side, self.side)
             return
-        r = body_box(self.mascot, self.pose) or (0.0, 0.0, 1.0, 1.0, 1.0)
+        r = self._box()
         full = round(self.side * r[4])
-        x0, x1 = max(0.0, r[0] - 0.04), min(1.0, r[2] + 0.04)
-        self.holder.setFixedSize(max(30, round((x1 - x0) * full)), self.side)
-        self.view.setGeometry(-round(x0 * full), 0, full, self.side)
-        self.badge.move(self.holder.width() - self.badge.width(), 0)
-        self.layout().activate()
+        x0, x1 = max(0.0, r[0] - 0.04), min(1.0, r[2] + (0.12 if "working" in self._step else 0.04))      # el destello con que sale y se va el ordenador
+        wide = max(30, round((x1 - x0) * full))
+        self._goal = (full, wide, -round(x0 * full) - wide)
+        old, new = self._off, self._goal[2]
+        if old is None or old == new or _reduced(self.shell.s) or not self.isVisible() or self.layout().itemAt(1).alignment() & Qt.AlignLeft:
+            self._put(wide, new)
+            return
+        self._slide.setStartValue(old)
+        self._slide.setEndValue(new)
+        self._put(max(wide, -old), old)
+        self._slide.start()
+
+    def _slid(self, off) -> None:
+        full, wide, new = self._goal
+        self._put(wide if off == new else max(wide, -int(off)), int(off))
+
+    def _put(self, wide: int, off: int) -> None:
+        self._off = off
+        if self.holder.width() != wide or self.holder.height() != self.side:
+            self.holder.setFixedSize(wide, self.side)
+            self.badge.move(wide - self.badge.width(), 0)
+            self.layout().activate()
+            if self.framed and self.isVisible():
+                right = self.geometry().right()
+                self.adjustSize()
+                self.move(right + 1 - self.width(), self.y())
+        self.view.setGeometry(off + wide, 0, self._goal[0], self.side)
 
     def _perch(self, p, seen: list) -> None:
         """Encima de su grupo. Lo que haya ahí (la barra del módulo, un panel, un botón) la sube o la corre de lado; solo si no cabe
@@ -462,8 +579,10 @@ class Assistant(QWidget):
         if down and not m["own"]:
             m["worked"] = now
         busy = now - m["worked"] < BUSY_S and m["worked"] > 0
-        if self.view.movie is not None and self.view.movie.state() != QMovie.NotRunning:
-            self.view.movie.setPaused(self.away or (down and not m["own"]))      # mientras se arrastra, toda la fluidez para el dibujo
+        self._held = self.away or (down and not m["own"])                       # mientras se arrastra, toda la fluidez para el dibujo
+        mv = self._movie if self._movie is not None and not self._rev.isActive() else self.view.movie
+        if mv is not None and mv.state() != QMovie.NotRunning:
+            mv.setPaused(self._held)
         if not self.away:
             if inside and busy and (down or not self.bubble.isVisible()) and not m["own"]:
                 self._step_aside(True)
