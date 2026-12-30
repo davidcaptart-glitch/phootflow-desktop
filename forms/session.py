@@ -13,6 +13,7 @@ from . import helpers as HE
 from . import section as SEC
 from . import sketch_place as SP
 
+GEM_SECONDS = 150.0                                          # un pavé, o un carril en toda la vuelta
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
 TOOLED = ("extrude", "revolve", "hole", "slot", "tube", "sweep", "loft", "gear")              # lo que hace su herramienta aparte y luego la suma o la resta
@@ -53,6 +54,8 @@ class Session:
         from .export import HELIX_SECONDS, helices
         if seconds is None and not self.simple and helices(self.part):
             seconds = HELIX_SECONDS
+        elif seconds is None and any(f.get("spread") or f.get("hold") == "rail" for f in self.part["features"] if f["type"] == "gems"):
+            seconds = GEM_SECONDS
         try:
             r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
                                              "simple": self.simple}, seconds, progress, cancel, soft)
@@ -68,12 +71,12 @@ class Session:
             self.shown = r
         return r
 
-    def trial(self, fn, soft=None) -> dict:
+    def trial(self, fn, soft=None, cancel=None, seconds: float | None = None) -> dict:
         """Lo que saldría con `fn(pieza)`, sin cambiar nada. `fn` devuelve la operación que se prueba; `soft` lo deja a medias."""
         part = copy.deepcopy(self.part)
         fid = fn(part)
         r = self.engine.call("rebuild", {**D.plan(part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
-                                         "simple": True, "ghost": fid}, soft=soft)
+                                         "simple": True, "ghost": fid}, seconds, None, cancel, soft)
         r["trial"] = fid
         return r
 

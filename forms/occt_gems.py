@@ -103,6 +103,18 @@ def _go(skin: Skin, p, d, want: float) -> tuple[tuple, tuple, tuple]:
     return q, m, _flat([a - b for a, b in zip(q, p)], m)
 
 
+def _deep(skin: Skin, p, n, d, want: float, mid: float) -> tuple[tuple, tuple, tuple]:
+    """Como `_go`, con la distancia medida donde están las piedras (a `mid` de la superficie): en un lomo curvo, por dentro se juntan."""
+    ask = want
+    for _ in range(6):
+        q, m, e = _go(skin, p, d, ask)
+        far = math.dist([a + mid * b for a, b in zip(p, n)], [a + mid * b for a, b in zip(q, m)])
+        if abs(far - want) < 1e-4:
+            break
+        ask *= want / max(far, 1e-9)
+    return q, m, e
+
+
 def _cross(a, b) -> tuple:
     return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
 
@@ -192,6 +204,8 @@ def _zone(skin: Skin, s: dict) -> tuple[list[dict], int]:
     pitch, line, edge = along + s["gap"], (across + s["gap"]) * (1.0 if square else 0.8661), 0.06 * w
     p0, n0 = skin.at(s["start"])
     d0, out, lost = _flat(s["d"], n0), [], 0
+    mid = GM.shape(s["hold"], w, s["stone"], s["make"])["mid"]
+    sunk = lambda p, n: [a + mid * b for a, b in zip(p, n)]  # noqa: E731
 
     def fits(p, n, d) -> bool:
         y = _cross(n, d)
@@ -201,8 +215,12 @@ def _zone(skin: Skin, s: dict) -> tuple[list[dict], int]:
                     skin.at([a + i * b for a, b in zip(p, v)])
         except ValueError:
             return False
-        me = {"o": p, "x": y if s["turn"] else d, "w": w, "l": w * s["stone"]["long"], "cut": s["stone"]["cut"]}
-        return all(GM.between(me, {"o": g["p"], "x": g["x"], "w": w, "l": me["l"], "cut": me["cut"]}) > min(s["gap"], 0.02) * 0.5 for g in out if math.dist(g["p"], p) < 2 * (along + across))
+        return True
+
+    def clear(p, n, d) -> bool:
+        """¿Libre de las que ya están puestas?"""
+        me = {"o": sunk(p, n), "x": _cross(n, d) if s["turn"] else d, "w": w, "l": w * s["stone"]["long"], "cut": s["stone"]["cut"]}
+        return all(GM.between(me, {"o": sunk(g["p"], g["n"]), "x": g["x"], "w": w, "l": me["l"], "cut": me["cut"]}) > min(s["gap"], 0.02) * 0.5 for g in out if math.dist(g["p"], p) < 2 * (along + across))
 
     for r in sorted(range(-GM.MANY, GM.MANY + 1), key=abs):
         if abs(r) * line > z["wide"] / 2 - across / 2 + 1e-6:
@@ -211,7 +229,7 @@ def _zone(skin: Skin, s: dict) -> tuple[list[dict], int]:
             p, n, d = p0, n0, d0
             for _ in range(abs(r)):                            # hasta su fila
                 side = _cross(n, d) if r > 0 else tuple(-x for x in _cross(n, d))
-                p, n, _s = _go(skin, p, side, line)
+                p, n, _s = _deep(skin, p, n, side, line, mid)
                 d = _flat(d, n)
         except ValueError:
             continue
@@ -223,13 +241,16 @@ def _zone(skin: Skin, s: dict) -> tuple[list[dict], int]:
             while miss < 3:
                 if step:
                     try:
-                        q, m, e = _go(skin, q, e, step)
+                        q, m, e = _deep(skin, q, m, e, step, mid)
                     except ValueError:
                         break
                 far += step
                 if far > z["long"] / 2 - along / 2 + 1e-6:
                     break
                 fw = tuple(way * x for x in e)
+                if not clear(q, m, fw):                        # un poco más allá, en vez de dejar el hueco
+                    step = 0.04 * along
+                    continue
                 if fits(q, m, fw):
                     out.append({"p": q, "n": m, "x": _cross(m, fw) if s["turn"] else fw, "w": w})
                     miss = 0
@@ -466,9 +487,16 @@ def _spun(b: O.Body, turn: float) -> O.Body:
 
 
 SPINS = (0, 73, 41, 17)
+PART = 12                                                      # de cuántas en cuántas, si todas a la vez no salen
+CROWD = 40                                                     # piezas a la vez desde las que solo se intenta dos veces
+MOVES = (0.0, 0.11, -0.17, 0.29)                 # partes de una piedra que se corre una zona entera si así no sale
 
 
-def _put(st, fid: str, op: str, tools: list) -> None:
+class Stuck(ValueError):
+    """El corte o la unión de OCCT no sale: no es que lo pedido esté mal."""
+
+
+def _put(st, fid: str, op: str, tools: list, quick: bool = False) -> None:
     """Todas a la vez, que es rápido; si así no sale bien, con la costura en otro sitio, y si no, de una en una."""
     was, done = st.body, st.tools.get(fid)
     n = len(O.subshapes(was.shape, O.SOLID))
@@ -488,16 +516,23 @@ def _put(st, fid: str, op: str, tools: list) -> None:
         st.body = old
         return False
     many = len(tools) > FEW and _plain([was.shape, *(t.shape for _k, t in tools)])
-    for turn in SPINS if any(getattr(t, "axis", None) or getattr(t, "again", None) for _k, t in tools) else (0,):
+    for turn in SPINS[:2 if quick else 4] if any(getattr(t, "axis", None) or getattr(t, "again", None) for _k, t in tools) else (0,):
         some = [(k, _spun(t, turn)) for k, t in tools]
         if once(some, many):
             st.tools[fid] = [*(done or ()), *((op, t) for _k, t in some)]
             return
         O.RU.tick()
+    if quick:                                                  # por partes; y si tampoco, quien llama prueba en otro sitio, que es más rápido
+        parts = [tools[i:i + PART] for i in range(0, len(tools), PART)] if len(tools) > 2 * PART else []
+        if parts and all(any(once([(k, _spun(t, turn)) for k, t in some], False) for turn in SPINS[:2 if op == "cut" else 1]) for some in parts):
+            st.tools[fid] = [*(done or ()), *((op, t) for _k, t in tools)]
+            return
+        st.body = was
+        raise Stuck("no sale", len(tools))
     for k, t in tools:
         if not any(once([(k, _spun(t, turn))], False) for turn in SPINS):
             st.body = was
-            raise ValueError("El motor no sabe unir estas gemas a la pieza: muévelas un poco o cambia el hueco")
+            raise Stuck("El motor no sabe unir estas gemas a la pieza: muévelas un poco o cambia el hueco")
         O.RU.tick()
     st.tools[fid] = [*(done or ()), *((op, t) for _k, t in tools)]
 
@@ -552,15 +587,17 @@ def _bitten(beads: list, holes: list) -> list:
     return [O.Body(x) for x in O.subshapes(mk.Shape(), O.SOLID) if _rough(x) > 0.05 * big]
 
 
-def _cut_and_hold(st, s: dict, rows: list, allg: list, wide: float, skin=None) -> None:
+def _cut_and_hold(st, s: dict, rows: list, allg: list, wide: float, skin=None, quick: bool = False, flip: bool = False) -> None:
     # se abre el sitio, se pone el metal que las sujeta y, al final, el hueco justo de cada gema: ahí no queda metal
     make, kind, fid = s["make"], s["stone"], s["id"]
     cut = make["seat"] == "cut" if make else True
     how = {g["w"]: GM.shape(s["hold"], g["w"], kind, make, GM.EASE * wide) for g in allg}
     last = "leave" if not cut else "open" if make and s["hold"] not in ("prongs", "rail") else "seat"
     if s["hold"] == "beads" and cut and len(allg) > FEW and kind["long"] < 1.001 and kind["cut"] not in GM.SQUARE:       # con muchas, el hueco justo desde el principio y cada grano ya recortado: unas veinte veces más rápido
-        _put(st, fid, "cut", _named([_made(g, kind, how[g["w"]][last]) for g in allg], fid, "seat"))
-        _put(st, fid, "add", _named(_bitten(_beads(rows, allg, s, kind, how, wide), [_made(g, kind, how[g["w"]]["first"]) for g in allg]), fid, "set"))
+        seats = lambda: _put(st, fid, "cut", _named([_made(g, kind, how[g["w"]][last]) for g in allg], fid, "seat"), quick)  # noqa: E731
+        beads = lambda: _put(st, fid, "add", _named(_bitten(_beads(rows, allg, s, kind, how, wide), [_made(g, kind, how[g["w"]]["first"]) for g in allg]), fid, "set"), quick)  # noqa: E731
+        for do in (beads, seats) if flip else (seats, beads):
+            do()
         return
     if s["hold"] == "beads" and cut:
         _put(st, fid, "cut", _named([_made(g, kind, how[g["w"]]["first"]) for g in allg], fid, "open"))
@@ -614,6 +651,24 @@ def _on_face(st, s: dict, skin: Skin) -> tuple[list, list, int]:
 def op_gems(st, s: dict) -> None:
     if st.body is None:
         raise ValueError("No hay pieza donde engastar")
+    if (s.get("spread") or {}).get("kind") != "zone":
+        return _op(st, s)
+    was, had, w = st.body, list(st.tools.get(s["id"]) or ()), s["sizes"][0]
+    ways = [(m, f) for m in MOVES for f in (True, False)]
+    while ways:                                                # muchas en una superficie curva: si un corte se atasca, con todas un poco más allá suele salir
+        k, flip = ways.pop(0)
+        try:
+            return _op(st, {**s, "start": [a + k * w * b for a, b in zip(s["start"], s["d"])]}, True, flip)
+        except Stuck as e:
+            if e.args[-1] > CROWD:                             # con tantas, cada intento tarda: se dice antes que hacer esperar
+                del ways[1:]
+            st.body = was
+            st.tools[s["id"]] = list(had)
+            O.RU.tick()
+    raise ValueError("En esta superficie el motor no consigue engastarlas todas: prueba con menos ancho, con otro tamaño o en fila")
+
+
+def _op(st, s: dict, quick: bool = False, flip: bool = False) -> None:
     skin, lost, plate = None, 0, []
     if (s.get("spread") or {}).get("kind") == "about":
         one, plate = _about(st, s)
@@ -645,12 +700,13 @@ def op_gems(st, s: dict) -> None:
         if any(GM.between(g, h) < -2e-3 for h in [*past, *said[:i]]):
             raise ValueError(f"La gema {i % len(one) + 1} pisa a otra: muévela o hazla más pequeña")
     was, had = st.body, st.tools.get(s["id"])
-    for k, wide in enumerate(TRIES):
+    tries = TRIES[:1] if quick else TRIES
+    for k, wide in enumerate(tries):
         try:
-            _cut_and_hold(st, s, rows, allg, wide, skin)
+            _cut_and_hold(st, s, rows, allg, wide, skin, quick, flip)
             break
         except ValueError:
-            if k == len(TRIES) - 1:
+            if k == len(tries) - 1:
                 raise
             st.body = was
             st.tools[s["id"]] = list(had or ())
