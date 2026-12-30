@@ -1157,6 +1157,8 @@ def notes_panel(editor, lay) -> None:
     b = btn("Quitar nota", "small", "La nota elegida y su llamada")
     b.clicked.connect(lambda: editor.notes_list.currentItem() and
                       remove_note_editor(editor, editor.notes_list.currentItem().data(Qt.UserRole)))
+    b.setEnabled(False)
+    editor.notes_list.currentItemChanged.connect(lambda it, _was: b.setEnabled(it is not None))
     h.addWidget(b)
     lay.addLayout(h)
     lay.addWidget(editor.notes_list)

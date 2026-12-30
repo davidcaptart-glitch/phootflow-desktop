@@ -14,6 +14,7 @@ pintor/exportador (`flow_render`, `production`); esta vista solo los conecta.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import time
 
@@ -1864,6 +1865,7 @@ class FlowView(QWidget):
     def edit_story(self):
         el, story = self._story_sel()
         if not story:
+            self.say("Elige antes un marco de texto de un artículo")
             return
         dlg = StoryEditor(self, story)
         if dlg.exec():
@@ -1900,6 +1902,8 @@ class FlowView(QWidget):
         p = getattr(self, "brand_panel", None)
         if p is None:
             return
+        import flow_layout as FLL
+        FLL.select_group(self, "design")
         w = p.parentWidget()
         while w is not None:
             from PySide6.QtWidgets import QScrollArea, QTabWidget
@@ -2569,23 +2573,45 @@ class FlowView(QWidget):
             self.commit("Mostrar u ocultar")
             self.canvas.update()
 
+    def say(self, text: str) -> None:
+        """Un aviso corto encima de la página: ninguna orden se queda callada."""
+        import avisos
+        avisos.say(self.canvas, text)
+
+    def _picked(self) -> bool:
+        if self.doc and self.canvas.sel:
+            return True
+        self.say("Elige antes algo en la página")
+        return False
+
+    def _commit_or_say(self, label: str, same: str) -> bool:
+        """Como `commit`, y si no había nada que cambiar lo dice."""
+        last = self.hist.undo_stack[-1] if self.hist and self.hist.undo_stack else None
+        self.commit(label)
+        did = bool(self.hist and self.hist.undo_stack) and self.hist.undo_stack[-1] is not last
+        if not did:
+            self.say(same)
+        return did
+
     def align(self, how):
-        if self.canvas.sel:
+        if self._picked():
             FM.align(self.doc, self.page, self.canvas.sel, how, self.c_margins.isChecked())
-            self.commit("Alinear")
+            self._commit_or_say("Alinear", "Ya está alineado así")
             self.canvas.update()
             self.refresh_props()
 
     def distribute(self, axis):
         if len(self.canvas.sel) >= 3:
             FM.distribute(self.doc, self.page, self.canvas.sel, axis)
-            self.commit("Repartir")
+            self._commit_or_say("Repartir", "Ya hay el mismo hueco entre ellos")
             self.canvas.update()
+        else:
+            self.say("Para repartir hacen falta al menos tres elementos elegidos")
 
     def order(self, how):
-        if self.canvas.sel:
+        if self._picked():
             FM.reorder(self.doc["pages"][self.page], self.canvas.sel, how)
-            self.commit("Orden")
+            self._commit_or_say("Orden", "Ya está delante de todo" if how in ("front", "up") else "Ya está detrás de todo")
             self.canvas.update()
             self.refresh_props()
 
@@ -2593,11 +2619,13 @@ class FlowView(QWidget):
         if self.doc and len(self.canvas.sel) > 1:
             FM.group(self.doc["pages"][self.page], self.canvas.sel)
             self.commit("Agrupar")
+        elif self.doc:
+            self.say("Para agrupar hacen falta al menos dos elementos elegidos")
 
     def ungroup_sel(self):
-        if self.doc and self.canvas.sel:
+        if self._picked():
             FM.ungroup(self.doc["pages"][self.page], self.canvas.sel)
-            self.commit("Desagrupar")
+            self._commit_or_say("Desagrupar", "Lo elegido no es un grupo: no hay nada que desagrupar")
 
     def duplicate_sel(self):
         if not self.doc or not self.canvas.sel:
@@ -2717,9 +2745,11 @@ class FlowView(QWidget):
         el = self._sel1()
         if el and el.get("asset"):
             FA.update_link(self.doc, el["asset"])
-            self.commit("Actualizar vínculo")
+            self._commit_or_say("Actualizar vínculo", "El archivo no ha cambiado: ya está al día")
             self.refresh_props()
             self.canvas.update()
+        else:
+            self.say("Elige antes una imagen o un dibujo enlazado")
 
     def relink(self):
         el = self._sel1()
@@ -2742,8 +2772,10 @@ class FlowView(QWidget):
         if el and el.get("asset") in self.doc["assets"]:
             folder = os.path.join(FS.root(self.cfg_dir), "recursos", self.doc["id"])
             FA.embed(self.doc, el["asset"], folder)
-            self.commit("Incrustar recurso")
+            self._commit_or_say("Incrustar recurso", "Ya está incrustado en el documento")
             self.refresh_props()
+        else:
+            self.say("Elige antes una imagen o un dibujo enlazado")
 
     # ---------------------------------------------------------- historial y guardado
     def commit(self, label: str, key: str = ""):
@@ -2779,6 +2811,13 @@ class FlowView(QWidget):
         self.b_redo.setToolTip(f"Rehacer «{self.hist.next_redo()}» (Ctrl+Y)" if self.hist.can_redo() else "Rehacer")
         self.state_lbl.setText("Cambios sin guardar" if self.hist.dirty() else "Guardado")
 
+    def _step(self, fn, none: str) -> None:
+        was = json.dumps(self.doc, sort_keys=True, default=str)
+        back = fn()
+        self._restore(back)
+        if back is None and json.dumps(self.doc, sort_keys=True, default=str) == was:     # la pila vacía sigue por el historial guardado
+            self.say(none)
+
     def _restore(self, doc):
         if doc is None:
             return
@@ -2799,11 +2838,11 @@ class FlowView(QWidget):
 
     def undo(self):
         if self.hist:
-            self._restore(self.hist.undo())
+            self._step(self.hist.undo, "No hay nada que deshacer")
 
     def redo(self):
         if self.hist:
-            self._restore(self.hist.redo())
+            self._step(self.hist.redo, "No hay nada que rehacer")
 
     def _autosave(self):
         if self.doc and self.hist and self.hist.dirty():
@@ -4442,11 +4481,12 @@ class StoryEditor(QDialog):
         for st in FT.styles(self.doc)["char"]:
             self.cs.addItem(st["name"], st["id"])
         top.addWidget(self.cs)
-        b = _btn("Aplicar a lo seleccionado", "small")
+        need = [b := _btn("Aplicar a lo seleccionado", "small")]
         b.clicked.connect(self._apply_cs)
         top.addWidget(b)
         b = _btn("Quitar formato", "small", "Lo seleccionado vuelve al estilo del párrafo")
         b.clicked.connect(lambda: self._apply_cs(clear=True))
+        need.append(b)
         top.addWidget(b)
         top.addStretch(1)
         b = _btn("Nota al pie…", "small", "Llamada en el cursor y su nota al pie del marco donde caiga")
@@ -4460,6 +4500,9 @@ class StoryEditor(QDialog):
         self.ed.setAcceptRichText(False)
         self.ed.setStyleSheet(f"QTextEdit {{ background: #f5f6fa; color: #05070F; border: 1px solid {T.LINE}; "   # el papel del artículo: contenido
                               "border-radius: 4px; font-size: 11pt; padding: 8px; }}")
+        for b in need:                               # sin nada seleccionado no hacen nada: apagados
+            b.setEnabled(False)
+            self.ed.copyAvailable.connect(b.setEnabled)
         v.addWidget(self.ed, 1)
         self.notes = copy.deepcopy(story.get("notes") or {})
         FX.notes_panel(self, v)

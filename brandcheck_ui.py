@@ -183,7 +183,7 @@ class BrandCheckDialog(QDialog):
         self.b_all = QPushButton("Corregir todo lo que se puede")
         self.b_all.clicked.connect(lambda: self._fix(selected=False))
         again = QPushButton("Volver a comprobar")
-        again.clicked.connect(self.refresh)
+        again.clicked.connect(self._again)
         r.addWidget(self.b_fix)
         r.addWidget(self.b_all)
         r.addStretch(1)
@@ -194,6 +194,11 @@ class BrandCheckDialog(QDialog):
         v.addWidget(bb)
         self.issues: list[dict] = []
         self.refresh()
+
+    def _again(self):
+        import time
+        self.refresh()
+        self.sub.setText(self.sub.text() + time.strftime(" · Comprobado otra vez a las %H:%M:%S"))
 
     def refresh(self):
         import brand_core.check as BC

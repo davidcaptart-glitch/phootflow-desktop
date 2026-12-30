@@ -32,7 +32,7 @@ class ReportDialog(QDialog):
             lay.addWidget(note)
         row = QHBoxLayout()
         copy = QPushButton("Copiar el informe")
-        copy.clicked.connect(lambda: QApplication.clipboard().setText("\n".join(rep.lines())))
+        copy.clicked.connect(lambda: (QApplication.clipboard().setText("\n".join(rep.lines())), copy.setText("Copiado")))
         ok = QPushButton("Entendido")
         ok.setObjectName("primary")
         ok.setDefault(True)
