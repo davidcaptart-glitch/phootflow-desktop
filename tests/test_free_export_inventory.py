@@ -71,6 +71,10 @@ INVENTORY = {
     "food/view.py::find_photos": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
     "graphics_mytemplates_ui.py::act": OWN + " (plantilla .pftemplate, sin fotos ni datos; la obra hecha con ella se exporta desde GRAPHICS)",
     "graphics_psd.py::shot": OWN + " (abrir un PSD: las capas del diseño nuevo, en <diseños>/psd/)",
+    "music/live.py::off": NOT_EXPORT + " (Music: manda la tecla al proceso que suena)",
+    "music/live.py::on": NOT_EXPORT + " (Music: como off)",
+    "music/live.py::quiet": NOT_EXPORT + " (Music: como off)",
+    "music/live.py::start": NOT_EXPORT + " (Music: dice qué instrumento toca)",
     "nightlife/view.py::find_session": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
     "portrait/view.py::find_session": OWN + " (dice dónde está ahora la carpeta de las fotos: cambia el enlace y no escribe nada)",
     "product/cutout.py::load": OWN + " (lee la foto con lo de Studio y Edits para recortarla; no escribe nada)",
@@ -269,7 +273,7 @@ class InventoryTest(unittest.TestCase):
                   "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
                   "vectorize_ui.py::_common", "forms_files.py::export_dialog", "forms_sheet_view.py::save_dxf",
                   "sculpt_view.py::export_dialog", "signage/produce.py::produce", "engraving/gcode.py::save", "render_view.py::render", "render3d/queue.py::_note",
-                  "video/view.py::export", "video/export.py::_once", "motion/view.py::export_as"):
+                  "video/view.py::export", "video/export.py::_once", "motion/view.py::export_as", "music/export.py::wav"):
             self.assertTrue(uses_free(k), k)
 
 

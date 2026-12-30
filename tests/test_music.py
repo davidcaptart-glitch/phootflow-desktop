@@ -208,6 +208,27 @@ class Wav(unittest.TestCase):
         with self.assertRaises(M.MusicError):
             E.wav(M.new_project(), "nada.wav")
 
+    def test_pasa_por_la_version_gratuita(self):
+        """Entera y antes de ocupar su sitio: si la gratuita dice que no, no sale nada y no se pisa lo que había."""
+        import free_export as FE
+        seen = []
+
+        def gate(env, paths, quiet=False):
+            seen.append(env)
+            with wave.open(paths[0]) as w:
+                self.assertEqual(w.getnframes(), X.Mixer(d).total())
+            raise FE.LimitError(paths, "no")
+        d = song(300).doc
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(FE, "finish", gate):
+            out = os.path.join(t, "a.wav")
+            with open(out, "wb") as f:
+                f.write(b"antes")
+            with self.assertRaises(FE.LimitError):
+                E.wav(d, out)
+            with open(out, "rb") as f:
+                self.assertEqual(f.read(), b"antes")
+            self.assertEqual((seen, os.listdir(t)), (["music"], ["a.wav"]))
+
 
 class Fake:
     """Un altavoz que toca a su hora y se queda con lo que le llega."""

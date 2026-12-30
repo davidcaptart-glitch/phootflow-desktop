@@ -1,4 +1,7 @@
-"""La canción a un WAV de 48 kHz, 16 o 24 bits, sin Qt. Se escribe al lado y solo ocupa su sitio cuando está entera."""
+"""La canción a un WAV de 48 kHz, 16 o 24 bits, sin Qt. Se escribe al lado y solo ocupa su sitio cuando está entera.
+
+Antes pasa por la versión gratuita (`free_export.finish`), como todo lo que sale. Hoy esa pieza solo limita imágenes y vídeo: qué se limita del sonido
+está por decidir, y cuando se decida se pone allí, no aquí."""
 from __future__ import annotations
 
 import os
@@ -6,8 +9,9 @@ import wave
 
 import numpy as np
 
-import music.model as M
+import free_export as FE
 import music.mix as X
+import music.model as M
 from sound_core import RATE
 
 BLOCK = 2 * RATE
@@ -45,7 +49,7 @@ def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled
         raise M.MusicError("La canción está vacía: no hay nada que exportar.")
     if total * 2 * bits // 8 > 0xFFFFFFFF - 100:
         raise M.MusicError("La canción es demasiado larga para un WAV.")
-    tmp, a, peak = f"{path}.{os.getpid()}.part", 0, 0.0
+    tmp, a, peak = f"{path}.{os.getpid()}.part.wav", 0, 0.0
     try:
         with open(tmp, "wb") as f, wave.open(f, "wb") as w:
             w.setnchannels(2)
@@ -62,6 +66,7 @@ def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled
                 a += n
                 if progress:
                     progress(a / total)
+        FE.finish("music", [tmp])                       # la puerta de todos: si no puede salir, lanza y no se pisa nada
         os.replace(tmp, path)
     finally:
         try:
