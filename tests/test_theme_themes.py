@@ -54,9 +54,15 @@ class Temas(unittest.TestCase):
         for tid, tone in (("noche", "#FFB42D"), ("dia", "#905B06")):
             *spaces, fill, line, ink = json.loads(subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "PHOOTFLOW_TEMA": tid, "QT_QPA_PLATFORM": "offscreen"},
                                                                  capture_output=True, text=True, check=True).stdout)
-            self.assertEqual((fill, line, ink.upper()), ("#FFB42D", tone, "#07090F"))
+            self.assertTrue(fill == "#FFB42D" and self.same(ink, "#07090F"), (tid, fill, ink))
+            self.assertTrue(self.same(line, tone), (tid, line))
             for c, t, k in spaces:
-                self.assertTrue(c == t if tid == "noche" else k >= 4.5, (tid, c, t, k))
+                self.assertTrue(self.same(c, t) if tid == "noche" else k >= 4.5, (tid, c, t, k))
+
+    @staticmethod
+    def same(a: str, b: str) -> bool:
+        """A la vista el mismo: cada color lleva como mucho unas unidades de más para poder pasarlo de un tema a otro (`theme_live`)."""
+        return max(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (1, 3, 5)) <= 4
 
     def test_a_wrong_theme_is_the_night(self):
         for t in ("no existe", "../../theme", ""):

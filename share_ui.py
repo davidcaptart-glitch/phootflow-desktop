@@ -46,7 +46,7 @@ QFrame#shStep {{ background: {T.LINE}; border-radius: 1px; }}
 QFrame#shStep[on="true"] {{ background: {T.ACCENT}; }}
 QFrame#shSide {{ background: {ASU.PANEL_DEEP}; }}
 QFrame#shPreview {{ background: {T.CHROME}; border-left: 1px solid {T.LINE}; }}
-QFrame#shWarn {{ background: rgba(232,176,74,0.08); border: 1px solid rgba(232,176,74,0.35); border-radius: 10px; }}
+QFrame#shWarn {{ background: {T.veil(T.WARN, 0.08)}; border: 1px solid {T.veil(T.WARN, 0.35)}; border-radius: 10px; }}
 QPushButton#shBtn {{ min-height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid {ASU.EDGE};
   background: {ASU.FIELD}; color: {T.TEXT_STRONG}; font-size: 12.5px; }}
 QPushButton#shBtn:hover {{ border-color: {ASU.EDGE_HOVER}; }}

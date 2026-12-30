@@ -57,6 +57,7 @@ import dcp as DCP
 import license as LIC
 import luts as L
 import marca_app as MA
+import theme_live  # noqa: F401  (antes que ninguna ventana: apunta los dibujos que se ponen)
 import styles as S
 import theme as T
 import icons as I
@@ -1164,9 +1165,9 @@ class Main(QMainWindow):
         bh = QHBoxLayout(brand)
         bh.setContentsMargins(18, 18, 18, 10)
         mark = QLabel()
-        mark.setPixmap(QPixmap(MA.mark()).scaledToHeight(34, Qt.SmoothTransformation))
+        mark.setPixmap(MA.picture(34))
         word = QLabel()
-        word.setPixmap(QPixmap(MA.wordmark()).scaledToHeight(20, Qt.SmoothTransformation))
+        word.setPixmap(MA.picture(20, True))
         bh.addWidget(mark)
         bh.addSpacing(8)
         bh.addWidget(word)
@@ -4325,7 +4326,8 @@ def make_app() -> QApplication:
             f.write(T.CHECK_SVG)
     except OSError:
         pass
-    app.setStyleSheet(T.QSS.replace(":/check.svg", check.replace("\\", "/")))
+    import theme_live
+    theme_live.app_sheet(app, lambda: T.QSS.replace(":/check.svg", check.replace("\\", "/")))
     spanish_buttons(app)
     return app
 
@@ -4976,6 +4978,8 @@ def main():
     app = make_app()
     import errores_ui as EU
     EU.install_qt_handler()
+    import shell_theme as ST
+    ST.start(QSettings(APP, APP))
     if not LIC.ensure():
         sys.exit(0)
     import usuario_clave_ui as UK           # la clave de este equipo (D-449): sin llave, no hace nada

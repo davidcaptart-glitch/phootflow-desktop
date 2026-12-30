@@ -1420,8 +1420,8 @@ CARD_W, CARD_H = 252, 262
 ALWAYS_SHOWN = ("overview", "collaboration", "activity")
 
 
-def _dot(state: str, size: int = 8) -> QLabel:
-    color = getattr(T, STEP_DOT.get(state, "FAINT"))
+@T.picture
+def _dot_pm(color: str, size: int) -> QPixmap:
     pm = QPixmap(size * 2, size * 2)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.transparent)
@@ -1431,12 +1431,17 @@ def _dot(state: str, size: int = 8) -> QLabel:
     p.setPen(Qt.NoPen)
     p.drawEllipse(0, 0, size, size)
     p.end()
+    return pm
+
+
+def _dot(state: str, size: int = 8) -> QLabel:
     lb = QLabel()
-    lb.setPixmap(pm)
+    lb.setPixmap(_dot_pm(getattr(T, STEP_DOT.get(state, "FAINT")), size))
     lb.setFixedSize(size, size)
     return lb
 
 
+@T.picture
 def _monogram(name: str, color: str, size: int = 54) -> QPixmap:
     """Insignia de una entidad sin logo: sus iniciales sobre su color."""
     pm = QPixmap(size * 2, size * 2)

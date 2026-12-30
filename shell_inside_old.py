@@ -24,11 +24,54 @@ import shell_buttons as B
 import shell_inside as IN
 import theme as T
 
-PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6", T.ACCENT, T.ACCENT_FILL, T.ACCENT_HOVER, T.ACCENT_PRESS)          # el magenta de antes y sus vecinos
-VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF", T.VIOLET, T.VIOLET_LIGHT)
+PINKS = ("#F50D8A", "#FF3DA3", "#C90A71", "#FF6BB0", "#FF2E9E", "#FF8CC6")          # el magenta de antes y sus vecinos
+VIOLETS = ("#7B2FF7", "#9150FF", "#B886FF", "#9B6BFF")
+THEME_FIXED = ("PINKS", "VIOLETS")
+
+
+def _hexes() -> re.Pattern:
+    """Los de antes, escritos a mano, y los del tema de ahora (las pantallas que se cargan después piden alguno más)."""
+    return _pattern(T.THEME["id"], len(T._rows))
+
+
+@functools.lru_cache(maxsize=8)
+def _pattern(_tid: str, _n: int) -> re.Pattern:
+    return re.compile("|".join(PINKS + VIOLETS + T.alike("ACCENT", "ACCENT_FILL", "ACCENT_HOVER", "ACCENT_PRESS", "VIOLET", "VIOLET_LIGHT")), re.I)
+
+
 TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22|1a0b1c|120b22)", re.I)                    # el velo magenta sobre negro de lo elegido, escrito a mano
-_HEX = re.compile("|".join(PINKS + VIOLETS), re.I)
-_RGBA = re.compile(r"rgba\(\s*(?:245\s*,\s*13\s*,\s*138|123\s*,\s*47\s*,\s*247)\s*,\s*([\d.]+%?)\s*\)")
+
+def _new_colors(was: str, _now: str) -> None:
+    """Al cambiar entre noche y día: lo que cada pantalla guarda de cómo venía, con los colores de ahora, y su hoja, hecha otra vez desde ahí."""
+    global _RGBA
+    import shiboken6
+    import theme_live as TL
+    _RGBA = _veils()
+    for k in list(KEPT):
+        if shiboken6.isValid(k) and shiboken6.isValid(k.w) and k.now is not None:
+            tone, mode = k.now = T.moved(k.now[0], was), k.now[1]
+            k.was = {c: T.moved(css, was) for c, css in k.was.items() if shiboken6.isValid(c)}
+            for c, css in k.was.items():
+                TL.instead(c, lambda c=c, css=css, k=k: c.setStyleSheet((sheet(*k.now) if c is k.w else "") + modern(css, *k.now) + k.tall.get(c, "")))
+            for pics in (k.icons, k.boxes):                 # los dibujos teñidos: el suyo, que ya se sabe rehacer, y se tiñe al repasarla
+                for c, (own, _x) in list(pics.items()):
+                    if shiboken6.isValid(c):
+                        c.setIcon(own)
+                        if pics is k.boxes:
+                            c.toggled.disconnect(k._box)
+                pics.clear()
+
+
+T.on_change(_new_colors)
+
+
+def _veils() -> re.Pattern:
+    """Los velos del magenta y del violeta: los de antes, escritos a mano, y los del tema de ahora."""
+    rgb = {(245, 13, 138), (123, 47, 247), QColor(T.ACCENT).getRgb()[:3], QColor(T.VIOLET).getRgb()[:3]}
+    return re.compile(r"rgba\(\s*(?:%s)\s*,\s*([\d.]+%%?)\s*\)" % "|".join(r"\s*,\s*".join(map(str, c)) for c in sorted(rgb)))
+
+
+_RGBA = _veils()
 _GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
 _SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
@@ -65,11 +108,11 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
             s = m[0]
             if _RGBA.search(s):
                 return veil + (_RGBA.search(s)[1]) + ")"
-            if _HEX.search(s) and "transparent" in s:                     # un reflejo que se apaga, no un relleno
+            if _hexes().search(s) and "transparent" in s:                     # un reflejo que se apaga, no un relleno
                 return veil + ".16)"
-            return tone if _HEX.search(s) else s
+            return tone if _hexes().search(s) else s
         block = TINTS.sub(veil + ".2)", _GRAD.sub(grad, block))
-        block = _RGBA.sub(lambda m: veil + m[1] + ")", _HEX.sub(tone, block))
+        block = _RGBA.sub(lambda m: veil + m[1] + ")", _hexes().sub(tone, block))
         block = re.sub(rf"(?<![-\w])color:\s*{tone}", f"color: {B.tone_of(tone)}", block, flags=re.I)      # escrito, no relleno: de día, el tono oscuro
         caps = "letter-spacing" in block and "QPushButton" not in sel
         block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
@@ -566,6 +609,9 @@ QMenu::item:selected {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
 QMenu::item:disabled {{ color: {T.MUTED}; }}
 QMenu::separator {{ height: 1px; background: {T.EDGE}; margin: 6px 10px; }}
 QMenu::section {{ {T.ui_css(T.UI_TITLE)} font-size: 14px; color: {T.TEXT_SOFT}; padding: 8px 12px 3px; }}""")
+
+
+T.redo["inWas"] = menu
 
 
 def menus(root: QWidget, on: bool) -> None:

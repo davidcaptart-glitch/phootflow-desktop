@@ -22,6 +22,7 @@ import theme as T
 
 PHOTO_ENVS = {"events", "studio", "edits"}
 GROUPS = ("Fotografía", "Diseño y producción")
+THEME_FIXED = ("COLORS", "_SPARE")      # datos, no aspecto: iguales de noche y de día
 # color de cada espacio (los que no están, salen de su id)
 COLORS = {"tattoo": "#E0405A", "dtf": "#FF7A59", "brand": "#9B6BFF", "signage": "#2EC4D6", "engraving": "#C9A26B",
           "portrait": "#E8B04A", "product": "#4C8DF6", "real-estate": "#4CC38A", "celebration": "#F50D8A",
@@ -87,6 +88,7 @@ def group_of(w) -> str:
     return GROUPS[0] if set(w.requires) & PHOTO_ENVS else GROUPS[1]
 
 
+@T.picture
 def badge(w, size: int = 26, dim: bool = False, dpr: float = 2.0) -> QPixmap:
     """Logo del espacio (brand_icons, familia aprobada C: insignia con su módulo; gris si no se puede entrar). Un
     espacio sin logo todavía: dos letras blancas sobre su color."""

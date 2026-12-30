@@ -29,6 +29,7 @@ NARROW = 1100
 PANEL_W = 380
 PANEL_H = 560
 COLORS = ("#C79BFF", "#5FB4FF", "#4cc38a", "#e8b04a", "#FF6BB0", "#9b6bff")
+THEME_FIXED = ("COLORS",)      # datos, no aspecto: iguales de noche y de día
 
 QSS = f"""
 QFrame#cbPanel {{ background: #0B0E15; border: 1px solid {T.EDGE}; border-radius: 12px; }}

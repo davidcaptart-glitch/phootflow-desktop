@@ -29,7 +29,7 @@ TICK = os.path.join(B.SIGNS, "casilla.svg").replace("\\", "/")
 
 def tick(tone: str) -> str:
     """La marca de una casilla encendida: la oscura, o la clara si el color lleno es oscuro."""
-    return TICK if B.on_fill(tone) == T.INK else TICK.replace("casilla.svg", "casilla_clara.svg")
+    return TICK if B.contrast(T.INK, tone) >= 4.5 else TICK.replace("casilla.svg", "casilla_clara.svg")
 
 MARKS = {"warn": T.WARN, "error": T.DANGER, "ok": T.OK}
 
@@ -81,6 +81,9 @@ def dress(w: QWidget, key: str, env: str = "", mode: str = "mouse") -> None:
         if isinstance(c, (Photo, Wall, Segments, Slider, Level)):
             c.updateGeometry()
             c.update()
+
+
+T.redo["inSheet"] = lambda w: w.setStyleSheet((w.property("inSheet") or "") + css(w.property("inTone"), w.property("inMode")))
 
 
 def css(tone: str, mode: str = "mouse") -> str:

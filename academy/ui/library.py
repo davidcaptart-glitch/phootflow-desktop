@@ -630,6 +630,7 @@ class TitleBar(QFrame):
         self._toggle()
 
 
+@T.picture
 def _logo_pixmap(size: int) -> QPixmap:
     """El logo de Academy del carril: cuadrado con el degradado y el birrete blanco."""
     from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath

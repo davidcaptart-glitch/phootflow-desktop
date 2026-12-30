@@ -39,6 +39,7 @@ DAY = 86400.0
 EXPIRY = ((7, "7 días"), (30, "30 días"), (90, "90 días"), (None, "Sin caducidad"))
 CARD_W, CARD_H = 170, 113
 COLORS = ("#C79BFF", "#5FB4FF", "#4cc38a", "#e8b04a", "#FF6BB0", "#9b6bff")
+THEME_FIXED = ("COLORS",)      # datos, no aspecto: iguales de noche y de día
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 QSS = f"""
@@ -60,7 +61,7 @@ QFrame#ppRow {{ background: transparent; border: 1px solid {T.either('#161B27', 
 QFrame#ppRow[on="true"] {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; }}
 QFrame#ppPerson {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ppDanger {{ background: rgba(229,72,77,18); border: 1px solid rgba(229,72,77,85); border-radius: 9px; }}
-QFrame#ppWarn {{ background: rgba(232,176,74,15); border: 1px solid rgba(232,176,74,85); border-radius: 9px; }}
+QFrame#ppWarn {{ background: {T.veil(T.WARN, 15)}; border: 1px solid {T.veil(T.WARN, 85)}; border-radius: 9px; }}
 QFrame#ppInfo {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ppCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#ppCard[chosen="true"] {{ border: 1px solid {T.OK}; }}

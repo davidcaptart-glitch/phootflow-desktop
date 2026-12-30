@@ -153,10 +153,10 @@ class EntryDialog(QDialog):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
         import marca_app as MA
-        pm = QPixmap(MA.mark())
+        pm = MA.picture(40)
         if not pm.isNull():
             lb = QLabel()
-            lb.setPixmap(pm.scaledToHeight(40, Qt.SmoothTransformation))
+            lb.setPixmap(pm)
             v.addWidget(lb)
         v.addWidget(_label("Entra en PhootFlow", "usBig"))
         v.addWidget(_label("Tu licencia, tu nube y tu trabajo, contigo.", "usBody"))

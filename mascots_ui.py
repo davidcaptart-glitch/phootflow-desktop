@@ -20,6 +20,7 @@ def reduce_motion() -> bool:
     return sistema.reduce_motion()
 
 
+@T.picture
 def placeholder(m: MS.Mascot, size: int) -> QPixmap:
     """Círculo con el color de la mascota y su inicial: lo que se ve mientras no hay animaciones instaladas."""
     pm = QPixmap(size * 2, size * 2)
@@ -121,8 +122,8 @@ QFrame#mascotCard:hover {{ border-color: {T.FAINT}; }}
 QFrame#mascotCard[on="true"] {{ border: 2px solid {T.ACCENT}; }}
 QLabel#mcName {{ color: {T.either("#FFFFFF", "TEXT_STRONG")}; font-size: 16px; font-weight: 800; }}
 QLabel#mcLead {{ color: {T.MUTED}; font-size: 12px; }}
-QLabel#mcOn {{ color: {T.OK}; background: rgba(76,195,138,0.14); border-radius: 9px; padding: 1px 8px; font-size: 11px; }}
-QLabel#mcPrep {{ color: {T.WARN}; background: rgba(232,176,74,0.15); border-radius: 9px; padding: 1px 8px;
+QLabel#mcOn {{ color: {T.OK}; background: {T.veil(T.OK, 0.14)}; border-radius: 9px; padding: 1px 8px; font-size: 11px; }}
+QLabel#mcPrep {{ color: {T.WARN}; background: {T.veil(T.WARN, 0.15)}; border-radius: 9px; padding: 1px 8px;
     font-size: 11px; }}
 """
 

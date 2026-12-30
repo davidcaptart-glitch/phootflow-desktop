@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 APP = QApplication.instance() or QApplication([])
+import shell_buttons as B
 import shell_inside_old as OLD  # noqa: E402
 import theme as T  # noqa: E402
 
@@ -48,11 +49,11 @@ class Texto(unittest.TestCase):
     def test_modern_text_on_the_tone_is_dark(self):
         q = OLD.modern(f"QPushButton#x {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {T.ACCENT}, stop:1 {T.VIOLET}); color: white; }}", TONE)
         self.assertIn(f"background: {TONE}", q)
-        self.assertIn(f"color: {T.CHROME}", q)
+        self.assertIn(f"color: {T.INK}", q)
         self.assertNotIn("white", q)
 
     def test_modern_without_selectors(self):
-        self.assertEqual(OLD.modern(f"color: {T.ACCENT}; font-size: 11pt;", TONE), f"color: {TONE}; font-size: 15px;")
+        self.assertEqual(OLD.modern(f"color: {T.ACCENT}; font-size: 11pt;", TONE), f"color: {B.tone_of(TONE)}; font-size: 15px;")
         self.assertEqual(OLD.modern("", TONE), "")
 
     def test_touch_is_taller(self):
@@ -175,8 +176,8 @@ class Pantalla(unittest.TestCase):
         self.inner.lay.addWidget(late)
         self.own.setStyleSheet(f"color: {T.VIOLET};")
         pump()
-        self.assertEqual((late.text(), late.styleSheet()), ("Llega después", f"color: {TONE};"))
-        self.assertEqual(self.own.styleSheet(), f"color: {TONE};")
+        self.assertEqual((late.text(), late.styleSheet()), ("Llega después", f"color: {B.tone_of(TONE)};"))
+        self.assertEqual(self.own.styleSheet(), f"color: {B.tone_of(TONE)};")
 
     def test_another_module(self):
         self.fc.on = True

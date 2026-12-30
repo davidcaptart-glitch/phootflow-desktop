@@ -7,7 +7,7 @@ INSIGHTS y caras. Lo que no se toca sale como «recomendado» (`entrada.RECOMMEN
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
@@ -601,6 +601,12 @@ class EntryScreen(QWidget):
             btn.setText(("▾  " if box.isVisible() else "▸  ") + f"{title}   ·   {hint}")
         btn.clicked.connect(flip)
         return btn, lay
+
+    def theme_changed(self) -> None:
+        """De noche a día: las vistas previas son fotos de la bienvenida; otra vez, cuando ya esté cambiada."""
+        self._previews = None
+        if self.current() == "look":
+            QTimer.singleShot(0, self._load_previews)
 
     def _load_previews(self) -> None:
         if getattr(self, "_previews", None) is not None or self.preview is None:

@@ -33,7 +33,7 @@ REVOKED_BODY = {
 
 QSS = f"""
 QFrame#cuCard {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
-QFrame#cuCard[warn="true"] {{ border-color: rgba(232,176,74,0.45); }}
+QFrame#cuCard[warn="true"] {{ border-color: {T.veil(T.WARN, 0.45)}; }}
 QLabel#cuTitle {{ color: {T.TEXT_STRONG}; font-size: 13.5px; font-weight: 600; }}
 QLabel#cuWarn {{ color: {T.WARN}; font-size: 13.5px; font-weight: 600; }}
 QLabel#cuText {{ color: {T.MUTED}; font-size: 12.5px; }}

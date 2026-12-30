@@ -3,7 +3,8 @@
 `icon(nombre)` devuelve un QIcon que cambia de color al activarse (magenta) y al pasar por encima."""
 from __future__ import annotations
 
-from functools import lru_cache
+
+import theme as T
 
 _P = {
     # acciones generales
@@ -212,7 +213,7 @@ def svg(name: str, color: str = "#e6e8ef", width: float = 1.7) -> bytes:
             f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{body}</svg>').encode()
 
 
-@lru_cache(maxsize=512)
+@T.picture
 def pixmap(name: str, size: int = 18, color: str = "#e6e8ef"):
     from PySide6.QtCore import QByteArray, Qt
     from PySide6.QtGui import QPainter, QPixmap
@@ -226,9 +227,9 @@ def pixmap(name: str, size: int = 18, color: str = "#e6e8ef"):
     return pm
 
 
+@T.picture
 def icon(name: str, size: int = 18, color: str | None = None, on: str | None = None):
     """Icono con estados: normal (gris claro), activo/marcado (magenta) y desactivado (apagado)."""
-    import theme as T
     from PySide6.QtGui import QIcon
     ic = QIcon()
     base = color or T.ICON

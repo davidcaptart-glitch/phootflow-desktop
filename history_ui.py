@@ -145,6 +145,7 @@ def _btn(text: str, name: str = "hsAct", icon: str = "") -> QPushButton:
     return b
 
 
+@T.picture
 def _placeholder(module: str, w: int = CARD_W, h: int = THUMB_H) -> QPixmap:
     """Sin vista previa del módulo: un bloque con el logo del módulo."""
     pm = QPixmap(w, h)

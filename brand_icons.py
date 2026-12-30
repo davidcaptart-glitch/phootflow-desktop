@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import theme as T
 
-DAY = T.THEME["id"] != T.NIGHT           # sobre claro, la muesca es un corte de verdad: pintada en negro se vería el triángulo
+def _day() -> bool:
+    """Sobre claro, la muesca es un corte de verdad: pintada en negro se vería el triángulo."""
+    return T.THEME["id"] != T.NIGHT
 
 MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 # módulos 3D decididos que aún no se pueden usar: en el carril, gris y «Próximamente» (nunca disponibles ni de inicio).
@@ -29,6 +31,8 @@ GRADIENT = {
     "motion": ("#0B62B8", "#7CC8FF"),
     "cinematics": ("#16855C", "#86E8BC"),     # D-515, también apagado de fábrica (`cinematics_shell`)
 }
+
+THEME_FIXED = ("GRADIENT", "ACCENT", "BY_ENV", "SPACE_GRADIENT")       # colores de marca: los mismos de noche y de día
 
 # acento de la interfaz (bordes, selección): los tonos que ya usaban las pantallas, legibles sobre el fondo oscuro
 ACCENT = {
@@ -97,7 +101,7 @@ _GLYPH = {
 
 
 def _tile(gid: str) -> str:
-    if DAY:
+    if _day():
         return f'<path d="M13 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V13 Z" fill="url(#{gid})"/>'
     return (f'<path d="M12 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V12 Z" fill="url(#{gid})"/>'
             '<path d="M1 13 L13 1 H1 Z" fill="#07090F"/>')
@@ -207,10 +211,9 @@ def _space_svg(space: str, size: int, muted: bool) -> str:
             '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" '
             f'transform="translate(23 23) scale(.86) translate(-24 -24)">{_SPACE_GLYPH[space]}</g>'
             '<g transform="translate(30 30) scale(.375)"><rect x="-3" y="-3" width="54" height="54" rx="15" '
-            f'fill="{T.SURFACE if DAY else "#07090F"}"/>{inner}</g></svg>')
+            f'fill="{T.SURFACE if _day() else "#07090F"}"/>{inner}</g></svg>')
 
 
-_CACHE: dict = {}
 SCHEME = None        # el marco nuevo, encendido: dice en qué entorno se pinta cada logo (`shade`) y cada trabajo (`work_env`); None = los de siempre
 
 
@@ -231,28 +234,34 @@ def env_of_work(module: str, path: str = "") -> str:
 
 def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacity: float = 1.0, env: str = ""):
     """QPixmap nítido (pintado a `size`·`dpr`); `opacity` < 1 = atenuado (módulo no elegido en el carril)."""
-    env = env or env_now(module)
-    key = (module, size, muted, dpr, opacity, env)
-    if key not in _CACHE:
-        from PySide6.QtCore import QByteArray, Qt
-        from PySide6.QtGui import QPainter, QPixmap
-        from PySide6.QtSvg import QSvgRenderer
-        px = int(round(size * dpr))
-        pm = QPixmap(px, px)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setOpacity(opacity)
-        QSvgRenderer(QByteArray(svg(module, size, muted, env).encode())).render(p)
-        p.end()
-        pm.setDevicePixelRatio(dpr)
-        _CACHE[key] = pm
-    return _CACHE[key]
+    return _pixmap(module, size, muted, dpr, opacity, env or env_now(module))
+
+
+@T.picture
+def _pixmap(module: str, size: int, muted: bool, dpr: float, opacity: float, env: str):
+    from PySide6.QtCore import QByteArray, Qt
+    from PySide6.QtGui import QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    px = int(round(size * dpr))
+    pm = QPixmap(px, px)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setOpacity(opacity)
+    QSvgRenderer(QByteArray(svg(module, size, muted, env).encode())).render(p)
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
 
 
 def qicon(module: str, size: int = 24, dim_off: bool = False, env: str = ""):
     """QIcon con el logo: a color marcado; sin marcar, a color o atenuado (`dim_off`, como en el carril);
     apagado en gris si el botón está desactivado."""
+    return _qicon(module, size, dim_off, env or env_now(module))
+
+
+@T.picture
+def _qicon(module: str, size: int, dim_off: bool, env: str):
     from PySide6.QtGui import QIcon
     ic = QIcon()
     off = pixmap(module, size, opacity=.5 if dim_off else 1.0, env=env)

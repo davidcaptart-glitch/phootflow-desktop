@@ -4,6 +4,11 @@ Negro profundo con un punto azulado (el #05070F del logo) en la interfaz, panele
 1 px, chips redondeados que se encienden en magenta y un degradado magenta→violeta en la acción principal.
 Lo que hay detrás de la foto es un gris casi negro NEUTRO, para no engañar al juzgar el color.
 """
+import json as _json
+import os as _os
+import re as _re
+from functools import wraps as _wraps
+from itertools import product as _product
 
 BG = "#0c0c0e"          # visor / lienzo (detrás de la foto): neutro
 PASTEBOARD = "#1a1b1f"  # alrededor de las mesas de trabajo (Vector): el gris de la maqueta aprobada
@@ -39,7 +44,7 @@ SNAP = "#FFD24A"        # marcas del imán y su píldora (capa técnica)
 OPEN_ERR = DANGER       # contorno abierto (capa técnica)
 CROSS_WARN = "#F5A524"  # contorno que se cruza (capa técnica)
 # D-522: la letra sobre un relleno de color (de noche es igual que CHROME, de día no), la celda de una foto, las vistas 3D y las tres caras de los dibujos
-INK = "#07090f"
+INK = "#07090e"
 CELL = "#262626"
 VIEW3D = "#2B2D31"
 VIEW3D_FLOOR = "#3A3C41"
@@ -47,19 +52,21 @@ FACE_1 = "#EEF0F6"
 FACE_2 = "#A9B0C2"
 FACE_3 = "#6B738A"
 
-# Temas (D-518, D-522): los colores de arriba son los de noche. Con otro tema, `assets/temas/<id>.json` los cambia aquí, antes que nadie los lea: vale al abrir
-# PhootFlow, no en caliente. El diurno está apagado (PHOOTFLOW_TEMA=dia) hasta que esté en todas las pantallas; no sale en Ajustes.
-NIGHT = "noche"
+# Temas (D-518, D-522): los colores de arriba son los de noche; `assets/temas/<id>.json` trae los de cada tema. `set_theme` los cambia con todo abierto (D-536).
+#
+# Para que lo ya dibujado se pueda traducir, **cada color con nombre tiene un valor propio en cada tema**: dos que coincidirían se separan en una unidad de
+# 255, que no se ve. Así `moved` sabe, viendo «#d9dce6» en una hoja, que era TEXT y cuál le toca ahora. Lo que se calcula a partir de colores del tema se
+# apunta igual: `either`, `per_theme`, `fixed`. Las ventanas, los iconos y las constantes de los módulos los pone al día `theme_live`.
+NIGHT, DAY = "noche", "dia"
+_COLOR = _re.compile(r"#[0-9A-Fa-f]{8}(?![0-9A-Fa-f])|#[0-9A-Fa-f]{6}(?![0-9A-Fa-f])|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+%?)?\s*\)")
 
 
 def load_theme(tid: str) -> dict:
     """El tema como datos: {id, name, colors, modules}. Uno que no exista o esté dañado, el de noche."""
-    import json
-    import os
     for t in (tid, NIGHT):
         try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "temas", f"{t}.json"), encoding="utf-8") as f:
-                d = json.load(f)
+            with open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "assets", "temas", f"{t}.json"), encoding="utf-8") as f:
+                d = _json.load(f)
             if t.isalnum() and isinstance(d.get("colors"), dict):
                 return d
         except (OSError, ValueError, AttributeError):
@@ -67,30 +74,200 @@ def load_theme(tid: str) -> dict:
     return {"id": NIGHT, "colors": {}, "modules": {}}
 
 
-def _apply(d: dict) -> None:
-    import re
-    g = globals()
-    for k, v in d["colors"].items():
-        if k.isupper() and isinstance(g.get(k), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v)):
-            g[k] = v
-    g["OPEN_ERR"] = g["DANGER"]
+THEME = {"id": NIGHT, "colors": {}, "modules": {}}         # el que se ve; se cambia por dentro, nunca se sustituye
+THEMES = {t: load_theme(t) for t in (NIGHT, DAY)}
+_NAMES = [k for k, v in list(globals().items()) if k.isupper() and isinstance(v, str) and _re.fullmatch(r"#[0-9A-Fa-f]{6}", v) and k != "OPEN_ERR"]
+_TOKENS = {t: {k: (THEMES[t]["colors"].get(k) if t != NIGHT and _re.fullmatch(r"#[0-9A-Fa-f]{6}", str(THEMES[t]["colors"].get(k))) else globals()[k])
+               for k in _NAMES} for t in THEMES}
+_rows: list = []                                           # cada color: {tema: valor}
+_used: dict = {t: {} for t in THEMES}                      # tema → valor normalizado → su fila
+_NIGHTS = {v.lower(): 1 for v in _TOKENS[NIGHT].values()}
+_asked: dict = {}                                          # lo que se pidió → su fila: pedirlo otra vez da lo mismo
+_listeners: list = []
 
 
-THEME = {"id": NIGHT, "colors": {}, "modules": {}}
-if __import__("os").environ.get("PHOOTFLOW_TEMA", NIGHT) != NIGHT:
-    THEME = load_theme(__import__("os").environ["PHOOTFLOW_TEMA"])
-    _apply(THEME)
+def _norm(v: str) -> str:
+    return _re.sub(r"\s+", "", v).lower()
 
+
+def _near(v: str, taken: dict) -> str:
+    """El color libre más parecido a `v` (casi siempre, él mismo)."""
+    if _norm(v) not in taken:
+        return v
+    if not _re.fullmatch(r"#[0-9A-Fa-f]{6}", v):           # «rgba(…)»: se mueve igual, por su azul
+        m = _re.match(r"(rgba?\(\s*\d+\s*,\s*\d+\s*,\s*)(\d+)(.*)", v)
+        return next(c for d in (1, -1, 2, -2, 3, -3, 4, -4, 5, -5) if 0 <= int(m[2]) + d <= 255
+                    for c in [f"{m[1]}{int(m[2]) + d}{m[3]}"] if _norm(c) not in taken) if m else v
+    rgb = [int(v[i:i + 2], 16) for i in (1, 3, 5)]
+    for r in range(1, 9):
+        for step in sorted(_product(range(-r, r + 1), repeat=3), key=lambda s: (sum(map(abs, s)), abs(s[1]), abs(s[0]), s)):
+            c = [x + d for x, d in zip(rgb, step)]
+            if min(c) >= 0 and max(c) <= 255:
+                h = "#" + "".join(f"{x:02x}" for x in c)
+                if h not in taken:
+                    return h.upper() if v[1:].isupper() else h
+    return v
+
+
+def _row(values: dict) -> dict:
+    key = tuple(_norm(values[t]) for t in THEMES)
+    row = _asked.get(key)
+    if row is None:
+        same = len(set(key)) == 1
+        row = {}
+        for t in THEMES:                                   # ni repetido en su tema ni igual a uno del otro: pasarlo dos veces no lo estropea
+            row[t] = _near(values[t], _used[t] if same else {**_used[t], **{k: 1 for o in THEMES if o != t for k in _used[o]}, **({} if t == NIGHT else _NIGHTS)})
+        _rows.append(row)
+        _asked[key] = _asked[tuple(_norm(row[t]) for t in THEMES)] = row
+        for t in THEMES:
+            _used[t][_norm(row[t])] = row
+    return row
+
+
+def per_theme(values: dict) -> str:
+    """Un color que es distinto en cada tema sin ser uno con nombre: {"noche": …, "dia": …}. Devuelve el de ahora."""
+    return _row({t: str(values.get(t, values[NIGHT])) for t in THEMES})[THEME["id"]]
+
+
+def of(name: str, tid: str = "") -> str:
+    """El color con ese nombre en un tema («SURFACE», "dia")."""
+    return _TOKENS[tid or THEME["id"]][name]
+
+
+def alike(*names: str) -> tuple:
+    """Ese color y los que se pidieron igual a él (`either`): a la vista el mismo, con una unidad de diferencia. Para reconocerlo en una hoja."""
+    def rgb(v):
+        return [int(v[i:i + 2], 16) for i in (1, 3, 5)]
+    want = [rgb(of(n)) for n in names]
+    return tuple(v for v in _used[THEME["id"]] if len(v) == 7 and v[0] == "#" and any(max(abs(a - b) for a, b in zip(rgb(v), w)) <= 4 for w in want))
+
+
+def value_in(color: str, tid: str) -> str:
+    """Ese color, que ahora se ve así, en otro tema. Uno que no es del tema se queda igual."""
+    row = _used[THEME["id"]].get(_norm(color))
+    return row[tid] if row else color
 
 
 def either(night: str, day: str) -> str:
     """Un color que de noche no tiene nombre propio: `night` de noche; con otro tema, el del nombre `day` («SURFACE_4»)."""
-    return night if THEME["id"] == NIGHT else globals()[day]
+    if not _COLOR.fullmatch(night):
+        return night if THEME["id"] == NIGHT else _TOKENS[THEME["id"]][day]
+    return per_theme({t: value_in(night, NIGHT) if t == NIGHT else _TOKENS[t][day] for t in THEMES})
+
+
+def veil(color: str, a) -> str:
+    """Un velo de ese color para una hoja de estilo: `T.veil(T.WARN, 0.14)`. Escrito a mano («rgba(232,176,74,…)») se quedaría el de noche."""
+    h = color.lstrip("#")
+    return f"rgba({int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)}, {a})"
 
 
 def lit() -> str:
     """El texto más claro sobre un fondo del programa: blanco de noche; de día, el oscuro. Sobre un color lleno, `WHITE`."""
     return either("#FFFFFF", "TEXT_STRONG")
+
+
+def fixed(tid: str = NIGHT) -> dict:
+    """Los colores de un tema que se quedan así con cualquiera: los signos que van siempre sobre una foto."""
+    return {k: _asked.setdefault(("fijo", tid, k), _row_fixed(_TOKENS[tid][k]))[NIGHT] for k in _NAMES} if ("fijo", tid, _NAMES[0]) not in _asked \
+        else {k: _asked[("fijo", tid, k)][NIGHT] for k in _NAMES}
+
+
+def _row_fixed(v: str) -> dict:
+    taken = {k: 1 for t in THEMES for k in _used[t]}
+    v = _near(v, taken)
+    row = dict.fromkeys(THEMES, v)
+    _rows.append(row)
+    for t in THEMES:
+        _used[t][_norm(v)] = row
+    return row
+
+
+def moved(text: str, was: str, now: str = "") -> str:
+    """Un texto con colores del tema `was` (una hoja de estilo, un HTML, un color suelto), con los de `now`. Lo que no es del tema no se toca."""
+    now = now or THEME["id"]
+    if was == now or not text or ("#" not in text and "rgb" not in text):
+        return text
+    used = _used[was]
+
+    def swap(m):
+        c = m[0]
+        row = used.get(_norm(c))
+        if row:
+            return row[now]
+        if c[0] == "#":
+            row = len(c) == 9 and used.get("#" + c[3:].lower())
+            return c[:3] + row[now][1:] if row and row[now][0] == "#" else c
+        n = _re.findall(r"[\d.]+%?", c)
+        row = used.get("#%02x%02x%02x" % tuple(min(255, int(x)) for x in n[:3]))
+        if not row or row[now][0] != "#":
+            return c
+        rgb = ", ".join(str(int(row[now][i:i + 2], 16)) for i in (1, 3, 5))
+        return f"rgba({rgb}, {n[3]})" if len(n) > 3 else f"rgb({rgb})"
+    return _COLOR.sub(swap, text)
+
+
+_made: dict = {}                                           # cacheKey de un icono o un dibujo → cómo se hizo
+_caches: list = []
+
+
+def pic_key(pic) -> tuple:
+    """Qué dibujo es. Un icono y un dibujo pueden llevar el mismo número: por eso va también el tipo."""
+    return hasattr(pic, "availableSizes"), pic.cacheKey()
+
+
+def _remember(pic, fn, a, k) -> None:
+    if len(_made) > 40000:                                 # muchas horas abierto: fuera lo más antiguo
+        for old in list(_made)[:10000]:
+            del _made[old]
+    _made.setdefault(pic_key(pic), (fn, a, k))           # la de dentro primero: ya sabe con qué entorno se pintó
+
+
+def picture(fn):
+    """Para una función que devuelve un QIcon o un QPixmap: lo guarda (uno por tema y argumentos) y recuerda cómo se hizo, para rehacerlo al cambiar de tema."""
+    kept: dict = {}
+    _caches.append(kept)
+
+    @_wraps(fn)
+    def make(*a, **k):
+        key = (THEME["id"], a, tuple(sorted(k.items())))
+        try:
+            got = kept.get(key)
+        except TypeError:                                  # un argumento que no vale de clave: se hace cada vez
+            got = fn(*a, **k)
+            _remember(got, make, a, k)
+            return got
+        if got is None:
+            got = kept[key] = fn(*a, **k)
+            _remember(got, make, a, k)
+        return type(got)(got)                              # una copia: quien le añada algo no toca la guardada
+    make.cache_clear = kept.clear
+    return make
+
+
+def on_change(fn) -> None:
+    """`fn(antes, ahora)` cada vez que cambia el tema: para una función de módulo que guarda dibujos o cuentas hechas con él."""
+    if fn not in _listeners:
+        _listeners.append(fn)
+
+
+redo: dict = {}                                            # propiedad de un widget → cómo rehacer su hoja entera, en vez de traducirla
+
+
+def set_theme(tid: str) -> str:
+    """Cambia los colores de este archivo y devuelve el tema de antes. La ventana abierta la pone al día `theme_live.switch`, que llama aquí."""
+    global QSS
+    was, tid = THEME["id"], tid if tid in THEMES else NIGHT
+    THEME.update(id=tid, colors=THEMES[tid]["colors"], modules=THEMES[tid].get("modules") or {})
+    globals().update(_TOKENS[tid])
+    globals()["OPEN_ERR"] = _TOKENS[tid]["DANGER"]
+    QSS = qss()
+    return was
+
+
+for _k in _NAMES:
+    _r = _row({t: _TOKENS[t][_k] for t in THEMES})
+    for _t in THEMES:
+        _TOKENS[_t][_k] = _r[_t]
 
 
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
@@ -104,7 +281,10 @@ GRADIENTS = {
            "stop:0.83 #ff00ff, stop:1 #ff0000",
 }
 
-QSS = f"""
+
+def qss() -> str:
+    """La hoja de estilo del programa con los colores de ahora. `QSS` = la última hecha."""
+    return f"""
 * {{
     font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
     font-size: 9pt;
@@ -318,6 +498,10 @@ QSlider::sub-page:horizontal {{ background: {either('#3c3c3c', 'EDGE')}; }}
 QSlider::handle:horizontal {{ background: {either('#cfcfcf', 'TEXT_STRONG')}; width: 10px; height: 10px; margin: -4px 0; border-radius: 5px; }}
 QSlider::handle:horizontal:hover {{ background: white; }}
 """
+
+
+QSS = ""
+set_theme(_os.environ.get("PHOOTFLOW_TEMA", NIGHT))
 
 CHECK_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" '
              b'fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')

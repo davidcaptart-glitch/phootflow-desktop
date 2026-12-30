@@ -26,8 +26,8 @@ QLabel#apTitle {{ color: {T.lit()}; font-size: 15px; font-weight: 700; }}
 QLabel#apText {{ color: {T.TEXT}; font-size: 12.5px; }}
 QLabel#apMuted {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#apTag {{ border-radius: 8px; padding: 1px 8px; font-size: 11px; background: {T.SURFACE_3}; color: {T.TEXT}; }}
-QLabel#apTag[tone="ok"] {{ color: {T.OK}; background: rgba(76,195,138,0.13); }}
-QLabel#apTag[tone="warn"] {{ color: {T.WARN}; background: rgba(232,176,74,0.14); }}
+QLabel#apTag[tone="ok"] {{ color: {T.OK}; background: {T.veil(T.OK, 0.13)}; }}
+QLabel#apTag[tone="warn"] {{ color: {T.WARN}; background: {T.veil(T.WARN, 0.14)}; }}
 QLabel#apTag[tone="danger"] {{ color: {T.DANGER}; background: rgba(229,72,77,0.14); }}
 QFrame#apWhy {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 8px; }}
 QPushButton#apLink {{ background: transparent; border: 0; color: {T.MUTED}; padding: 0; font-size: 11.5px; }}

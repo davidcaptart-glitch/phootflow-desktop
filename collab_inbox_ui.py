@@ -38,7 +38,7 @@ QFrame#ibItem {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-r
 QFrame#ibItem[sel="true"] {{ border-color: {T.ACCENT}; }}
 QFrame#ibSide {{ border-left: 1px solid {T.LINE}; }}
 QFrame#ibBulk {{ background: {T.SURFACE_3}; border: 1px solid {T.EDGE}; border-radius: 9px; }}
-QFrame#ibNote {{ background: rgba(232,176,74,26); border: 1px solid rgba(232,176,74,90); border-radius: 9px; }}
+QFrame#ibNote {{ background: {T.veil(T.WARN, 26)}; border: 1px solid {T.veil(T.WARN, 90)}; border-radius: 9px; }}
 QLabel#ibQuote {{ color: {T.TEXT_STRONG}; font-size: 13px; }}
 QLabel#ibFile {{ color: {T.lit()}; font-size: 12.5px; font-weight: 600; }}
 QLabel#ibWarn {{ color: {T.WARN}; font-size: 11.5px; }}

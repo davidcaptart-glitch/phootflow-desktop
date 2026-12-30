@@ -31,6 +31,7 @@ import studio as ST
 import theme as T
 
 GOLD = "#E8B04A"
+THEME_FIXED = ("GOLD", "SWATCH")      # el oro de Studio y los colores de las máscaras: iguales de noche y de día
 WHITE = T.either("#FFFFFF", "TEXT_STRONG")          # de día, blanco sobre blanco no se leía
 GLASS = {a: T.either(f"rgba(13,16,24,{a})", "SURFACE") for a in (230, 235, 240)}      # lo que flota sobre la foto, con su transparencia
 _BaseRow = ST.SliderRow  # el de siempre (Edits lo sigue usando tal cual)
@@ -73,7 +74,7 @@ QFrame#stSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radiu
 QPushButton#stGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: none; border-radius: 7px;
     font-size: 13px; font-weight: 600; background: transparent; color: {T.ICON}; }}
 QPushButton#stGroup:hover {{ color: {WHITE}; }}
-QPushButton#stGroup:checked {{ background: {GOLD}; color: #05070F; }}
+QPushButton#stGroup:checked {{ background: {GOLD}; color: #05070E; }}
 QPushButton#stChip {{ height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid {T.EDGE}; border-radius: 8px;
     background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
 QPushButton#stChip:hover {{ color: {WHITE}; border-color: #34405A; }}

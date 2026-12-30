@@ -240,6 +240,8 @@ class Bubble(QFrame):
         self.b_close.setIcon(icons.icon("x", 17, T.TEXT_SOFT))
         self.b_send.setIcon(icons.icon("up", 18, T.either(T.INK, "WHITE")))
 
+    theme_changed = dress
+
     # ------------------------------------------------------------------ lo que enseña
     def set_content(self, name: str, state: str, text: str) -> None:
         """Un aviso de la mascota, con los botones de su estado."""

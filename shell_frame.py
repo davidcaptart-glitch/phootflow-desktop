@@ -322,6 +322,7 @@ def _btn(name: str, text: str = "", icon: str = "", tip: str = "", size: int = 1
 class Pick(QToolButton):
     """Un botón de los paneles que, elegido, se enciende en el color de su módulo (`color`). El borde lo pinta él; la hoja de estilo solo
     pone lo demás (`lit`)."""
+    THEMED = ("color", "pm")
     color, round_ = T.TEXT_STRONG, 9
 
     def lit(self) -> bool:
@@ -784,7 +785,9 @@ class Frame(QObject):
         self.b_mode.clicked.connect(lambda: self.toggle("mode"))
         self.b_export = B.FrameButton(tr("Exportar"), "exportar", s.rail.b_export.toolTip(), primary=True)
         self.b_export.clicked.connect(lambda: self.leave(s.rail.b_export.click))
-        for w in (self.b_view, self.b_mode, self.b_export):
+        import shell_theme as ST
+        self.b_look = ST.button(self)                     # noche o día (D-536)
+        for w in (self.b_look, self.b_view, self.b_mode, self.b_export):
             h.addWidget(w)
         self._build_bottom()
         self.bar = ModuleBar(self)
@@ -1272,8 +1275,8 @@ class Frame(QObject):
         FBK.sync(self)
         name, pm, mod = self._title()
         tone = self.shade(self.env) if self.env in SB.NAMES else ""
-        if (name, mod, tone) != self.b_name.property("mcName"):
-            self.b_name.setProperty("mcName", (name, mod, tone))
+        if (name, mod, tone, T.THEME["id"]) != self.b_name.property("mcName"):
+            self.b_name.setProperty("mcName", (name, mod, tone, T.THEME["id"]))
             self.b_name.set_icon(pm if pm is not None else "trabajos")
             self.b_name.setToolTip(f"{name}\n" + (tr("Pincha en el nombre para cambiarlo; en la flecha, tus últimos trabajos") if SRN.target(self.shell)
                                                    else tr("Lo que tienes abierto y tus últimos trabajos")))
@@ -1281,7 +1284,7 @@ class Frame(QObject):
         import ai_mode as AM
         ai = AM.get(s.s)
         import mascots as MS
-        now = (eff, ai, MS.chosen(s.s))
+        now = (eff, ai, MS.chosen(s.s), T.THEME["id"])
         if now != self.b_mode.property("mcMode"):
             self.b_mode.setProperty("mcMode", now)
             self.b_mode.set_text(tr(AM.NAMES[ai]))
@@ -2084,6 +2087,7 @@ class Frame(QObject):
 
     # ------------------------------------------------------------ dibujos
     @staticmethod
+    @T.picture
     def _mark() -> QPixmap:
         """La P real y la flecha de «se abre»."""
         import marca_app as MA
@@ -2144,6 +2148,8 @@ def install(shell) -> Frame:
     f = shell.frame_c = Frame(shell)
     if wanted(shell.s):
         f.set_on(True)
+    import shell_theme as ST
+    ST.install(shell)
     return f
 
 

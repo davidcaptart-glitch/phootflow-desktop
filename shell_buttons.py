@@ -70,29 +70,44 @@ def contrast(a, b) -> float:
     return (x + .05) / (y + .05)
 
 
+def _each(kind: str, color: str, work: Callable[[str, str], str]) -> str:
+    """Lo que sale de ese color en cada tema (`work(color, tema)`), apuntado para poder cambiar con todo abierto (D-536)."""
+    k = (kind, T.THEME["id"], color.lower())
+    if k not in _WORKED:
+        got = {t: work(T.value_in(color, t), t) for t in T.THEMES}
+        if len({v.lower() for v in got.values()}) > 1 and T.value_in(color, T.DAY) == color:
+            T.per_theme(dict.fromkeys(T.THEMES, color))  # el relleno, igual en todos: lo escrito con ese color se distingue de él por una unidad que no se ve
+        _WORKED[k] = color if all(v.lower() == color.lower() for v in got.values()) else T.per_theme(got)
+    return _WORKED[k]
+
+
+_WORKED: dict = {}
+
+
 def on_fill(color: str) -> str:
     """La tinta que se lee sobre ese color lleno: la oscura de siempre; sobre uno oscuro (Inicio y Ajustes, de día), la clara."""
-    return T.INK if contrast(T.INK, color) >= 4.5 else T.SURFACE
+    return _each("tinta", color, lambda c, t: T.of("INK", t) if contrast(T.of("INK", t), c) >= 4.5 else T.of("SURFACE", t))
 
 
-def under(photo: int, alpha: float = .94) -> QColor:
+def under(photo: int, alpha: float = .94, theme: str = "") -> QColor:
     """Lo que se ve de un grupo sobre una foto toda blanca (1) o toda negra (0)."""
-    c = QColor(T.SURFACE)
+    c = QColor(T.of("SURFACE", theme))
     return QColor.fromRgbF(*(alpha * v + (1 - alpha) * photo for v in (c.redF(), c.greenF(), c.blueF())))
 
 
-DAY = _lum(QColor(T.SURFACE)) > .4                      # paneles claros (D-522): el color de un módulo rellena igual, pero no se lee escrito
-_TONES = {m["fill"].upper(): m["tone"] for m in T.THEME["modules"].values()}
+def _light(theme: str) -> bool:
+    """Paneles claros (D-522): el color de un módulo rellena igual, pero no se lee escrito."""
+    return _lum(QColor(T.of("SURFACE", theme))) > .4
 
 
-def tone_of(color: str) -> str:
-    """Ese color para escribir, dibujar o hacer un borde fino. De noche, el mismo. De día, su tono oscuro: el del tema, o (un espacio) oscurecido hasta leerse."""
-    if not DAY:
+def _tone(color: str, theme: str) -> str:
+    if not _light(theme):
         return color
     c = QColor(color)
-    if c.name().upper() in _TONES:
-        return _TONES[c.name().upper()]
-    dark = under(0)
+    for m in (T.THEMES[theme].get("modules") or {}).values():
+        if m["fill"].upper() == c.name().upper():
+            return m["tone"]
+    dark = under(0, theme=theme)
     for _ in range(40):
         if contrast(c, dark) >= 4.85:
             break
@@ -100,16 +115,25 @@ def tone_of(color: str) -> str:
     return c.name()
 
 
-def ink_of(color: str) -> str:
-    """Ese color para escribir un valor: aclarado lo justo para leerse (4,5) aunque debajo haya una foto blanca. De día, su tono oscuro."""
-    if DAY:
-        return tone_of(color)
-    c, white = QColor(color), under(1)
+def tone_of(color: str) -> str:
+    """Ese color para escribir, dibujar o hacer un borde fino. De noche, el mismo. De día, su tono oscuro: el del tema, o (un espacio) oscurecido hasta leerse."""
+    return _each("tono", color, _tone)
+
+
+def _ink(color: str, theme: str) -> str:
+    if _light(theme):
+        return _tone(color, theme)
+    c, white = QColor(color), under(1, theme=theme)
     for _ in range(20):
         if contrast(c, white) >= 4.6:
             break
         c = QColor.fromRgbF(*(v + (1 - v) * .08 for v in (c.redF(), c.greenF(), c.blueF())))
     return c.name()
+
+
+def ink_of(color: str) -> str:
+    """Ese color para escribir un valor: aclarado lo justo para leerse (4,5) aunque debajo haya una foto blanca. De día, su tono oscuro."""
+    return _each("letra", color, _ink)
 
 
 def cut_path(r: QRectF, cut: float) -> QPainterPath:
@@ -152,30 +176,31 @@ def paint_on(w, color: str, radius: float = 9, cut: float = 0) -> None:
 
 # ---------------------------------------------------------------- signos
 SIGNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "interfaz", "signos")
-_SIGN: dict = {}
 
 
 def has_sign(name: str) -> bool:
     return bool(name) and os.path.isfile(os.path.join(SIGNS, name + ".svg"))
 
 
+@T.picture
 def sign(name: str, size: int = 19, color: str = "") -> QPixmap:
     """Un dibujo propio (`assets/interfaz/signos`) en sus dos tonos, o en `color` entero (blanco en Exportar, apagado)."""
-    k = (name, size, color)
-    if k not in _SIGN:
-        with open(os.path.join(SIGNS, name + ".svg"), encoding="utf-8") as f:
-            svg = f.read()
-        for old, new in (("#EEF0F6", color or T.TEXT_STRONG), ("#8F9ABA", color or T.MUTED), ("#C0C7D8", color or T.TEXT_SOFT)):
-            svg = svg.replace(old, new)
-        pm = QPixmap(size * 2, size * 2)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        QSvgRenderer(QByteArray(svg.encode())).render(p)
-        p.end()
-        pm.setDevicePixelRatio(2)
-        _SIGN[k] = pm
-    return _SIGN[k]
+    with open(os.path.join(SIGNS, name + ".svg"), encoding="utf-8") as f:
+        svg = f.read()
+    for old, new in (("#EEF0F6", color or T.TEXT_STRONG), ("#8F9ABA", color or T.MUTED), ("#C0C7D8", color or T.TEXT_SOFT)):
+        svg = svg.replace(old, new)
+    return _drawn(svg, size)
+
+
+def _drawn(svg: str, size: int) -> QPixmap:
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(svg.encode())).render(p)
+    p.end()
+    pm.setDevicePixelRatio(2)
+    return pm
 
 
 TASKS = os.path.join(os.path.dirname(SIGNS), "barra")
@@ -192,30 +217,20 @@ def _over(color: str) -> str:
     return "#FFFFFF" if 1.05 / (lum + .05) >= 1.6 else INK
 
 
+@T.picture
 def task_icon(name: str, size: int, color: str, state: str = "") -> QPixmap:
     """El dibujo de una tarea (`assets/interfaz/barra`) con el color del módulo; `state` = "" normal, "on" elegida (sobre el color) u "off" apagada."""
-    k = ("barra", name, size, color, state)
-    if k not in _SIGN:
-        with open(os.path.join(TASKS, name + ".svg"), encoding="utf-8") as f:
-            svg = f.read()
-        faces = ("#EEF0F6", "#A9B0C2", "#6B738A", "#0B0E17", "#FF883C", "#3ED598", "#FF6B6B")
-        if state == "on":
-            ink = on_fill(color)
-            now = (ink, _mix(ink, color, .34), _mix(ink, color, .55), color) + (_over(color),) * 3
-        elif state == "off":
-            now = tuple(_mix(T.SURFACE, T.MUTED, q) for q in (.8, .55, .38)) + (T.SURFACE,) + (_mix(T.SURFACE, T.MUTED, .95),) * 3
-        else:
-            now = (T.TEXT_STRONG, faces[1], faces[2], T.SURFACE, color, T.OK, T.DANGER_TEXT)
-        svg = re.sub("|".join(faces), lambda m: QColor(now[faces.index(m[0])]).name(), svg)
-        pm = QPixmap(size * 2, size * 2)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        QSvgRenderer(QByteArray(svg.encode())).render(p)
-        p.end()
-        pm.setDevicePixelRatio(2)
-        _SIGN[k] = pm
-    return _SIGN[k]
+    with open(os.path.join(TASKS, name + ".svg"), encoding="utf-8") as f:
+        svg = f.read()
+    faces = ("#EEF0F6", "#A9B0C2", "#6B738A", "#0B0E17", "#FF883C", "#3ED598", "#FF6B6B")
+    if state == "on":
+        ink = on_fill(color)
+        now = (ink, _mix(ink, color, .34), _mix(ink, color, .55), color) + (_over(color),) * 3
+    elif state == "off":
+        now = tuple(_mix(T.SURFACE, T.MUTED, q) for q in (.8, .55, .38)) + (T.SURFACE,) + (_mix(T.SURFACE, T.MUTED, .95),) * 3
+    else:
+        now = (T.TEXT_STRONG, faces[1], faces[2], T.SURFACE, color, T.OK, T.DANGER_TEXT)
+    return _drawn(re.sub("|".join(faces), lambda m: QColor(now[faces.index(m[0])]).name(), svg), size)
 
 
 # ---------------------------------------------------------------- la forma del marco en los paneles de siempre
@@ -260,6 +275,7 @@ def skin(w, on: bool, titles: str = "", paint: bool = True) -> None:
 # ---------------------------------------------------------------- marco
 class FrameButton(QAbstractButton):
     """`icon` = un signo propio (`sign`), un dibujo de `icons` o un QPixmap (el logo del módulo). `arrow` = la flecha de «se abre»; `badge` = el número o «•» de lo nuevo."""
+    THEMED = ("_color", "_icon")
 
     def __init__(self, text: str = "", icon: str | QPixmap = "", tip: str = "", *, primary: bool = False, name: str = "", arrow: bool = False, weight: int = 500,
                  parent=None):
@@ -275,6 +291,9 @@ class FrameButton(QAbstractButton):
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def theme_changed(self) -> None:
+        self._pms = {}
 
     def _again(self) -> None:
         self.updateGeometry()
@@ -428,6 +447,8 @@ class FrameButton(QAbstractButton):
 
 # ---------------------------------------------------------------- tarea
 class WordButton(QAbstractButton):
+    THEMED = ("_color", "_ink", "pm")
+
     def __init__(self, word: str, value: str | Callable[[], str] = "", key: str | None = None, tip: str = "", *, samples=(),
                  primary: bool = False, boxed: bool = False, wide: bool = False, pixmap: QPixmap | None = None,
                  decision: str = "", parent=None):

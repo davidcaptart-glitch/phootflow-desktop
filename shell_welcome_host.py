@@ -361,14 +361,10 @@ def mark_active(shell, title: str) -> None:
 
 
 def _mark(size: int):
-    from PySide6.QtGui import QPixmap
     try:
         import marca_app as MA
-        pm = QPixmap(MA.mark())
-        if not pm.isNull():
-            pm = pm.scaled(size * 2, size * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            pm.setDevicePixelRatio(2.0)
-            return pm
+        pm = MA.picture(round(size * .94), dpr=2.0)
+        return None if pm.isNull() else pm
     except Exception:
         pass
     return None

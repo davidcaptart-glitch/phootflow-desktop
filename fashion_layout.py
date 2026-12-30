@@ -85,7 +85,7 @@ QLabel#faBanner {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; b
     padding: 6px 14px; font-size: 12.5px; }}
 QLabel#faHint {{ color: {T.MUTED}; font-size: 11.5px; background: transparent; }}
 QPushButton#faSpot {{ min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px; padding: 0;
-    border-radius: 11px; border: 0; background: #FFFFFF; color: #05070F; font-size: 11px; font-weight: 700; }}
+    border-radius: 11px; border: 0; background: #FFFFFF; color: #05070E; font-size: 11px; font-weight: 700; }}
 QPushButton#faSpot[on="true"] {{ background: {ACCENT}; }}
 QLabel#faSpotName {{ color: #FFFFFF; font-size: 11px; font-weight: 600; background: rgba(5,7,15,150);
     border-radius: 4px; padding: 1px 5px; }}

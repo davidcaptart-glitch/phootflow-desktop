@@ -30,6 +30,7 @@ from textos import coma
 TILE = T.SURFACE_3        # fondo de las tarjetas
 TILE_HOVER = T.SURFACE_4
 # color de cada grupo (accesos rápidos y miniaturas de tamaño): degradados propios sobre el magenta y el violeta
+THEME_FIXED = ("GROUP_COLORS",)      # datos, no aspecto: iguales de noche y de día
 GROUP_COLORS = {
     "Redes sociales": ("#F50D8A", "#FF6FB5"), "Impresión": ("#7B2FF7", "#A57BFF"),
     "Copias de foto": ("#E8B04A", "#F5D38A"), "Presentaciones": ("#FF7A30", "#FFB07A"),

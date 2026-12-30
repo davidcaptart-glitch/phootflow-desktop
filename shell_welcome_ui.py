@@ -96,6 +96,7 @@ def _rounded(pm: QPixmap, r: float) -> QPixmap:
     return out
 
 
+@T.picture
 def icon_pixmap(name: str, size: int = 28, dim: bool = False, env: str = "") -> QPixmap:
     """Logo de un módulo («events»), de un espacio («ws:tattoo»), Academy o «print» (producción)."""
     try:

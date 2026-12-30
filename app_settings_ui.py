@@ -64,6 +64,7 @@ ICONS = {
 }
 
 
+@T.picture
 def svg_pixmap(name: str, size: int, color: str = T.ICON) -> QPixmap:
     from PySide6.QtSvg import QSvgRenderer
     body = ICONS.get(name, ICONS["gear"])
@@ -78,6 +79,7 @@ def svg_pixmap(name: str, size: int, color: str = T.ICON) -> QPixmap:
     return pm
 
 
+@T.picture
 def gear_icon(size: int = 22, color: str = T.ICON):
     from PySide6.QtGui import QIcon
     ic = QIcon()
@@ -109,7 +111,7 @@ QLabel#ajTitle {{ color: {T.TEXT_STRONG}; font-size: 13.5px; font-weight: 600; }
 QLabel#ajDesc {{ color: {T.MUTED}; font-size: 12px; }}
 QLabel#ajMoved {{ border: 1px solid rgba(245,13,138,0.55); color: {PINK_SOFT}; font-size: 10.5px; font-weight: 600;
     border-radius: 9px; padding: 1px 7px; }}
-QLabel#ajNew {{ background: rgba(123,47,247,0.22); color: {VIOLET_SOFT}; font-size: 10.5px; font-weight: 700;
+QLabel#ajNew {{ background: {T.veil(T.VIOLET, 0.22)}; color: {VIOLET_SOFT}; font-size: 10.5px; font-weight: 700;
     border-radius: 9px; padding: 1px 7px; }}
 QComboBox#ajSelect, QLineEdit#ajField {{ min-height: 32px; max-height: 32px; border: 1px solid {EDGE};
     border-radius: 8px; background: {FIELD}; color: {T.TEXT_STRONG}; font-size: 12.5px; padding: 0 10px; }}
@@ -823,9 +825,15 @@ class SettingsScreen(QWidget):
         lang.setEnabled(False)
         g.add("Idioma", "Por ahora PhootFlow está en español; el inglés llegará cuando esté completo", lang,
               key="language")
-        look = select([("dark", "Oscuro")], "dark", 160)
-        look.setEnabled(False)
-        g.add("Apariencia", "Oscuro por defecto; el modo claro y otros temas, más adelante", look, key="appearance")
+        import shell_theme as ST
+        if ST.offered() and self.shell is not None:
+            self.w_look = select([(k, n) for k, n, _i in ST.CHOICES], ST.chosen(self._s()), 160)
+            self.w_look.currentIndexChanged.connect(lambda _i: ST.choose(self.shell, self.w_look.currentData()))
+            g.add("Apariencia", "De noche o de día. Cambia al momento, sin cerrar nada, y tu trabajo no se toca", self.w_look, key="appearance")
+        else:
+            look = select([("dark", "Oscuro")], "dark", 160)
+            look.setEnabled(False)
+            g.add("Apariencia", "Oscuro por defecto; el modo claro y otros temas, más adelante", look, key="appearance")
         import shell_frame as SFR
         if self.shell is not None and hasattr(self.shell, "frame_c"):
             on, forced = SFR.wanted(self._s()), bool(os.environ.get(SFR.ENV_VAR, "").strip())

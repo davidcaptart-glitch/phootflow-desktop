@@ -556,6 +556,7 @@ class ColorPanel(QWidget):
             self._emit(t.upper(), "")
 
 
+THEME_FIXED = ("BASE_SWATCHES",)      # muestras para el dibujo: iguales de noche y de día
 BASE_SWATCHES = (
     ["#000000", "#262626", "#4D4D4D", "#737373", "#999999", "#BFBFBF", "#E6E6E6", "#FFFFFF"] +
     ["#F50D8A", "#E0245E", "#FF3B30", "#FF6B00", "#FF9F0A", "#FFD60A", "#C5E200", "#34C759",

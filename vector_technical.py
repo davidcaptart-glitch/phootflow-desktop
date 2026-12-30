@@ -38,6 +38,7 @@ KEY = "technical"
 VERSION = 1
 UNITS = "mm"
 INK_MM = 0.25
+THEME_FIXED = ("INK",)                    # va al documento: igual de noche y de día
 INK = {"fill": None, "stroke": "#05070F", "stroke_w": INK_MM * STOL.PX_PER_MM, "cap": "round", "join": "round",
        "dash": [], "fill_rule": "nonzero"}
 GEOMETRY = ("line", "path", "ellipse", "rect", "polygon")   # lo que «Hacer técnica» convierte

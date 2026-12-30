@@ -481,6 +481,9 @@ class Section(QWidget):
 
 # ------------------------------------------------------------------ vista Studio
 
+THEME_FIXED = ("CurveEditor.CHANNELS",)      # rojo, verde y azul: iguales de noche y de día
+
+
 class CurveEditor(QWidget):
     """Curva de puntos (S2) como la de Lightroom: maestra (conserva el tono) y por canal. Clic en la curva o en el
     hueco añade un punto, arrastrar lo mueve, sacarlo por un lado, doble clic o clic derecho lo quita. Los extremos
