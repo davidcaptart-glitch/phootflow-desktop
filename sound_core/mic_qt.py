@@ -6,6 +6,11 @@ from sound_core import RATE
 from sound_core.record import MicError, to_int16
 
 
+def working(s) -> bool:
+    """¿Suena, o graba, este `QAudioSink`/`QAudioSource`? Por el nombre: con Qt 6.12 su error es de `QtAudio` y no es igual que `QAudio.Error.NoError`."""
+    return s.error().name == "NoError"
+
+
 def devices() -> list[tuple[str, str]]:
     """(id, nombre), el del sistema primero."""
     from PySide6.QtMultimedia import QMediaDevices
@@ -36,7 +41,7 @@ class Mic:
         self.rate, self.channels, self.kind = RATE, 1, "int16"
 
     def open(self, give, failed) -> None:
-        from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSource, QMediaDevices
+        from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
         SF = QAudioFormat.SampleFormat
         d = next((x for x in QMediaDevices.audioInputs() if bytes(x.id()).decode("utf-8", "replace") == self.dev), None)
         if d is None:
@@ -58,7 +63,7 @@ class Mic:
         self.src = QAudioSource(d, f)
         self.src.setBufferSize(f.bytesForDuration(1_000_000))       # un segundo: si la ventana se entretiene no se pierde nada
         self.io = self.src.start()
-        if self.io is None or self.src.error() != QAudio.Error.NoError:
+        if self.io is None or not working(self.src):
             self.close()
             raise MicError("No se puede abrir el micrófono: puede que lo use otro programa o que el sistema no dé permiso.")
         size = f.bytesPerFrame()
@@ -70,7 +75,7 @@ class Mic:
                     give(to_int16(bytes(self.io.read(n)), self.kind, self.channels))
 
         def state(s):
-            if self.src is not None and s == QAudio.State.StoppedState and self.src.error() != QAudio.Error.NoError:
+            if self.src is not None and s.name == "StoppedState" and not working(self.src):
                 failed("Se ha cortado el micrófono. Lo grabado hasta aquí está guardado.")
         self.io.readyRead.connect(read)
         self.src.stateChanged.connect(state)

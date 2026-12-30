@@ -23,14 +23,14 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
     from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QInputDialog, QMenu, QMessageBox
     from PySide6.QtGui import QColor, QMouseEvent
 
-    import video.voice as VO
+    import sound_core.mic_qt as MIC
     from captura_video_conjunto import material
     from tests.shell_frame_case import FrameCase
     from video.room import Row
     import shell_inside as IN
     opened, errors, bad, total = [], [], [], [0]
     sys.excepthook = lambda t, e, _tb: errors.append(f"{t.__name__}: {e}")
-    VO._devices = lambda: []                              # aquí no se abre ningún micrófono
+    MIC.devices = lambda: []                              # aquí no se abre ningún micrófono
 
     def wait(ms=60):
         end = time.time() + ms / 1000
@@ -252,6 +252,49 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         menu("Exportar", v.export, "", "", sel["shape"])
         inside(lambda: v, "Línea de tiempo", "", "", sel["shape"])
         inside(lambda: v.mc.bar, "Barra", "", "", sel["shape"])
+    def check(name, ok, more="") -> None:
+        total[0] += 1
+        print(f"  {'Archivo':26} {name:44} {'bien' if ok else 'FALLA'} {more}", flush=True)
+        if not ok:
+            bad.append(f"Archivo › {name}: FALLA {more}")
+
+    def until(fn, s=240) -> bool:
+        end = time.time() + s
+        while time.time() < end and not fn():
+            wait(50)
+        return bool(fn())
+
+    if "Archivo".startswith(only):
+        reset("", "cut")
+        v.act("Fondo" if which == "motion" else "Nombre", (lambda d: d.update(bg="#204060") or True) if which == "motion" else (lambda d: d.update(name="Un día en la costa") or True))
+        now, ext = state(), os.path.splitext(v.path or "")[1]
+        check("guardar", v.save(), v.path and os.path.basename(v.path))
+        path, ext = v.path, os.path.splitext(v.path)[1]
+        v.open_doc(sys.modules[v.STORE.__class__.__module__].M.new_project()) if hasattr(sys.modules[v.STORE.__class__.__module__], "M") else v.mc.view.fill_name
+        wait(300)
+        check("otro abierto, vacío", not v.has())
+        check("volver a abrir el de antes", v.open_path(path) and state() == now)
+        wait(600)
+        broken = os.path.join(home, "roto" + ext)
+        with open(broken, "w") as q:
+            q.write("{esto no es un trabajo")
+        check("abrir uno dañado: lo dice y no pasa nada", not v.open_path(broken) and state() == now, v.l_notice.text())
+        for how, end in ((("", ".mp4"),) if which == "video" else (("mp4", ".mp4"), ("mov", ".mov"), ("png", ""))):
+            out = os.path.join(home, "salida" + how + end)
+            had = set(os.listdir(home))
+            v.export_to(out, *([how] if how else []))
+            half = until(lambda: v.job is None or v.job.progress > .02, 60)
+            v.b_notice.click() if v.job is not None else None
+            until(lambda: v.job is None, 60)
+            left = [n for n in os.listdir(home) if n not in had]
+            check(f"exportar {how or 'mp4'} y cancelar", half and not left, str(left or ""))
+            v.export_to(out, *([how] if how else []))
+            done = until(lambda: v.job is None)
+            size_of = sum(os.path.getsize(os.path.join(out, n)) for n in os.listdir(out)) if os.path.isdir(out) else os.path.getsize(out) if os.path.exists(out) else 0
+            check(f"exportar {how or 'mp4'} entero", done and size_of > 10000, f"{size_of // 1024} kB · {v.l_notice.text()}")
+        v.export_to(os.path.join(home, "no", "existe", "x.mp4"))
+        until(lambda: v.job is None, 60)
+        check("exportar a una carpeta que no existe: la hace", os.path.isfile(os.path.join(home, "no", "existe", "x.mp4")), v.l_notice.text())
     print(f"\n{which} {size}: {total[0]} cosas pulsadas, {len(bad)} por mirar")
     for b in bad:
         print("  ·", b)

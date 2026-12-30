@@ -183,6 +183,8 @@ class VideoView(Room):
         self.b_two.clicked.connect(lambda: self.act("Dos líneas", O.set_text, self.tl.sel, self.two_lines()))
         p.addWidget(self.b_two)
         self.font_box = QComboBox()
+        self.font_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)      # el nombre más largo no decide lo ancho del panel
+        self.font_box.setMinimumContentsLength(8)
         self.font_box.setAccessibleName("Letra")
         self.font_box.activated.connect(lambda _i: self.act("Letra", O.set_text, self.tl.sel, font=self.font_box.currentText()))
         p.addWidget(self.font_box)
@@ -264,6 +266,8 @@ class VideoView(Room):
         p.addStretch(1)
         p = page("color")
         self.look = QComboBox()
+        self.look.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)      # el nombre más largo no decide lo ancho del panel
+        self.look.setMinimumContentsLength(8)
         self.look.setAccessibleName("Estilo")
         self.look.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.look.setMinimumContentsLength(8)

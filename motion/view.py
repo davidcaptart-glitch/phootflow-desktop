@@ -236,6 +236,8 @@ class MotionView(Room):
         self.text.textChanged.connect(self._typed)
         p.addWidget(self.text)
         self.font_box = QComboBox()
+        self.font_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)      # el nombre más largo no decide lo ancho del panel
+        self.font_box.setMinimumContentsLength(8)
         self.font_box.setAccessibleName("Letra")
         self.font_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.font_box.activated.connect(lambda _i: self._content("Letra", font=self.font_box.currentText()))

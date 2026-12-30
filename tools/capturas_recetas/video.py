@@ -17,8 +17,8 @@ def library(cfg: str, paths: list[str]) -> None:
 
 def run(c) -> None:
     import free_export_ui as FEU
-    import video.voice as VO
-    VO._devices = lambda: [("1", "Micrófono de mesa")]    # nunca el del equipo
+    import sound_core.mic_qt as MIC
+    MIC.devices = lambda: [("1", "Micrófono de mesa")]    # nunca el del equipo
     import video.model as M
     from captura_video_conjunto import material
     from tools.capturas import pump

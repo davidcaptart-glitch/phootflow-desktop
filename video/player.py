@@ -320,7 +320,8 @@ class Player(QObject):
 
     # ------------------------------------------------------------- por dentro
     def _go(self) -> None:
-        from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
+        from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
+        from sound_core.mic_qt import working
         self.playing, self.a0, self.sent, self.start = True, S.at(self.t), 0, self.t
         self.sink = None
         dev = QMediaDevices.defaultAudioOutput()
@@ -332,7 +333,7 @@ class Player(QObject):
             self.sink = QAudioSink(dev, fmt, self)
             self.sink.setBufferSize(S.RATE * 4 // 5)            # 0,2 s
             self.out = self.sink.start()
-            if self.out is None or self.sink.error() != QAudio.Error.NoError:
+            if self.out is None or not working(self.sink):
                 self.sink = None
         self.clock.start()
         self.tick.start()

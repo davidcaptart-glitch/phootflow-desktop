@@ -151,11 +151,11 @@ QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0 8px; }}
 QComboBox QAbstractItemView::item:selected {{ background: {T.SURFACE_4}; border: 0; color: {T.TEXT_STRONG}; }}
 QComboBox {{ combobox-popup: 0; }}
 QPlainTextEdit {{ {text} font-size: 15px; border: 1px solid {T.EDGE_HOVER}; border-radius: 9px; background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; padding: 6px;
-    selection-background-color: {self.TONE}; selection-color: {T.CHROME}; }}
+    selection-background-color: {self.TONE}; selection-color: {T.INK}; }}
 QPlainTextEdit:focus {{ border-color: {self.TONE}; }}
 QSlider::groove:horizontal {{ height: 4px; background: {T.EDGE}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {self.TONE}; border-radius: 2px; }}
-QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.WHITE}; }}
+QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {T.TEXT_STRONG}; }}
 QSlider:focus {{ border: 1px solid {T.EDGE_HOVER}; border-radius: 6px; }}
 QMenu {{ {text} font-size: 14px; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE_HOVER}; }}
 QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURFACE_4}; }} QMenu::item:disabled {{ color: {T.MUTED}; }}
