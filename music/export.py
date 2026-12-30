@@ -23,8 +23,7 @@ class Cancelled(Exception):
 
 def missing(doc: dict, pcm) -> list[str]:
     """Los archivos de sonido que se oirían y no se pueden leer: exportar sin ellos daría una canción a la que le falta algo."""
-    used = {p["media"] for t in X.heard(doc) if t["kind"] == "audio" for p in t["parts"] if p["volume"] > 0}
-    return [m["name"] for k, m in doc["media"].items() if k in used and pcm(m) is None]
+    return [m["name"] for m in X.used(doc).values() if pcm(m) is None]
 
 
 def to_bytes(x: np.ndarray, bits: int) -> bytes:
@@ -40,6 +39,12 @@ def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled
     if bits not in (16, 24):
         raise ValueError(bits)
     pcm = pcm or (lambda m: None)
+    if hasattr(pcm, "again"):
+        from sound_core import read_qt as RQ
+        try:
+            X.fill(pcm, doc, cancelled)
+        except RQ.Cancelled as e:
+            raise Cancelled() from e
     lost = missing(doc, pcm)
     if lost:
         raise M.MusicError("Falta el sonido de " + ", ".join(f"«{n}»" for n in lost) + ".")

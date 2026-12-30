@@ -244,8 +244,8 @@ for l in sys.stdin:
             self.addCleanup(v.stop)
             v.failed.connect(bad.append)
             v.ready.connect(ready.append)
-            t = time.perf_counter()
             self.assertTrue(v.start("organ"))
+            t = time.perf_counter()                                     # lo que tarde Windows en abrir el proceso no cuenta
             for _ in range(3000):                                       # mucho más de lo que cabe sin que nadie lea
                 v.on(60)
                 v.off(60)
@@ -275,6 +275,28 @@ for l in sys.stdin:
 
 
 class SonidoReal(unittest.TestCase):
+    def tocar(self, app, cfg, d):
+        import music.player as P
+        from sound_core.read_qt import ready
+        sp = Fake()
+        sp.quiet = lambda: None
+        ready()
+        p = P.Player(pcm=X.files(cfg), speaker=lambda: sp)
+        bad = []
+        p.failed.connect(bad.append)
+        try:
+            p.play(d, RATE)
+            t = time.perf_counter()
+            while sum(map(len, sp.got)) < RATE * 3 // 2 and time.perf_counter() - t < 15:
+                app.processEvents()
+                time.sleep(0.005)
+        finally:
+            p.finish()
+        self.assertEqual(bad, [])
+        self.assertGreater(np.abs(np.concatenate(sp.got)).max(), 3000)
+        p.pcm = p.mixer = None
+        gc.collect()
+
     def test_un_wav_de_otra_medida_entra_y_sale(self):
         """Un WAV de 44,1 kHz y un canal, creado aquí: se lee con el lector del programa, se coloca y se exporta."""
         from PySide6.QtWidgets import QApplication
@@ -299,12 +321,17 @@ class SonidoReal(unittest.TestCase):
             del pcm
             gc.collect()
             os.remove(cache)                                    # Video la ha recortado
-            with self.assertRaises(M.MusicError):
-                E.wav(d, out, X.files(cfg), 16)
-            SO.again(cfg, d)
+            stop = []
+            with self.assertRaises(E.Cancelled):                # leer de nuevo también se puede dejar
+                E.wav(d, out, X.files(cfg), 16, None, lambda: stop.append(1) or True)
+            self.assertFalse(os.path.exists(cache))
             pcm = X.files(cfg)
-            E.wav(d, out, pcm, 16)
+            E.wav(d, out, pcm, 16)                              # se vuelve a leer sola
             del pcm
+            gc.collect()
+            os.remove(cache)
+            self.tocar(app, cfg, d)                             # y al tocar, igual
+            self.assertTrue(os.path.exists(cache))
             gc.collect()                                        # suelta la caché, para poder borrarla
             with wave.open(out) as w:
                 x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768

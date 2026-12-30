@@ -25,8 +25,15 @@ def heard(doc: dict) -> list[dict]:
     return [t for t in got if not t["mute"] and t["volume"] > 0]
 
 
+def used(doc: dict) -> dict:
+    """Los archivos de sonido que se oyen: {id: ficha}."""
+    ids = {p["media"] for t in heard(doc) if t["kind"] == "audio" for p in t["parts"] if p["volume"] > 0}
+    return {k: m for k, m in doc["media"].items() if k in ids}
+
+
 def files(cfg: str):
-    """`pcm(ficha)` → el sonido ya sacado de un archivo (int16, n × 2), de la caché que comparte con Video; None si aún no está."""
+    """`pcm(ficha)` → el sonido ya sacado de un archivo (int16, n × 2), de la caché que comparte con Video; None si aún no está.
+    `pcm.again(doc, cancelled)` vuelve a leer lo que falte: lo llaman, en su hilo, el reproductor y la exportación (`fill`)."""
     got: dict = {}
 
     def pcm(m: dict):
@@ -38,7 +45,18 @@ def files(cfg: str):
             return got[p]
         except OSError:
             return None
+
+    def again(doc: dict, cancelled=None, strict: bool = True) -> None:
+        import music.sounds as SO
+        SO.again(cfg, doc, cancelled, strict)
+    pcm.again = again
     return pcm
+
+
+def fill(pcm, doc: dict, cancelled=None, strict: bool = True) -> None:
+    """Lo que falte en la caché, leído otra vez, si `pcm` es de `files`."""
+    if hasattr(pcm, "again"):
+        pcm.again(doc, cancelled, strict)
 
 
 class _Voices:

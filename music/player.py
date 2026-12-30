@@ -172,8 +172,11 @@ class Player(QThread):
 
     def _sound(self, turn: int, start: int, loop):
         doc = self.doc
-        mixer = self.mixer = X.Mixer(doc, self.pcm)
         gone = lambda: self.turn != turn                                  # noqa: E731
+        X.fill(self.pcm, doc, gone, False)
+        if gone():
+            return None
+        mixer = self.mixer = X.Mixer(doc, self.pcm)
         if not mixer.prepare(start, start + AHEAD, gone):
             return None
         mixer.read(start, BLOCK)                                          # lo primero, ya hecho antes de abrir el altavoz
@@ -238,6 +241,7 @@ class Coming(threading.Thread):
 
     def run(self) -> None:
         try:
+            X.fill(self.pcm, self.doc, self.gone, False)
             self.mixer, a = X.Mixer(self.doc, self.pcm), where(self.at, *self.path)
             self.mixer.prepare(a, a + AHEAD, self.gone)
             self.total = self.mixer.total()

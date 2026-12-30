@@ -25,9 +25,20 @@ def take_in(cfg: str, path: str, progress=None, cancelled=None) -> dict:
     return O.record_of(path, n / RATE)
 
 
-def again(cfg: str, doc: dict, cancelled=None) -> None:
-    """Vuelve a leer lo que falte en la caché, que Video recorta cuando crece sin saber qué usa Music. Antes de tocar y de exportar, en un hilo."""
+def again(cfg: str, doc: dict, cancelled=None, strict: bool = True) -> None:
+    """Vuelve a leer lo que se oye y falte en la caché, que se recorta cuando crece. Lo llaman el reproductor y la exportación (`mix.fill`), en su hilo.
+    `strict` = lanza si uno no se puede leer, y `sound_core.read_qt.Cancelled` si se para; al tocar, no: suena lo demás."""
+    import music.mix as X
     import sound_core.files as SF
-    for m in doc["media"].values():
+    from sound_core.read_qt import Cancelled
+    for m in X.used(doc).values():
         if os.path.isfile(m["path"]) and not os.path.exists(SF.cache_path(cfg, m["path"])):
-            take_in(cfg, m["path"], None, cancelled)
+            try:
+                take_in(cfg, m["path"], None, cancelled)
+            except MusicError:
+                if strict:
+                    raise
+            except Cancelled:
+                if strict:
+                    raise
+                return

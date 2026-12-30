@@ -55,7 +55,6 @@ def keep(cfg: str, folder: str, path: str, progress=None, cancelled=None) -> dic
     el de la ventana (`sound_core.read_qt.ready` antes, en ella). Lanza `VideoError`, o `sound_core.read_qt.Cancelled` si se para."""
     import music.export as E
     import music.mix as X
-    import music.sounds as SO
     from sound_core import RATE
     from sound_core.files import SoundError
     from sound_core.read_qt import Cancelled, decode
@@ -64,7 +63,6 @@ def keep(cfg: str, folder: str, path: str, progress=None, cancelled=None) -> dic
     p = os.path.join(folder, s + ".wav")
     try:
         if not os.path.isfile(p):
-            SO.again(cfg, doc, cancelled)
             os.makedirs(folder, exist_ok=True)
             E.wav(doc, p, X.files(cfg), 16, progress, cancelled)            # se escribe al lado: una a medias nunca ocupa su sitio
         n = os.path.getsize(decode(p, cfg, None, cancelled)) // 4            # como cualquier otro sonido, listo para tocarlo
