@@ -12,7 +12,7 @@ from fractions import Fraction as F
 
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 import shell_frame as SF
@@ -1201,6 +1201,8 @@ class VideoView(Room):
         m.addAction("Vídeo nuevo", self.new_doc)
         m.addAction("Hacer un vídeo de una sesión de Events…", self.session_menu)
         m.addAction("Hacer un vídeo con lo de Library…", self.make_from_library)
+        m.addSeparator()
+        m.addAction("Llevar el montaje a otro programa…", self.export_edit).setEnabled(self.has() and self.job is None)
         old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]
         if old:
             m.addSeparator()
@@ -1231,6 +1233,28 @@ class VideoView(Room):
                                         options=QFileDialog.DontConfirmOverwrite)[0]     # nunca pisa: si ya hay uno, «(2)»
         if p:
             self.export_to(p)
+
+    def export_edit(self) -> None:
+        """El montaje en OTIO: los cortes, no el vídeo. Dice antes lo que no va."""
+        if self.job is not None or not self.has():
+            self.say("Aún no hay nada que exportar: añade fotos o vídeos." if self.job is None else "Espera a que acabe lo que se está guardando.")
+            return
+        if self.part == "pod" and not self.pod.to_editor(stay=True):
+            return
+        import export_visible as EV
+        import video.interchange as IC
+        off = IC.lost(self.doc)
+        text = "Se guarda un archivo OTIO con los cortes, las pistas y los pasos suaves. Tus fotos y vídeos no se copian: tienen que seguir en su sitio."
+        if off:
+            text += "\n\nNo va:\n" + "\n".join("·  " + x for x in off)
+        if QMessageBox.information(self, "Llevar el montaje a otro programa", text, QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Ok) != QMessageBox.Ok:
+            return
+        from PySide6.QtCore import QStandardPaths
+        folder = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation)
+        p = QFileDialog.getSaveFileName(self, "Guardar el montaje", os.path.join(folder, EV.safe_name(self.doc["name"]) + IC.EXT), "Montaje OTIO (*.otio)",
+                                        options=QFileDialog.DontConfirmOverwrite)[0]
+        if p:
+            self.run_job(IC.Export(self.doc, p))
 
     def export_to(self, path: str) -> None:
         self.sound.voice.close()

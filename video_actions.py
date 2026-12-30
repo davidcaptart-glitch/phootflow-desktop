@@ -52,7 +52,7 @@ def handlers(v) -> dict:
     h = {
         "file.new": v.new_doc, "file.rename": v.rename, "file.add": lambda: v.press("add"), "file.music": lambda: v.press("music"),
         "file.motion": lambda: motion(v), "clip.motion": need(lambda: v.edit_motion(v.tl.sel) if v.picked()[0] == "motion" else v.say("Elige antes una animación.")),
-        "file.session": v.session_menu, "file.library": v.make_from_library, "file.save": v.save, "file.export": v.export,
+        "file.session": v.session_menu, "file.library": v.make_from_library, "file.save": v.save, "file.export": v.export, "file.export_edit": v.export_edit,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.split": press("split"), "edit.join": need(join), "edit.remove": press("remove"),
         "text.add": lambda: (v.tl.choose(""), v.press("text")),
         "view.play": need(v.player.toggle), "view.previous": need(lambda: v.step(-1)), "view.next": need(lambda: v.step(1)),

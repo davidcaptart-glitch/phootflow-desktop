@@ -71,3 +71,4 @@ def run(c) -> None:
     v.pod.to_editor()
     pump(1.5)
     c.save("al_editor", "La charla en Montar, como trozos normales", True)
+    c.over("otro_programa", "Llevar el montaje a otro programa: qué va y qué no", v.export_edit)

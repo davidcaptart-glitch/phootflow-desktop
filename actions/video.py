@@ -36,6 +36,7 @@ ACTIONS = [
     _a("file.library", "Hacer un vídeo con lo de Library…", effect="disk", keywords="montar fotos resumen reel"),
     _a("file.save", "Guardar el vídeo", ("Ctrl+S",), effect="disk", keywords="guardar"),
     _a("file.export", "Exportar el vídeo…", ("Ctrl+E",), effect="disk", keywords="mp4 sacar guardar"),
+    _a("file.export_edit", "Llevar el montaje a otro programa…", effect="disk", keywords="otio davinci resolve premiere final cut opentimelineio cortes"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
