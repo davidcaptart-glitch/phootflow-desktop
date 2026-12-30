@@ -23,6 +23,7 @@ import music.model as M
 import music.ops as O
 import music.sounds as SO
 import music.synth as Y
+import sound_core.files as SF
 from sound_core import RATE
 
 B = M.BEAT
@@ -219,6 +220,48 @@ class Directo(unittest.TestCase):
         self.assertEqual([s["heard"] for s in said if "heard" in s], [72])
         self.assertGreater(np.abs(np.concatenate(sp.got)).max(), 500)
 
+    def test_atascado_no_para_la_ventana(self):
+        """Windows deja a veces el sonido esperando para siempre: las teclas no esperan, se prueba otra vez y, si no, se dice."""
+        import sys
+
+        from PySide6.QtCore import QCoreApplication
+
+        import music.live as LV
+        app = QCoreApplication.instance() or QCoreApplication([])
+        for name in ("command", "PATIENCE"):
+            self.addCleanup(setattr, LV, name, getattr(LV, name))
+        stuck = "import time; time.sleep(60)"
+        fine = """import json, sys
+print('{"open": 1}', flush=True)
+for l in sys.stdin:
+    d = json.loads(l)
+    if "instrument" in d: print(json.dumps({"ready": d["instrument"]}), flush=True)"""
+
+        def run(codes, until):
+            made, bad, ready = [], [], []
+            LV.command = lambda: made.append(1) or [sys.executable, "-c", codes[len(made) - 1]]
+            v = LV.Live()
+            self.addCleanup(v.stop)
+            v.failed.connect(bad.append)
+            v.ready.connect(ready.append)
+            t = time.perf_counter()
+            self.assertTrue(v.start("organ"))
+            for _ in range(3000):                                       # mucho más de lo que cabe sin que nadie lea
+                v.on(60)
+                v.off(60)
+            self.assertLess(time.perf_counter() - t, 2)
+            while not until(bad, ready) and time.perf_counter() - t < 20:
+                app.processEvents()
+                time.sleep(0.005)
+            return v, made, bad, ready
+        LV.PATIENCE = 0.4
+        v, made, bad, _r = run([stuck, stuck], lambda bad, _ready: bad)
+        self.assertEqual((len(made), len(bad), v.proc), (2, 1, None))
+        self.assertIn("no responde", bad[0])
+        LV.PATIENCE = 4
+        v, made, bad, ready = run([stuck, fine], lambda _bad, ready: ready)
+        self.assertEqual((len(made), bad, ready), (2, [], ["organ"]))    # a la segunda, con su instrumento
+
     def test_lo_tocado_son_notas(self):
         from music.live import Live
         v = Live()
@@ -250,6 +293,15 @@ class SonidoReal(unittest.TestCase):
             self.assertAlmostEqual(rec["duration"], 2 * RATE, delta=RATE // 50)
             d = M.new_project(bpm=120)
             O.add_audio(d, O.add_track(d, "audio")["id"], 2 * B, rec)
+            pcm = X.files(cfg)
+            E.wav(d, out, pcm, 16)
+            cache = SF.cache_path(cfg, src)
+            del pcm
+            gc.collect()
+            os.remove(cache)                                    # Video la ha recortado
+            with self.assertRaises(M.MusicError):
+                E.wav(d, out, X.files(cfg), 16)
+            SO.again(cfg, d)
             pcm = X.files(cfg)
             E.wav(d, out, pcm, 16)
             del pcm

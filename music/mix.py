@@ -4,6 +4,7 @@
 (`sound_core.levels.Master`). Pedirlo a trozos o de una vez da lo mismo. Un `doc` cambiado es otro `Mixer`."""
 from __future__ import annotations
 
+import os
 from collections import OrderedDict
 from functools import lru_cache
 
@@ -11,6 +12,7 @@ import numpy as np
 
 import music.model as M
 import music.synth as Y
+import sound_core.files as SF
 import sound_core.levels as SL
 from sound_core import RATE
 
@@ -25,14 +27,11 @@ def heard(doc: dict) -> list[dict]:
 
 def files(cfg: str):
     """`pcm(ficha)` → el sonido ya sacado de un archivo (int16, n × 2), de la caché que comparte con Video; None si aún no está."""
-    import os
-
-    import video.sound as VS
     got: dict = {}
 
     def pcm(m: dict):
         try:
-            p = VS.cache_path(cfg, m["path"])
+            p = SF.cache_path(cfg, m["path"])
             if p not in got:
                 n = os.path.getsize(p) // 4
                 got[p] = np.memmap(p, np.int16, "r", shape=(n, 2)) if n else None

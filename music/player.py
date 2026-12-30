@@ -89,7 +89,7 @@ class Player(QThread):
         if loop and start >= loop[1]:
             start = loop[0]
         if not self.isRunning():
-            from video.sound_qt import ready
+            from sound_core.read_qt import ready
             if self.speaker is Speaker:
                 ready()
             self.start(QThread.Priority.TimeCriticalPriority)

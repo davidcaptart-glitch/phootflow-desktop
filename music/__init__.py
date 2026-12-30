@@ -12,8 +12,7 @@
     player   tocar y parar (Qt)
     live     tocar en directo: el sonido va en otro proceso, `live_child` (Qt)
 
-Medir, colocar a izquierda y derecha, limitar, limpiar y grabar es de `sound_core`; sacar el sonido de un archivo y su caché, de `video.sound_qt`
-y `video.sound`: aquí no se repite nada de eso. El plan y las cifras de retraso: `tools/medir_sonido_music.py`."""
+Medir, colocar a izquierda y derecha, limitar, limpiar, grabar y sacar el sonido de un archivo a la caché es de `sound_core`: aquí no se repite nada de eso. El plan y las cifras de retraso: `tools/medir_sonido_music.py`."""
 import os
 
 KEY, ENV_VAR = "music/encendido", "PHOOTFLOW_MUSIC"

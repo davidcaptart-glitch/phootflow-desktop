@@ -1,6 +1,6 @@
 """El proceso que suena al tocar en directo. Aparte del programa: así una ventana ocupada no lo corta (cifras en `tools/medir_sonido_music.py`).
 
-Recibe por la entrada una orden por línea (JSON) y contesta igual:
+Recibe por la entrada una orden por línea (JSON) y contesta igual ({"open": 1} = el sonido del equipo ha arrancado):
     {"instrument": "piano"} · {"on": nota, "vel": fuerza} · {"off": nota} · {"quiet": 1} · {"volume": 0…2}      ← {"ready": …} · {"error": …} · {"heard": nota, "ms": …, "cuts": cortes}
 Si el programa se cierra, la entrada se acaba y este también. No guarda ni manda nada a ningún sitio."""
 from __future__ import annotations
@@ -110,7 +110,7 @@ class Cook(threading.Thread):
 def loop(speaker, orders: deque, over: threading.Event, cook) -> None:
     """Llena la reserva del altavoz y atiende las órdenes entre bloque y bloque (5 ms)."""
     hands, waiting, late, cuts, sent = Hands(), {}, [], 0, 0
-    from video.sound import limit
+    from sound_core.levels import limit
     while not over.is_set():
         free = speaker.free()
         if free < 0:
@@ -159,9 +159,10 @@ def main() -> int:
 
     from music.model import MusicError
     from music.player import Speaker
-    from video.sound_qt import ready
+    from sound_core.read_qt import ready
     app = QCoreApplication([])
     ready()
+    say(open=1)
     orders, over, cook = deque(), threading.Event(), Cook()
     cook.start()
     mute = "--mudo" in sys.argv
