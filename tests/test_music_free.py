@@ -1,4 +1,4 @@
-"""Exportar una canción: entera también en la versión gratuita (D-546), o el trozo que se elija."""
+"""Exportar una canción: entera también en la versión gratuita (D-546)."""
 import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -54,23 +54,10 @@ class Salir(unittest.TestCase):
         for ent in (ent_of("PF-PHO"), ent_of("PF-PHO", uso=False), None):
             self.use(ent)
             self.assertEqual((FE.notice("music"), FE.blocked_path("music", self.out)), ("", ""))
-            r = E.wav(d, self.out, bits=16)
-            self.assertEqual((r["piece"], len(read(self.out))), ((0, 40 * RATE), X.Mixer(d).total()))
+            E.wav(d, self.out, bits=16)
+            self.assertEqual(len(read(self.out)), X.Mixer(d).total())
         with mock.patch.object(FEU, "ask_fn", lambda *a: self.fail("no hay nada que avisar")):
             self.assertTrue(FEU.ask(None, "music"))
-
-    def test_un_trozo(self):
-        d = song(40)
-        r = E.wav(d, self.out, bits=16, piece=(20 * RATE, 35 * RATE))
-        x = read(self.out)
-        self.assertEqual((r["piece"], len(x)), ((20 * RATE, 35 * RATE), 15 * RATE))
-        np.testing.assert_allclose(x[RATE:2 * RATE], X.Mixer(d).read(21 * RATE, RATE), atol=1e-4)
-        self.assertLess(np.abs(x[:3]).max(), 0.01)                                  # entra sin chasquido
-        self.assertLess(np.abs(x[-20:]).max(), 0.001)                               # y se apaga
-        E.wav(d, self.out, bits=16, piece=(50 * RATE, 80 * RATE))                   # el final, con lo que tarda en apagarse
-        self.assertEqual(len(read(self.out)), X.Mixer(d).total() - 50 * RATE)
-        with self.assertRaisesRegex(M.MusicError, "trozo"):
-            E.wav(d, self.out, piece=(90 * RATE, 95 * RATE))
 
     def test_dentro_de_un_montaje_va_entera(self):
         d = song(20)

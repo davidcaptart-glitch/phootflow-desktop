@@ -135,7 +135,6 @@ class Song(Time):
         self.sel, self.track, self.section = "", "", ""       # trozo, pista y parte elegidos
         self.down = 0.0                                       # cuánto se han subido las pistas
         self.fitted, self.drag, self.hot = True, None, None
-        self.piece: tuple | None = None                       # el trozo que se va a exportar, en pasos
         self.setAccessibleName("Las pistas de la canción")
 
     # ------------------------------------------------------------- medidas
@@ -345,7 +344,7 @@ class Song(Time):
             c = QColor(T.SURFACE)
             c.setAlphaF(.55)
             p.fillRect(QRectF(end, SEC + BAR, w - end, low - SEC - BAR), c)
-        loop = self.piece or (self.view.loop_steps() if self.view.looping else None)
+        loop = self.view.loop_steps() if self.view.looping else None
         if loop:
             p.setClipRect(QRectF(self.head, 0, w - self.head, self.height()))
             x0, x1 = self.x(loop[0]), self.x(loop[1])
@@ -354,9 +353,6 @@ class Song(Time):
             p.drawLine(QPointF(x0, SEC + BAR - 1), QPointF(x1, SEC + BAR - 1))
             for x in (x0, x1):
                 p.drawLine(QPointF(x, SEC + 2), QPointF(x, SEC + BAR + 3))
-            if self.piece:
-                c.setAlphaF(.12)
-                p.fillRect(QRectF(x0, SEC + BAR, x1 - x0, low - SEC - BAR), c)
         p.setClipRect(QRectF(self.head - 7, 0, w, self.height()))
         x = self.x(self.t)
         if self.head - 1 <= x <= w:

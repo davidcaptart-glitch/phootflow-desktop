@@ -16,9 +16,9 @@ import qt_threads as QTH
 class Export(threading.Thread):
     """Con el trato que espera `video.room.Room.run_job`: state (running, done, failed, cancelled), progress, stage, error, path."""
 
-    def __init__(self, doc: dict, path: str, cfg: str, piece=None, bits: int = 24):
+    def __init__(self, doc: dict, path: str, cfg: str, bits: int = 24):
         super().__init__(daemon=True)
-        self.doc, self.path, self.cfg, self.piece, self.bits = M.clone(doc), path, cfg, piece, bits
+        self.doc, self.path, self.cfg, self.bits = M.clone(doc), path, cfg, bits
         self.state, self.progress, self.stage, self.error, self.over, self.out = "running", 0.0, "Exportando la canción", "", False, {}
 
     def start(self) -> "Export":
@@ -35,7 +35,7 @@ class Export(threading.Thread):
         import free_export as FE
         try:
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-            self.out = E.wav(self.doc, self.path, X.files(self.cfg), self.bits, lambda f: setattr(self, "progress", f), lambda: self.over, self.piece)
+            self.out = E.wav(self.doc, self.path, X.files(self.cfg), self.bits, lambda f: setattr(self, "progress", f), lambda: self.over)
             self.state = "done"
         except E.Cancelled:
             self.state = "cancelled"

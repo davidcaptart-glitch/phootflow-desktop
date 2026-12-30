@@ -89,11 +89,8 @@ def run(c) -> None:
     c.save("mezcla", "La mesa: volumen, lado y sala de cada pista", True)
     v.go_part("song")
     v.export()
-    v.seg_piece.set("piece")
-    v.piece = [4, 12]
-    v._fill()
     pump(.6)
-    c.save("exportar", "Entera o un trozo, a WAV", True)
+    c.save("exportar", "La canción a WAV", True)
     v.show_page("")
     c.over("menu_mas", "Lo que se usa menos y las canciones de antes", lambda: v.mc.press("more"))
     p = next(iter(v.doc["media"].values()))["path"]

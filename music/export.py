@@ -14,7 +14,6 @@ import music.model as M
 from sound_core import RATE
 
 BLOCK = 2 * RATE
-FADE_IN, FADE_OUT = RATE // 100, RATE // 2              # al empezar a mitad de la canción, sin chasquido; al acabar antes que ella, apagándose
 
 
 class Cancelled(Exception):
@@ -34,21 +33,17 @@ def to_bytes(x: np.ndarray, bits: int) -> bytes:
     return y.astype("<i4").view(np.uint8).reshape(-1, 4)[:, :3].tobytes()
 
 
-def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled=None, piece=None) -> dict:
-    """Escribe `path` (si ya existe lo sustituye: preguntar es de la ventana). `piece` = (de, a) en muestras; sin él, la canción entera.
-    {path, seconds, peak, piece: lo que ha salido de verdad, length: lo que dura la canción}"""
-    length = M.at(doc, M.length(doc))
-    a, b = piece or (0, length)
-    a = min(max(0, a), length)
-    return _save(doc, path, pcm, bits, progress, cancelled, (a, min(max(a, b), length)), lambda tmp: FE.finish("music", [tmp]))
+def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled=None) -> dict:
+    """Escribe `path`, la canción entera (si ya existe lo sustituye: preguntar es de la ventana). {path, seconds, peak}"""
+    return _save(doc, path, pcm, bits, progress, cancelled, lambda tmp: FE.finish("music", [tmp]))
 
 
 def inside(doc: dict, path: str, pcm=None, bits: int = 16, progress=None, cancelled=None) -> dict:
-    """La canción entera para guardarla con otro proyecto de PhootFlow (`video.songs`). No es una exportación: lo que salga de allí pasa por su puerta."""
-    return _save(doc, path, pcm, bits, progress, cancelled, (0, M.at(doc, M.length(doc))), None)
+    """La misma, para guardarla con otro proyecto de PhootFlow (`video.songs`). No es una exportación: lo que salga de allí pasa por su puerta."""
+    return _save(doc, path, pcm, bits, progress, cancelled, None)
 
 
-def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
+def _save(doc, path, pcm, bits, progress, cancelled, gate) -> dict:
     if bits not in (16, 24):
         raise ValueError(bits)
     pcm = pcm or (lambda m: None)
@@ -61,17 +56,12 @@ def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
     lost = missing(doc, pcm)
     if lost:
         raise M.MusicError("Falta el sonido de " + ", ".join(f"«{n}»" for n in lost) + ".")
-    mixer, length = X.Mixer(doc, pcm), M.at(doc, M.length(doc))
-    if not mixer.total():
+    mixer = X.Mixer(doc, pcm)
+    total = mixer.total()
+    if not total:
         raise M.MusicError("La canción está vacía: no hay nada que exportar.")
-    start, end = piece
-    if end <= start:
-        raise M.MusicError("Ese trozo no tiene nada: elige otro.")
-    stop = mixer.total() if end >= length else end                  # si llega al final, con lo que tarde en apagarse
-    total = stop - start
     if total * 2 * bits // 8 > 0xFFFFFFFF - 100:
         raise M.MusicError("La canción es demasiado larga para un WAV.")
-    into, out = FADE_IN if start else 0, min(FADE_OUT, total // 2) if end < length else 0
     tmp, a, peak = f"{path}.{os.getpid()}.part.wav", 0, 0.0
     try:
         with open(tmp, "wb") as f, wave.open(f, "wb") as w:
@@ -83,13 +73,7 @@ def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
                 if cancelled and cancelled():
                     raise Cancelled()
                 n = min(BLOCK, total - a)
-                x = mixer.read(start + a, n)
-                if a < into or a + n > total - out:
-                    k = np.arange(a, a + n, dtype=np.float32)
-                    if into:
-                        x = x * np.minimum(1, k / into)[:, None]
-                    if out:
-                        x = x * np.clip((total - k) / out, 0, 1)[:, None]
+                x = mixer.read(a, n)
                 peak = max(peak, float(np.abs(x).max()))
                 w.writeframesraw(to_bytes(x, bits))
                 a += n
@@ -103,4 +87,4 @@ def _save(doc, path, pcm, bits, progress, cancelled, piece, gate) -> dict:
             os.remove(tmp)
         except OSError:
             pass
-    return {"path": path, "seconds": total / RATE, "peak": peak, "piece": (start, end), "length": length}
+    return {"path": path, "seconds": total / RATE, "peak": peak}

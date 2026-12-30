@@ -104,7 +104,7 @@ class ComposeView(Room):
         self.pcm = MX.files(cfg)
         self.tool, self.grid, self.looping, self._filling = "pick", GRIDS["16"][1], False, False
         self.where, self.each, self.taking, self.reading = "8", 1, None, None
-        self.piece, self.bits, self.taps, self.asked = [0, 8], 24, [], set()
+        self.bits, self.taps, self.asked = 24, [], set()
         self.live, self.live_on, self.live_of, self.lit = None, False, "", set()
         self.ed = O.Editor(doc or M.new_project())
         self.ed.on_change.append(self._changed)
@@ -402,15 +402,8 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         p.addStretch(1)
         # exportar
         p = self._page("export")
-        self.seg_piece = IN.Segments((("all", "Entera"), ("piece", "Un trozo")), "all")
-        self.seg_piece.changed.connect(lambda _k: self._fill())
-        p.addWidget(self.seg_piece)
-        for i, (k, name) in enumerate((("from", "Desde el compás"), ("to", "Hasta el compás"))):
-            s = self.rows[k] = IN.Slider(name, 1, 32, 1, step=1, fmt="{:.0f}".format)
-            s.changed.connect(lambda v, final, i=i: self.set_piece(i, int(round(v)), final))
-            p.addWidget(s)
-        self.l_piece = self._page_text(p, "")
-        self.b_hear = IN.button("Escuchar ese trozo", self.hear_piece)
+        self.l_long = self._page_text(p, "")
+        self.b_hear = IN.button("Escucharla entera", self.hear_all)
         p.addWidget(self.b_hear)
         p.addWidget(IN.section("Calidad"))
         self.seg_bits = IN.Segments((("24", "Estudio, 24 bits"), ("16", "CD, 16 bits")), "24")
@@ -995,7 +988,6 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         self.tl.track = next((t["id"] for t in ts if t["kind"] == "notes" and t["instrument"] != M.DRUMS), ts[0]["id"] if ts else "")
         self.tl.sel = self.tl.section = ""
         self.tl.fitted = True
-        self.tl.piece = None
         self.notes.scale, self.notes.off, self.notes.chord = .05, 0.0, 0
         self.resizeEvent()
         self.tl.fit()
@@ -1085,8 +1077,6 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         e.acceptProposedAction()
 
     def open_doc(self, doc: dict) -> None:
-        self.piece = [0, 8]                                            # otra canción: de entrada sale entera
-        self.seg_piece.set("all")
         self.player.stop()
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
@@ -1222,8 +1212,6 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         if key == "chords" and was != key:
             self.notes.chord = self.bar_now()
             self.notes.show_step(self.notes.chord)
-        if was == "export" and key != "export":
-            self.tl.piece = None
         if was == "play" and key != "play":
             if self.taking is not None:
                 self.player.stop()
@@ -1424,41 +1412,12 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         if self.job is None:
             self.show_page("export")
 
-    def _bars(self) -> int:
-        return max(1, M.length(self.doc) // M.bar(self.doc))
-
-    def the_piece(self) -> tuple[int, int] | None:
-        """Lo que se exporta, en muestras; None = entera."""
-        if self.seg_piece.value() != "piece":
-            return None
-        b, n = M.bar(self.doc), self._bars()
-        return M.at(self.doc, min(self.piece[0], n - 1) * b), M.at(self.doc, min(self.piece[1], n) * b)
-
-    def set_piece(self, i: int, bar: int, final: bool) -> None:
-        self.piece[i] = bar - 1 if i == 0 else bar
-        if self.piece[1] <= self.piece[0]:
-            self.piece[1 - i] = self.piece[0] + 1 if i == 0 else self.piece[1] - 1
-        self._fill()
-        if final and self.tl.piece:
-            self.tl.show_step(self.tl.piece[0])
-
     def _fill_export(self, b: int) -> None:
-        n = self._bars()
-        for i, k in enumerate(("from", "to")):
-            s = self.rows[k]
-            s.setVisible(self.seg_piece.value() == "piece")
-            s.hi = n
-            s.set(min(self.piece[i] + (i == 0), n))
-        got = self.the_piece()
-        a, z = got or (0, M.at(self.doc, M.length(self.doc)))
-        self.tl.piece = (M.step_at(self.doc, a), M.step_at(self.doc, z)) if got else None
-        self.l_piece.setText(f"De {clock(a / RATE)} a {clock(z / RATE)}: {clock((z - a) / RATE)}." if got else f"Dura {clock(z / RATE)}.")
-        self.b_hear.setText("Escuchar ese trozo" if got else "Escucharla entera")
+        self.l_long.setText(f"Dura {clock(M.at(self.doc, M.length(self.doc)) / RATE)}.")
         self.b_save.setEnabled(self.job is None)
-        self.tl.update()
 
-    def hear_piece(self) -> None:
-        self.play(*((self.tl.piece[0], self.tl.piece) if self.tl.piece else (0,)))
+    def hear_all(self) -> None:
+        self.play(0, ())
 
     def save_wav(self) -> None:
         import free_export_ui as FEU
@@ -1474,7 +1433,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
     def export_to(self, path: str) -> None:
         self.player.stop()
-        self.run_job(Export(self.doc, path if path.lower().endswith(".wav") else path + ".wav", self.cfg, self.the_piece(), self.bits))
+        self.run_job(Export(self.doc, path if path.lower().endswith(".wav") else path + ".wav", self.cfg, self.bits))
 
     # ------------------------------------------------------------- colocar
     def resizeEvent(self, _e=None):

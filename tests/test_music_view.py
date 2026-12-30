@@ -132,13 +132,13 @@ class Compose(FrameCase):
                 class Menu(QMenu):
                     def exec(self, *_a):
                         said.append([x.text() for x in self.actions()])
-                before = (M.clone(v.doc), v.player.on, v.open_page, v.player.click, v.keys.octave, b.isChecked(), v.bits, v.chord_len(), v.span(), v.seg_piece.value(), v.taking is None, list(v.notes.sel))
+                before = (M.clone(v.doc), v.player.on, v.open_page, v.player.click, v.keys.octave, b.isChecked(), v.bits, v.chord_len(), v.span(), v.taking is None, list(v.notes.sel))
                 with mock.patch.object(v, "say", said.append), mock.patch("music.view.QFileDialog.getSaveFileName", lambda *a: said.append(a) or ("", "")), \
                         mock.patch("music.view.QMenu", Menu), mock.patch("music.view.QInputDialog.getText", lambda *a, **k: said.append(a) or ("", False)):
                     b.click()
                     pump(2)
                     after = (M.clone(v.doc), v.player.on, v.open_page, v.player.click, v.keys.octave, b.isChecked() if v.page[key].isAncestorOf(b) else None, v.bits, v.chord_len(), v.span(),
-                             v.seg_piece.value(), v.taking is None, list(v.notes.sel))
+                             v.taking is None, list(v.notes.sel))
                     self.assertTrue(said or before != after or b.text() != word or b.isChecked() or b.text() in (piano["name"],), (key, b.text(), type(b).__name__))
                     v.player.stop()
                     pump()
@@ -220,7 +220,7 @@ class Compose(FrameCase):
         self.assertEqual(v.doc["tracks"][0]["parts"][0]["notes"], [])
         v._close_live()
 
-    def test_export_whole_and_a_piece(self):
+    def test_export(self):
         v = self.room()
         out = os.path.join(tempfile.mkdtemp(), "mi canción")
 
@@ -239,11 +239,6 @@ class Compose(FrameCase):
         self.assertEqual(v.open_page, "export")
         whole = save()
         self.assertGreaterEqual(whole, M.at(v.doc, M.length(v.doc)))
-        v.seg_piece.set("piece")
-        v.piece = [4, 8]
-        v._fill()
-        self.assertAlmostEqual(save(), M.at(v.doc, 4 * M.bar(v.doc)), delta=1)
-        self.assertTrue(v.rows["from"].isVisible())
         self.assertEqual(len([n for n in os.listdir(os.path.dirname(out))]), 1)
 
     def test_mix_and_a_sound_that_goes_missing(self):
