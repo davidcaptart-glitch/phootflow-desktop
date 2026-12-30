@@ -623,6 +623,7 @@ class Try3DPage(QStackedWidget):
         self._fit_on = on
         self.b_sheet.setVisible(not on)
         self.b_client.setVisible(on)
+        self.props.setVisible(not on)                                                        # el tamaño del tatuaje, después: taparía la cabeza
         c.tapes, c.before = [], None
         if on:
             m = self.map()
@@ -637,9 +638,11 @@ class Try3DPage(QStackedWidget):
             self.fit.begin(m["body"], want)
             c.tape = self.fit.key
             self._client_button()
+            self.choose("")                                                                  # sus tiradores taparían los de la cinta
         else:
             self.pose, self._mark, self.for_client = self._kept, False, ""
         self._sync_pose()
+        self._place()
         self.ask()
 
     def _client_button(self) -> None:
@@ -1829,7 +1832,7 @@ class Try3DPage(QStackedWidget):
         t.move(12, h - t.height() - 12 if apart else v.y() - t.height() - 8)
         self.canvas.low = self.canvas.height() - t.y() + 36
         top = 14
-        if self.props.parentWidget() is self.canvas:
+        if self.props.parentWidget() is self.canvas and not self._fit_on:
             self.props.adjustSize()
             self.props.move(12, 12)
             top = self.props.height() + 22

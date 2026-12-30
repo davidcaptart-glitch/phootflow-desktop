@@ -10,7 +10,7 @@ import json
 import re
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 import theme as T
 import workspaces.view_kit as VK
@@ -64,9 +64,9 @@ class FitPanel(QWidget):
         t = QLabel("Ajustar a tu cliente")
         t.setObjectName("h1")
         v.addWidget(t)
-        v.addWidget(VK.note("Escribe lo que mide la cinta. El cuerpo cambia al momento.", "muted"))
+        v.addWidget(VK.note("Escribe lo que mide la cinta, en centímetros. El cuerpo cambia al momento.", "muted"))
         self.grid = g = QGridLayout()
-        g.setHorizontalSpacing(8)
+        g.setHorizontalSpacing(6)
         g.setVerticalSpacing(5)
         g.setColumnStretch(3, 1)
         self.f, self.tag, self.was, self.name = {}, {}, {}, {}
@@ -74,7 +74,7 @@ class FitPanel(QWidget):
             lab = self.name[k] = line(FT.NAMES[k])
             lab.setWordWrap(False)
             e = self.f[k] = QLineEdit()
-            e.setFixedWidth(78)
+            e.setFixedWidth(66)
             e.setAccessibleName(FT.NAMES[k])
             e.setToolTip("En centímetros. Bórralo para que se vuelva a calcular." if k != "height" else "En centímetros.")
             e.editingFinished.connect(lambda x=k: self._typed(x))
@@ -101,13 +101,14 @@ class FitPanel(QWidget):
         v.addWidget(VK.note("Es un parecido, no una medida. Los dos lados cambian a la vez. Antes de tatuar, mide sobre la piel.", "warn"))
         self.saved = VK.note("", "faint")
         v.addWidget(self.saved)
-        h = QHBoxLayout()
+        h = QVBoxLayout()
+        h.setSpacing(6)
         self.b_back = VK.button("Volver al de antes", "ghost", "undo")
         self.b_back.clicked.connect(self.back)
         self.b_other = VK.button("Partir de otro cuerpo…", "ghost")
         self.b_other.clicked.connect(self.other)
-        h.addWidget(self.b_back, 1)
-        h.addWidget(self.b_other, 1)
+        h.addWidget(self.b_back)
+        h.addWidget(self.b_other)
         v.addLayout(h)
         v.addStretch(1)
         self._long(False)
@@ -152,12 +153,12 @@ class FitPanel(QWidget):
         self.now = FT.measures(spec)
         for k, e in self.f.items():
             w = self.want.get(k)
-            e.setText(f"{cm(w['mm'] if w and w['how'] == 'tape' else self.now[k])} cm")
+            e.setText(cm(w["mm"] if w and w["how"] == "tape" else self.now[k]))
             text, color = TAGS[w["how"] if w else ""]
             self.tag[k].setText(text)
             self.tag[k].setVisible((k != "height" or bool(w)) and (k not in FT.LENGTHS or self.b_long.isChecked()))
             c = getattr(T, color)
-            self.tag[k].setStyleSheet(f"color: {c}; background: {VK.mix(c, T.SURFACE, 0.16)}; border-radius: 3px; padding: 2px 7px;")
+            self.tag[k].setStyleSheet(f"color: {c}; background: {VK.mix(c, T.SURFACE, 0.16)}; border-radius: 3px; padding: 2px 5px;")
             old = self.before[k]
             self.was[k].setText(f"antes {cm(old)}" if abs(old - self.now[k]) >= 0.5 else "")
         self.tell(FT.text(short) if short else "")

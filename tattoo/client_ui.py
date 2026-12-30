@@ -372,11 +372,23 @@ class SkinCanvas(TattooCanvas):
             out.append({"id": k, "x": x, "y": y, "box": QRectF(self.width() - wide - 10 if s > 0 else 10, top, wide, 28), "text": text, "side": s, "state": state})
         return out
 
+    def face(self, k: str) -> None:
+        """Gira hasta verlo de frente si ahora queda detrás."""
+        if k in self._at and not any(r["id"] == k for r in self.labels()):
+            n = self._at[k][1]
+            cam = self.layout3d.cams[self.layout3d.main]
+            cam.yaw, cam.pitch = float(np.degrees(np.arctan2(n[0], n[2]))), 0.0
+            self.cameraChanged.emit(self.layout3d.main)
+            self.update()
+
     def _was(self, p: QPainter) -> None:                                                     # lo primero que se pinta encima
         super()._was(p)
         for r in self.labels():
             c = QColor(getattr(T, COLORS[r["state"]]))
             b = r["box"]
+            b.setWidth(p.fontMetrics().horizontalAdvance(r["text"]) + 22)                    # el letrero se pinta con su letra, no con la de la ventana
+            if r["side"] > 0:
+                b.moveRight(self.width() - 10)
             p.setPen(QPen(c, 1.6))
             p.drawLine(QPointF(r["x"], r["y"]), QPointF(b.left() if r["side"] > 0 else b.right(), b.center().y()))
             p.setBrush(c)
@@ -432,7 +444,7 @@ class SkinView(QWidget):
         for t in items:
             if t["place"] and t["art"] is not None:
                 m["placements"].append({**copy.deepcopy(t["place"]), "id": t["id"], "asset": "", "name": t["name"], "visible": True, "locked": t["id"] != free, "board": 0, "sig": ""})
-        self.canvas.tags = {t["id"]: (t["name"], t["state"]) for t in items}
+        self.canvas.tags = {t["id"]: (t["name"], t["state"]) for t in items if t["id"] != free}             # el que se está poniendo ya lleva su medida
         self.map, self.art, self.pick = m, {t["id"]: t["art"] for t in items if t["art"] is not None}, pick
         self.canvas.choose(pick)
         self.ask()
@@ -584,7 +596,6 @@ class TattooCard(QFrame):
         im = QLabel()
         im.setFixedSize(62, 62)
         im.setAlignment(Qt.AlignCenter)
-        im.setStyleSheet(f"background: {T.FACE_1}; border-radius: 6px;")
         if pic is not None:
             im.setPixmap(pic)
         h.addWidget(im, 0, Qt.AlignTop)
@@ -633,8 +644,8 @@ class TattooCard(QFrame):
                 g.addWidget(w, 1, i)
                 w.setAccessibleName(n)
             g.setColumnStretch(2, 1)
-            self.date.setFixedWidth(104)
-            self.wide.setFixedWidth(84)
+            self.date.setFixedWidth(126)
+            self.wide.setFixedWidth(92)
             v.addLayout(g)
             v.addWidget(VK.note("Se guarda una copia del dibujo tal como se tatuó. Ya no cambia aunque retoques el diseño.", "muted"))
             self.b_done = VK.button("Ya está hecho", "primary")
@@ -730,7 +741,7 @@ class ClientPage(QStackedWidget):
         self.filter.move(12, 12)
         self.filter.currentIndexChanged.connect(lambda _: self._paint())
         self.skin.canvas.top = 54
-        row.addWidget(left, 5)
+        row.addWidget(left, 4)
         self.cards = self._scroll()
         self.cards.setMinimumWidth(380)
         row.addWidget(self.cards, 5)
@@ -876,7 +887,12 @@ class ClientPage(QStackedWidget):
         a = np.ascontiguousarray(t["art"][1])
         im = QImage(a.data, a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format_RGBA8888).copy()
         r = self.devicePixelRatioF()
-        px = QPixmap.fromImage(im.scaled(round(54 * r), round(54 * r), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        im = im.scaled(round(54 * r), round(54 * r), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        px = QPixmap(round(62 * r), round(62 * r))                                            # sobre papel, de noche y de día: la tinta es oscura
+        px.fill(Qt.white)
+        p = QPainter(px)
+        p.drawImage((px.width() - im.width()) // 2, (px.height() - im.height()) // 2, im)
+        p.end()
         px.setDevicePixelRatio(r)
         return px
 
@@ -932,6 +948,7 @@ class ClientPage(QStackedWidget):
             return
         self.pick = tid
         self.skin.choose(tid)
+        self.skin.canvas.face(tid)
         self._cards()
         if tid in self.card:
             self.cards.widget().layout().activate()

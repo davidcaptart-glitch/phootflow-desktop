@@ -144,6 +144,15 @@ class TattooCanvas(SceneViewer):
     # ------------------------------------------------------------------ vistas
     def see_all(self) -> None:
         self.fit()
+        if self.tapes:                                                                       # al medir, entero entre los letreros de arriba y los botones de abajo
+            cam, h = self.layout3d.cams[self.layout3d.main], self.height()
+            a, b = self.top + 34, h - self.low + 26
+            if b - a > h / 4:
+                cam.dist *= h / (b - a)
+                cam.target = cam.target - cam.axes()[1] * (h - a - b) * cam.half / h
+                self._fit = False
+                self.cameraChanged.emit(self.layout3d.main)
+                self.update()
 
     def step_zoom(self, k: float) -> None:
         self.layout3d.cams[self.layout3d.main].zoom(k)
@@ -602,9 +611,13 @@ class TattooCanvas(SceneViewer):
         for s in spots:
             hot, x, y, d = s["t"]["key"] == self.tape, s["x"], s["y"], s["side"]
             p.setBrush(QColor(T.WHITE))
-            p.setPen(QPen(self.color if hot else QColor(T.WHITE), 3))
-            p.drawEllipse(QPointF(x, y), 8, 8)
-            p.drawPolyline(QPolygonF([QPointF(x + d * 14, y - 5), QPointF(x + d * 19, y), QPointF(x + d * 14, y + 5)]))
+            tip = QPolygonF([QPointF(x + d * 14, y - 5), QPointF(x + d * 19, y), QPointF(x + d * 14, y + 5)])
+            dark = QColor(Qt.black)
+            dark.setAlpha(150)
+            for pen in (QPen(dark, 5.5), QPen(self.color if hot else QColor(T.WHITE), 3)):   # con su borde: también se ven sobre el fondo claro
+                p.setPen(pen)
+                p.drawEllipse(QPointF(x, y), 8, 8)
+                p.drawPolyline(tip)
             if s["t"]["both"] and d > 0:                                                     # su nombre, al otro lado
                 continue
             wide = p.fontMetrics().horizontalAdvance(s["t"]["text"]) + 22

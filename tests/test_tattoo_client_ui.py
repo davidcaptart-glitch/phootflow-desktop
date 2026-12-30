@@ -13,7 +13,6 @@ from tests.test_tattoo_clients import HEIGHT, WHO, Base
 from tattoo import client_ui as CU
 from tattoo import clients as C
 from tattoo import fit_ui as FU
-from tattoo import had_ui as HU
 from tattoo import placement as PL
 from tattoo import store as TS
 
