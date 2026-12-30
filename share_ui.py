@@ -341,7 +341,10 @@ class ShareDialog(QDialog):
         self.until = _lbl("", "shMuted")
         h.addWidget(self.until, 1)
         v.addLayout(h)
-        v.addWidget(SL.link(tr("La caducidad por defecto · Cambiar en Ajustes ›"), "share", "expiry_" + self.kind))
+        b = SL.link(tr("La caducidad por defecto · Cambiar en Ajustes ›"))
+        b.clicked.disconnect()                  # esta ventana tapa el programa: se cierra para ir a Ajustes
+        b.clicked.connect(lambda: (self.reject(), SL.open_settings("share", "expiry_" + self.kind)))
+        v.addWidget(b)
         v.addStretch(1)
         return w
 

@@ -518,6 +518,10 @@ class FacesDialog(QDialog):
             if o != pid:
                 self.to.addItem(ppl.name(o), o)
         self.to.activated.connect(self.move_to)
+        for w in (self.b_out, self.to):
+            w.setEnabled(False)
+            w.setToolTip("Elige antes una o varias caras")
+        self.list.itemSelectionChanged.connect(self._sync)
         row.addWidget(self.b_out)
         row.addWidget(self.to)
         row.addStretch(1)
@@ -553,6 +557,12 @@ class FacesDialog(QDialog):
 
     def _picked(self) -> list[str]:
         return [it.data(Qt.UserRole) for it in self.list.selectedItems()]
+
+    def _sync(self):
+        n = len(self.list.selectedItems())
+        for w in (self.b_out, self.to):
+            w.setEnabled(bool(n))
+            w.setToolTip("" if n else "Elige antes una o varias caras")
 
     def _drop(self, keys):
         for it in list(self.list.selectedItems()):

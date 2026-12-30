@@ -139,6 +139,19 @@ class Dialog(Base):
         self.assertEqual(d.result["profile"], "delivery")
         self.assertTrue(d.result["comments"])                         # nueva: se puede comentar (D-247)
 
+    def test_ir_a_ajustes_cierra_la_ventana(self):
+        """La ventana tapa el programa: si no se cierra, «Cambiar en Ajustes ›» parece no hacer nada."""
+        import share_ui as SHU
+        from unittest import mock
+        from PySide6.QtWidgets import QPushButton
+        d = SHU.ShareDialog(None, "delivery", "Boda", 5, [_img()], self.cfg)
+        d.show()
+        b = next(b for b in d.findChildren(QPushButton) if "caducidad por defecto" in b.text())
+        with mock.patch.object(SL, "open_settings") as go:
+            b.click()
+        go.assert_called_once_with("share", "expiry_delivery")
+        self.assertFalse(d.isVisible())
+
     def test_entrega_comentar_o_solo_ver(self):
         import share_ui as SHU
         from PySide6.QtWidgets import QLabel
