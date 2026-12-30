@@ -927,17 +927,18 @@ class Catalog:
         return ([ref] if include_self else []) + out
 
     def _private(self) -> tuple[str, ...]:
-        """Las carpetas de sesiones sensibles (`library.private`): no salen en listas ni búsquedas."""
+        """Las carpetas que no salen en listas ni búsquedas: las de sesiones sensibles (`library.private`) y las de un módulo apagado (VIDEO,
+        CINEMATICS, MUSIC), aunque lo suyo ya estuviera apuntado."""
+        import music as MU
+        import video_shell as VS
         from library import private as PV
-        return PV.roots(os.path.dirname(os.path.dirname(os.path.abspath(self.path))))
+        cfg = os.path.dirname(os.path.dirname(os.path.abspath(self.path)))
+        return (*PV.roots(cfg), *(norm_path(os.path.join(cfg, env, "proyectos")) for env in (*VS.asleep(), *MU.asleep())))
 
     def _private_ids(self) -> set[str]:
         out: set[str] = set()
         for r in self._private():
             out |= self._folder_assets(r)
-        import video_shell as VS
-        for env in VS.asleep():                              # de un módulo apagado (VIDEO, CINEMATICS), lo suyo no se ve aunque ya estuviera apuntado
-            out |= self._folder_assets(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(self.path))), env, "proyectos"))
         return out
 
     def _folder_assets(self, folder: str) -> set[str]:

@@ -55,14 +55,14 @@ PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), 
 THUMB = 132
 THUMB_CACHE = 1500                   # miniaturas en memoria (≈100 MB); las demás se vuelven a leer al verse
 THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
-TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation": "events", "vector": "vector",
+TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "audio": "waves", "animation": "events", "vector": "vector",
              "design": "graphics", "document": "text", "garment": "fashion", "footwear": "fashion",
              "accessory": "fashion", "product": "studio_photo", "model3d": "layers", "material": "palette",
              "pattern": "fashion", "production": "export", "font": "text", "resource": "lut", "template": "layers",
              "project_file": "folder", "file": "folder",
              "model3d.part": "part3d", "model3d.weld": "weld3d", "model3d.assembly": "assembly3d"}
 MODULE_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-               "flow": "Flow", "fashion": "Fashion"}
+               "flow": "Flow", "fashion": "Fashion", "music": "Music"}
 _WINDOW = None
 
 

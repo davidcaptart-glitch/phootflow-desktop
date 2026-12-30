@@ -710,6 +710,26 @@ class VideoAdapter(RenderAdapter):
         return [m.get("orig") if m.get("kind") == "motion" else m.get("path") for m in got if isinstance(m, dict)]      # de una animación, la de MOTION
 
 
+class MusicAdapter(RenderAdapter):
+    """Las canciones de MUSIC (`music.store`): solo con su interruptor (`music.turn`). Los archivos de sonido que están puestos «se usan en» ellas."""
+    name, module, editable_in = "music", "music", "env:music"
+    folder, ext, doc_type = ("music", "proyectos"), ".pfmusic", "audio.song"
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("tracks"), list) else None
+
+    def meta(self, doc):
+        import music.model as MM
+        d = MM.normalize(doc)
+        return {"bpm": d["bpm"], "tracks": len(d["tracks"]), "duration": round(MM.at(d, MM.length(d)) / MM.RATE, 2), "key": d["key"]}
+
+    def used(self, doc):
+        rows = doc["media"] if isinstance(doc.get("media"), dict) else {}
+        got = (rows.get(p.get("media")) for t in doc["tracks"] if isinstance(t, dict) for p in t.get("parts") or () if isinstance(p, dict))
+        return [m.get("path") for m in got if isinstance(m, dict)]
+
+
 class MotionAdapter(RenderAdapter):
     """Las animaciones de MOTION (`motion.store`): solo con el interruptor de VIDEO. Las fotos, los dibujos de VECTOR y los diseños de GRAPHICS que
     enseñan «se usan en» ellas."""

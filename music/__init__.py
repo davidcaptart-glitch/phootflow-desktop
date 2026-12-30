@@ -24,3 +24,20 @@ def wanted(settings=None) -> bool:
     if v is not None:
         return v == "1"
     return bool(settings is not None and str(settings.value(KEY, "")).lower() in ("1", "true"))
+
+
+
+_on = False
+
+
+def turn(yes: bool) -> None:
+    """Enciende o apaga MUSIC en el resto del programa. Hoy, que LIBRARY conozca sus canciones; el módulo en la barra llegará con sus pantallas."""
+    import video_shell as VS
+    global _on
+    _on = bool(yes)
+    VS.put(_on, (), (), ("MusicAdapter",), ())
+
+
+def asleep() -> tuple:
+    """Apagado, lo suyo no se enseña en LIBRARY aunque ya estuviera apuntado."""
+    return () if _on else ("music",)

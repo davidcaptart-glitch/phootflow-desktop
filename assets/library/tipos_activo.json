@@ -31,6 +31,13 @@
      "meta": [{"key": "clips", "label": "Trozos", "type": "int"}, {"key": "format", "label": "Forma", "type": "str"}]},
     {"id": "motion.project", "parent": "video", "label": "Animación de Motion", "ext": [".pfmotion"],
      "meta": [{"key": "layers", "label": "Capas", "type": "int"}, {"key": "size", "label": "Medida", "type": "str"}]},
+    {"id": "audio", "label": "Sonido", "icon": "waves", "ext": [".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff", ".wma"],
+     "meta": [{"key": "duration", "label": "Duración (s)", "type": "number"}]},
+    {"id": "audio.song", "parent": "audio", "label": "Canción de Music", "ext": [".pfmusic"],
+     "meta": [{"key": "bpm", "label": "Pulsos por minuto", "type": "number"}, {"key": "tracks", "label": "Pistas", "type": "int"}, {"key": "key", "label": "Tono", "type": "str"}]},
+    {"id": "audio.music", "parent": "audio", "label": "Música"},
+    {"id": "audio.voice", "parent": "audio", "label": "Voz"},
+    {"id": "audio.effect", "parent": "audio", "label": "Efecto o ambiente"},
     {"id": "animation", "label": "Animación", "icon": "video", "ext": [".lottie"],
      "meta": [{"key": "duration", "label": "Duración (s)", "type": "number"}, {"key": "frames", "label": "Fotogramas", "type": "int"}]},
 
