@@ -36,7 +36,7 @@ def shoot(space: str, dest: str, start: str, live: bool, more: list) -> None:
     import history_ui
     import theme as T
     import theme_live as TL
-    save, init, other, times = CP.Shots.save, CP.Shots.__init__, "dia" if start == "noche" else "noche", {}
+    save, init, other, times, gone = CP.Shots.save, CP.Shots.__init__, "dia" if start == "noche" else "noche", {}, []
 
     def begin(self, *a):
         init(self, *a)
@@ -50,8 +50,30 @@ def shoot(space: str, dest: str, start: str, live: bool, more: list) -> None:
         im = sh.grab().toImage()
         return CP._array(im.convertToFormat(im.Format.Format_RGB32)).astype(int)
 
+    def home(sh) -> None:
+        """Si la ventana se ha ido a otro sitio, se dice quién la llevó y se vuelve: comparar otra pantalla no vale."""
+        if sh.env != "ws:" + space:
+            print(f"   SE HA IDO A {sh.env}:\n{gone[-1] if gone else ''}", flush=True)
+            sh.switch("ws:" + space)
+            CP.pump(1)
+
+    def watch(sh) -> None:
+        import traceback
+        sh._rights_timer.stop()                                  # a los 10 minutos relee la licencia, y la inventada de las capturas no trae el espacio: se iba a otro
+        go = sh.switch
+
+        def switch(env, *a, **k):
+            if env != sh.env:
+                gone.append(env + "\n" + "".join(traceback.format_stack(limit=9)[:-1]))
+            return go(env, *a, **k)
+        sh.switch = switch
+        sh._nd_watch = True
+
     def shot(self, name, what, over=None):
         CP.pump(.35)
+        if not hasattr(self.sh, "_nd_watch"):
+            watch(self.sh)
+        home(self.sh)
         before = pixels(self.sh) if live else None
         if live:
             t = time.time()
@@ -77,6 +99,7 @@ def shoot(space: str, dest: str, start: str, live: bool, more: list) -> None:
         TL.switch(start)
         CP.THEME = start
         CP.pump(.35)
+        home(self.sh)
         far = np.abs(pixels(self.sh) - before).max(2) > LIMIT
         for c, _n, x, y, w, h in ws:
             if c in MOVES:
