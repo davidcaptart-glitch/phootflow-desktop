@@ -462,6 +462,7 @@ class Files(Base):
                         users.append(os.path.relpath(p, root))
         self.assertEqual(sorted(users), sorted(["usuario_clave_ui.py",                 # la pantalla de la clave
                                                 os.path.join("storage", "vault_convert.py"),     # convertir (apagado)
+                                                os.path.join("tools", "capturas_recetas", "comun.py"),   # capturas, con una llave inventada
                                                 os.path.join("storage", "door.py")]))            # la puerta (apagada)
         from tools import compilar
         self.assertIn("storage.vault", compilar.modules())               # el build lo lleva (y cryptography con él)

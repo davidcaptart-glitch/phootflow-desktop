@@ -28,7 +28,7 @@ ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "r
 DOC_EXT = {".pfvector": "vector", ".svg": "vector", ".dxf": "vector", ".dwg": "vector", ".pfflow": "flow", ".pffashion": "fashion",
            ".pfscene": "render", ".glb": "render", ".obj": "render",
            ".pfpart": "forms", ".pfweld": "forms", ".pfasm": "forms", ".pfform": "forms", ".step": "forms", ".stp": "forms", ".iges": "forms", ".igs": "forms",
-           ".sldprt": "forms", ".x_t": "forms", ".x_b": "forms",
+           ".sldprt": "forms", ".prt": "forms", ".ipt": "forms", ".x_t": "forms", ".x_b": "forms",
            ".pfsculpt": "sculpt", ".phootflow": "events"}
 TRIPS_MAX = 20
 
