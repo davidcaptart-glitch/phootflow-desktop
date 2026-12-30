@@ -344,6 +344,7 @@ class ColorwaysBox(QWidget):
         v.addWidget(self.list)
         row = QHBoxLayout()
         row.setSpacing(4)
+        self.need = []                          # las que necesitan una combinación elegida
         for icon, tip, name in (("plus", "Guardar los colores de ahora como una combinación nueva", "save"),
                                 ("check", "Aplicar la combinación elegida (o doble clic)", "apply"),
                                 ("refresh", "Guardar los colores de ahora en la combinación elegida", "update"),
@@ -353,6 +354,10 @@ class ColorwaysBox(QWidget):
             b = UI.icon_button(icon, tip, size=16)
             b.clicked.connect(lambda _, n=name: self._op(n))
             row.addWidget(b)
+            if name not in ("save", "brand"):
+                self.need.append(b)
+        self.list.itemSelectionChanged.connect(self._sync)
+        self._sync()
         row.addStretch(1)
         v.addLayout(row)
         note = QLabel("Una combinación guarda el color del tejido, de cada pieza, del forro y del arte que no es una "
@@ -371,6 +376,11 @@ class ColorwaysBox(QWidget):
             self.list.addItem(it)
             if cw["id"] == cur:
                 self.list.setCurrentItem(it)
+        self._sync()
+
+    def _sync(self) -> None:
+        for b in self.need:
+            b.setEnabled(self.list.currentItem() is not None)
 
     def _op(self, name: str) -> None:
         it = self.list.currentItem()

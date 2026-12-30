@@ -732,7 +732,7 @@ class FashionView(QWidget):
         self.ltext.setMaximumHeight(64)
         sv.addWidget(self.ltext)
         b_apply = _btn("Aplicar texto", "ghost")
-        b_apply.clicked.connect(lambda: self._layer_set("text", self.ltext.toPlainText() or " ", "Texto"))
+        b_apply.clicked.connect(self._apply_text)
         sv.addWidget(b_apply)
         self.lfont = QFontComboBox()
         self.lfont.currentFontChanged.connect(lambda f: self._layer_set("font", f.family(), "Fuente"))
@@ -1230,6 +1230,13 @@ class FashionView(QWidget):
             self._fill_layer_props()
         self._fill_history()
 
+    def _commit_or_say(self, label: str, what: str, same: str) -> None:
+        """Como `commit`, y si no había nada que cambiar lo dice en vez de quedarse callado."""
+        last = self.hist.undo_stack[-1] if self.hist and self.hist.undo_stack else None
+        self.commit(label, what=what)
+        if self.hist and (self.hist.undo_stack[-1] if self.hist.undo_stack else None) is last:
+            self.saved_lbl.setText(same)
+
     def _focus_moved(self, *_a) -> None:
         if self.hist:
             self.hist.hold = None        # se dejó de escribir en ese campo: el siguiente cambio es otro paso
@@ -1342,7 +1349,7 @@ class FashionView(QWidget):
         g = self.cur()
         if g:
             FD.move_garment(self.doc, g["id"], delta)
-            self.commit("Reordenar prendas", what="list")
+            self._commit_or_say("Reordenar prendas", "list", "Esta prenda ya es la primera" if delta < 0 else "Esta prenda ya es la última")
 
     def _garment_clicked(self, it, _prev=None) -> None:
         if self._building_ui or it is None or not self.doc:
@@ -1622,7 +1629,7 @@ class FashionView(QWidget):
         g = self.cur()
         if g:
             FD.reset_visual(g, self.scope)
-            self.commit("Restablecer material" + self._scope_name(), what="look")
+            self._commit_or_say("Restablecer material" + self._scope_name(), "look", "El material ya está como viene")
 
     def _clear_piece(self) -> None:
         g = self.cur()
@@ -1884,6 +1891,13 @@ class FashionView(QWidget):
             return
         self._layer_set(key, v, f"{label} de «{L['name']}»", mkey=f"{key}-{L['id']}")
 
+    def _apply_text(self) -> None:
+        L, new = self._cur_layer(), self.ltext.toPlainText() or " "
+        if L is None or L.get("text") == new:
+            self.saved_lbl.setText(NEED_ART if L is None else "El texto ya está puesto en la prenda")
+        else:
+            self._layer_set("text", new, "Texto")
+
     def _layer_set(self, key: str, value, label: str, mkey: str | None = None) -> None:
         L = self._cur_layer()
         if self._building_ui or L is None or L.get(key) == value:
@@ -1968,9 +1982,9 @@ class FashionView(QWidget):
             FD.add_colorway(g, name)
             self.commit("Guardar combinación de color", what="look")
         elif op == "apply" and FD.apply_colorway(g, cid):
-            self.commit("Aplicar combinación de color", what="all")
+            self._commit_or_say("Aplicar combinación de color", "all", "La prenda ya lleva esos colores")
         elif op == "update" and FD.update_colorway(g, cid):
-            self.commit("Actualizar combinación de color", what="look")
+            self._commit_or_say("Actualizar combinación de color", "look", "La combinación ya tenía esos colores")
         elif op == "rename":
             cw = next((c for c in g.get("colorways", []) if c["id"] == cid), None)
             name = KU.ask_rename(self, cw["name"]) if cw else None
@@ -2105,7 +2119,7 @@ class FashionView(QWidget):
         if where is None or L is None:
             return
         if DZ.place(L, where, self.pieces_of()):
-            self.commit(f"Colocar en {self.place_cb.currentText().lower()}", what="art")
+            self._commit_or_say(f"Colocar en {self.place_cb.currentText().lower()}", "art", "El arte ya está ahí")
 
     def _default_piece(self) -> str | None:
         ids = [p["id"] for p in self.pieces_of()]
