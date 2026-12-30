@@ -158,7 +158,7 @@ class FitPanel(QWidget):
             self.tag[k].setText(text)
             self.tag[k].setVisible((k != "height" or bool(w)) and (k not in FT.LENGTHS or self.b_long.isChecked()))
             c = getattr(T, color)
-            self.tag[k].setStyleSheet(f"color: {c}; background: {VK.mix(c, T.SURFACE, 0.16)}; border-radius: 3px; padding: 2px 5px;")
+            self.tag[k].setStyleSheet(f"color: {c}; background: {T.veil(c, 0.16)}; border-radius: 3px; padding: 2px 5px;")
             old = self.before[k]
             self.was[k].setText(f"antes {cm(old)}" if abs(old - self.now[k]) >= 0.5 else "")
         self.tell(FT.text(short) if short else "")

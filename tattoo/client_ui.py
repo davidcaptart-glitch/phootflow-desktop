@@ -76,7 +76,7 @@ def size_text(s) -> str:
 def chip(state: str) -> QLabel:
     lab = QLabel(("✓ " if state == "done" else "") + CL.STATES[state])
     c = getattr(T, COLORS[state])
-    lab.setStyleSheet(f"color: {c}; background: {VK.mix(c, T.SURFACE, 0.18)}; border-radius: 3px; padding: 2px 8px;")
+    lab.setStyleSheet(f"color: {c}; background: {T.veil(c, 0.18)}; border-radius: 3px; padding: 2px 8px;")
     return lab
 
 
