@@ -153,6 +153,20 @@ class Letra(FrameCase):
         self.assertIn(f"{n} letras", k.said[2])
         self.assertTrue(QFontDatabase.hasFamily("Muelle Uno"))
 
+    def test_en_la_gratuita_se_guarda_en_mias_pero_no_sale_del_programa(self):
+        import free_export as FE
+        self.letter()
+        self.d.press("fsave")
+        page = self.d.font.pages["fsave"]
+        with mock.patch.object(FE, "blocked", return_value="no está en la versión gratuita"), mock.patch("free_export_ui._show") as say, \
+                mock.patch("font_save_ui.QFileDialog.getSaveFileName") as path:
+            page._export()
+            page.system(True)
+        path.assert_not_called()
+        self.assertEqual(say.call_count, 2)
+        self.assertFalse(self.d.font.keeper.system)
+        self.assertEqual(self.save("Muelle Seis").said[0], "ok")
+
     def test_con_un_nombre_que_ya_existe_no_se_guarda(self):
         self.letter()
         k = self.save("Kanit")

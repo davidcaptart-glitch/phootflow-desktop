@@ -33,6 +33,7 @@ FOOT = {"templates": ((tr("Mis plantillas…"), A + "my_templates"), (tr("Packs 
                       (tr("Otro tamaño…"), A + "new")),
         "elements": ((tr("Código QR…"), P + "qr"), (tr("Dibujo de VECTOR…"), A + "place_vector"), (tr("PDF o Illustrator…"), A + "place_pdf"),
                      (tr("Texturas y más…"), P + "generator")),
+        "text": ((tr("Crear una fuente…"), "graphics.text.new_font"),),
         "photos": ((tr("Añadir imagen o logo…"), A + "add_image"),)}
 FX_PHOTO = ((tr("Quitar fondo…"), P + "remove_bg"), (tr("La persona sale del marco"), P + "pop_out"), (tr("Quitar la persona delante"), P + "front_remove"),
             (tr("Ampliar con IA…"), P + "upscale"), (tr("Vectorizar imagen…"), P + "vectorize"), (tr("Texto detrás de la persona"), P + "text_behind"))

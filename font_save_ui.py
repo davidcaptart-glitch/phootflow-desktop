@@ -295,8 +295,16 @@ class SavePage(QWidget):
     def _where(self) -> None:
         m = QMenu(self.sys)
         for text, on in ((tr("No"), False), (tr("Sí, instalarla al guardar"), True)):
-            m.addAction(text, lambda on=on: (setattr(self.k, "system", on), self.refresh()))
+            m.addAction(text, lambda on=on: self.system(on))
         m.exec(self.sys.mapToGlobal(self.sys.rect().bottomLeft()))
+
+    def system(self, on: bool) -> None:
+        """Instalarla en el equipo es sacar el archivo: lo mismo que exportarla."""
+        import free_export as FE
+        import free_export_ui as FEU
+        if not (on and FEU.deny(self, "vector", FE.VECTOR, tr("Instalar la fuente en el equipo"))):
+            self.k.system = on
+        self.refresh()
 
     def _save(self) -> None:
         if self.k.busy is not None:
@@ -306,6 +314,10 @@ class SavePage(QWidget):
         self.k.save()
 
     def _export(self) -> None:
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self, "vector", FE.VECTOR, tr("Exportar en OTF")):
+            return
         f = self.lt.f
         p, _ = QFileDialog.getSaveFileName(self, tr("Exportar OTF"), FX.file_name(f["name"], f["style"]), "OpenType (*.otf)")
         if p:
