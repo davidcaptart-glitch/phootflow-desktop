@@ -246,6 +246,7 @@ class Bar(QWidget):
 
 class Pic(QLabel):
     """Una foto o una cara; se puede pulsar."""
+    THEMED = ("border",)
     clicked = Signal()
 
     def __init__(self, pm: QPixmap | None, size: QSize, border: str = "", tip: str = ""):
@@ -425,12 +426,17 @@ class PickBase(QWidget):
         self.sub.setVisible(not on)
         self.setAutoFillBackground(on)
         if on:
-            pal = self.palette()
-            pal.setColor(self.backgroundRole(), QColor(T.BG))
-            self.setPalette(pal)
+            self.theme_changed()
         else:
             self.make_room(20, 14, 20, 14)
         self.refresh_counter()
+
+    def theme_changed(self) -> None:
+        """El fondo de la página, del color del aspecto."""
+        if self.autoFillBackground():
+            pal = self.palette()
+            pal.setColor(self.backgroundRole(), QColor(T.BG))
+            self.setPalette(pal)
 
     def make_room(self, left: int, top: int, right: int, low: int) -> None:
         """Lo que se aparta de los grupos del marco."""

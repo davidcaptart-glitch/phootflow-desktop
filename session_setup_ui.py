@@ -33,7 +33,7 @@ _QSS = f"""
 QPushButton#optCard {{ text-align: left; background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 8px;
     padding: 0; }}
 QPushButton#optCard:hover {{ border-color: {T.either('#34405a', 'EDGE_HOVER')}; }}
-QPushButton#optCard:checked {{ background: rgba(245, 13, 138, 0.12); border: 1px solid {T.ACCENT}; }}
+QPushButton#optCard:checked {{ background: {T.veil(T.ACCENT, 0.12)}; border: 1px solid {T.ACCENT}; }}
 QLabel#optTitle {{ color: {T.TEXT_STRONG}; font-weight: 600; background: transparent; }}
 QLabel#optText {{ color: {T.MUTED}; font-size: 8.5pt; background: transparent; }}
 QLabel#setupSection {{ color: {T.MUTED}; font-size: 8pt; font-weight: 600; letter-spacing: 1.2px; }}
@@ -80,6 +80,10 @@ class OptionCard(QPushButton):
         self.ic.setPixmap(I.pixmap(self.icon_name, 20, (tone or T.ACCENT_HOVER) if clear else T.TEXT_SOFT))
         self.title.setWordWrap(bool(tone))        # la letra nueva es más ancha: un nombre largo, en dos líneas
         QTimer.singleShot(0, self, self._tall)
+
+    def theme_changed(self) -> None:
+        if self.property("inDone"):               # el dibujo depende de si el color se lee sobre la tarjeta: se vuelve a elegir
+            self.retone(self.property("inDone"))
 
     def _tall(self) -> None:
         """Su alto es el mínimo: el de los botones de la hoja nueva dejaba que Qt encogiera la tarjeta en una ventana baja y cortara la frase."""

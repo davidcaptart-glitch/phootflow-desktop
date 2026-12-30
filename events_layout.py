@@ -37,7 +37,7 @@ import theme as T
 ACCENT, VIOLET = T.ACCENT, T.VIOLET
 GRAPHICS_C, FLOW_C = T.VIOLET_LIGHT, T.either("#2EC4D6", "TECH")
 OK_C, DROP_C = T.OK, T.DANGER
-ON_PHOTO = T.load_theme(T.NIGHT)["colors"]          # los signos sobre una foto van sobre un cuadro oscuro, también de día
+ON_PHOTO = T.fixed(T.NIGHT)                        # los signos sobre una foto van sobre un cuadro oscuro, también de día
 
 QSS = f"""
 QFrame#evCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
@@ -45,7 +45,7 @@ QLabel#evLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-sp
 QPushButton#evAct {{ min-height: 28px; max-height: 28px; padding: 0 11px; border: 1px solid {T.EDGE};
     border-radius: 7px; background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12.5px; }}
 QPushButton#evAct:hover {{ border-color: {T.EDGE_HOVER}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; }}
-QPushButton#evAct:checked {{ border-color: {T.ACCENT}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; background: rgba(245, 13, 138, 0.10); }}
+QPushButton#evAct:checked {{ border-color: {T.ACCENT}; color: {T.either('#FFFFFF', 'TEXT_STRONG')}; background: {T.veil(T.ACCENT, 0.10)}; }}
 QPushButton#evAct:disabled {{ color: {T.FAINT}; border-color: {T.LINE}; }}
 QLabel#evCount {{ color: {T.MUTED}; font-size: 12px; }}
 QFrame#evSep {{ background: {T.LINE}; }}
@@ -554,6 +554,7 @@ def _lbl(text: str) -> QLabel:
     return l_
 
 
+@T.picture
 def _dot(color: str, square: bool) -> QIcon:
     pm = QPixmap(16, 16)
     pm.fill(Qt.transparent)

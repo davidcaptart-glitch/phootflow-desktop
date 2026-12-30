@@ -597,6 +597,10 @@ class PresetsPage(QWidget):
         for i, w in enumerate(self.minis):
             w.setPixmap(self._mini(i))
 
+    def theme_changed(self) -> None:
+        for i, w in enumerate(self.minis):            # sin foto, el hueco es del color del aspecto
+            w.setPixmap(self._mini(i))
+
     def _mini(self, i: int) -> QPixmap:
         pm = self.m.thumb_pixmap(self.photos3[i]) if i < len(self.photos3) else None
         out = QPixmap(40, 26)

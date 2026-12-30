@@ -208,6 +208,7 @@ class ExportProgress(QDialog):
                 self.t_first = time.time()
             it = QListWidgetItem(self._icon(ph, 150, 106), name)
             it.setData(Qt.UserRole, time.time())
+            it.setData(Qt.UserRole + 1, (path, 150, 106, ""))
             it.setToolTip({"edit": "Editando", "studio": "Exportando su edición de Studio",
                            "edits": "Exportando su retoque de Edits"}.get(step, "") + f": {name}")
             self.now.addItem(it)
@@ -221,6 +222,7 @@ class ExportProgress(QDialog):
             return self._update_total()
         badge = "!" if phase == "error" else "✓"
         di = QListWidgetItem(self._icon(ph, 96, 68, badge), name)
+        di.setData(Qt.UserRole + 1, (path, 96, 68, badge))
         if phase == "error":
             di.setToolTip(f"{name}: {getattr(ph, 'error', '') or 'error'}")
         self.done_list.insertItem(0, di)  # la última hecha, la primera
@@ -293,6 +295,14 @@ class ExportProgress(QDialog):
             if p.path == path:
                 return p
         return None
+
+    def theme_changed(self) -> None:
+        """El marco y la marca de cada miniatura van pintados con los colores del aspecto."""
+        for lst in (self.now, self.done_list):
+            for it in map(lst.item, range(lst.count())):
+                path, *how = it.data(Qt.UserRole + 1) or ("",)
+                if how:
+                    it.setIcon(self._icon(self._photo(path), *how))
 
     def _icon(self, ph, w, h, badge="") -> QIcon:
         pm = None
