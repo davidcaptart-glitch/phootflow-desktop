@@ -59,12 +59,15 @@ def refs(result: dict, what: str = "refs") -> dict:
     return {k: _mesh(result["dir"], h)[:3] for k, h in (result.get(what) or {}).items() if any(h["faces"])}
 
 
+NONE = np.zeros((0, 3))
+
+
 class Shown:
     """La malla del último sólido bueno, lista para el visor, y qué cara es cada triángulo."""
 
     def __init__(self, result: dict):
         self.result, self.faces, self.edges = result, result["topology"]["faces"], result["topology"]["edges"]
-        self.lines = result["mesh"].get("edges") or []               # cada arista, como polilínea
+        self.lines = [ln or NONE for ln in result["mesh"].get("edges") or []]      # cada arista, como polilínea; entre dos trozos de la misma forma libre no hay nada que ver
         self.pos, self.nrm, self.tri, self.face = _mesh(result["dir"], result["mesh"])
         self.oid = "pieza"
 
@@ -98,6 +101,8 @@ class Shown:
             p = SC.prim(pos, tri, nrm, st, mat=mat, face=face)
             p["lines"] = np.array([q for e, ln in zip(self.edges, self.lines) if not apart or e["body"] == b for q in zip(ln, ln[1:])],
                                   float).reshape(-1, 2, 3)              # el alambre, sin los triángulos
+            if any(e.get("soft") for e in self.edges):            # entre dos trozos de la misma forma libre no hay canto
+                p["drawn"] = p["lines"]
             SC.add_object(sc, p, "Pieza", ZUP, oid=f"body-{b}" if apart else self.oid)
         return sc, self.oid
 

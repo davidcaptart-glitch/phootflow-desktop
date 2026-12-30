@@ -763,7 +763,10 @@ class Assembly:
         for p in doc["parts"]:
             try:
                 plans[p["id"]] = plan(doc, self.folder, p["id"])["steps"]
-                own = HW.screw_of((p.get("link") or {}).get("id"), recipe(doc, self.folder, p["id"])["part"])
+                part = recipe(doc, self.folder, p["id"])["part"]
+                if D.skins(part):
+                    out["failed"].append(f"«{p['name']}» no se ha mirado: está abierta, sin cerrar")
+                own = HW.screw_of((p.get("link") or {}).get("id"), part)
                 if own:
                     screws[p["id"]] = own
             except ValueError as e:

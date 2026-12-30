@@ -68,6 +68,9 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `loft`: de un perfil a otro: `sections` = [{"sketch", "pick"}…] en el orden en que se recorren, cada uno un contorno (con un hueco, si lo llevan todos) o, el
   primero y el último, un punto suelto. `turn` en uno = los grados que se corre su punto de salida: retuerce la pieza (0 = recta). `ruled` = con caras rectas de uno a otro; si no, una sola curva suave que pasa por todos.
 
+- `free`: una forma que se estira (`forms.subd`): `shape` = de cuál salió, `cage` = {"v", "f"} su malla de control en mm, `sym` = turn (alrededor de Z), x (dos lados) o
+  «». `finish` = «» (abierta, una piel sin volumen), solid (maciza) o wall (`thickness`, hacia dentro o `out`). Abierta, solo se puede mover, girar o cambiar de tamaño.
+
 - `split`: parte un cuerpo por un plano (`plane` y `offset`, como los de un croquis). El lado hacia el que mira es un cuerpo nuevo, que se llama como la operación;
   `keep` = both (los dos), front o back (solo uno). `pieces` = se acepta que de un lado salgan trozos sueltos. `pegs` = clavijas o cola de milano para volver a unirlos (`forms.pegs`).
 
@@ -116,8 +119,8 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold", "thread", "cap", "stick")
-MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold", "cap")             # lo que hace material y puede empezar un cuerpo
+         "import", "combine", "move", "rotate", "flange", "fix", "skim", "gems", "relief", "helper", "tube", "sweep", "loft", "split", "gear", "fit", "draft", "scale", "bend", "fold", "thread", "cap", "free", "stick")
+MAKERS = ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold", "cap", "free")             # lo que hace material y puede empezar un cuerpo
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror", "tube", "sweep", "loft", "gear", "fold")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -126,7 +129,7 @@ NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fille
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
          "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar", "gems": "Engastar gemas", "stick": "Añadido",
-         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada", "thread": "Rosca por fuera", "cap": "Tapa de rosca"}
+         "relief": "Grabar y relieve", "helper": "Auxiliar", "tube": "Tubo", "sweep": "Barrido", "loft": "Transición", "free": "Forma", "split": "Partir", "gear": "Engranaje", "fit": "Ajuste", "draft": "Inclinar caras", "scale": "Escalar", "bend": "Doblar", "fold": "Chapa doblada", "thread": "Rosca por fuera", "cap": "Tapa de rosca"}
 MAX_COPIES = 500
 
 
@@ -206,6 +209,14 @@ def welded(part: dict) -> list[str]:
         return []
     from . import weld
     return weld.bodies(part["weld"])
+
+
+OPEN = "Esta forma está abierta, sin cerrar: hazla maciza o dale grosor"
+
+
+def skins(part: dict) -> list[str]:
+    """Las formas libres que siguen abiertas: una piel sin volumen, que ni pesa ni se fabrica."""
+    return [f["id"] for f in part["features"] if f["type"] == "free" and not f.get("off") and not f.get("finish")]
 
 
 def alive(part: dict, before: str = "") -> list[str]:
@@ -713,6 +724,9 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
                 raise ValueError("La forma y el recorrido van en croquis distintos")
             s["profile"] = {"sketch": pf["sketch"], "pick": pf.get("pick")}
         s.update((tube if t == "tube" else sweep).resolve(f, vals, solved[src]["solved"] if src else None))
+    elif t == "free":
+        from . import subd
+        s.update(subd.resolve(f, vals))
     elif t == "loft":
         s["op"], s["ruled"] = f.get("op", "new"), bool(f.get("ruled"))
         if s["op"] not in OPS:

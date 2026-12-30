@@ -295,8 +295,10 @@ def targets(doc: dict, folder: str = "") -> list[dict]:
             bodies = [("", name, False)]
         own = own or {}
         for b, n, tube in bodies:
+            if D.skins(part):
+                tube = D.OPEN
             row = {"key": f"{key}/{b}", "name": n, "count": count, "body": b, "material": MA.body_material(mix, b), "own": own.get(b) or {}, "part": key}
-            yield {**row, "no": "Son tubo: van en la lista de corte"} if tube else {**row, "plan": D.plan(part, common=params, files=files)}
+            yield {**row, "no": tube if isinstance(tube, str) else "Son tubo: van en la lista de corte"} if tube else {**row, "plan": D.plan(part, common=params, files=files)}
     if K.of(doc) != "assembly":
         p = D.first(doc)
         return list(inside(p, doc["params"], folder, p, "", doc["name"], 1, p.get("laser")))

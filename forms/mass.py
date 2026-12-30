@@ -77,8 +77,8 @@ def total(rows: list[dict]) -> Report:
 
 
 def _row(i: str, name: str, material: str, d: float | None, b: dict) -> dict:
-    return {"id": i, "name": name, "material": material or "", "density": d, "volume": b["volume"], "area": b["area"], "center": tuple(b["center"]),
-            "kg": None if d is None else b["volume"] * d * 1e-9, "by": "" if d is None else "calc"}
+    return {"id": i, "name": name, "material": material or "", "density": d, "volume": b["volume"], "area": b["area"], "center": tuple(b["center"]) if b.get("center") else None,
+            "kg": None if d is None or b.get("open") else b["volume"] * d * 1e-9, "by": "" if d is None or b.get("open") else "calc", **({"open": True} if b.get("open") else {})}
 
 
 def body_material(part: dict, body: str) -> str:
@@ -95,7 +95,7 @@ def part(p: dict, bodies: list[dict], densities: dict | None = None, pick=None) 
     """El peso de una pieza a partir de los cuerpos que da el motor; `pick` = solo esos cuerpos. Un peso a mano es el de la pieza entera."""
     names = W.names(p["weld"]) if p.get("weld") else {}
     many = len(bodies) > 1
-    if any("center" not in b for b in bodies):
+    if any("center" not in b and not b.get("open") for b in bodies):
         raise ValueError("Falta el centro de los cuerpos: pide `rebuild` con `mass`")
     h = hand(p) if pick is None else None
     if h:

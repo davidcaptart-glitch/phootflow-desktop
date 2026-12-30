@@ -41,6 +41,8 @@ EXACT = ("STEP", "IGES")
 # ---------------------------------------------------------------------------------------------- qué se guarda
 def _one(pid: str, part: dict, common: dict, files: str, name: str = "") -> dict:
     from . import materials as FM
+    if D.skins(part):
+        raise ExportError(f"«{name or part.get('name') or 'Pieza'}»: {D.OPEN[0].lower()}{D.OPEN[1:]}")
     m = part.get("material") or ""
     density = FM.densities(None, part).get(m)
     look = {"color": part.get("color"), "features": [{"id": f["id"]} for f in part["features"]], "paint": CO.paint(part), "groups": CO.groups(part)}

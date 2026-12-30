@@ -195,6 +195,7 @@ def _xyz(p) -> tuple[float, float, float]:
 # ---------------------------------------------------------------------------------------------- cuerpo con nombres
 class Body:
     """Un sólido y los nombres de sus caras."""
+    open = False                                                # una piel sin cerrar (`occt_free.Open`)
 
     def __init__(self, shape, names=None):
         self.shape = shape
@@ -223,8 +224,12 @@ class Body:
 
     def volume(self) -> float:
         if self._vol is None:
-            self._vol = volume(self.shape)
+            self._vol = volume(self.shape, self.eps())
         return self._vol
+
+    def eps(self) -> float:
+        """Con qué finura se cuenta: con una forma libre dentro, más allá de 1e-7 OCCT no acaba nunca."""
+        return 1e-7 if any("/skin/q" in n for ns in self.names for n in ns) else 1e-9
 
     def area(self, i: int) -> tuple[float, tuple]:
         if i not in self._area:
@@ -700,7 +705,7 @@ class State:
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold") and s.get("op") == "new") or t == "cap":
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import", "tube", "sweep", "loft", "gear", "fold", "free") and s.get("op") == "new") or t == "cap":
         return s["id"]
     if t == "combine":
         return s["target"]
@@ -1816,7 +1821,24 @@ def op_cap(st: State, s: dict) -> None:
     go(st, s)
 
 
-APPLY = {"stick": op_stick, "thread": op_thread, "cap": op_cap, "bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def op_free(st: State, s: dict) -> None:
+    from .occt_free import op_free as go
+    go(st, s)
+
+
+OPEN_OK = ("sketch", "helper", "move", "rotate", "free", "import")           # lo que se puede hacer con una piel sin cerrar
+
+
+def _closed(st: State, s: dict) -> None:
+    """Con una piel sin cerrar no se puede operar: se dice qué hacer, en vez de que OCCT dé algo sin sentido."""
+    if s["type"] in OPEN_OK or s.get("op") == "new" or not any(b.open for b in st.bodies.values()):
+        return
+    for k in {st.focus, *((s["target"], *s["tools"]) if s["type"] == "combine" else ()), *((s["to"],) if s["type"] == "fit" and isinstance(s.get("to"), str) else ())}:
+        if k in st.bodies and st.bodies[k].open:
+            raise ValueError("Esta forma está abierta: antes, hazla maciza o dale grosor")
+
+
+APPLY = {"free": op_free, "stick": op_stick, "thread": op_thread, "cap": op_cap, "bend": op_bend, "fold": op_fold, "helper": op_helper, "tube": op_tube, "sweep": op_sweep, "draft": op_draft, "scale": op_scale, "loft": op_loft, "split": op_split, "gear": op_gear, "fit": op_fit, "relief": op_relief, "sketch": op_sketch, "gems": op_gems, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1875,6 +1897,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                         raise ValueError("Su croquis tiene un fallo")
                     if s["type"] not in ("sketch", "helper") and not s.get("ref"):
                         new.focus = _target(new, s)
+                        _closed(new, s)
                     (_everywhere if s.get("all") else APPLY[s["type"]])(new, s)
                     RU.tick()
                     if any(b is not st.bodies.get(k) and not b.ok(st.bodies.get(k)) for k, b in new.bodies.items()):
@@ -1943,6 +1966,8 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
             RU.tick()
         d = _edge_info(e)
         d["faces"] = [i, j]
+        if soft(b, i, j):
+            d["soft"] = True
         try:
             d["ref"] = edge_ref(b, st.kin, k) if refs else None
         except Lost:
@@ -2075,9 +2100,18 @@ def _net_data(f, net, w: str) -> bytes:
     return struct.pack(f"<{len(pos)}{w}", *pos) + struct.pack(f"<{len(pos)}{w}", *(n * len(net.pts))) + struct.pack(f"<{len(tri)}I", *tri)
 
 
+def soft(b: Body, i: int, j: int) -> bool:
+    """¿Es la unión de dos trozos de la misma forma libre? Ahí no hay canto: ni se dibuja ni se elige."""
+    a, c = ({n.rpartition("/")[0] for n in b.names[k] if "/skin/q" in n} for k in (i, j))
+    return bool(a & c)
+
+
 def polylines(b: Body, deflection: float) -> list:
     out = []
-    for e, _, _ in b.edges():
+    for e, i, j in b.edges():
+        if soft(b, i, j):
+            out.append([])
+            continue
         got = RU.about(e)
         if ("line", deflection) not in got:
             got["line", deflection] = _polyline(e, deflection)
@@ -2093,11 +2127,18 @@ def _polyline(e, deflection: float) -> list:
     return [_xyz(q.Value(i)) for i in range(1, q.NbPoints() + 1)]
 
 
+FEW = 12                         # con más caras, las de una forma libre se miden aparte: a OCCT le cuestan segundos
+
+
 def _sum(shape, mass: bool = True, ok: bool | None = None, v: float | None = None, eps: float = 1e-9) -> dict:
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(shape, box, False, False)
     v = volume(shape) if v is None else v
     fs = subshapes(shape, FACE)
+    if len(fs) > FEW:
+        from .occt_free import bounds
+        box = bounds(shape, fs)
+    else:
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(shape, box, False, False)
     return {"valid": valid(shape) if ok is None else ok, "volume": v, **({"center": center(shape, v, eps)} if mass else {}), "area": area(shape)[0] if len(fs) <= RU.MANY else sum(RU.area(f)[0] for f in fs),
             "solids": len(subshapes(shape, SOLID)),
             "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
@@ -2183,10 +2224,10 @@ def _rebuild(data, d, progress) -> dict:
     if eps > 1e-9:
         for _k, _one, b in done:
             b._vol = volume(b.shape, eps) if b._vol is None else b._vol
-    out["bodies"] = [{"id": k, **_sum(b.shape, b is one.body or bool(data.get("mass")), b.ok(), b.volume(), eps), "faces": len(b.names)} for k, one, b in done]
+    out["bodies"] = [{"id": k, **_sum(b.shape, not b.open and (b is one.body or bool(data.get("mass"))), b.ok(), b.volume(), max(eps, b.eps())), "faces": len(b.names), **({"open": True} if b.open else {})} for k, one, b in done]
     lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
     out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
-                   "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}
+                   "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]], **({"open": True} if any(b.open for _k, _one, b in done) else {})}
     if data.get("topology"):
         out["topology"] = {"faces": [], "edges": []}
         for k, one, b in done:
