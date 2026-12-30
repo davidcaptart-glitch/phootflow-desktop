@@ -70,6 +70,9 @@ class EnElShell(unittest.TestCase):
         self.assertFalse(self.v.busy)
 
     def no_engine(self):
+        p = mock.patch.object(IN, "unavailable", lambda: "")         # también en un Mac, donde aún no se ofrece
+        p.start()
+        self.addCleanup(p.stop)
         self.v.own, self.v.engine.packages = False, None
         self.v.look_engine()
 
@@ -131,9 +134,6 @@ class EnElShell(unittest.TestCase):
     def test_install_from_here(self):
         """Solo al pulsar; se puede cancelar; un fallo se dice y deja probar otra vez; al acabar se trabaja sin reabrir."""
         self.no_engine()
-        p = mock.patch.object(IN, "unavailable", lambda: "")         # también en un Mac, donde aún no se ofrece
-        p.start()
-        self.addCleanup(p.stop)
         self.sh.switch("forms")
         ui, asked = self.v.ui, []
 
@@ -179,8 +179,7 @@ class EnElShell(unittest.TestCase):
             self.assertIn("Mac", ui.c_title.text())
             self.assertIn("No se descarga nada", ui.c_where.text())
             self.assertTrue(ui.c_put.isHidden() and ui.c_again.isHidden())
-        with mock.patch.object(IN, "unavailable", lambda: ""):
-            ui.cover_show()
+        ui.cover_show()
         self.assertFalse(ui.c_put.isHidden())
 
     def test_an_engine_that_does_not_start_is_said(self):
