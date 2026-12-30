@@ -80,6 +80,14 @@ def _tight(page: VK.Page) -> None:
     page._cards.setSpacing(10)
 
 
+@theme.picture
+def _dash(color: str) -> QPixmap:
+    """La raya de color de una leyenda."""
+    pm = QPixmap(20, 4)
+    pm.fill(QColor(color))
+    return pm
+
+
 class _Job(QThread):
     def __init__(self, fn):
         super().__init__()
@@ -449,10 +457,8 @@ class PreviewPage(VK.Page):
                        (theme.TECH, "Frena y acelera con el láser apagado")):
             r = QHBoxLayout()
             r.setSpacing(10)
-            pm = QPixmap(20, 4)
-            pm.fill(QColor(col))
             dot = QLabel()
-            dot.setPixmap(pm)
+            dot.setPixmap(_dash(col))
             r.addWidget(dot)
             r.addWidget(_lab(t), 1)
             c.add(r)
