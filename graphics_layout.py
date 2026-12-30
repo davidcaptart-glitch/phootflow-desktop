@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QFontComboBox, QFrame, QHBoxLayout, QLabel, QLine
 
 import graphics_fit as GFIT
 import graphics_engine as G
+import menu_place as MP
 import theme as T
 
 VIOLET = T.VIOLET_LIGHT
@@ -893,7 +894,7 @@ def notes_popup(v) -> None:
             v.commit()
         refresh(v)
     m.aboutToHide.connect(done)
-    m.popup(v.gl_notes.mapToGlobal(v.gl_notes.rect().topLeft()) - QPointF(0, 200).toPoint())
+    m.popup(MP.at(v, v.gl_notes, m, v.gl_notes.mapToGlobal(v.gl_notes.rect().topLeft()) - QPointF(0, 200).toPoint()))
     ed.setFocus()
 
 
@@ -903,7 +904,7 @@ def dur_popup(v) -> None:
     for s in (2, 3, 4, 5, 6, 8, 10, 15):
         a = m.addAction(("✓ " if abs(G.page_duration(pg) - s) < 0.01 else "   ") + f"{s} s")
         a.triggered.connect(lambda _=False, s=s: _set_dur(v, s))
-    m.exec(v.gl_dur.mapToGlobal(v.gl_dur.rect().topLeft()) - QPointF(0, 8 + m.sizeHint().height()).toPoint())
+    m.exec(MP.at(v, v.gl_dur, m, v.gl_dur.mapToGlobal(v.gl_dur.rect().topLeft()) - QPointF(0, 8 + m.sizeHint().height()).toPoint()))
 
 
 def _set_dur(v, s: float) -> None:

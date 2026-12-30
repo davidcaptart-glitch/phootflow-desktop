@@ -74,6 +74,20 @@ class Ventana(unittest.TestCase):
             v._survey_open(second)
             self.assertFalse(v.survey_on())
             self.assertIs(v.cur, v.items[second])
+            v.film.selectAll()                                         # encuesta, y luego una carpeta con una sola foto
+            v.set_survey(True)
+            v.set_survey(False)
+            one = os.path.join(tmp, "una")
+            os.makedirs(one)
+            cv2.imwrite(os.path.join(one, "z.png"), np.full((60, 90, 3), 90, np.uint8))
+            v.open_folder(one)
+            app.processEvents()
+            v.film.setCurrentRow(0)
+            v.set_rating(3)                                            # daba error: miraba las fotos de la carpeta de antes
+            self.assertEqual(v.items[0].settings["rating"], 3)
+            from studio_actions import ViewHost
+            v._proxy.clear()                                           # aún sin cargar: una orden de la IA la espera
+            self.assertIs(ViewHost(v).settings(v.cur), v.cur.settings)
             v.close()
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

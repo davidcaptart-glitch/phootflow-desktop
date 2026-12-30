@@ -69,6 +69,7 @@ class ViewHost:
 
     def settings(self, it) -> dict:
         import studio_ai_core as SAC
+        import studio_engine as SE
         v = self.v
         if it is v.cur:
             if it.path not in v._proxy:

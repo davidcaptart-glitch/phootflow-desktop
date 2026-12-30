@@ -31,6 +31,7 @@ from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGr
                            QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QListView, QMenu, QPushButton,
                                QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QWidgetAction)
+import menu_place as MP
 import theme as T
 
 ACCENT, VIOLET = T.ACCENT, T.VIOLET
@@ -1184,7 +1185,7 @@ def level_popup(m) -> None:
     def done():
         m.ev_hidden.layout().addWidget(m.p_ang)
     menu.aboutToHide.connect(done)
-    menu.exec(m.ev_level.mapToGlobal(QPoint(0, m.ev_level.height() + 4)))
+    menu.exec(MP.at(m, m.ev_level, menu, m.ev_level.mapToGlobal(QPoint(0, m.ev_level.height() + 4))))
 
 
 def review_here(m) -> None:

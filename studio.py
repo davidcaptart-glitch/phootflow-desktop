@@ -14,7 +14,7 @@ from collections import OrderedDict
 import cv2
 import numpy as np
 from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QMenu,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QScrollArea, QSizePolicy,
@@ -33,6 +33,7 @@ import zoomview as Z
 import cropview as CV
 import icons as I
 import masks as M
+import menu_place as MP
 import textos
 import theme as T
 from history import live as HL
@@ -2667,8 +2668,7 @@ class StudioView(QWidget):
                 a.setChecked(k == ws)
                 a.triggered.connect(lambda _=False, k=k: self.set_work_space(k))
         m.addAction(SL.tr("Color en Ajustes ›"), lambda: SL.open_settings("color", "work_space"))
-        b = self.b_proof   # en la distribución de la maqueta el botón está oculto: el menú sale junto al ratón
-        m.exec(b.mapToGlobal(b.rect().bottomLeft()) if b.isVisible() else QCursor.pos())
+        m.exec(MP.at(self, self.b_proof, m))
 
     def set_work_space(self, e: str):
         """Espacio de trabajo de la foto actual (S7), con deshacer. Con uno amplio, lo que la cámara ve fuera de
@@ -3837,9 +3837,9 @@ class StudioView(QWidget):
             self.survey.set_image(i, _pixmap(img))
 
     def _survey_meta(self):
-        if not self.survey_on() and not self.survey.keys:
+        if not self.survey_on():
             return
-        for i in self.survey.keys:
+        for i in (k for k in self.survey.keys if k < len(self.items)):       # las de una encuesta de otra carpeta, no
             st = self.items[i].settings or {}
             self.survey.set_meta(i, st.get("rating", 0), st.get("flag", 0))
 
@@ -4176,7 +4176,7 @@ class StudioView(QWidget):
         m.addAction(SL.tr("Versión ilustrada…"), self.convert_to_vector)
         a = m.addAction(SL.tr("Abrir directamente en VECTOR"), self.illustration_to_vector)
         a.setEnabled(self.cur is not None and self._shell() is not None)
-        m.exec(self.b_vector.mapToGlobal(self.b_vector.rect().bottomLeft()))
+        m.exec(MP.at(self, self.b_vector, m))
 
     def illustration_to_vector(self, wait=None) -> str | None:
         """Versión ilustrada con el perfil «Plano» sin pasar por el diálogo: dibujo nuevo de VECTOR, que se abre con
