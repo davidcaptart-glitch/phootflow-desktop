@@ -130,6 +130,7 @@ class _Head(QFrame):
         self.undo.setObjectName("chipAccent" if on else "faint")
         self.undo.style().unpolish(self.undo)
         self.undo.style().polish(self.undo)
+        self.undo.updateGeometry()                          # con su relleno nuevo: si no, el texto quedaba pegado al borde
 
 
 class _List(QListWidget):
