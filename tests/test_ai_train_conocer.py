@@ -87,11 +87,34 @@ class Know(unittest.TestCase):
                     tail = how.split(": ", 1)[-1] if how.startswith("En ") else how       # sin «En X, …» delante
                     self.assertIn(tail[-40:], K.reply(K.lookup(q, "where")))
 
-    def test_held_out_never_overlaps(self):
-        tr = {(b["type"], b["base"]) for b in K.bank() if not K.held(b["type"] + ":" + b["base"])}
-        ho = {(b["type"], b["base"]) for b in K.bank() if K.held(b["type"] + ":" + b["base"])}
-        self.assertFalse(tr & ho)
-        self.assertTrue(ho)
+    def test_the_exam_never_shows_up_in_training(self):
+        exam = K.generate(0, apartado=True)["examples"]
+        ask = {e["messages"][1]["content"].split("\n")[-1] for e in exam}
+        train = K.generate(400, seed=5)["examples"]
+        for e in train:
+            q = e["messages"][1]["content"].split("\n")[-1]
+            self.assertFalse(any(K.near(q, x) for x in ask), q)
+        chains = {t for t, _s in __import__("ai_system.train.know_exam", fromlist=["CHAINS"]).CHAINS}
+        self.assertFalse(chains & {t for t, _s in K.CHAINS})
+
+    def test_the_exam_is_big_and_even(self):
+        from ai_system.train import know_exam as X
+        self.assertTrue(all(len(q) >= 4 for q in X.WHERE.values()))
+        self.assertEqual(set(X.SPACE), {s["id"] for s in K._spaces()})
+        self.assertTrue(all(len(q) >= 2 for q in X.SPACE.values()))
+        rep = K.generate(0, apartado=True)["report"]
+        self.assertGreaterEqual(rep["errands"], 110)
+
+    def test_the_teacher_gets_every_exam_question_right(self):
+        sp = {s["id"]: s["name"] for s in K._spaces()}
+        for b in K.exam_bank():
+            r = K.lookup(b["base"], b["about"])
+            if b["type"] == "where":
+                self.assertEqual(r.get("target"), b["want"], b["base"])
+            elif b["type"] in ("space", "planned"):
+                self.assertEqual(r.get("name"), sp[b["group"]], b["base"])
+            else:
+                self.assertEqual(r["kind"], b["type"], b["base"])
 
 
 class OpenNote(unittest.TestCase):

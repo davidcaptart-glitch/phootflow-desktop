@@ -40,7 +40,7 @@
     {"program": "SketchUp", "text": "Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla."},
     {"program": "Fusion 360 o FreeCAD", "text": "Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis."}
   ],
-  "signals": [ ["que encaje con", 3.5], ["encaje con otra", 3.5],
+  "signals": [ ["con tapa", 3], ["medidas reales", 3], ["estanteria", 2.5], ["con sus medidas", 2.5], ["que encaje con", 3.5], ["encaje con otra", 3.5],
     ["cad", 3], ["medidas exactas", 2.5], ["solido", 2], ["solidos", 2], ["sketchup", 3],
     ["fusion 360", 3], ["freecad", 3], ["solidworks", 3], ["imprimir en 3d", 3], ["impresion 3d", 3], ["dar volumen", 3.5], ["darle volumen", 3.5],
     ["impresora 3d", 3], ["stl", 2.5], ["step", 1.5], ["carcasa", 2.5], ["pieza 3d", 3],

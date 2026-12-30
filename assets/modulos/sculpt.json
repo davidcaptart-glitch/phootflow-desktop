@@ -41,6 +41,6 @@
   "coming_from": [
     {"program": "ZBrush o Blender", "text": "Los pinceles básicos de esculpir, unidos a tus dibujos de Vector, con subdividir y remallar; sin esqueletos ni animación."}
   ],
-  "signals": [ ["plastilina", 4], ["como si fuera barro", 4], ["modelar la cabeza", 3],["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3], ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2], ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]],
+  "signals": [ ["muneco", 3], ["dar forma a mano", 3.5], ["una cara en 3d", 3], ["plastilina", 4], ["como si fuera barro", 4], ["modelar la cabeza", 3],["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3], ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2], ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]],
   "source": "CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md"
 }

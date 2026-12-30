@@ -13,6 +13,7 @@ pregunta base (nunca se cruza con lo de aprender). Las peticiones de la batería
 from __future__ import annotations
 
 import hashlib
+import functools
 import json
 import os
 import random
@@ -87,6 +88,10 @@ def _fit(card: dict, query: str) -> str:
     return best
 
 
+# Palabras de cada oficio que el catálogo no trae (para encontrar el espacio; solo del profesor).
+SPACE_WORDS = {"automotive": "coche coches concesionario", "brand": "identidad imagen marca colores letras",
+               "food": "platos plato tartas pasteleria restaurante comida", "footwear": "botas zapatos calzado zapatillas sandalias",
+               "interior-design": "decorar dormitorio salon cocina muebles reforma", "tattoo": "tatuo tatuar tatuaje stencil piel"}
 # Qué se puede hacer con lo que hay mientras el espacio no se abre, y qué añade el espacio (escrito a mano, solo lo que
 # existe hoy). La lista va de lo más útil a lo menos; con una licencia se dice solo lo que está abierto (D-550).
 SPACE_HELP = {
@@ -261,7 +266,7 @@ def lookup(query: str, about: str = "where") -> dict:
         want = stems(q)
         best, hits = None, 0
         for s in _spaces():
-            kw = stems(MC.fold(s.get("keywords") or ""))
+            kw = stems(MC.fold((s.get("keywords") or "") + " " + SPACE_WORDS.get(s["id"], "")))
             h = 9 if MC.fold(s["name"]) in q else 2 * len(want & kw) + 0.5 * len(want & (stems(MC.fold(s["description"])) - kw))
             if h > hits:
                 best, hits = s, h
@@ -667,14 +672,79 @@ def grade(text: str, results: list[dict]) -> list[str]:
     return bad
 
 
-def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
+@functools.lru_cache(maxsize=20000)
+def _words(t: str) -> frozenset:
+    import module_cards as MC
+    return frozenset(w for w in MC.fold(t).replace(",", " ").replace("?", " ").replace("¿", " ").split() if len(w) > 2)
+
+
+def near(a: str, b: str) -> bool:
+    """¿Casi la misma pregunta? (la mayoría de las palabras en común, o una dentro de la otra)."""
+    x, y = _words(a), _words(b)
+    if not x or not y:
+        return False
+    return len(x & y) / len(x | y) >= 0.6 or (min(len(x), len(y)) >= 4 and (x <= y or y <= x))
+
+
+def exam_bank() -> list[dict]:
+    """El examen (`know_exam`): escrito a mano, aparte del entrenamiento."""
+    from ai_system.train import know_exam as X
+    sp = {s["id"]: s for s in _spaces()}
+    out = []
+    for m, qs in X.WHERE.items():
+        out += [{"type": "where", "base": q, "about": "where", "group": m, "want": m} for q in qs]
+    for i, qs in X.SPACE.items():
+        planned = not sp[i]["state"].get("functional")
+        out += [{"type": "planned" if planned else "space", "base": q, "about": "space", "group": i, "space": sp[i]["name"]}
+                for q in qs]
+    out += [{"type": "next", "base": m, "ask": q, "about": "next"} for q, m in X.NEXT]
+    out += [{"type": "compare", "base": m, "ask": q, "about": "compare"} for q, m in X.COMPARE]
+    out += [{"type": "coming", "base": q, "about": "where"} for q in X.COMING]
+    out += [{"type": "out", "base": q, "about": "where"} for q in X.OUT]
+    return out
+
+
+def _exam(seed: int) -> dict:
+    """Cada pregunta del examen una vez (la mitad con una licencia) y cada encargo de varios pasos con tres licencias."""
+    from ai_system.train import know_exam as X
     rng = random.Random(seed)
-    pool = [b for b in bank() if held(b["type"] + ":" + b["base"]) == apartado]
+    out, stats, eid = [], {}, 0
+    for b in exam_bank():
+        q, query = (b["ask"], b["base"]) if b.get("ask") else (b["base"], b["base"])
+        lic = rng.choice(sorted(LICENSES)) if rng.random() < 0.5 else ""
+        ent = ent_of(LICENSES[lic]) if lic else None
+        r = lookup_for(query, b["about"], ent)
+        eid += 1
+        stats[r["kind"]] = stats.get(r["kind"], 0) + 1
+        if ent is not None:
+            q = f"Tienes abierto: {_and(open_list(ent))}.\n{q}"
+        out += _rows(eid, q, query, b["about"], r, ["conocer", "examen", b["type"], r["kind"]] + ([lic] if lic else []))
+    for text, steps in X.CHAINS:
+        for lic in rng.sample(sorted(LICENSES), 3):
+            eid += 1
+            rows = chain_rows(eid, text, steps, ent_of(LICENSES[lic]), lic)
+            if rows:
+                stats["cadena"] = stats.get("cadena", 0) + 1
+                for r in rows:
+                    r["tags"] = r["tags"][:1] + ["examen"] + r["tags"][1:]
+                out += rows
+    return {"examples": out, "report": {"errands": eid, **stats}}
+
+
+def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
+    """Entrenar (apartado=False) o el examen (True, `know_exam`, aparte). Nada del entrenamiento se parece a una
+    pregunta del examen."""
+    if apartado:
+        return _exam(seed)
+    rng = random.Random(seed)
+    exam = [b.get("ask") or b["base"] for b in exam_bank()] + [t for t, _s in __import__(
+        "ai_system.train.know_exam", fromlist=["CHAINS"]).CHAINS]
+    pool = [b for b in bank() if not any(near(b["base"], e) for e in exam)]
     by = {}
     for b in pool:
         by.setdefault(b["type"], {}).setdefault(b.get("group") or b["base"], []).append(b)
     weight = {"where": 3, "space": 2, "planned": 1, "next": 1, "compare": 1, "coming": 1, "out": 1}
-    combos = [(i, lic) for i in range(len(CHAINS)) for lic in sorted(LICENSES) if held(f"chain:{i}:{lic}") == apartado]
+    combos = [(i, lic) for i in range(len(CHAINS)) for lic in sorted(LICENSES)]
     out, seen, stats = [], set(), {}
     per_base = {}                                                   # la misma pregunta, como mucho 4 veces (otras licencias)
     tries = 0
@@ -694,6 +764,8 @@ def generate(n: int, seed: int = 550, apartado: bool = False) -> dict:
         q, query = _question(rng, b)
         if rng.random() < 0.4:
             q = natural(q, rng)
+        if any(near(q, e) for e in exam):
+            continue
         lic = rng.choice(sorted(LICENSES)) if rng.random() < 0.5 else ""
         if (q, lic) in seen or per_base.get(b["base"], 0) >= 4:
             continue

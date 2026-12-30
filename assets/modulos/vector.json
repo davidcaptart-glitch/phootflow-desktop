@@ -46,7 +46,7 @@
     {"program": "Procreate", "text": "Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores."}
   ],
   "compare": {"works_with": "Trazos y formas, sin píxeles", "for": "Logos e ilustraciones que se amplían sin perder nitidez", "like": "Illustrator"},
-  "signals": [
+  "signals": [ ["no pierda calidad", 3.5], ["al ampliarlo", 3],
     ["logo", 3], ["logos", 3], ["logotipo", 3], ["isotipo", 3], ["illustrator", 3],
     ["inkscape", 3], ["affinity", 2.5], ["procreate", 2], ["vector", 2.5], ["vectorial", 3],
     ["vectorizar", 3], ["pasar a vector", 3], ["svg", 3], ["eps", 2.5], ["dxf", 2.5],

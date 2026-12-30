@@ -40,7 +40,7 @@
     {"program": "CLO 3D o Browzwear", "text": "La prenda sale del patrón y cae sobre un cuerpo, a una escala más sencilla."},
     {"program": "Mockups de camisetas (Placeit, Photoshop)", "text": "En lugar de una plantilla fija, la prenda real en 3D con tu diseño en su sitio."}
   ],
-  "signals": [
+  "signals": [ ["que el taller borde", 4], ["bordar", 2.5],
     ["camiseta", 3], ["camisetas", 3], ["sudadera", 3], ["sudaderas", 3], ["en una sudadera", 3.5], ["en una camiseta", 3.5], ["polo", 2.5],
     ["polos", 2.5], ["capucha", 2.5], ["prenda", 3], ["prendas", 3], ["ropa", 2.5],
     ["moda", 2], ["equipacion", 3], ["equipaciones", 3], ["dorsal", 2.5], ["dorsales", 2.5],

@@ -41,7 +41,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué entra | · Lo que ya hay en los módulos y las carpetas que añadas. |
 | Qué sale | · Nada nuevo: abre cada archivo en su módulo. |
 | Si vienes de… | · **Adobe Bridge**: Ver y buscar todo, pero ordenado por clientes y proyectos y con dónde se usa cada archivo.<br>· **El catálogo de Lightroom**: Lo mismo para todo lo que hace PhootFlow, no solo las fotos. |
-| Palabras | todas las cosas de, todo lo de un cliente, encontrar, buscar, busco, donde esta, donde guarde, donde tengo, todo lo de, todo lo que he hecho, archivos del cliente, organizar mis archivos, donde se usa, donde he usado, recuperar originales, recuperar los originales, biblioteca, library, bridge, en las que salga, en las que sale, buscar las fotos, buscar fotos |
+| Palabras | que use en, tener a mano, todo lo del proyecto, en que disenos, sale esta foto, donde guarde, todas las cosas de, todo lo de un cliente, encontrar, buscar, busco, donde esta, donde guarde, donde tengo, todo lo de, todo lo que he hecho, archivos del cliente, organizar mis archivos, donde se usa, donde he usado, recuperar originales, recuperar los originales, biblioteca, library, bridge, en las que salga, en las que sale, buscar las fotos, buscar fotos |
 | De dónde sale | CLAUDE.md · library/, library_ui.py |
 
 ## Events
@@ -73,7 +73,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · JPG o TIFF de 16 bits, en sRGB o en un espacio de color amplio.<br>· Copias virtuales e instantáneas de la misma foto. |
 | Sigue con | · **Edits**: Retocar piel, quitar objetos o hacer un montaje.<br>· **Graphics**: Usar la foto en un diseño.<br>· **Vector**: Convertirla en ilustración vectorial. |
 | Si vienes de… | · **Lightroom o Camera Raw**: Los mismos paneles: básicos, curvas, HSL, máscaras, geometría, lente y presets.<br>· **Capture One**: Revelado de RAW con perfiles de cámara y prueba de color para imprimir. |
-| Palabras | revelar, revelado, raw, arw, nef, dng, lightroom, camera raw, capture one, exposicion, balance de blancos, temperatura, tono, curvas, contraste, luces y sombras, sombras, saturacion, colores, preset, presets, perfil de color, lut, hdr, horquillado, panorama, panoramica, enderezar, torcida, horizonte, verticales, paredes rectas, aberracion, vineteo, ruido, nitidez, desenfocar el fondo, fondo desenfocado, bokeh, color selectivo, en color y el resto, blanco y negro, grano, pelicula, analogico, oscura, oscuro, quemada, subexpuesta, sobreexpuesta, muy clara, foto a foto, una a una, copia virtual, copias virtuales, prueba de color, luz, en color, color, calidez, ajustar la luz, mas luz |
+| Palabras | mismo ajuste a, revelar, revelado, raw, arw, nef, dng, lightroom, camera raw, capture one, exposicion, balance de blancos, temperatura, tono, curvas, contraste, luces y sombras, sombras, saturacion, colores, preset, presets, perfil de color, lut, hdr, horquillado, panorama, panoramica, enderezar, torcida, horizonte, verticales, paredes rectas, aberracion, vineteo, ruido, nitidez, desenfocar el fondo, fondo desenfocado, bokeh, color selectivo, en color y el resto, blanco y negro, grano, pelicula, analogico, oscura, oscuro, quemada, subexpuesta, sobreexpuesta, muy clara, foto a foto, una a una, copia virtual, copias virtuales, prueba de color, luz, en color, color, calidez, ajustar la luz, mas luz |
 | De dónde sale | CLAUDE.md · studio.py, studio_engine.py, masks.py, lens.py, studio_merge.py |
 
 ## Edits
@@ -89,7 +89,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Una imagen de píxeles: JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.<br>· El trabajo con sus capas, que se vuelve a abrir. |
 | Sigue con | · **Graphics**: Poner la imagen montada en un diseño.<br>· **Flow**: Llevarla a un álbum o un catálogo.<br>· **Studio**: Volver a revelar luz y color. |
 | Si vienes de… | · **Photoshop**: Capas, máscaras, grupos, pincel, tampón, licuar y quitar objetos, en tu PC.<br>· **GIMP o Photopea**: Trabajo por capas de píxeles, con herramientas de montaje, fondo y piel ya preparadas.<br>· **Facetune o apps de retrato**: El retoque de piel, ojos y dientes, pero en capas que puedes ajustar. |
-| Palabras | texto encima de la foto, encima de la foto, retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, otro fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, montar una imagen, por capas, capas, capa, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, mezclar fotos, mezclar dos fotos, juntar dos fotos, pintar sobre la foto, pintar encima, pintar sobre, recortar y pegar, recortar a, pegar a, en otra foto, pixel, pixeles, rayos de luz, retrato, cara, ojos, texto sobre, poner texto, pintar, mezclar, efectos, en la misma foto, cambiar el cielo, otro cielo |
+| Palabras | que no estaba, texto encima de la foto, encima de la foto, retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, otro fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, montar una imagen, por capas, capas, capa, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, mezclar fotos, mezclar dos fotos, juntar dos fotos, pintar sobre la foto, pintar encima, pintar sobre, recortar y pegar, recortar a, pegar a, en otra foto, pixel, pixeles, rayos de luz, retrato, cara, ojos, texto sobre, poner texto, pintar, mezclar, efectos, en la misma foto, cambiar el cielo, otro cielo |
 | De dónde sale | CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py, edits_vector.py |
 
 ## Graphics
@@ -121,7 +121,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · SVG, PNG, PDF por mesa de trabajo, EPS, PostScript y DXF.<br>· Dibujos .pfvector que se colocan enlazados en Graphics, Flow, Edits y Fashion. |
 | Sigue con | · **Graphics**: Usar el logo en tarjetas, carteles o posts.<br>· **Fashion**: Estampar el dibujo en una prenda.<br>· **Flow**: Llevarlo a un manual o un catálogo. |
 | Si vienes de… | · **Illustrator**: Pluma, nodos, Buscatrazos, símbolos, texto en trazado, ancho de trazo variable y exportar a SVG, PDF o EPS.<br>· **Affinity Designer**: Modos Vector, Pincel y Exportar, paneles que se acoplan y mesas de trabajo.<br>· **Inkscape**: SVG en los dos sentidos y vectorizar imágenes.<br>· **Procreate**: Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores. |
-| Palabras | logo, logos, logotipo, isotipo, illustrator, inkscape, affinity, procreate, vector, vectorial, vectorizar, pasar a vector, svg, eps, dxf, icono, iconos, ilustracion, ilustraciones, ilustrar, dibujar, dibujo, pluma, nodos, trazado, trazados, bezier, mandala, simetria, pincel, boceto, calcar, lettering, caligrafia, a cualquier tamaño, sin perder calidad, vinilo, plotter, corte, laser, personaje, mascota de la marca, tableta, wacom, que se amplie, ampliar sin perder, sin perder nitidez, nitido |
+| Palabras | no pierda calidad, al ampliarlo, logo, logos, logotipo, isotipo, illustrator, inkscape, affinity, procreate, vector, vectorial, vectorizar, pasar a vector, svg, eps, dxf, icono, iconos, ilustracion, ilustraciones, ilustrar, dibujar, dibujo, pluma, nodos, trazado, trazados, bezier, mandala, simetria, pincel, boceto, calcar, lettering, caligrafia, a cualquier tamaño, sin perder calidad, vinilo, plotter, corte, laser, personaje, mascota de la marca, tableta, wacom, que se amplie, ampliar sin perder, sin perder nitidez, nitido |
 | De dónde sale | CLAUDE.md · vector*.py, ai_core/vectorize, draw/ |
 
 ## Fashion
@@ -137,7 +137,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Imágenes 4K y fotos de producto, ficha técnica PDF.<br>· Archivos para DTF, modelo 3D GLB y vídeo MP4 de una vuelta. |
 | Sigue con | · **Graphics**: Anunciar la prenda o la colección.<br>· **Flow**: Hacer el catálogo de la colección. |
 | Si vienes de… | · **CLO 3D o Browzwear**: La prenda sale del patrón y cae sobre un cuerpo, a una escala más sencilla.<br>· **Mockups de camisetas (Placeit, Photoshop)**: En lugar de una plantilla fija, la prenda real en 3D con tu diseño en su sitio. |
-| Palabras | camiseta, camisetas, sudadera, sudaderas, en una sudadera, en una camiseta, polo, polos, capucha, prenda, prendas, ropa, moda, equipacion, equipaciones, dorsal, dorsales, nombre y numero, estampado, estampar, dtf, serigrafia, bordado, sublimacion, ficha tecnica, tech pack, patron, patrones, talla, tallas, coleccion, mockup, clo3d, clo 3d, browzwear, merch, merchandising, uniformes, textil |
+| Palabras | que el taller borde, bordar, camiseta, camisetas, sudadera, sudaderas, en una sudadera, en una camiseta, polo, polos, capucha, prenda, prendas, ropa, moda, equipacion, equipaciones, dorsal, dorsales, nombre y numero, estampado, estampar, dtf, serigrafia, bordado, sublimacion, ficha tecnica, tech pack, patron, patrones, talla, tallas, coleccion, mockup, clo3d, clo 3d, browzwear, merch, merchandising, uniformes, textil |
 | De dónde sale | CLAUDE.md · fashion*.py |
 
 ## Flow
@@ -153,7 +153,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · PDF de imprenta (con TrimBox y BleedBox), PDF técnico, EPUB, imágenes.<br>· Galería o revisión en Google Drive con comentarios. |
 | Sigue con | · **Library**: Tener el documento junto al cliente o el proyecto. |
 | Si vienes de… | · **InDesign**: Maestras, marcos enlazados, estilos de párrafo y carácter, preflight y PDF de imprenta.<br>· **Programas de álbumes (Fundy, SmartAlbums)**: Maquetar con las fotos de la sesión y la revisión del cliente.<br>· **PowerPoint o Keynote**: Presentaciones a pantalla completa con vídeo. |
-| Palabras | album, albumes, fotolibro, libro, revista, catalogo, catalogos, maquetar, maquetacion, indesign, paginas, varias paginas, muchas paginas, presentacion, diapositivas, powerpoint, keynote, moodboard, dossier, portfolio, porfolio, memoria anual, periodico, boletin, diagrama, organigrama, esquema, ebook, epub, indice, notas al pie, combinar datos, excel, csv, galeria, que comente, comentarios, revision del cliente, imprenta, preflight, sangrado, lomo, linea temporal, fundy, smartalbums, lona, lonas, roll up, rollup, roll-up, rotulo, rotulos, rotular, rotulacion, rotulaciones, carteleria, gran formato, vinilo, vinilos, escaparate, photocall, photo call, banderola, senaletica, pancarta, valla publicitaria, medida real, varias medidas, metros, para imprenta, preparar para imprenta |
+| Palabras | hoja de calculo, album, albumes, fotolibro, libro, revista, catalogo, catalogos, maquetar, maquetacion, indesign, paginas, varias paginas, muchas paginas, presentacion, diapositivas, powerpoint, keynote, moodboard, dossier, portfolio, porfolio, memoria anual, periodico, boletin, diagrama, organigrama, esquema, ebook, epub, indice, notas al pie, combinar datos, excel, csv, galeria, que comente, comentarios, revision del cliente, imprenta, preflight, sangrado, lomo, linea temporal, fundy, smartalbums, lona, lonas, roll up, rollup, roll-up, rotulo, rotulos, rotular, rotulacion, rotulaciones, carteleria, gran formato, vinilo, vinilos, escaparate, photocall, photo call, banderola, senaletica, pancarta, valla publicitaria, medida real, varias medidas, metros, para imprenta, preparar para imprenta |
 | De dónde sale | CLAUDE.md · flow*.py, production.py, flow_share.py |
 
 ## Forms
@@ -169,7 +169,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · STEP para otros programas de CAD y talleres.<br>· STL y 3MF para imprimir en 3D. |
 | Sigue con | · **Render**: Sacar una imagen realista o un giro de 360° de la pieza, con sus materiales.<br>· **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
 | Si vienes de… | · **SketchUp**: Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla.<br>· **Fusion 360 o FreeCAD**: Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis. |
-| Palabras | que encaje con, encaje con otra, cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
+| Palabras | con tapa, medidas reales, estanteria, con sus medidas, que encaje con, encaje con otra, cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
 | De dónde sale | CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md |
 
 ## Sculpt
@@ -185,7 +185,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · GLB, OBJ y 3MF para otros programas 3D, con el color.<br>· STL, solo la forma. |
 | Sigue con | · **Render**: Poner la figura en una escena con luz y sacar imágenes.<br>· **Vector**: Cambiar el dibujo del que sale la figura.<br>· **Library**: Tener la figura y lo exportado con su proyecto. |
 | Si vienes de… | · **ZBrush o Blender**: Los pinceles básicos de esculpir, unidos a tus dibujos de Vector, con subdividir y remallar; sin esqueletos ni animación. |
-| Palabras | plastilina, como si fuera barro, modelar la cabeza, esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
+| Palabras | muneco, dar forma a mano, una cara en 3d, plastilina, como si fuera barro, modelar la cabeza, esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
 | De dónde sale | CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md |
 
 ## Render
@@ -201,7 +201,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Imágenes PNG, también con fondo transparente, JPG y TIFF.<br>· Giro de 360° en fotos o vídeo, y vídeo entre cámaras. |
 | Sigue con | · **Graphics**: Poner la imagen en un anuncio o en un post.<br>· **Edits**: Retocar la imagen por capas.<br>· **Flow**: Llevarla a un catálogo. |
 | Si vienes de… | · **KeyShot o Blender Cycles**: Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas. |
-| Palabras | foto realista, solo tengo en 3d, con buena luz, pieza de metal, en una escena, giro de 360, 360 grados, imagen del producto, render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
+| Palabras | luz de estudio, modelo 3d, como si fuera una foto, acabado de, foto realista, solo tengo en 3d, con buena luz, pieza de metal, en una escena, giro de 360, 360 grados, imagen del producto, render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
 | De dónde sale | CLAUDE.md · render_view.py, render3d/ |
 
 ## Los espacios de foto
@@ -357,7 +357,7 @@ Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
 | enviar un correo, por correo, por email, por mail… | PhootFlow no envía correos ni publica en tus redes: prepara lo que luego compartes tú. | Graphics: Graphics deja el post con el tamaño de cada red, listo para que lo publiques. |
 | midjourney, dall e, generar una imagen, crear una imagen de la nada… | Generar imágenes con IA todavía no está en PhootFlow. | — |
 | traducir, traduccion, traduce, traduceme… | PhootFlow no traduce textos. | — |
-| imprimirmelo, que me lo impriman, comprar, pedir el album… | PhootFlow prepara los archivos para imprenta, pero no imprime ni hace pedidos. | Flow: Flow revisa el PDF y lo deja listo para mandarlo a tu imprenta. |
+| imprimirmelo, que me lo impriman, comprarlo, comprar copias… | PhootFlow prepara los archivos para imprenta, pero no imprime ni hace pedidos. | Flow: Flow revisa el PDF y lo deja listo para mandarlo a tu imprenta. |
 
 ## Cómo se elige (sin IA)
 

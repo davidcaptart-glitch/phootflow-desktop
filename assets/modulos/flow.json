@@ -45,7 +45,7 @@
     {"program": "Programas de álbumes (Fundy, SmartAlbums)", "text": "Maquetar con las fotos de la sesión y la revisión del cliente."},
     {"program": "PowerPoint o Keynote", "text": "Presentaciones a pantalla completa con vídeo."}
   ],
-  "signals": [
+  "signals": [ ["hoja de calculo", 2.5],
     ["album", 3], ["albumes", 3], ["fotolibro", 3], ["libro", 2.5], ["revista", 3],
     ["catalogo", 3], ["catalogos", 3], ["maquetar", 3], ["maquetacion", 3], ["indesign", 3],
     ["paginas", 2], ["varias paginas", 2.5], ["muchas paginas", 3], ["presentacion", 3], ["diapositivas", 3],

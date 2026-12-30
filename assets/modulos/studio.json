@@ -45,7 +45,7 @@
     {"program": "Capture One", "text": "Revelado de RAW con perfiles de cámara y prueba de color para imprimir."}
   ],
   "compare": {"works_with": "La foto entera, sin capas", "for": "Revelar luz, color y encuadre", "like": "Lightroom"},
-  "signals": [
+  "signals": [ ["mismo ajuste a", 3.5],
     ["revelar", 3], ["revelado", 3], ["raw", 1.5], ["arw", 2], ["nef", 2],
     ["dng", 1.5], ["lightroom", 3], ["camera raw", 3], ["capture one", 3], ["exposicion", 2],
     ["balance de blancos", 3], ["temperatura", 1.5], ["tono", 0.5], ["curvas", 2], ["contraste", 2],
