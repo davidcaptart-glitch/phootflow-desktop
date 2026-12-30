@@ -134,6 +134,17 @@ def offer_for(target: str, ent=None) -> str:
     return f"Viene con {_either(envs + ['Completo'])}" if envs else "No está en tu licencia"
 
 
+def locked_text(target: str, acc: R.Access, ent=None) -> str:
+    """El texto de lo que está en gris, de cara a la persona: los entornos de D-473 (`offer_for`), nunca los productos
+    del catálogo. Con la regla de D-484 (versión gratuita), su propio mensaje, que ya habla de entornos."""
+    if acc.ok:
+        return ""
+    if getattr(ent, "rule", False) and acc.message:
+        return acc.message
+    name = ENV_LABEL.get(target) or (R.get(target).name if target.startswith("ws:") and R.get(target) else target)
+    return f"{name} no está en tu licencia. {offer_for(target, ent)}."
+
+
 def open_names(ent, catalogo: dict | None = None, ahora: float | None = None) -> list[str]:
     """Lo que la persona tiene abierto, por su nombre: los módulos y luego los espacios que funcionan (para decírselo a
     la IA; el acceso lo sigue decidiendo `target_access`). Sin precios ni nada de la persona."""

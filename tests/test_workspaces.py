@@ -60,6 +60,12 @@ class TestEnvironments(unittest.TestCase):
         self.assertNotIn("PHOOTFLOW", G.offer_for("vector"))
         self.assertIn("Photography", G.offer_for("ws:real-estate", product_rights("PF-PHO")))    # un espacio se añade
 
+    def test_locked_text_speaks_of_environments(self):
+        ent = product_rights("PF-PHO")
+        t = G.locked_text("vector", G.env_access("vector", ent), ent)
+        self.assertEqual(t, "VECTOR no está en tu licencia. Viene con Graphic Design, Style o Completo.")
+        self.assertEqual(G.locked_text("events", G.env_access("events", ent), ent), "")
+
     def test_an_add_on_is_not_said_to_be_included(self):
         acc = G.target_access("ws:dtf", product_rights("PF-DES"))
         self.assertFalse(acc.ok)

@@ -4180,7 +4180,7 @@ class Shell(QMainWindow):
                 b.tip0, b.icon0 = b.toolTip(), b.icon()
             b.setProperty("locked", not acc.ok)
             b.setIcon(b.icon0 if acc.ok else I.icon("lock", 16))
-            b.setToolTip(b.tip0 if acc.ok else f"{WG.short_offer(acc)}. {acc.message}")
+            b.setToolTip(b.tip0 if acc.ok else WG.locked_text(env, acc, ent))     # con los entornos de D-473
             b.style().unpolish(b)  # el carril pinta en gris los que tienen `locked` (shell_rail.QSS)
             b.style().polish(b)
         if not WG.allowed_envs(ENVS, ent):
