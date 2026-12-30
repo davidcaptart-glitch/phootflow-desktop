@@ -130,7 +130,7 @@ def STEPS(open_ring, shots, j, sh) -> None:
     if go("fila"):
         f.set_tool("jstone")
         f.use_jewel(many="row")
-        tap(f, on_ring(f, 42))
+        tap(f, on_ring(f, 66))                           # pasadas las bolas: encima de ellas no caben
         wait(f)
         shots.save("diseño libre fila", "Una fila de piedras que sigue el aro")
         f.set_tool("select")
