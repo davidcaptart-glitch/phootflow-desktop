@@ -79,6 +79,9 @@ def _prims(shown: G.Shown, part: dict, mix: dict, piece: str, wear: _Wear, missi
         if name and mat is None:
             missing.add(name)
         out[body] = [{**one_skin(q, shown.faces), "mat": mat}] if mat else [{**one_skin(x, shown.faces), "mat": wear.color(c)} for c, x in G.by_color(q, cols)]
+    if D.skins(part):                                          # una superficie abierta se ve también por dentro
+        for q in (q for ps in out.values() for q in ps):
+            wear.sc["materials"][q["mat"]]["double_sided"] = True
     return out
 
 

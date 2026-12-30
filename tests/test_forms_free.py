@@ -125,6 +125,11 @@ class Engine(unittest.TestCase):
         self.assertGreater(len(np.unique(q["face"])), 50)
         self.assertLess(len(np.unique(K.one_skin(q, sh.faces)["face"])), 20)
 
+    def test_open_goes_to_render_with_both_sides(self):
+        from forms import look as K
+        sc, notes = K.scene("", self.doc(), self.e, "", {"deflection": .1, "angle": 15})
+        self.assertEqual((notes, [m["double_sided"] for m in sc["materials"].values()]), ([], [True]))
+
     def test_saved_and_opened_the_same(self):
         d = self.doc("wall", bottle(), thickness=2)
         again = json.loads(json.dumps(copy.deepcopy(d)))
