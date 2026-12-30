@@ -27,7 +27,8 @@ def tidy(v: float) -> float:
     return round(v, 4) + 0.0 if abs(round(v, 4) - v) < 1e-6 else v
 
 
-def draw(loops: list[list[dict]]) -> dict:
+def draw(loops: list[list[dict]], axis=None) -> dict:
+    """`axis` = los dos extremos del eje de una revolución: una línea de construcción, si el contorno no tiene ya una en ese sitio."""
     sk = M.new_sketch()
     known: list[tuple] = []
 
@@ -46,7 +47,22 @@ def draw(loops: list[list[dict]]) -> dict:
                 M.add_arc(sk, pt(s["c"]), pt(s["a"]), pt(s["b"]), bool(s["ccw"]))
             else:
                 M.add_circle(sk, pt(s["c"]), nice(s["r"]))
+    if axis and not on_axis(sk, axis):
+        M.add_line(sk, pt(axis[0]), pt(axis[1]), construction=True)
     return sk
+
+
+def on_axis(sk: dict, axis) -> str:
+    """La línea más larga del croquis que va por ese eje; vacío si no hay."""
+    (ax, ay), (bx, by) = axis
+    m, best = math.dist(*axis), ("", 0.0)
+    at = {e["id"]: e["p"] for e in sk["entities"] if e["type"] == "point"}
+    for e in sk["entities"]:
+        if e["type"] == "line":
+            p, q = at[e["a"]], at[e["b"]]
+            if all(abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) < SAME * m for x, y in (p, q)) and math.dist(p, q) > best[1]:
+                best = e["id"], math.dist(p, q)
+    return best[0]
 
 
 class _Try:
@@ -126,14 +142,15 @@ def relate(sk: dict) -> dict:
     big = max((math.dist(at[ln["a"]], at[ln["b"]]) for ln in lines), default=0.0)
     out = 0.08 * big
     mid = [sum(p[k] for p in at.values()) / len(at) for k in (0, 1)]
-    for ln in sorted(lines, key=lambda x: -math.dist(at[x["a"]], at[x["b"]])):
+    tilted = {x["id"] for x, _ in slope}
+    for ln in sorted(lines, key=lambda x: (x["id"] in tilted, -math.dist(at[x["a"]], at[x["b"]]))):      # lo recto antes: lo inclinado sale solo, y así se puede cambiar cualquiera
         a, b = at[ln["a"]], at[ln["b"]]
         m, d = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b)
         n = (-(b[1] - a[1]) / d, (b[0] - a[0]) / d)
         s = 1 if (m[0] - mid[0]) * n[0] + (m[1] - mid[1]) * n[1] >= 0 else -1      # la cota, por fuera
         t.dim("linear", [ln["id"]], (m[0] + s * out * n[0], m[1] + s * out * n[1]))
     for ln, _d in slope:
-        near = next((x for x in lines if x is not ln and {x["a"], x["b"]} & {ln["a"], ln["b"]} and x["id"] not in {y["id"] for y, _ in slope}), None)
+        near = next((x for x in lines if x is not ln and {x["a"], x["b"]} & {ln["a"], ln["b"]} and x["id"] not in tilted), None)
         if near is not None:
             t.dim("angle", [near["id"], ln["id"]], at[next(iter({near["a"], near["b"]} & {ln["a"], ln["b"]}))])
     for i, p in sorted(at.items(), key=lambda x: math.dist(x[1], at[first])):      # lo que quede suelto, a su distancia del primero

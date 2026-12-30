@@ -1600,7 +1600,7 @@ Queda en el árbol de la derecha: tócala y cambia allí las formas o la manera 
          techniques=["modelado 3D", "CAD"], programs=["SolidWorks", "Fusion 360", "Inventor"],
          actions=["forms.file.import", "forms.piece.recognize", "forms.piece.unrecognize", "forms.edit.undo"],
          summary="Trae una pieza de otro programa y convierte sus detalles en operaciones que se pueden cambiar.",
-         result="La misma pieza, con sus extrusiones, cortes, agujeros, chaflanes y redondeos en el árbol, cada uno con su medida.",
+         result="La misma pieza, con sus extrusiones, revoluciones, cortes, agujeros y redondeos en el árbol, cada uno con su medida.",
          body_md="""## 1. Trae la pieza
 **Importar de otro programa…** (Ctrl+I) lee piezas de SolidWorks, STEP, IGES y otros. El archivo original no se toca.
 
@@ -1616,6 +1616,10 @@ Toca un agujero en el árbol y escribe otro diámetro. Su croquis tiene los cent
 
 Si la pieza está hecha de bloques y vaciados rectos, cada uno sale como una extrusión o un corte con su croquis acotado: abre el croquis y cambia
 una medida. Las cotas y relaciones son las que Forms propone; puedes quitarlas o poner otras.
+
+- **Torneada**: una revolución con su perfil. Cambia un diámetro o un largo en el croquis.
+- **Hueca, con la pared igual**: un vaciado. Cambia el grosor de la pared.
+- **Repetida** en línea, en filas o en círculo, o igual a los dos lados: se dibuja una vez y se repite. Cambia cuántas hay o su separación.
 
 ## 4. Vuelve atrás
 - **Dejarla como venía**, en una operación, devuelve solo esa a la forma.

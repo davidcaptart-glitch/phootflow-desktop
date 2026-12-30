@@ -1,5 +1,5 @@
 """Reconocer operaciones en un cuerpo traído (dentro del proceso del motor), mirando su forma y no su archivo (D-530): redondeos,
-chaflanes, agujeros y, con `occt_prism`, extrusiones y cortes.
+chaflanes, agujeros; con `occt_prism`, extrusiones y cortes, y con `occt_turn`, revoluciones y vaciados.
 
 Se va **deshaciendo** la forma: se quita un grupo de caras (`BRepAlgoAPI_Defeaturing`), se vuelve a hacer la operación sobre lo que queda y,
 solo si sale lo mismo que había, vale. Lo que no, se queda como forma. `forms.recognize` escribe después las operaciones en la receta, al
@@ -14,7 +14,9 @@ import os
 import time
 
 from OCP.BinTools import BinTools
+from OCP.Bnd import Bnd_Box
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Defeaturing
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
@@ -25,6 +27,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 from . import occt_ops as O
 from . import occt_prism as PM
+from . import occt_turn as TN
 
 NEAR = 1e-3                                       # mm: dos sitios son el mismo
 SAME = 1e-6                                       # relativo: dos volúmenes son el mismo
@@ -470,6 +473,7 @@ class Work:
         self.stop = time.monotonic() + PATIENCE
         self.names = {}                                        # {nº de cara: su nombre de siempre}, por su sitio en la forma de ahora
         self.total = len(O.subshapes(shape, O.FACE))
+        self.axis = TN.axis(Look(shape)) if "whole" not in self.skip else None      # si parece torneada: lo que va alrededor de su eje, en el perfil
 
     def _note(self, got: dict) -> None:
         new = {}
@@ -495,12 +499,17 @@ class Work:
         while True:
             look = Look(self.shape)
             found = find(look)
-            keys = [k for k in sorted(found, key=lambda k: (len(found[k]) == 0, str(k))) if k not in done]
+            if how == "cell" and self.axis:
+                found = {k: gs for k, v in found.items() if (gs := [g for g in v if not TN.centered(g, self.axis)])}
+            keys = [k for k in sorted(found, key=lambda k: (how == "cell" and k[2] != "add", str(k))) if k not in done]      # antes lo que sale que lo que entra
             if not keys or time.monotonic() > self.stop:
                 return len(self.ops) > before
             key = keys[0]
             done.add(key)
+            n = len(self.ops)
             self._size(how, key, found[key], look)
+            if how == "cell" and len(self.ops) > n:            # quitado lo que había dentro, quizá el hueco es un vaciado
+                self._pass("shell")
 
     def _size(self, how: str, key, groups: list, look: Look) -> None:
         size = key[2] if how == "hole" else key if how != "cell" else f"{key[2]} {key[3]}"
@@ -519,7 +528,8 @@ class Work:
             if len(gs) != len(ms) or not self._begin(f"{how} {size}", ms):
                 return False
             got = _try_holes(state["look"], state["was"], gs, key[2], key[3]) if how == "hole" else PM.try_cells(
-                state["look"], state["was"], gs, _strip, _quick, _alike) if how == "cell" else _try_edges(state["look"], state["was"], gs, size, how)
+                state["look"], state["was"], gs, _strip, _quick, _alike) if how == "cell" else TN.try_shells(
+                state["look"], state["was"], gs, size, _strip, _heirs, _quick, _alike) if how == "shell" else _try_edges(state["look"], state["was"], gs, size, how)
             self._begin("", ())
             if got is None:
                 return False
@@ -540,19 +550,28 @@ class Work:
 
     def go(self) -> None:
         for _ in range(ROUNDS):
-            if not any([self._pass(how) for how in FIND]):
+            if not any([self._pass(how) for how in ORDER]):
                 return
 
     def whole(self) -> list[dict]:
         """Lo que queda sin los detalles, entero en extrusiones y cortes; vacío si no se puede."""
         if "whole" in self.skip or time.monotonic() > self.stop or not self._begin("whole", ()):
             return []
-        got = PM.whole(Look(self.shape), _quick, _alike)
+        look = Look(self.shape)
+        got = PM.whole(look, _quick, _alike)
+        if len(got) != 1 and self.axis:                        # un cilindro o un tubo son una extrusión; con más formas, un perfil que da la vuelta
+            got = TN.whole(look, self.axis, _quick, _alike)
+            if not got:                                        # tiene algo más: lo de alrededor del eje se busca como en las demás
+                self.axis = None
+                self._begin("", ())
+                self.go()
+                return self.whole()
         self._begin("", ())
         return got
 
 
-FIND = {"fillet": _rounds, "chamfer": _bevels, "hole": _holes, "cell": PM.cells}
+FIND = {"fillet": _rounds, "chamfer": _bevels, "hole": _holes, "cell": PM.cells, "shell": TN.shells}
+ORDER = ("shell", "fillet", "chamfer", "hole", "shell", "cell")          # el vaciado, antes que sus redondeos si se puede; y siempre antes que el corte
 
 
 def _place(look: Look, g: dict) -> tuple:
@@ -578,7 +597,7 @@ def _recognize(data, d, progress) -> dict:
     solids = O.subshapes(s, O.SOLID)
     if data.get("scan"):                                       # solo mirar: para saber si merece la pena preguntar
         few = len(solids) == 1 and len(O.subshapes(s, O.FACE)) <= MAX_FACES
-        return {"ops": [], "left": _left(Look(solids[0])) if few else {}, "form": few and bool(PM.ways(Look(solids[0])))}
+        return {"ops": [], "left": _left(Look(solids[0])) if few else {}, "form": few and bool(PM.ways(Look(solids[0]))), "turned": few and TN.axis(Look(solids[0])) is not None}
     if len(solids) != 1:
         raise ValueError("Solo se reconocen las operaciones de una pieza de un solo sólido")
     n = len(O.subshapes(s, O.FACE))
@@ -590,7 +609,7 @@ def _recognize(data, d, progress) -> dict:
     place = O.Body(s).map
     w.names = {i + 1: {names[place.FindIndex(x) - 1]} for i, x in enumerate(O.subshapes(w.shape, O.FACE)) if place.FindIndex(x)}
     w.go()
-    progress(0.85, "Reconocer las extrusiones")
+    progress(0.85, "Reconocer el cuerpo")
     form = w.whole()
     if not w.ops and not form:
         return {"ops": [], "left": _left(Look(s))}
@@ -608,7 +627,14 @@ def _recognize(data, d, progress) -> dict:
             k = top
         used.add(k)
         faces.append(k)
-    return {"ops": w.ops[::-1], "whole": form, "base": {"file": file, "sha256": sha, "faces": faces, "face_next": top + 1}, "left": {} if form else _left(Look(w.shape))}
+    return {"ops": w.ops[::-1], "whole": form, "base": {"file": file, "sha256": sha, "faces": faces, "face_next": top + 1}, "left": {} if form else _left(Look(w.shape)),
+            "box": _box(s)}
+
+
+def _box(shape) -> list:
+    b = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, b, False, False)
+    return [O._xyz(b.CornerMin()), O._xyz(b.CornerMax())]
 
 
 def _compare(data, _d, _progress) -> dict:

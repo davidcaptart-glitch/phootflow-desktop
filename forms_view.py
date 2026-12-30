@@ -1632,7 +1632,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             return False
         if one:
             return self._recognized("Devolver a la forma", lambda: RZ.undo_one(self.engine, self.part, one, self.s.files, self.bg.progress, self.cancel, self.s.doc.get("params")),
-                                    "Dejando esa parte como venía…", tr("Vuelve a ser parte de la forma"))
+                                    "Dejando esa parte como venía…", tr("Cada una, en su sitio y sin repetir" if RZ.is_repeat(D.get(self.part, one)) else "Vuelve a ser parte de la forma"))
         self.sel = ""
         return self.change("Quitar lo reconocido", lambda p: RZ.undo(p, fid), text="Volviendo a la pieza como se trajo…")
 

@@ -1,4 +1,4 @@
-"""FORMS: reconocer operaciones en una pieza traída (D-530): agujeros, chaflanes, redondeos, extrusiones y cortes. Piezas hechas aquí mismo."""
+"""FORMS: reconocer operaciones en una pieza traída (D-530): agujeros, chaflanes, redondeos, extrusiones, cortes, revoluciones, vaciados, repeticiones y simetrías. Piezas hechas aquí mismo."""
 import copy
 import math
 import os
@@ -216,6 +216,102 @@ class Reconocer(unittest.TestCase):
         self.assertEqual([(o["type"], o["size"]) for o in got["ops"]], [("extrude", 30)])
         sk = next(f for f in got["part"]["features"] if f["type"] == "sketch")
         self.assertEqual((sk["plane"], sorted(d["value"] for d in sk["sketch"]["dims"])), ("XZ", [32, 40, 42, 50]))
+
+    def turned(self, plane, ps, axis):
+        """Una pieza torneada: ese perfil, alrededor de ese eje."""
+        p = D.new_part("T")
+        D.add(p, "revolve", sketch=D.add(p, "sketch", plane=plane, sketch=SG.draw([lines(ps)])), axis=axis, angle=360, op="new")
+        return p
+
+    def seen(self, p, *more):
+        for loops, plane, off, op, dist in more:
+            D.add(p, "extrude", sketch=D.add(p, "sketch", plane=plane, offset=off, sketch=SG.draw(loops)), op=op, distance=dist)
+        path = os.path.join(self.dir.name, f"{p['next']}.step")
+        X.export(self.e, p, path)
+        part, fid = self.bring(path)
+        return part, fid, R.propose(self.e, part, fid, self.dir.name)
+
+    def only(self, part, kind):
+        return next(f for f in part["features"] if f["type"] == kind)
+
+    def test_una_pieza_torneada_es_una_revolucion(self):
+        shapes = (("XZ", [(0, 0), (12, 0), (12, 20), (8, 24), (8, 50), (0, 50)], "Y"), ("XY", [(0, 10), (40, 10), (40, 16), (20, 21), (20, 25), (0, 25)], "X"),
+                  ("XY", [(5, 0), (30, 0), (20, 10), (30, 20), (5, 20)], "Y"))
+        for plane, ps, axis in shapes:
+            part, fid, got = self.seen(self.turned(plane, ps, axis))
+            self.assertIn("1 revolución", R.say(got["ops"]))
+            self.assertIn("una revolución", R.scan(self.e, part, fid, self.dir.name))
+            sk = self.only(got["part"], "sketch")
+            rep = SO.solve(sk["sketch"])[1]
+            self.assertEqual((sk["plane"], rep.ok, rep.dof, rep.redundant), (plane, True, 0, []))
+            s = self.session(got["part"])
+            was = s.shown["body"]["volume"]
+            d = max(sk["sketch"]["dims"], key=lambda d: d["value"])
+            s.change("Más larga", lambda p: next(x for x in D.get(p, sk["id"])["sketch"]["dims"] if x["id"] == d["id"]).update(value=d["value"] + 5))
+            self.assertEqual(s.failed, [])
+            self.assertGreater(s.shown["body"]["volume"], was + 100)
+        part, _f, got = self.seen(self.turned("XZ", [(4, 0), (10, 0), (10, 30), (4, 30)], "Y"))
+        self.assertEqual(R.say(got["ops"]), "1 extrusión y 1 agujero")       # un tubo se entiende mejor así
+
+    def test_una_brida_con_agujeros_en_circulo(self):
+        at = [(30 * math.cos(k * math.pi / 3), 30 * math.sin(k * math.pi / 3)) for k in range(6)]
+        part, fid, got = self.seen(self.turned("XZ", [(12, 0), (40, 0), (40, 10), (20, 10), (20, 35), (12, 35)], "Y"), ([[{"k": "circle", "c": c, "r": 4}] for c in at], "XY", 10, "cut", -20))
+        self.assertEqual(R.say(got["ops"]), "1 revolución, 7 agujeros y 1 repetición")
+        new = got["part"]
+        self.assertEqual(sorted(o["n"] for o in R.ops(new)), [1, 1, 1, 6])
+        ring = self.only(new, "circular")
+        one = D.get(new, ring["of"][0])
+        self.assertEqual([d["value"] for d in D.get(new, one["sketch"])["sketch"]["dims"]], [30])
+        s = self.session(new)
+        was = s.shown["body"]["volume"]
+        s.change("Ocho", lambda p: D.get(p, ring["id"]).update(count=8))
+        self.assertAlmostEqual(s.shown["body"]["volume"], was - 2 * math.pi * 16 * 10, delta=1e-2)
+        back = R.undo_one(self.e, new, ring["id"], self.dir.name)            # sin la repetición: los seis en un croquis
+        self.assertEqual(R.say(back["ops"]), "1 revolución y 7 agujeros")
+        self.assertAlmostEqual(self.session(back["part"]).shown["body"]["volume"], was, delta=1e-3)
+        whole = copy.deepcopy(new)
+        R.undo(whole, fid)
+        self.assertEqual({k: v for k, v in whole.items() if k != "next"}, {k: v for k, v in part.items() if k != "next"})
+
+    def test_un_vaciado_con_su_pared(self):
+        def cup(floor):
+            p = D.new_part("Caja")
+            return self.seen(p, (box(0, 0, 80, 50), "XY", 0, "new", 30), (box(3, 3, 74, 44), "XY", 30, "cut", floor - 30), ([[{"k": "circle", "c": (20, 25), "r": 5}]], "XY", floor, "add", 10))
+        _p, _f, got = cup(3)
+        self.assertEqual(R.say(got["ops"]), "2 extrusiones y 1 vaciado")
+        s = self.session(got["part"])
+        was = s.shown["body"]["volume"]
+        s.change("Pared", lambda p: self.only(p, "shell").update(thickness=5))
+        self.assertEqual(s.failed, [])
+        self.assertGreater(s.shown["body"]["volume"], was + 10000)
+        one = R.undo_one(self.e, got["part"], self.only(got["part"], "shell")["id"], self.dir.name)
+        self.assertEqual(R.say(one["ops"]), "2 extrusiones y 1 corte")
+        _p, _f, got = cup(6)                                                 # el fondo, más grueso que la pared: no es un vaciado
+        self.assertEqual(R.say(got["ops"]), "2 extrusiones y 1 corte")
+
+    def test_lo_repetido_y_lo_igual_a_los_dos_lados(self):
+        base = (box(0, 0, 100, 60), "XY", 0, "new", 6)
+        dots = [[{"k": "circle", "c": (10 + 20 * i, 10 + 20 * j), "r": 3}] for i in range(5) for j in range(3)]
+        _p, _f, got = self.seen(D.new_part("R"), base, (dots, "XY", 6, "cut", -10))
+        g = self.only(got["part"], "linear")
+        self.assertEqual((g["dir"], g["step"], g["count"], g["dir2"], g["step2"], g["count2"]), ("X", 20, 5, "Y", 20, 3))
+        _p, _f, got = self.seen(D.new_part("R"), base, (dots[:-1], "XY", 6, "cut", -10))      # falta uno: cada uno en su sitio
+        self.assertEqual(R.say(got["ops"]), "1 extrusión y 14 agujeros")
+        _p, _f, got = self.seen(D.new_part("R"), base, ([*box(8, 10, 10, 20), *box(82, 10, 10, 20)], "XY", 6, "cut", -4))
+        self.assertEqual((R.say(got["ops"]), self.only(got["part"], "mirror")["offset"]), ("1 extrusión, 2 cortes y 1 simetría", 50))
+        _p, _f, got = self.seen(D.new_part("R"), (box(0, 0, 60, 40), "XY", 0, "new", 30), (box(10, 8, 20, 14), "XZ", 0, "add", 12), (box(10, 8, 20, 14), "XZ", -40, "add", -12))
+        m = self.only(got["part"], "mirror")
+        self.assertEqual((R.say(got["ops"]), m["plane"], m["offset"]), ("3 extrusiones y 1 simetría", "XZ", -20))
+        s = self.session(got["part"])
+        s.change("Más", lambda p: D.get(p, m["of"][0]).update(distance=20))
+        self.assertAlmostEqual(s.shown["body"]["volume"], 60 * 40 * 30 + 2 * 20 * 14 * 20, delta=1e-3)
+
+    def test_si_con_la_repeticion_no_sale_va_cada_uno_en_su_sitio(self):
+        real = R.RP.within
+        R.RP.within = lambda *a: {**m, "step": 19} if (m := real(*a)) else None
+        self.addCleanup(lambda: setattr(R.RP, "within", real))
+        _p, _f, got = self.seen(D.new_part("R"), (box(0, 0, 100, 20), "XY", 0, "new", 6), ([[{"k": "circle", "c": (10 + 20 * i, 10), "r": 3}] for i in range(5)], "XY", 6, "cut", -10))
+        self.assertEqual(R.say(got["ops"]), "1 extrusión y 5 agujeros")
 
     def test_si_la_pieza_no_sale_igual_no_se_propone(self):
         part, fid = self.bring()

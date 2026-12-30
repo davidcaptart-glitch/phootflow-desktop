@@ -1,13 +1,26 @@
 """Reconocer operaciones con la ventana real: preguntar al traer la pieza, cambiarlas, quitarlas y volver a pedirlo (D-530)."""
+import math
 import os
 import unittest
 
 from PySide6.QtWidgets import QPushButton
 
+from forms import doc as D
 from forms import export as X
 from forms import gestures as G
 from forms import recognize as RZ
+from forms import sketch_guess as SG
 from tests import test_forms_view as V
+
+
+def flange() -> dict:
+    """Una brida: un perfil que da la vuelta, con seis agujeros en círculo y uno en medio."""
+    p = D.new_part("Brida")
+    ps = [(12, 0), (40, 0), (40, 10), (24, 10), (20, 22), (20, 35), (12, 35)]
+    D.add(p, "revolve", sketch=D.add(p, "sketch", plane="XZ", sketch=SG.draw([[{"k": "line", "a": a, "b": b} for a, b in zip(ps, ps[1:] + ps[:1])]])), axis="Y", angle=360, op="new")
+    ring = [[{"k": "circle", "c": (32 * math.cos(k * math.pi / 3), 32 * math.sin(k * math.pi / 3)), "r": 3.5}] for k in range(6)]
+    D.add(p, "extrude", sketch=D.add(p, "sketch", plane="XY", offset=10, sketch=SG.draw(ring)), op="cut", distance=-20)
+    return p
 
 
 class Reconocer(V.Ventana):
@@ -78,6 +91,41 @@ class Reconocer(V.Ventana):
         self.idle()
         self.assertEqual(self.types, ["import"])
         self.assertAlmostEqual(self.vol, vol, delta=1e-3)
+
+    def test_una_brida_con_su_repeticion(self):
+        w = self.w
+        p = os.path.join(self.cfg, "Brida.step")
+        X.export(w.engine, flange(), p)
+        w._choose_body, w._ask = (lambda r: (0, None, False)), (lambda t: True)
+        w.import_file(p)
+        self.assertTrue(V.wait(until=lambda: not w.busy and RZ.found(w.part), most=60000))
+        self.idle()
+        self.assertEqual(self.types, ["import", "sketch", "revolve", "sketch", "hole", "sketch", "hole", "circular"])
+        vol, ring = self.vol, w.part["features"][-1]["id"]
+        w.select(ring)
+        self.idle()
+        b = next(b for b in w.ui.props.findChildren(QPushButton) if b.text() == "Dejarla como venía")
+        self.assertIn("Sin repetir", b.toolTip())
+        w.change("Ocho", lambda q: D.get(q, ring).update(count=8))
+        self.idle()
+        self.assertEqual(w.s.failed, [])
+        self.assertLess(self.vol, vol - 500)
+        w.undo()
+        self.idle()
+        w.unrecognize(ring)
+        self.idle()
+        self.assertEqual(self.types, ["import", "sketch", "revolve", "sketch", "hole", "sketch", "hole"])
+        self.assertAlmostEqual(self.vol, vol, delta=1e-3)
+        pid = w.s.doc["id"]
+        w.save_now()
+        w.new_doc()
+        self.idle()
+        w.open_id(pid)
+        self.idle()
+        self.assertAlmostEqual(self.vol, vol, delta=1e-3)
+        w.unrecognize()
+        self.idle()
+        self.assertEqual(self.types, ["import"])
 
     def test_decir_que_no_la_deja_como_vino(self):
         p, vol = self.drilled()

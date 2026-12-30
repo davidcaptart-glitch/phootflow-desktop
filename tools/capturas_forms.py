@@ -160,7 +160,16 @@ def run(s: Shots, w: FormsWalk) -> None:
 
 
 def recognize(s: Shots, doc) -> None:
-    """Una pieza de otro programa: la pregunta, y sus agujeros y redondeos ya como operaciones."""
+    """Una pieza de otro programa: la pregunta, y sus operaciones ya en el árbol; y una torneada, con sus agujeros en círculo."""
+    from forms import doc as D
+    from tests.test_forms_recognize_view import flange
+    if _bring(s, doc, "hole", True):
+        s.screen("Reconocer", "Un agujero reconocido: su medida se cambia, o se deja como venía", None, True)
+    if _bring(s, D.new_form("Brida", flange()), "circular", False):
+        s.screen("Reconocer_brida", "Una pieza torneada: una revolución y un agujero repetido en círculo", None, True)
+
+
+def _bring(s: Shots, doc, pick: str, ask_too: bool) -> bool:
     st, v = s.st, s.v
     from forms import recognize as RZ
     st.put(copy.deepcopy(doc))
@@ -180,15 +189,16 @@ def recognize(s: Shots, doc) -> None:
     v._ask, v._choose_body = ask, choose
     if not asked:
         print("NO HA SALIDO Reconocer")
-        return
-    s.window("Reconocer_pregunta", "Al traer una pieza con detalles: si se ponen como operaciones", lambda: v._ask(asked[0]))
+        return False
+    if ask_too:
+        s.window("Reconocer_pregunta", "Al traer una pieza con detalles: si se ponen como operaciones", lambda: v._ask(asked[0]))
     v.recognize()
     for _ in range(120):
         if RZ.found(v.part) and not v.busy:
             break
         st.wait(250)
-    v.select(next(f["id"] for f in v.part["features"] if f["type"] == "hole"))
-    s.screen("Reconocer", "Un agujero reconocido: su medida se cambia, o se deja como venía", None, True)
+    v.select(next(f["id"] for f in v.part["features"] if f["type"] == pick))
+    return True
 
 
 if __name__ == "__main__":

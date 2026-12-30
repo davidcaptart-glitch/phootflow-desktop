@@ -5,7 +5,8 @@ no la historia original del archivo.
 gestos de siempre (croquis con sus cotas, redondeos y chaflanes en sus aristas), o ninguna si no sale exactamente la misma pieza.
 
 Si lo que queda sin sus detalles son bloques y vaciados rectos en una dirección de los ejes, también sale de croquis acotados (`sketch_guess`) y la
-operación «import» se queda apagada.
+operación «import» se queda apagada. Igual si da la vuelta a un eje (una revolución). Lo que está repetido en línea, en cuadrícula o alrededor de un eje, y lo
+igual a los dos lados, va una vez y con su patrón o su simetría (`repeat_guess`); si así no sale la misma pieza, cada uno en su sitio.
 
 El cuerpo tal como se trajo no se pierde: la operación «import» guarda en `original` su archivo y sus caras. `undo` lo devuelve entero, y
 `undo_one` deshace una sola operación (se vuelve a reconocer sin ella).
@@ -28,6 +29,7 @@ from sketch2d import model as M
 from . import doc as D
 from . import gestures as G
 from . import importer as I
+from . import repeat_guess as RP
 from . import sketch_guess as SG
 from .engine import EngineError
 from .sketch_guess import nice, tidy
@@ -38,7 +40,9 @@ TRIES = 9
 LEAVE = 5                                         # operaciones que se dejan como forma antes de rendirse
 NOPE = "Lo reconocido no rehace la misma pieza: se queda como estaba"
 NEAR = 5e-3                                       # mm: es la misma arista
-WORDS = {"extrude": ("extrusión", "extrusiones"), "cut": ("corte", "cortes"), "fillet": ("redondeo", "redondeos"), "chamfer": ("chaflán", "chaflanes"), "hole": ("agujero", "agujeros")}
+WORDS = {"extrude": ("extrusión", "extrusiones"), "revolve": ("revolución", "revoluciones"), "cut": ("corte", "cortes"), "shell": ("vaciado", "vaciados"),
+         "linear": ("repetición", "repeticiones"), "mirror": ("simetría", "simetrías"),
+         "fillet": ("redondeo", "redondeos"), "chamfer": ("chaflán", "chaflanes"), "hole": ("agujero", "agujeros")}
 LEAD = "Es una propuesta de PhootFlow a partir de la forma, no la historia original del archivo."
 
 
@@ -85,7 +89,8 @@ def found(part: dict) -> str:
 def _count(ops: list[dict]) -> dict[str, int]:
     out: dict[str, int] = {}
     for o in ops:
-        out[o["type"]] = out.get(o["type"], 0) + o["n"]
+        k = "linear" if o["type"] == "circular" else o["type"]
+        out[k] = out.get(k, 0) + o["n"]
     return out
 
 
@@ -96,14 +101,15 @@ def _list(xs: list[str]) -> str:
 def say(ops: list[dict]) -> str:
     """«4 agujeros, 1 chaflán y 6 redondeos»."""
     c = _count(ops)
-    return _list([f"{c[k]} {WORDS[k][c[k] > 1]}" for k in ("extrude", "cut", "hole", "chamfer", "fillet") if c.get(k)])
+    return _list([f"{c[k]} {WORDS[k][c[k] > 1]}" for k in ("extrude", "revolve", "cut", "shell", "hole", "chamfer", "fillet", "linear", "mirror") if c.get(k)])
 
 
 def scan(engine, part: dict, fid: str, folder: str, cancel=None) -> str:
     """Lo que se ve a primera vista, sin tocar nada: «6 agujeros y 4 redondeos»; vacío si nada."""
     got = engine.call("recognize", {"path": os.path.join(folder, *D.get(part, fid)["file"].split("/")), "scan": True}, 60, None, cancel)
     some = say([{"type": k, "n": n} for k, n in got["left"].items() if n])
-    return " ".join(x for x in ("extrusiones" if got.get("form") else "", "con" if got.get("form") and some else "", some) if x)
+    body = "una revolución" if got.get("turned") else "extrusiones" if got.get("form") else ""
+    return " ".join(x for x in (body, "con" if body and some else "", some) if x)
 
 
 def left(got: dict) -> str:
@@ -157,6 +163,9 @@ def _put(engine, part, fid, folder, got, skip, src, tell, cancel, common) -> dic
     few = _together(got["ops"])
     for k, ops_ in enumerate([few] if few == got["ops"] else [few, got["ops"]]):       # juntas las de la misma medida; si así no sale, como se encontraron
         try:
+            with contextlib.suppress(ValueError):              # lo repetido, una vez y con su patrón; si así no sale, cada uno en su sitio
+                new, done = _build(engine, part, fid, folder, base, ops_, got.get("whole") or [], skip, src, tell, cancel, common, True, got.get("box"))
+                return {"part": new, "ops": done, "left": got["left"]}
             new, done = _build(engine, part, fid, folder, base, ops_, got.get("whole") or [], skip, src, tell, cancel, common)
             return {"part": new, "ops": done, "left": got["left"]}
         except ValueError as e:
@@ -177,7 +186,7 @@ def _together(found_: list[dict]) -> list[dict]:
     return out
 
 
-def _build(engine, part, fid, folder, base, found_, whole, skip, src, tell, cancel, common) -> tuple[dict, list[dict]]:
+def _build(engine, part, fid, folder, base, found_, whole, skip, src, tell, cancel, common, rep: bool = False, box=None) -> tuple[dict, list[dict]]:
     """(la pieza con esas operaciones, lo que son), comprobada contra la original."""
     new, f, body = copy.deepcopy(part), D.get(part, fid), fid
     file = f"{I.BODIES}/{base['sha256']}.brep"
@@ -191,9 +200,12 @@ def _build(engine, part, fid, folder, base, found_, whole, skip, src, tell, canc
         g["off"] = True
         for op in whole:
             try:
-                sk = SG.relate(SG.draw(op["loops"]))
+                sk = SG.relate(SG.draw(op["loops"], op.get("axis")))
                 sid = D.add(new, "sketch", plane=op["plane"], sketch=sk, **({"offset": nice(op["offset"])} if abs(op["offset"]) > 1e-9 else {}))
-                D.add(new, "extrude", sketch=sid, op=op["op"], distance=nice(op["distance"]))
+                if op["type"] == "revolve":
+                    D.add(new, "revolve", sketch=sid, op="new", axis=SG.on_axis(sk, op["axis"]), angle=360)
+                else:
+                    D.add(new, "extrude", sketch=sid, op=op["op"], distance=nice(op["distance"]))
             except ValueError:
                 raise Miss("whole") from None
             for x in new["features"][-2:]:
@@ -201,21 +213,32 @@ def _build(engine, part, fid, folder, base, found_, whole, skip, src, tell, canc
             new["features"][-1]["seen"] = "whole"
             done.append({"id": new["features"][-1]["id"], "type": op["type"], "size": nice(op["size"]), "n": 1})
         body = done[0]["id"]
+    twins = RP.pairs([o if "mir " + o["key"] not in skip else {**o, "type": ""} for o in found_], box) if rep else {}
     for i, op in enumerate(found_):
+        if i in twins:                                         # la pone la simetría de la otra
+            continue
         tell(0.8 + 0.18 * i / len(found_), "Escribir las operaciones")
         r = engine.call("rebuild", {"steps": D.plan(new, common=common, files=folder)["steps"], "topology": True}, SECONDS, None, cancel)
         if r["failed"]:
             raise Miss(found_[i - 1]["key"]) if i else Miss("whole") if whole else ValueError(NOPE)
         n = len(new["features"])
         try:
-            _write(new, op, r["topology"], fid)
+            more = RP.within(op, r["topology"], box) if rep and "rep " + op["key"] not in skip else None
+            _write(new, _first(op, more), r["topology"], fid)
         except (ValueError, G.GestureError):
             raise Miss(op["key"]) from None
-        for x in new["features"][n:]:
-            x["found"] = True
         last = new["features"][-1]
         last["seen"] = op["key"]
-        done.append({"id": last["id"], "type": "extrude" if op["type"] == "add" else op["type"], "size": op["size"], "n": op["n"]})
+        flip = next((m for a, m in twins.values() if a == i), None)
+        done.append({"id": last["id"], "type": "extrude" if op["type"] == "add" else op["type"], "size": op["size"], "n": op["n"] * (2 if flip else 1)})
+        of = [last["id"]]
+        for m, key in ((more, "rep "), (flip, "mir ")):
+            if m:
+                of.append(D.add(new, m["type"], of=list(of), **{k: v for k, v in m.items() if k not in ("type", "first", "center")}))
+                new["features"][-1]["seen"] = key + op["key"]
+                done.append({"id": of[-1], "type": m["type"], "size": m.get("count", 2), "n": 1})
+        for x in new["features"][n:]:
+            x["found"] = True
     tell(0.98, "Comparar con la original")
     r = engine.call("compare", {"steps": D.plan(new, common=common, files=folder)["steps"], "body": body, "path": src}, SECONDS, None, cancel)
     if r["failed"]:                                            # la última no se había probado
@@ -269,6 +292,15 @@ def _look(engine, data: dict, tell, cancel, avoid: list[str]) -> dict:
             os.remove(log)
 
 
+def _first(op: dict, more: dict | None) -> dict:
+    """La operación con solo la primera de las repetidas; las demás las pone su patrón."""
+    if more is None:
+        return op
+    if op["type"] != "hole":
+        return {**op, "loops": [op["loops"][more["first"]]]}
+    return {**op, "at": [op["at"][more["first"]]], "hub": more.get("center")}
+
+
 def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
     """La operación en la receta, con los gestos de siempre y lo que se ve en la pieza de ese momento."""
     if op["type"] in ("fillet", "chamfer"):
@@ -287,14 +319,20 @@ def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
     if not flat:
         raise ValueError(NOPE)
     face = max(flat, key=lambda f: f["area"])
+    if op["type"] == "shell":
+        face = min(flat, key=lambda f: math.dist(f["center"], at[0]))
+        if math.dist(face["center"], at[0]) > NEAR:
+            raise ValueError(NOPE)
+        G.hollow(part, [face], nice(op["size"]))
+        return
     if op["type"] in ("add", "cut"):                           # lo que sale o entra de esa cara
         sk = SG.relate(SG.draw([[_moved(s, op["frame"], face["frame"]) for s in lp] for lp in op["loops"]]))
         deep = op["distance"]
         D.add(part, "extrude", sketch=D.add(part, "sketch", plane=G._plane(face), sketch=sk), op=op["type"], **({"distance": -1.0, "through": True} if deep is None else {"distance": nice(deep)}))
         return
     fr, sk = face["frame"], M.new_sketch()
-    ps = [[tidy(_dot([a - b for a, b in zip(p, fr["o"])], fr[k])) for k in "xy"] for p in at]
-    ids = [M.add_point(sk, *p) for p in ps]
+    ps = [[tidy(_dot([a - b for a, b in zip(p, fr["o"])], fr[k])) for k in "xy"] for p in ([op["hub"]] if op.get("hub") else []) + list(at)]      # en un círculo, su centro: la distancia a él se cambia
+    ids = [M.add_point(sk, *p, construction=bool(op.get("hub")) and not i) for i, p in enumerate(ps)]
     M.add_constraint(sk, "fixed", [ids[0]])
     for i, p in zip(ids[1:], ps[1:]):                          # las demás, a su distancia de la primera: cotas que se pueden cambiar
         for kind, line, c in (("horizontal", "vertical", 0), ("vertical", "horizontal", 1)):
@@ -303,7 +341,7 @@ def _write(part: dict, op: dict, tp: dict, fid: str) -> None:
             else:
                 M.add_dim(sk, kind, [ids[0], i], at=((p[0] + ps[0][0]) / 2, (p[1] + ps[0][1]) / 2), driving=True)
     D.add(part, "hole", sketch=D.add(part, "sketch", plane=G._plane(face), sketch=sk), diameter=nice(op["size"]),
-          depth=None if op["depth"] is None else nice(op["depth"]))
+          depth=None if op["depth"] is None else nice(op["depth"]), **({"centers": ids[1:]} if op.get("hub") else {}))
 
 
 def _on(e: dict, p) -> bool:
@@ -338,10 +376,18 @@ def ops(part: dict) -> list[dict]:
     """Las reconocidas que siguen en la receta: [{id, type, size, n}]."""
     out = []
     for f in _mine(part):
-        if f["type"] in WORDS:
-            n = len([e for e in D.get(part, f["sketch"])["sketch"]["entities"] if e["type"] == "point"]) if f["type"] == "hole" else len(f.get("edges") or "1")
-            out.append({"id": f["id"], "type": "cut" if f.get("op") == "cut" else f["type"], "size": f.get("diameter", f.get("radius", f.get("distance"))), "n": n})
+        if f["type"] in WORDS or f["type"] == "circular":
+            n = len(f.get("centers") or [e for e in D.get(part, f["sketch"])["sketch"]["entities"] if e["type"] == "point"]) if f["type"] == "hole" else len(f.get("edges") or "1")
+            for x in _mine(part):
+                if x["type"] in ("linear", "circular", "mirror") and x["of"][0] == f["id"]:
+                    n *= x["count"] * x.get("count2", 1) if x["type"] != "mirror" else 2
+            out.append({"id": f["id"], "type": "cut" if f.get("op") == "cut" else f["type"], "size": f.get("diameter", f.get("radius", f.get("distance", f.get("thickness", f.get("count"))))), "n": n})
     return out
+
+
+def is_repeat(f: dict) -> bool:
+    """¿Es la repetición o la simetría de otras reconocidas? Deshacerla las deja a todas, cada una en su sitio."""
+    return str(f.get("seen", "")).startswith(("rep ", "mir "))
 
 
 def _mark(part: dict) -> str:
