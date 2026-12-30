@@ -546,7 +546,7 @@ class PreviewPage(VK.Page):
             o = leg.op
             self.ops.addWidget(_lab(str(r + 1), "muted", False), r, 0)
             ic = QLabel()
-            ic.setPixmap(I.icon(KIND_ICON[o["kind"]], 18).pixmap(18, 18))
+            ic.setPixmap(I.pixmap(KIND_ICON[o["kind"]], 18, theme.ICON))
             self.ops.addWidget(ic, r, 1)
             passes = int(o.get("passes") or 1)
             kind = MT.KINDS[o["kind"]] + (f" · {passes} pasadas" if passes > 1 else "")
