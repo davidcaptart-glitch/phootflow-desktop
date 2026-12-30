@@ -43,10 +43,8 @@ TINTS = re.compile("#(?:24102b|3a1030|2a1233|2a0d24|1d0f22|1a0b1c|120b22)", re.I
 
 def _new_colors(was: str, _now: str) -> None:
     """Al cambiar entre noche y día: lo que cada pantalla guarda de cómo venía, con los colores de ahora, y su hoja, hecha otra vez desde ahí."""
-    global _RGBA
     import shiboken6
     import theme_live as TL
-    _RGBA = _veils()
     for k in list(KEPT):
         if shiboken6.isValid(k) and shiboken6.isValid(k.w) and k.now is not None:
             tone, mode = k.now = T.moved(k.now[0], was), k.now[1]
@@ -67,11 +65,13 @@ T.on_change(_new_colors)
 
 def _veils() -> re.Pattern:
     """Los velos del magenta y del violeta: los de antes, escritos a mano, y los del tema de ahora."""
-    rgb = {(245, 13, 138), (123, 47, 247), QColor(T.ACCENT).getRgb()[:3], QColor(T.VIOLET).getRgb()[:3]}
+    return _veil_pattern(T.THEME["id"], len(T._rows))
+
+
+@functools.lru_cache(maxsize=8)
+def _veil_pattern(_tid: str, _n: int) -> re.Pattern:
+    rgb = {(245, 13, 138), (123, 47, 247), *(QColor(c).getRgb()[:3] for c in T.alike("ACCENT", "VIOLET"))}
     return re.compile(r"rgba\(\s*(?:%s)\s*,\s*([\d.]+%%?)\s*\)" % "|".join(r"\s*,\s*".join(map(str, c)) for c in sorted(rgb)))
-
-
-_RGBA = _veils()
 _GRAD = re.compile(r"qlineargradient\([^()]*(?:\([^()]*\)[^()]*)*\)")
 _SIZE = re.compile(r"font-size:\s*([\d.]+)(pt|px)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
@@ -106,13 +106,13 @@ def modern(css: str, tone: str, mode: str = "mouse") -> str:
             return f" background: {tone}; border: 1px solid {tone}; color: {B.on_fill(tone)}; "
         def grad(m):
             s = m[0]
-            if _RGBA.search(s):
-                return veil + (_RGBA.search(s)[1]) + ")"
+            if _veils().search(s):
+                return veil + (_veils().search(s)[1]) + ")"
             if _hexes().search(s) and "transparent" in s:                     # un reflejo que se apaga, no un relleno
                 return veil + ".16)"
             return tone if _hexes().search(s) else s
         block = TINTS.sub(veil + ".2)", _GRAD.sub(grad, block))
-        block = _RGBA.sub(lambda m: veil + m[1] + ")", _hexes().sub(tone, block))
+        block = _veils().sub(lambda m: veil + m[1] + ")", _hexes().sub(tone, block))
         block = re.sub(rf"(?<![-\w])color:\s*{tone}", f"color: {B.tone_of(tone)}", block, flags=re.I)      # escrito, no relleno: de día, el tono oscuro
         caps = "letter-spacing" in block and "QPushButton" not in sel
         block = re.sub(r"letter-spacing:[^;}]*", "letter-spacing: 0px", _SIZE.sub(_size, block))
