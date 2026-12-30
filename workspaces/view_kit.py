@@ -320,7 +320,7 @@ class Notice(QFrame):
         h.setSpacing(12)
         if icon or ic:
             lab = QLabel()
-            lab.setPixmap(I.icon(icon or ic, 20, None if kind == "plain" else color).pixmap(20, 20))
+            lab.setPixmap(I.pixmap(icon or ic, 20, T.ICON if kind == "plain" else color))
             h.addWidget(lab)
         v = QVBoxLayout()
         v.setSpacing(2)
@@ -713,6 +713,7 @@ class WorkspaceFrame(QWidget):
 
 class _Strip(QWidget):
     """La franja del color del espacio, debajo de la banda (2 px)."""
+    THEMED = ("color",)
 
     def __init__(self, color: str):
         super().__init__()
