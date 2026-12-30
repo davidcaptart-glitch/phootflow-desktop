@@ -28,7 +28,9 @@ def apply(view, profile, merge: str = "") -> bool:
     if not ids:
         view.canvas.message.emit("Elige un trazado, forma o línea con trazo")
         return False
-    view.canvas.do("Perfil de anchura", lambda tx: VW.set_profile(tx, view.canvas.doc, ids, profile), merge=merge)
+    n = view.canvas.do("Perfil de anchura", lambda tx: VW.set_profile(tx, view.canvas.doc, ids, profile), merge=merge)
+    if n == 0 and not merge:
+        view.canvas.message.emit("El trazo ya es así")
     return True
 
 

@@ -54,6 +54,12 @@ class Silencio(unittest.TestCase):
         self.quiet(lambda: self.c.reorder("front"), "delante de todo")
         self.quiet(lambda: self.v._reorder_tree("forward"), "delante de todo")
 
+    def test_width_already_uniform(self):
+        import vector_width_ui as VWU
+        self.c.do("Trazo", lambda tx: [tx.set(n, "style", dict(n["style"], stroke="#000000", stroke_w=2.0)) for n in self.v.doc["root"]["children"][0]["children"]])
+        self.said.clear()
+        self.quiet(lambda: VWU.apply(self.v, None), "ya es así")
+
     def test_already_a_path(self):
         self.c.convert_to_path()
         self.quiet(self.c.convert_to_path, "ya es un trazado")
