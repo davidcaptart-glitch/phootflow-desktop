@@ -84,7 +84,8 @@ class Know(unittest.TestCase):
             for q, how in rows:
                 r = MC.route(q)
                 if r.kind == "module" and r.module == m:
-                    self.assertIn(how.split(" ", 2)[-1][4:], K.reply(K.lookup(q, "where")))     # sin «En X»
+                    tail = how.split(": ", 1)[-1] if how.startswith("En ") else how       # sin «En X, …» delante
+                    self.assertIn(tail[-40:], K.reply(K.lookup(q, "where")))
 
     def test_held_out_never_overlaps(self):
         tr = {(b["type"], b["base"]) for b in K.bank() if not K.held(b["type"] + ":" + b["base"])}

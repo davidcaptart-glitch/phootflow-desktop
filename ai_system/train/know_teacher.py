@@ -472,7 +472,7 @@ OUT_ASK = {
 # Lo que está hecho en parte y apagado (D-479, D-509, D-542, D-543): se dice que llegará y qué usar mientras.
 COMING = [
     {"id": "video", "name": "Video", "does": "montar vídeos con tus fotos y clips: cortar, ordenar, textos, música y color",
-     "meanwhile": "Graphics anima un diseño y lo saca en MP4 o GIF", "words": ["video", "clips"],
+     "meanwhile": "Graphics anima un diseño y lo saca en MP4 o GIF", "words": ["editar video", "editar el video", "montar un video", "montar el video", "video de la boda", "clips", "cortar el video"],
      "ask": ["¿Puedo montar el vídeo de la boda aquí?", "quiero cortar unos clips y ponerles música"]},
     {"id": "motion", "name": "Motion", "does": "animar textos, formas y fotos", "meanwhile": "Graphics tiene animaciones de entrada y saca MP4 o GIF",
      "words": ["animar el logo", "animar un logo", "animacion de texto"], "ask": ["quiero animar el logo para la intro"]},
