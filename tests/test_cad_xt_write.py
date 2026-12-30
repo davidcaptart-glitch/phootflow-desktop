@@ -130,6 +130,13 @@ class TestThereAndBack(unittest.TestCase):
                                  "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-20,1,0),gp_Dir(1,0,0)),4.,40.).Shape()).Shape()")
         self.trip(src)
 
+    def test_a_part_that_touches_itself_along_a_line_is_refused(self):
+        src = self.step("dos", "BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(40.,20.,5.).Shape(),BRepAlgoAPI_Fuse("
+                               "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12,10,0),gp_Dir(0,0,1)),8.,5.).Shape(),"
+                               "BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(28,10,0),gp_Dir(0,0,1)),8.,5.).Shape()).Shape()).Shape()")
+        with self.assertRaisesRegex(CadError, "se toca a sí misma"):
+            solid.run({"neutral": [src]}, tempfile.mkdtemp(dir=self.dir))
+
     def test_a_part_made_in_forms(self):
         from forms import doc as D
         from forms import out

@@ -346,7 +346,7 @@ def part(solid) -> dict:
     edges, ends, used = [], [], {}
     for e, uses in raw:
         if len(uses) != 2 or uses[0][3] == uses[1][3]:
-            raise ValueError("una arista no separa dos caras")
+            raise ValueError("la pieza se toca a sí misma en una línea, y Parasolid no lo admite" if len(uses) > 2 else "una arista no separa dos caras")
         e = TopoDS.Edge(e.Oriented(TopAbs_FORWARD))
         lo, hi = BRep_Tool.Range_s(e)
         c = BRep_Tool.Curve_s(e, lo, hi)
