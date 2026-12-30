@@ -191,6 +191,7 @@ def build_document(sk: dict, rep: dict, name: str, tx=None, progress=None) -> di
     if rep.get("dim_draw"):                          # encima de todo y en una capa normal: no son la pieza
         taken = [x["name"] for x in VM.layers(doc)]
         lay = VM.group(name=VM.unique_name(taken, VTX.DIM_LAYER) if VTX.DIM_LAYER in taken else VTX.DIM_LAYER, layer=True)
+        lay["cad_dims"] = True
         lay["children"] = VTX.dimension_groups(rep["dim_draw"], TD.to_node_matrix(doc, first), plan, styles)
         tx.append(doc["root"]["children"], lay)
     VTE.normalize(doc)
@@ -264,6 +265,8 @@ def report_blocks(sk: dict | None, rep: dict) -> dict:
         exact.append((tr("Textos"), fmt(n["own"], 0)))
     if n["dims"]:
         exact.append((tr("Cotas, dibujadas con su número"), fmt(n["dims"], 0)))
+    if n["leaders"]:
+        exact.append((tr("Flechas con nota"), fmt(n["leaders"], 0)))
     approx = []
     for w, k in sorted(n["changed"].items(), key=lambda kv: -kv[1])[:4]:
         fam = ((rep.get("fonts") or {}).get(w) or (VTX.FALLBACK,))[0]
@@ -327,7 +330,11 @@ def drawing_sketch(doc: dict) -> tuple[dict, list[str]]:
 
 
 def save_preview(doc: dict, include_construction: bool = False) -> dict:
-    """Lo que pasará al guardar, antes de guardar: {exact, approx, dims, construction, layers, lines (texto)}."""
+    """Lo que pasará al guardar, antes de guardar: {exact, approx, dims, texts, construction, layers, lines (texto)}."""
+    import vector_technical_text as VTX
+    def some(n, one, many):
+        return tr(one if n == 1 else many.format(fmt(n, 0)))
+    out = VTX.outgoing(doc)
     sk, names = drawing_sketch(doc)
     ex = ap = cons = 0
     used = SM.used_points(sk)
@@ -342,13 +349,15 @@ def save_preview(doc: dict, include_construction: bool = False) -> dict:
             ap += 1
         else:
             ex += 1
-    dims = len(sk["dims"])
+    loose = sum(not d.get("drawn") for d in sk["dims"])
+    texts, draws = len(out["texts"]), out["drawings"]
     ok, approx, no = [], [], []
     if not names:
         no.append(tr("No hay ninguna capa técnica a la vista: haz técnica una capa para guardarla en DXF."))
     elif ap == 0:
-        ok.append(tr("Este dibujo sale exacto: solo tiene líneas, arcos y círculos.") if ex else
-                  tr("No hay nada dibujado en las capas técnicas."))
+        if ex or not (texts or draws):
+            ok.append(tr("Este dibujo sale exacto: solo tiene líneas, arcos y círculos.") if ex else
+                      tr("No hay nada dibujado en las capas técnicas."))
     else:
         ok.append(tr(f"{fmt(ex, 0)} líneas, arcos, círculos y puntos van exactos."))
         approx.append(tr(f"{fmt(ap, 0)} elipse{'s' if ap != 1 else ''} o curva{'s' if ap != 1 else ''} libre"
@@ -357,24 +366,37 @@ def save_preview(doc: dict, include_construction: bool = False) -> dict:
     if not approx:
         approx.append(tr(f"Si hubiera elipses o curvas libres, irían como polilínea fina a menos de "
                          f"{fmt(CHORD_MM, 2)} mm, y se diría aquí."))
-    if dims:
-        no.append(tr(f"Las {fmt(dims, 0)} cotas no se guardan todavía en el DXF.") if dims != 1 else
-                  tr("La cota no se guarda todavía en el DXF."))
-    words = sum(1 for L in VTE.technical_layers(doc) if L.get("visible", True) for x, _, _ in VM.walk(L) if x.get("type") == "text")
-    if words:
-        no.append(tr(f"{fmt(words, 0)} texto{'s' if words != 1 else ''} no se guarda{'n' if words != 1 else ''} todavía en el DXF."))
+    real = sum(bool(g["dim"]) for g in draws)
+    arrows = sum(g["kind"] == "leader" for g in draws)
+    if texts:
+        ok.append(some(texts, "Un texto va como texto.", "{} textos van como texto."))
+    if real:
+        ok.append(some(real, "Una cota va como cota, con su número.", "{} cotas van como cotas, con su número."))
+    if arrows:
+        ok.append(some(arrows, "Una flecha con nota va dibujada.", "{} flechas con nota van dibujadas."))
+    if len(draws) - real - arrows:
+        approx.append(some(len(draws) - real - arrows, "Una cota retocada va como dibujo: se ve igual, pero ya no mide.",
+                           "{} cotas retocadas van como dibujo: se ven igual, pero ya no miden."))
+    if out["many"]:
+        approx.append(some(out["many"], "Un texto de varias líneas va línea a línea.", "{} textos de varias líneas van línea a línea."))
+    if loose:
+        no.append(some(loose, "La cota no se guarda: el archivo no traía su dibujo.", "{} cotas no se guardan: el archivo no traía su dibujo."))
+    for what, n in out["lost"].items():
+        no.append(tr(f"{what}: {fmt(n, 0)} sin guardar, el DXF no lo admite."))
     if cons and not include_construction:
         no.append(tr(f"{fmt(cons, 0)} línea{'s' if cons != 1 else ''} de construcción no sale"
                      f"{'n' if cons != 1 else ''} (marca la casilla para incluirlas)."))
     for p in SM.problems(sk):
         no.append(tr(f"Antes de guardar: {p}"))
-    return {"exact": ex, "approx": ap, "dims": dims, "construction": cons, "layers": names,
-            "ok": ok, "approx_lines": approx, "no": no, "can_save": bool(names) and (ex + ap) > 0}
+    return {"exact": ex, "approx": ap, "dims": loose + len(draws), "texts": texts, "construction": cons, "layers": names,
+            "ok": ok, "approx_lines": approx, "no": no, "can_save": bool(names) and (ex + ap + texts + len(draws)) > 0}
 
 
 def save(doc: dict, path: str, include_construction: bool = False) -> dict:
     """Guarda las capas técnicas en DXF R12 (mm). Devuelve el informe de `sketch2d.dxf.write`."""
     if path.lower().endswith(".dwg"):
         raise DX.DxfError(tr("Guardar en DWG, todavía no: guarda en DXF."))
+    import vector_technical_text as VTX
     sk, _names = drawing_sketch(doc)
-    return DX.write(sk, path, chord_mm=CHORD_MM, include_construction=include_construction)
+    out = VTX.outgoing(doc)
+    return DX.write(sk, path, chord_mm=CHORD_MM, include_construction=include_construction, texts=out["texts"], drawings=out["drawings"])

@@ -1,5 +1,8 @@
 """Textos y cotas de un plano DXF en Vector: sitio, alto, giro, alineación, letra e informe. Archivos escritos aquí."""
 import math
+import os
+import shutil
+import tempfile
 import unittest
 
 import tests._qt_env  # noqa: F401
@@ -108,7 +111,7 @@ class TextsTest(unittest.TestCase):
         self.assertIn(("Textos", "2"), b["exact"])
         self.assertEqual([x for x in b["approx"] if "simplex.shx" in x[0]][0][1], "1")
         self.assertIn(("Textos (TEXT)", "1"), b["missing"])                   # sin alto no se puede poner, y se dice
-        self.assertIn("3 textos no se guardan todavía en el DXF.", VX.save_preview(doc)["no"])
+        self.assertIn("3 textos van como texto.", VX.save_preview(doc)["ok"])
 
     def test_a_dimension_is_drawn_apart_from_the_piece(self):
         blk = tags("BLOCK", _2="*D1", _10=0, _20=0) + tags("LINE", _8="0", _10=0, _20=60, _11=100, _21=60) \
@@ -131,6 +134,91 @@ class TextsTest(unittest.TestCase):
         self.assertTrue(any("se guardan como dato" in x for x, _ in b["approx"]))
         a = doc["artboards"][0]
         self.assertGreaterEqual(a["h"] / PX, 62)                             # la mesa llega a las cotas
+
+    def again(self, doc, families=("Segoe UI", "Mi Letra", "miletra", "Arial")):
+        """Guardarlo en DXF y volver a abrirlo."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "x.dxf")
+        out = VX.save(doc, p)
+        sk, rep = D.read(p)
+        rep["fonts"] = VTX.font_plan(rep, families)
+        with open(p, "rb") as f:
+            raw = f.read().decode("cp1252")
+        return VX.build_document(sk, rep, "x"), rep, out, raw
+
+    def seen(self, doc):
+        """Dónde cae cada texto, en mm desde el cero de la capa."""
+        from PySide6.QtGui import QTransform
+        o = VTE.technical_layers(doc)[0]["sketch_meta"]["origin"]
+        out = []
+        for n, par, _ in VM.walk(doc["root"]):
+            if n["type"] == "text":
+                r = QTransform(*n["transform"]).map(VR.text_qpath(n)).boundingRect()
+                out.append((n["text"], *(round(v, 1) for v in ((r.left() - o[0]) / PX, (o[1] - r.top()) / PX, r.width() / PX, r.height() / PX))))
+        return sorted(out)
+
+    def test_texts_go_back_to_the_dxf(self):
+        blk = tags("BLOCK", _2="B", _10=0, _20=0) + tags("TEXT", _8="0", _10=0, _20=0, _40=2, _1="Lado") + tags("ENDBLK")
+        ents = LINE + tags("TEXT", _8="Rótulos", _10=10, _20=20, _40=5, _1="%%c20 %%d ^  Ω 100 %%% ñ", _50=30, _7="Taller") \
+            + tags("TEXT", _8="Rótulos", _10=0, _20=0, _11=50, _21=20, _40=5, _1="Derecha", _72=2, _73=3, _7="Rotulo") \
+            + tags("TEXT", _8="0", _10=0, _20=0, _11=60, _21=0, _40=5, _1="Ancho", _72=5) \
+            + tags("INSERT", _8="0", _2="B", _10=30, _20=30, _41=-2, _42=2) \
+            + tags("MTEXT", _8="0", _10=0, _20=40, _40=3, _71=5, _1=r"{\fArial|b1|i1;una\Pdos}")
+        doc, rep, _ = self.open(ents, blk, STYLES, families=("Segoe UI", "Mi Letra", "miletra", "Arial"))
+        doc2, rep2, out, raw = self.again(doc)
+        self.assertEqual((out["texts"], rep2["skipped"]), (6, {}))
+        a = [x for x in self.seen(doc) if "\n" not in x[0]]
+        b = [x for x in self.seen(doc2) if x[0] not in ("una", "dos")]
+        self.assertEqual([x[0] for x in a], [x[0] for x in b])
+        self.assertIn("Ø20 ° ^ Ω 100 % ñ", [x[0] for x in b])
+        for x, y in zip(a, b):
+            for p, q in zip(x[1:], y[1:]):
+                self.assertAlmostEqual(p, q, delta=0.05, msg=x[0])
+        two = {n["text"]: n for n, _, _ in VM.walk(doc2["root"]) if n["type"] == "text"}
+        self.assertEqual((two["una"]["family"], two["una"]["weight"], two["una"]["italic"]), ("Arial", 700, True))
+        self.assertIn("simplex.shx", raw)                                    # la letra que pedía el plano, no la que la sustituye aquí
+        self.assertEqual(self.seen(doc2), self.seen(self.again(doc2)[0]))     # y otra vez, igual
+
+    def test_dimensions_go_back_as_dimensions_until_touched(self):
+        blk = tags("BLOCK", _2="*D1", _10=0, _20=0) + tags("LINE", _8="0", _10=0, _20=60, _11=100, _21=60) \
+            + tags("SOLID", _8="0", _10=0, _20=60, _11=3, _21=61, _12=3, _22=59, _13=3, _23=59) \
+            + tags("MTEXT", _8="0", _10=50, _20=62, _40=3, _71=8, _1="100") + tags("ENDBLK")
+        doc, rep, _ = self.open(LINE + tags("DIMENSION", _2="*D1", _8="Medidas", _70=0, _10=0, _20=60, _13=0, _23=0, _14=100, _24=0, _42=100), blk)
+        self.assertIn("Una cota va como cota, con su número.", VX.save_preview(doc)["ok"])
+        doc2, rep2, out, raw = self.again(doc)
+        self.assertEqual((out["dims"], out["dims_skipped"], raw.count("\nDIMENSION\n")), (1, 0, 1))
+        (g,) = VM.layers(doc2)[-1]["children"]
+        self.assertEqual((g["name"], g["cad"]["layer"], g["cad"]["dim"]["value"]), ("Cota 100", "Medidas", 100.0))
+        self.assertEqual(self.seen(doc), self.seen(doc2))
+        self.assertEqual(self.seen(self.again(doc2)[0]), self.seen(doc2))
+        next(n for n in g["children"] if n["type"] == "text")["text"] = "120"   # retocada: vale lo que se ve
+        self.assertTrue(any("retocada" in x for x in VX.save_preview(doc2)["approx_lines"]))
+        doc3, rep3, out, raw = self.again(doc2)
+        self.assertEqual((out["dims"], raw.count("\nDIMENSION\n"), rep3["dims"]), (1, 0, 1))
+        (g,) = VM.layers(doc3)[-1]["children"]
+        self.assertEqual((g["name"], VTE.is_technical(VM.layers(doc3)[-1]), g["cad"]["kind"]), ("Cota 120", False, "dim"))
+        VM.layers(doc3)[-1]["visible"] = False                                # lo que no se ve no se guarda
+        self.assertEqual(self.again(doc3)[2]["dims"], 0)
+
+    def test_arrows_with_a_note(self):
+        style = tags("DIMSTYLE", _2="Taller", _41=2, _40=2)
+        lead = "0\nLEADER\n8\nNotas\n3\nTaller\n71\n1\n40\n9\n10\n10\n20\n10\n10\n40\n20\n50\n10\n50\n20\n50\n"
+        multi = ("0\nMULTILEADER\n8\nNotas\n300\nCONTEXT_DATA{\n40\n1\n41\n3\n140\n4\n304\nPulido\n12\n80\n22\n60\n13\n1\n23\n0\n43\n0\n171\n1\n"
+                 "302\nLEADER{\n10\n70\n20\n60\n11\n1\n21\n0\n40\n5\n304\nLEADER_LINE{\n10\n60\n20\n20\n305\n}\n303\n}\n301\n}\n")
+        doc, rep, ns = self.open(LINE + lead + multi, "", style)
+        self.assertEqual((rep["leaders"], rep["skipped"], [n["text"] for n in ns]), (2, {}, ["Pulido"]))
+        a, b = rep["dim_draw"]
+        self.assertEqual((len(a["ents"]), len(b["ents"])), (2, 2))
+        self.assertAlmostEqual(math.dist(a["fills"][0][0], a["fills"][0][1]), 4 * math.hypot(1, 1 / 6), places=6)      # la punta de su estilo: 2 × 2
+        self.assertEqual(b["ents"][-1]["b"], [75.0, 60.0])                     # el tramo recto hasta el texto
+        self.assertIn(("Flechas con nota", "2"), VX.report_blocks(D.M.new_sketch("mm"), rep)["exact"])
+        self.assertEqual([L["name"] for L in VM.layers(doc)], ["Pieza", "Cotas"])
+        doc2, rep2, out, _ = self.again(doc)
+        self.assertEqual((out["leaders"], rep2["leaders"], out["dims"]), (2, 2, 0))
+        self.assertEqual(self.seen(doc), self.seen(doc2))
+        for bad in ("0\nLEADER\n8\n0\n", "0\nMULTILEADER\n8\n0\n302\nLEADER{\n10\nnan\n20\n1\n", "0\nLEADER\n10\n1\n10\n2\n20\n3\n"):
+            self.open(LINE + bad)
 
     def test_the_paper_sheet_is_not_mixed_with_the_model(self):
         sheet = tags("LINE", _67=1, _8="0", _10=0, _20=0, _11=9, _21=9)

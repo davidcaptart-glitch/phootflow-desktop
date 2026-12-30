@@ -25,7 +25,8 @@ Lo que no entiende se cuenta en `informe["skipped"]` por tipo. Un DXF binario se
 R12 en mm. Línea, círculo, arco y punto suelto, **exactos** (números con todos sus dígitos); capas en la tabla LAYER.
 R12 no tiene ELLIPSE ni SPLINE: elipses y B-splines van como POLYLINE fina a menos de `chord_mm` de la curva, y el
 informe lo dice (`approx`, `notes`). Lo de construcción no sale salvo `include_construction` (capa
-`PF_CONSTRUCCION`). Las cotas no se escriben en R12 (necesitan bloques): se cuentan en el informe.
+`PF_CONSTRUCCION`). Los textos y las cotas, solo si quien llama los da ya preparados (`texts`, `drawings`: VECTOR): TEXT con su
+letra en la tabla STYLE, y cada cota con su dibujo en un bloque. Las cotas del croquis que no traen dibujo no se escriben: se cuentan.
 """
 from __future__ import annotations
 
@@ -51,6 +52,7 @@ INSUNITS = {k: n for k, (n, _) in DXF_UNITS.items()}
 UNIT_MM = {n: mm for n, mm in DXF_UNITS.values()}
 HINT_UNITS = ("mm", "cm", "m", "in", "ft")
 CONSTRUCTION_LAYER = "PF_CONSTRUCCION"
+DRAWING = {"dim": "PF_COTA_", "leader": "PF_FLECHA_"}      # los bloques con los que VECTOR guarda una cota retocada o una flecha con nota
 
 
 MAX_BYTES = 64 * 1024 * 1024     # archivos de fuera: límites
@@ -263,7 +265,88 @@ def _dimension(tags, scale) -> dict:
     layer = _s(tags, 8, "")
     if layer:
         d["layer"] = layer
+    have = {c for c, _ in tags}
+    d["cad"] = {"kind": kind, "flags": int(_f(tags, 70, 0)) & 192, "rot": _f(tags, 50, 0.0), "defs": {str(c): [_f(tags, c) * scale, _f(tags, c + 10) * scale]
+                                                                for c in (10, 11, 13, 14, 15, 16) if c in have}}      # para volver a escribirla
+    if d["value"] is None:
+        d["value"] = _measured(d["cad"])
     return d
+
+
+def _measured(cad: dict) -> float | None:
+    """Lo que mide la cota, de sus puntos (el DXF R12 no trae la cifra). Los ángulos, no."""
+    p = {int(k): v for k, v in cad["defs"].items()}
+    kind = cad["kind"]
+    if kind in (0, 1) and 13 in p and 14 in p:
+        dx, dy = p[14][0] - p[13][0], p[14][1] - p[13][1]
+        a = math.radians(cad["rot"])
+        return math.hypot(dx, dy) if kind else abs(dx * math.cos(a) + dy * math.sin(a))
+    if kind in (3, 4) and 10 in p and 15 in p:
+        return math.dist(p[10], p[15])
+    return None
+
+
+def _strokes(kind: str, tags: list) -> tuple[list, list, float]:
+    """Las líneas de una flecha con nota: (tramos de puntos, sus puntas, tamaño de la punta) en unidades del archivo."""
+    if kind == "LEADER":
+        pts, x = [], None
+        for c, v in tags:
+            if c == 10:
+                x = _val(v)
+            elif c == 20 and x is not None:
+                pts.append((x, _val(v)))
+                x = None
+        own = [_val(b[1]) for a, b in zip(tags, tags[1:]) if a == (1070, "41") and b[0] == 1040]      # su punta, si no es la del estilo
+        return [pts], [int(_f(tags, 71, 1)) != 0], own[0] if own else 0.0
+    runs, cur, x, inside, land, leg = [], None, None, False, None, None      # MULTILEADER: cada LEADER{ con sus LEADER_LINE{
+    size, group = 0.0, []
+    for c, v in tags:
+        if c == 302 and v.startswith("LEADER"):
+            inside, land, leg, group = True, None, None, []
+        elif c == 304 and v.startswith("LEADER_LINE"):
+            cur = []
+        elif c == 305:
+            if cur:
+                group.append(cur)
+            cur = None
+        elif c == 303:
+            for g in group:
+                end = [land] if land else []
+                if land and leg:
+                    end.append((land[0] + leg[0], land[1] + leg[1]))
+                runs.append(g + end)
+            inside = False
+        elif c == 140 and not size:
+            size = _val(v)
+        elif inside and c == 10:
+            x = _val(v)
+        elif inside and c == 20 and x is not None:
+            if cur is not None:
+                cur.append((x, _val(v)))
+            else:
+                land = (x, _val(v))
+            x = None
+        elif inside and cur is None and c == 11:
+            leg = (_val(v), 0.0)
+        elif inside and cur is None and c == 21 and leg:
+            leg = (leg[0], _val(v))
+        elif inside and cur is None and c == 40 and leg:
+            leg = (leg[0] * _val(v), leg[1] * _val(v))
+    return runs, [True] * len(runs), size
+
+
+def _note(tags: list) -> list | None:
+    """El texto de un MULTILEADER como fichas de MTEXT."""
+    got = {}
+    for c, v in tags:
+        if c == 302:
+            break
+        if c in (304, 12, 22, 13, 23, 41, 43, 45, 171):
+            got.setdefault(c, v)
+    if not got.get(304) or 12 not in got or 41 not in got:
+        return None
+    out = [(8, _s(tags, 8, "0")), (1, got[304])]
+    return out + [(b, got[a]) for a, b in ((12, 10), (22, 20), (13, 11), (23, 21), (41, 40), (43, 41), (45, 44), (171, 71)) if a in got]
 
 
 class DxfCancelled(DxfError):
@@ -378,11 +461,41 @@ def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tup
         entities = [e for e in entities if not any(c == 67 and v == "1" for c, v in e[1])]
     else:
         paper = []                                              # solo hay hoja: es el dibujo
-    sk, rep = build(blocks, entities, scale, progress, partial, skipped={"Números no válidos": bad} if bad else {})
+    sk, rep = build(blocks, entities, scale, progress, partial, skipped={"Números no válidos": bad} if bad else {},
+                    arrows=_arrows(recs, text))
     rep["styles"] = CT.styles(recs)
     if any(e[0] != "VIEWPORT" for e in paper):
         rep["notes"].append(f"El DXF tiene {len(paper)} elementos en las presentaciones (papel): solo se trae el modelo")
     return sk, rep
+
+
+def _arrows(recs, text: str) -> dict:
+    """Lo que mide la punta de una flecha: {"": el de la cabecera ($DIMASZ × $DIMSCALE; 2,5 si no lo dice), ESTILO: el suyo}."""
+    def size(a, k):
+        v = a * (k or 1.0)
+        return v if 0 < v < 1e9 else 2.5
+    out = {}
+    for kind, tags in recs:
+        if kind == "DIMSTYLE":
+            try:
+                out[_s(tags, 2, "").upper()] = size(_f(tags, 41, 2.5), _f(tags, 40, 1.0))
+            except _Bad:
+                pass
+        elif kind in ("BLOCK", "ENDBLK"):
+            break
+    got, var = {}, None
+    for code, val in _pairs(text[:200_000]):
+        if code == 9:
+            var = val
+        elif code == 40 and var in ("$DIMASZ", "$DIMSCALE"):
+            try:
+                got[var] = _val(val)
+            except _Bad:
+                pass
+        elif code == 0 and val == "ENDSEC":
+            break
+    out[""] = size(got.get("$DIMASZ", 2.5), got.get("$DIMSCALE", 1.0))
+    return out
 
 
 def _split(recs) -> tuple[dict, list, int]:
@@ -421,7 +534,8 @@ def _split(recs) -> tuple[dict, list, int]:
                     cur_block["ents"].append(("POLYLINE", tags, verts))
                     i = j
                     continue
-                cur_block["ents"].append((kind, tags, None))
+                if kind != "SEQEND":
+                    cur_block["ents"].append((kind, tags, None))
         elif section == "ENTITIES":
             if kind == "POLYLINE":
                 j, verts = i + 1, []
@@ -438,11 +552,13 @@ def _split(recs) -> tuple[dict, list, int]:
 
 
 def build(blocks: dict, entities: list, scale: float, progress=None, partial: bool = False, skipped: dict | None = None,
-          what: str = "DXF") -> tuple[dict, dict]:
+          what: str = "DXF", arrows: dict | None = None) -> tuple[dict, dict]:
     """De las fichas al croquis, con los bloques expandidos y sus límites. La usan el DXF y el DWG. Lo que no es geometría exacta va en el
-    informe, en mm: `texts` (`cadtext`) y `dim_draw` = el dibujo de cada cota que trae su bloque ({layer, ents, fills, texts})."""
+    informe, en mm: `texts` (`cadtext`) y `dim_draw` = el dibujo de cada cota que trae su bloque y el de cada
+    flecha con nota ({kind, layer, ents, fills, texts, dim}). `arrows`: lo que mide la punta de una flecha
+    en cada estilo de cota ({NOMBRE: tamaño}, «» = los demás)."""
     rep = {"skipped": dict(skipped or {}), "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0,
-           "size": None, "needs_units": False, "texts": [], "dim_draw": []}
+           "size": None, "needs_units": False, "texts": [], "dim_draw": [], "leaders": 0}
 
     def skip(key):
         rep["skipped"][key] = rep["skipped"].get(key, 0) + 1
@@ -489,6 +605,39 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
             except ValueError as ex:
                 skip(f"{kind} ({ex})")
 
+    def leader(kind, tags, Mx):
+        """La flecha con su nota, dibujada: no es la pieza. El texto de un LEADER es un MTEXT aparte y entra como tal."""
+        runs, tips, size = _strokes(kind, tags)
+        runs = [(r, t) for r, t in zip(runs, tips) if len(r) >= 2]
+        words = _note(tags) if kind != "LEADER" else None
+        text = CT.record("MTEXT", words) if words else None
+        if not runs and text is None:
+            skip(kind)
+            return
+        size = size if size > 0 else (arrows or {}).get(_s(tags, 3, "").upper()) or (arrows or {}).get("") or 2.5
+        out = {"kind": "leader", "layer": _s(tags, 8, "0"), "ents": [], "fills": [], "texts": []}
+        for pts, tip in runs:
+            for a, b in zip(pts, pts[1:]):
+                if a != b:
+                    out["ents"].append(VB.transform({"type": "line", "a": list(a), "b": list(b)}, Mx))
+            d = math.dist(pts[0], pts[1])
+            if tip and d >= 2 * size > 0:                           # como AutoCAD: si no cabe, sin punta
+                ux, uy = (pts[1][0] - pts[0][0]) / d * size, (pts[1][1] - pts[0][1]) / d * size
+                x, y = pts[0]
+                out["fills"].append([list(VB.ap(Mx, p)) for p in ((x, y), (x + ux - uy / 6, y + uy + ux / 6), (x + ux + uy / 6, y + uy - ux / 6))])
+        if text is not None:
+            out["texts"].append(CT.place(text, Mx))
+        if not _finite(out):
+            raise _Bad("flecha")
+        room()
+        extra[0] += len(out["ents"]) + 1
+        if sink[0] is not None:
+            for k in ("ents", "fills", "texts"):
+                sink[0][k] += out[k]
+        else:
+            rep["dim_draw"].append(out)
+            rep["leaders"] += 1
+
     def make(kind, tags, verts, Mx, chain):
         if kind in CT.KINDS:
             if not any(c == 40 for c, _ in tags):                   # sin su alto no se puede poner: se dice
@@ -508,6 +657,9 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
             if len(ps) >= 3 and _finite(ps):
                 sink[0]["fills"].append([list(p) for p in ps])
             return []
+        if kind in ("LEADER", "MULTILEADER", "MLEADER"):
+            leader(kind, tags, Mx)
+            return []
         if kind == "POLYLINE":
             flags = int(_f(tags, 70, 0))
             if flags & (16 | 64):
@@ -524,6 +676,17 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
         if kind == "INSERT":
             name = _s(tags, 2)
             blk = blocks.get(name)
+            ours = next((k for k, v in DRAWING.items() if name.upper().startswith(v)), None)
+            if ours and blk is not None and sink[0] is None and not chain:      # una cota o una flecha que guardó VECTOR
+                sink[0] = {"kind": ours, "layer": _s(tags, 8, "0"), "ents": [], "fills": [], "texts": []}
+                try:
+                    make(kind, tags, verts, Mx, chain)
+                finally:
+                    got, sink[0] = sink[0], None
+                if got["ents"] or got["texts"] or got["fills"]:
+                    rep["dim_draw"].append(got)
+                    rep["dims" if ours == "dim" else "leaders"] += 1
+                return None
             if blk is None:
                 skip("INSERT sin bloque")
                 return None
@@ -564,7 +727,7 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
             name = _s(tags, 2)
             blk = blocks.get(name)
             if blk is not None and blk["ents"] and sink[0] is None and name not in chain:      # va dibujada en su bloque, ya en su sitio
-                sink[0] = {"layer": _s(tags, 8, "0"), "ents": [], "fills": [], "texts": []}
+                sink[0] = {"kind": "dim", "dim": d, "layer": _s(tags, 8, "0"), "ents": [], "fills": [], "texts": []}
                 try:
                     for k2, t2, v2 in blk["ents"]:
                         emit(k2, t2, v2, Mx, chain + (name,))
@@ -572,6 +735,7 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
                     got, sink[0] = sink[0], None
                 if got["ents"] or got["texts"]:
                     rep["dim_draw"].append(got)
+                    sk["dims"][-1]["drawn"] = True
             return None
         ents = _entity(kind, tags, rep)
         if ents is None and kind not in ("ATTDEF", "VIEWPORT"):
@@ -597,6 +761,7 @@ def build(blocks: dict, entities: list, scale: float, progress=None, partial: bo
     box = GE.bbox(sk, True)
     if box is None:                                             # solo textos o cotas: su tamaño, para preguntar las unidades
         ps = [q for t in rep["texts"] + [t for g in rep["dim_draw"] for t in g["texts"]] for q in CT.box(t)]
+        ps += [e[k] for g in rep["dim_draw"] for e in g["ents"] if e["type"] == "line" for k in "ab"]
         if ps:
             box = (min(p[0] for p in ps), min(p[1] for p in ps), max(p[0] for p in ps), max(p[1] for p in ps))
     rep["size"] = [box[2] - box[0], box[3] - box[1]] if box else [0.0, 0.0]
@@ -647,73 +812,163 @@ def _layer_name(name: str) -> str:
     return s[:255] or "0"
 
 
-def write(sk: dict, path: str, chord_mm: float = 0.01, include_construction: bool = False) -> dict:
-    """Escribe el croquis en DXF R12 (mm). Devuelve el informe: lo exacto, lo aproximado y la tolerancia."""
+def _table(name: str, rows: list) -> list[str]:
+    return ["0", "TABLE", "2", name, "70", str(len(rows))] + [x for r in rows for x in r] + ["0", "ENDTAB"]
+
+
+class _Styles:
+    """Los estilos de letra que usan los textos: su archivo y, para una TrueType, su familia en los datos añadidos."""
+
+    def __init__(self):
+        self.names, self.rows = {}, [["0", "STYLE", "2", "STANDARD", "70", "0", "40", "0.0", "41", "1.0", "50", "0.0", "71", "0", "42", "2.5",
+                                      "3", "txt", "4", ""]]
+
+    def name(self, file: str, family: str, bold: bool, italic: bool) -> str:
+        key = (file, family, bold, italic)
+        if key not in self.names:
+            base = "".join(c if c.isascii() and c.isalnum() else "_" for c in (family or os.path.splitext(file)[0])).upper()[:24] or "LETRA"
+            base += "_N" * bold + "_C" * italic
+            n, k = base, 2
+            while n in self.names.values() or n == "STANDARD":
+                n, k = f"{base}_{k}", k + 1
+            self.names[key] = n
+            row = ["0", "STYLE", "2", n, "70", "0", "40", "0.0", "41", "1.0", "50", "0.0", "71", "0", "42", "2.5", "3", CT.escape(file), "4", ""]
+            if family:
+                row += ["1001", "ACAD", "1000", CT.escape(family), "1071", str(34 + bold * CT.BOLD + italic * CT.ITALIC)]
+            self.rows.append(row)
+        return self.names[key]
+
+
+def _text_tags(t: dict, layer: str, styles: _Styles) -> list[str]:
+    """Una línea de texto (TEXT). `t`: {text, p, q | None, h, ang, wide, slant, flip, ax, file, family, bold, italic}."""
+    out = ["0", "TEXT", "8", layer, "10", _num(t["p"][0]), "20", _num(t["p"][1]), "30", "0.0", "40", _num(t["h"]), "1", CT.escape(t["text"]),
+           "50", _num(t["ang"]), "41", _num(t["wide"]), "51", _num(t["slant"]),
+           "7", styles.name(t["file"], t["family"], bool(t["bold"]), bool(t["italic"]))]
+    if t.get("flip"):
+        out += ["71", "4"]
+    if t["ax"]:
+        out += ["72", "1" if t["ax"] == 0.5 else "2", "11", _num(t["q"][0]), "21", _num(t["q"][1]), "31", "0.0"]
+    return out
+
+
+def _drawing(g: dict, n: int, layer: str, styles: _Styles, chord: float) -> tuple[str, list[str], list[str]]:
+    """Una cota o una flecha con nota → (nombre de su bloque, el bloque, lo que lo coloca). Con `dim`, una cota de verdad."""
+    name = f"*D{n}" if g.get("dim") else f"{DRAWING[g['kind']]}{n}"
+    b = ["0", "BLOCK", "8", "0", "2", name, "70", "1" if g.get("dim") else "0", "10", "0.0", "20", "0.0", "30", "0.0", "3", name]
+    sk = M.new_sketch("mm")
+    idx = VB.PointIndex(sk)
+    for e in g["ents"]:
+        VB.add_inline(sk, e, keep_id=False, index=idx)
+    used = M.used_points(sk)
+    for e in sk["entities"]:
+        if not (e["type"] == "point" and e["id"] in used):
+            b += _entity_tags(sk, e, ["8", "0"], 1.0, chord)[0]
+    for ps in g["fills"]:
+        q = [ps[0], ps[1], ps[-1], ps[2]]                          # el SOLID va en zigzag
+        b += ["0", "SOLID", "8", "0"] + [x for c, p in zip((10, 11, 12, 13), q) for x in (str(c), _num(p[0]), str(c + 10), _num(p[1]), str(c + 20), "0.0")]
+    for t in g["texts"]:
+        b += _text_tags(t, "0", styles)
+    b += ["0", "ENDBLK", "8", "0"]
+    d = g.get("dim")
+    if not d:
+        return name, b, ["0", "INSERT", "8", layer, "2", name, "10", "0.0", "20", "0.0", "30", "0.0"]
+    cad = d["cad"]
+    put = ["0", "DIMENSION", "8", layer, "2", name]
+    for c, p in sorted(cad["defs"].items(), key=lambda kv: int(kv[0])):
+        put += [str(c), _num(p[0]), str(int(c) + 10), _num(p[1]), str(int(c) + 20), "0.0"]
+    put += ["70", str(int(cad["kind"]) + int(cad.get("flags", 0)))]
+    if d.get("text"):
+        put += ["1", CT.escape(d["text"], raw=True)]
+    if cad.get("rot"):
+        put += ["50", _num(cad["rot"])]
+    return name, b, put
+
+
+def _entity_tags(sk: dict, e: dict, head: list[str], unit: float, chord: float) -> tuple[list[str], str]:
+    """Las fichas de una entidad y cómo va: «exact», «approx» o «point»."""
+    t = e["type"]
+    if t == "point":
+        x, y = e["p"]
+        return ["0", "POINT", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"], "point"
+    cv = GE.curve(sk, e)
+    if t == "line":
+        (x0, y0), (x1, y1) = cv.ends()
+        return ["0", "LINE", *head, "10", _num(x0 * unit), "20", _num(y0 * unit), "30", "0.0",
+                "11", _num(x1 * unit), "21", _num(y1 * unit), "31", "0.0"], "exact"
+    if t == "circle":
+        return ["0", "CIRCLE", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0", "40", _num(cv.r * unit)], "exact"
+    if t == "arc":
+        a0, a1 = cv.a0, cv.a0 + cv.sweep
+        if cv.sweep < 0:
+            a0, a1 = a1, a0                                          # el DXF siempre va antihorario
+        return ["0", "ARC", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0",
+                "40", _num(cv.r * unit), "50", _num(math.degrees(a0) % 360.0), "51", _num(math.degrees(a1) % 360.0)], "exact"
+    pts = _polyline(cv, chord / unit)
+    if cv.closed:
+        pts = pts[:-1]
+    out = ["0", "POLYLINE", *head, "66", "1", "70", "1" if cv.closed else "0", "10", "0.0", "20", "0.0", "30", "0.0"]
+    for x, y in pts:
+        out += ["0", "VERTEX", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"]
+    return out + ["0", "SEQEND", *head], "approx"
+
+
+def write(sk: dict, path: str, chord_mm: float = 0.01, include_construction: bool = False, texts=(), drawings=(), progress=None) -> dict:
+    """Escribe el croquis en DXF R12 (mm). Devuelve el informe: lo exacto, lo aproximado y la tolerancia. `texts` y `drawings` (cotas y
+    flechas con nota: {kind «dim» | «leader», layer, ents, fills, texts, dim | None}), en mm, los prepara VECTOR (`vector_technical_text.outgoing`).
+    `progress(hechos, total)` → False para (`DxfCancelled`) sin tocar el archivo."""
     unit = tol.UNITS[sk.get("units", "mm")]
-    rep = {"exact": 0, "approx": 0, "points": 0, "tolerance_mm": chord_mm, "dims_skipped": len(sk.get("dims", [])),
-           "notes": [], "problems": M.problems(sk)}
+    drawings = list(drawings)
+    rep = {"exact": 0, "approx": 0, "points": 0, "tolerance_mm": chord_mm, "texts": 0, "leaders": sum(g["kind"] == "leader" for g in drawings),
+           "dims": sum(g["kind"] == "dim" for g in drawings), "notes": [], "problems": M.problems(sk)}
+    rep["dims_skipped"] = sum(not d.get("drawn") for d in sk.get("dims", []))
     for msg in rep["problems"]:
         rep["notes"].append(f"Antes de exportar: {msg}")
     body: list[str] = []
     layers: dict[str, int] = {"0": 7}
     used = M.used_points(sk)
-    for e in sk["entities"]:
+    total = len(sk["entities"])
+    count = {"exact": "exact", "approx": "approx", "point": "points"}
+    for k, e in enumerate(sk["entities"]):
+        if progress and k % 2000 == 0 and progress(k, total) is False:
+            raise DxfCancelled()
         if e.get("construction") and not include_construction:
             continue
         if e["type"] == "point" and e["id"] in used:
             continue
         layer = CONSTRUCTION_LAYER if e.get("construction") else _layer_name(e.get("layer") or "0")
         layers.setdefault(layer, 8 if e.get("construction") else 7)
-        head = ["8", layer]
-        t = e["type"]
-        if t == "point":
-            x, y = e["p"]
-            body += ["0", "POINT", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"]
-            rep["points"] += 1
-            continue
-        cv = GE.curve(sk, e)
-        if t == "line":
-            (x0, y0), (x1, y1) = cv.ends()
-            body += ["0", "LINE", *head, "10", _num(x0 * unit), "20", _num(y0 * unit), "30", "0.0",
-                     "11", _num(x1 * unit), "21", _num(y1 * unit), "31", "0.0"]
-            rep["exact"] += 1
-        elif t == "circle":
-            body += ["0", "CIRCLE", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0",
-                     "40", _num(cv.r * unit)]
-            rep["exact"] += 1
-        elif t == "arc":
-            a0, a1 = cv.a0, cv.a0 + cv.sweep
-            if cv.sweep < 0:
-                a0, a1 = a1, a0                                  # el DXF siempre va antihorario
-            body += ["0", "ARC", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0",
-                     "40", _num(cv.r * unit), "50", _num(math.degrees(a0) % 360.0),
-                     "51", _num(math.degrees(a1) % 360.0)]
-            rep["exact"] += 1
-        else:
-            pts = _polyline(cv, chord_mm / unit)
-            closed = cv.closed
-            if closed:
-                pts = pts[:-1]
-            body += ["0", "POLYLINE", *head, "66", "1", "70", "1" if closed else "0", "10", "0.0", "20", "0.0",
-                     "30", "0.0"]
-            for x, y in pts:
-                body += ["0", "VERTEX", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"]
-            body += ["0", "SEQEND", *head]
-            rep["approx"] += 1
+        tags, how = _entity_tags(sk, e, ["8", layer], unit, chord_mm)
+        body += tags
+        rep[count[how]] += 1
+    styles, blocks = _Styles(), []
+    for x in texts:
+        layer = _layer_name(x["layer"] or "0")
+        layers.setdefault(layer, 7)
+        body += _text_tags(x, layer, styles)
+        rep["texts"] += 1
+    for n, g in enumerate(drawings, 1):
+        layer = _layer_name(g["layer"] or "0")
+        layers.setdefault(layer, 7)
+        _, b, put = _drawing(g, n, layer, styles, chord_mm)
+        blocks += b
+        body += put
     if rep["approx"]:
         rep["notes"].append(f"{rep['approx']} elipses o curvas van como polilínea a menos de {chord_mm} mm "
                             "(DXF R12 no tiene elipses ni splines)")
     if rep["dims_skipped"]:
-        rep["notes"].append(f"{rep['dims_skipped']} cotas no se escriben (DXF R12)")
+        rep["notes"].append(f"{rep['dims_skipped']} cotas sin dibujo no se escriben (DXF R12)")
     box = GE.bbox(sk, include_construction) or (0.0, 0.0, 0.0, 0.0)
-    head = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "4",
+    head = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", *(["9", "$DWGCODEPAGE", "3", "ANSI_1252"] if texts or drawings else []), "9", "$INSUNITS", "70", "4",
             "9", "$MEASUREMENT", "70", "1",
             "9", "$EXTMIN", "10", _num(box[0] * unit), "20", _num(box[1] * unit), "30", "0.0",
-            "9", "$EXTMAX", "10", _num(box[2] * unit), "20", _num(box[3] * unit), "30", "0.0", "0", "ENDSEC",
-            "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", str(len(layers))]
-    for name, color in layers.items():
-        head += ["0", "LAYER", "2", name, "70", "0", "62", str(color), "6", "CONTINUOUS"]
-    head += ["0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
+            "9", "$EXTMAX", "10", _num(box[2] * unit), "20", _num(box[3] * unit), "30", "0.0", "0", "ENDSEC", "0", "SECTION", "2", "TABLES"]
+    head += _table("LAYER", [["0", "LAYER", "2", name, "70", "0", "62", str(color), "6", "CONTINUOUS"] for name, color in layers.items()])
+    if styles.names:
+        head += _table("STYLE", styles.rows) + _table("APPID", [["0", "APPID", "2", "ACAD", "70", "0"]])
+    head += ["0", "ENDSEC"]
+    if blocks:
+        head += ["0", "SECTION", "2", "BLOCKS", *blocks, "0", "ENDSEC"]
+    head += ["0", "SECTION", "2", "ENTITIES"]
     text = "\n".join(head + body + ["0", "ENDSEC", "0", "EOF"]) + "\n"
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".part"

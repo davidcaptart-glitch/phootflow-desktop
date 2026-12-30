@@ -250,7 +250,7 @@ def open_dxf(view, path: str | None = None) -> bool:
     if err:
         _info(view, title, tr(f"No se ha abierto «{name}».\n\n{err}"))
         return False
-    if rep.get("needs_units") and not any(rep.get("size") or ()) and not rep.get("dims"):
+    if rep.get("needs_units") and not any(rep.get("size") or ()) and not rep.get("dims") and not rep.get("dim_draw"):
         sk = {"entities": [], "dims": []}                 # nada que medir: no se pregunta por las unidades
     elif rep.get("needs_units"):
         u, keep = _ask_units(view, name, rep["hint"])
@@ -269,7 +269,7 @@ def open_dxf(view, path: str | None = None) -> bool:
     rep["cut"] = VX.is_cut(path)
     import vector_technical_text as VTX
     rep["fonts"] = VTX.font_plan(rep)                      # aquí y no en el hilo: pregunta por las letras instaladas
-    if not any(e["type"] != "point" for e in sk["entities"]) and not sk.get("dims") and not rep.get("texts"):
+    if not any(e["type"] != "point" for e in sk["entities"]) and not sk.get("dims") and not rep.get("texts") and not rep.get("dim_draw"):
         blocks = VX.report_blocks(sk, rep)
         miss = "\n".join(f"· {a}: {b}" for a, b in blocks["missing"]) or tr("· nada que se pueda dibujar")
         _info(view, title, tr(f"«{name}» no trae nada que se pueda traer a una capa técnica:\n{miss}"))
@@ -338,8 +338,10 @@ def save_dialog(view, include_construction: bool | None = None) -> str:
         lines.append(tr(f"✓ {VX.fmt(rep['exact'], 0)} exactos"))
     if rep["approx"]:
         lines.append(tr(f"≈ {VX.fmt(rep['approx'], 0)} como polilínea a menos de {VX.fmt(rep['tolerance_mm'], 2)} mm"))
+    if rep["texts"] or rep["dims"] or rep["leaders"]:
+        lines.append(tr(f"textos: {VX.fmt(rep['texts'], 0)}, cotas y flechas: {VX.fmt(rep['dims'] + rep['leaders'], 0)}"))
     if rep["dims_skipped"]:
-        lines.append(tr(f"✕ {VX.fmt(rep['dims_skipped'], 0)} cotas sin guardar (todavía)"))
+        lines.append(tr(f"✕ cotas sin dibujo, sin guardar: {VX.fmt(rep['dims_skipped'], 0)}"))
     view.st_msg.setText(" · ".join(lines))
     return p
 

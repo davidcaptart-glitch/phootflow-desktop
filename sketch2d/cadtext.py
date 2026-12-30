@@ -16,6 +16,7 @@ from . import vector_bridge as VB
 
 KINDS = ("TEXT", "ATTRIB", "MTEXT")
 MAX_CHARS = 20_000
+BOLD, ITALIC = 0x2000000, 0x1000000              # en los datos añadidos de un estilo (1071)
 LINE = 5 / 3                                   # distancia entre líneas de un MTEXT, en alturas de letra
 _SIGNS = {"c": "Ø", "d": "°", "p": "±"}
 _FONT = re.compile(r"\\[fF]([^|;\\{}]*)((?:\|[^;|]*)*);")
@@ -143,7 +144,7 @@ def record(kind: str, tags: list) -> dict | None:
     else:
         if kind == "ATTRIB" and int(f(tags, 70, 0)) & 1:
             return None
-        out["text"] = plain(s(tags, 1, "")[:MAX_CHARS]).replace("\n", " ")
+        out["text"] = plain(s(tags, 1, "")[:MAX_CHARS].replace("^ ", "^")).replace("\n", " ")
         ha, va = int(f(tags, 72, 0)), int(f(tags, 74 if kind == "ATTRIB" else 73, 0))
         gen, ang, wide = int(f(tags, 71, 0)), math.radians(f(tags, 50, 0.0)), f(tags, 41, 1.0) or 1.0
         out["italic"] = abs(f(tags, 51, 0.0)) > 5
@@ -199,8 +200,32 @@ def box(t: dict, wide: float = 0.8) -> list[list[float]]:
     return [[t["p"][k] + x * t["u"][k] + y * t["v"][k] for k in (0, 1)] for x in (x0, x0 + w) for y in (y1 - h, y1)]
 
 
+def _flags(v) -> dict:
+    try:
+        n = int(v or 0)
+    except ValueError:
+        n = 0
+    return {"bold": bool(n & BOLD), "italic": bool(n & ITALIC)}
+
+
+def escape(s: str, raw: bool = False) -> str:
+    """Al revés que `plain`, para una línea de un DXF en cp1252: lo que no cabe en esa página, como \\U+XXXX. `raw`: ya trae sus códigos."""
+    s = "".join(c if ord(c) >= 32 else " " for c in s)
+    if not raw:
+        s = s.replace("%%", "%%%%%%").replace("^", "^ ")
+    out = []
+    for c in s:
+        try:
+            c.encode("cp1252")
+            out.append(c)
+        except UnicodeEncodeError:
+            b = c.encode("utf-16-be", "replace")
+            out += [f"\\U+{b[i]:02X}{b[i + 1]:02X}" for i in range(0, len(b), 2)]
+    return "".join(out)
+
+
 def styles(recs) -> dict[str, dict]:
-    """La tabla STYLE del DXF: {NOMBRE: {"file", "family"}}."""
+    """La tabla STYLE del DXF: {NOMBRE: {"file", "family", "bold", "italic"}}."""
     out, table = {}, False
     for kind, tags in recs:
         if kind == "SECTION":
@@ -210,5 +235,5 @@ def styles(recs) -> dict[str, dict]:
             for c, v in tags:
                 d.setdefault(c, v)
             if d.get(2):
-                out[d[2].upper()] = {"file": d.get(3, ""), "family": d.get(1000, "")}
+                out[d[2].upper()] = {"file": d.get(3, ""), "family": d.get(1000, ""), **_flags(d.get(1071))}
     return out
