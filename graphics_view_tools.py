@@ -298,6 +298,7 @@ class ToolsMixin:
     def remove_bg(self):
         el = self._sel_image()
         if el is None:
+            self.saved_lbl.setText("Elige antes una foto en el diseño")
             return
         import masks as M
         M.configure(os.path.join(self.cfg_dir, "modelos"))
@@ -327,6 +328,7 @@ class ToolsMixin:
         """Quitar el fondo a un equipo o grupo entero (`group_cutout`), con pincel para retocar."""
         el = self._sel_image()
         if el is None:
+            self.saved_lbl.setText("Elige antes una foto en el diseño")
             return
         import masks as M
         import product.cutout as PC
@@ -575,6 +577,7 @@ class ToolsMixin:
     def vectorize(self):
         el = self._sel_image()
         if el is None:
+            self.saved_lbl.setText("Elige antes una foto en el diseño")
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         rgb = G.load_rgb(el["path"], 2000, bool(el.get("as_camera")))

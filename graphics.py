@@ -452,8 +452,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.mine.itemDoubleClicked.connect(lambda it: self.open_path(it.data(Qt.UserRole)))
         mv.addWidget(self.mine, 1)
         row = QHBoxLayout()
-        row.addWidget(_btn("Abrir", "", "", lambda: self.mine.currentItem() and
-                           self.open_path(self.mine.currentItem().data(Qt.UserRole))))
+        row.addWidget(_btn("Abrir", "", "", self.open_design))
         row.addWidget(_btn("Duplicar", "", "", self.duplicate_design))
         row.addWidget(_btn("Eliminar", "", "", self.delete_design))
         mv.addLayout(row)
@@ -1635,6 +1634,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def delete_design(self):
         it = self.mine.currentItem()
         if not it:
+            self.saved_lbl.setText("Elige antes uno de tus diseños")
             return
         path = it.data(Qt.UserRole)
         if QMessageBox.question(self, "Eliminar diseño", f"¿Eliminar «{it.text()}»? Va a la Papelera. Las fotos "
@@ -2430,6 +2430,14 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.build_props()
 
     # ---------------------------------------------------------- edición
+    def open_design(self) -> None:
+        """«Abrir» en Míos."""
+        it = self.mine.currentItem()
+        if it is None:
+            self.saved_lbl.setText("Elige antes uno de tus diseños")
+        else:
+            self.open_path(it.data(Qt.UserRole))
+
     def _picked(self) -> list:
         """Lo elegido que se puede mover; si no hay nada, lo dice."""
         sel = self.selected()

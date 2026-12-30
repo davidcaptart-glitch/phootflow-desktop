@@ -54,6 +54,11 @@ class Silencio(unittest.TestCase):
         self.quiet(lambda: v.align("left"), "bloqueado")
         self.pick()
         self.quiet(lambda: v.align("top"), "Elige antes")
+        for fn in (v.remove_bg, v.remove_bg_group):
+            self.quiet(fn, "Elige antes una foto")
+        v.mine.setCurrentItem(None)
+        self.quiet(v.open_design, "uno de tus diseños")
+        self.quiet(v.delete_design, "uno de tus diseños")
 
 
 if __name__ == "__main__":
