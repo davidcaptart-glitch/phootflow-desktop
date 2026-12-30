@@ -2726,6 +2726,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if els is None:
             els = self.clip
         if not els:
+            self.saved_lbl.setText("No hay nada copiado que pegar")
             return
         new = self._regroup([G.duplicate(self.d, e) for e in els])
         self.clip = copy.deepcopy(new)  # pegar otra vez: un poco más desplazado
