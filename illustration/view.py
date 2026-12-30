@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QFileDialog, QGridLay
 import brand_icons as BI
 import flow_history as FH
 import icons as I
+import theme as T
 import ui as UI
 import workspaces.view_kit as VK
 from body3d import source
@@ -582,7 +583,7 @@ class IllustrationView(QWidget):
         h.addWidget(t, 1)
         if lock:
             i = QLabel()
-            i.setPixmap(I.icon("lock", 15).pixmap(15, 15))
+            i.setPixmap(I.pixmap("lock", 15, T.ICON))
             i.setToolTip("Con candado: no se pinta en ella")
             h.addWidget(i)
         lay.addLayout(h)

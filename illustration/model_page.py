@@ -660,7 +660,7 @@ class ModelPage(QWidget):
         r = QHBoxLayout()
         r.addWidget(V._lab("<b>Modelo 3D</b><br>con candado, no sale al guardar"), 1)
         lock = QLabel()
-        lock.setPixmap(I.icon("lock", 15).pixmap(15, 15))
+        lock.setPixmap(I.pixmap("lock", 15, T.ICON))
         r.addWidget(lock)
         w.right.addLayout(r)
         self.c_on = V._chip("Se ve al dibujar", "Quítalo para ver solo lo tuyo", True, lambda: (self._set({"on": self.c_on.isChecked()}, "Ver u ocultar el modelo"), self._commit()))
