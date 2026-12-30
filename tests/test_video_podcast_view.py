@@ -17,6 +17,8 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox  # noqa: E402
 
 import video.media as MD  # noqa: E402
 import video.model as M  # noqa: E402
+import podcast.montar as MT
+from podcast.view import PodcastView
 import video.podcast as P  # noqa: E402
 import video.podcast_teams as PT  # noqa: E402
 import video.podcast_ui as PU  # noqa: E402
@@ -62,10 +64,9 @@ class Window(unittest.TestCase):
 
     @classmethod
     def _new(cls, doc=None):
-        v = VV.VideoView(cls.cfg, doc)
+        v = PodcastView(cls.cfg, doc)
         v.resize(1366, 768)
         v.show()
-        v.set_part("pod")
         APP.processEvents()
         return v
 
@@ -148,34 +149,29 @@ class Window(unittest.TestCase):
         self.pod.b_goto.click()
         self.assertTrue(self.pod.b_one.isEnabled())
         self.v.press("pedit")
-        self.assertEqual(self.v.part, "cut")
-        clips = M.main_track(self.v.doc)["clips"]
-        self.assertTrue(self.v.tl.isVisible())
-        self.assertAlmostEqual(float(M.duration(self.v.doc)), 40 - 2.8, delta=.3)
+        d = MT.there(self.cfg, self.v.doc)                                                    # en VIDEO; la charla sigue como estaba
+        clips = M.main_track(d)["clips"]
+        self.assertEqual(M.frames(self.v.doc), 0)
+        self.assertAlmostEqual(float(M.duration(d)), 40 - 2.8, delta=.3)
         self.assertGreater(min(c["dur"] for c in clips), F(9, 10))                           # ningún trocito suelto junto al silencio
-        self.assertEqual(M.main_track(self.v.doc).get("mute"), True)
-        self.v.set_part("pod")
+        self.assertEqual(M.main_track(d).get("mute"), True)
+        self.assertEqual(M.missing(d), [])
         self.assertEqual(self.pod.value("pedit"), "al día")
         self.pod.strike(None)
         self.assertEqual(self.pod.value("pedit"), "ha cambiado")
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.No) as ask:      # sin retocar en Montar no hace falta preguntar
-            self.assertTrue(self.pod.to_editor())
+            self.assertTrue(self.v.to_montar())
             self.assertFalse(ask.called)
-            self.v.tl.choose(M.main_track(self.v.doc)["clips"][0]["id"])
-            self.v.press("remove")
-            self.v.set_part("pod")
-            self.assertFalse(self.pod.to_editor())
+            v = VV.VideoView(self.cfg)
+            self.addCleanup(v.close)
+            self.assertTrue(v.open_project(MT.montage(self.cfg, self.v.doc)))
+            self.assertEqual((v.part, v.lost), ("cut", []))
+            v.tl.choose(M.main_track(v.doc)["clips"][0]["id"])
+            v.press("remove")
+            self.assertTrue(v.save())
+            self.pod.strike(None)
+            self.assertFalse(self.v.to_montar())
             self.assertTrue(ask.called)
-
-    def test_parts_do_not_mix(self):
-        for k in ("add", "split", "remove", "clip"):
-            self.assertFalse(self.v.bt[k].isEnabled(), k)
-        self.v.set_part("cut")
-        self.assertFalse(self.v.has())
-        self.assertTrue(self.v.start.isVisible())
-        self.assertEqual(self.v.l_start[0].text(), "Empieza tu vídeo")
-        self.v.show_page("pcams")
-        self.assertEqual(self.v.part, "pod")
 
     def test_offset_by_hand_asks_to_listen_again(self):
         self.v.show_page("pmics")
@@ -212,7 +208,7 @@ class Window(unittest.TestCase):
         self.v.set_name("Charla de prueba")
         self.assertTrue(self.v.save())
         want = M.to_json(self.v.doc)["podcast"]
-        v = VV.VideoView(self.cfg)
+        v = PodcastView(self.cfg)
         self.addCleanup(v.close)
         v.show()
         v.open_project(self.pid)
@@ -223,18 +219,16 @@ class Window(unittest.TestCase):
         self.assertFalse(v.has())
         self.assertFalse(v.pod.column.isVisible())
 
-    def test_which_part_it_opens_in(self):
-        self.assertEqual(self.v.part_for("cut"), "pod")                                       # la charla manda sobre la última usada
-        v = VV.VideoView(self.cfg)
-        self.addCleanup(v.close)
-        self.assertEqual((v.part_for("pod"), v.part_for("sound"), v.part_for("")), ("pod", "sound", "cut"))
-        v.set_part("pod")
+    def test_a_talk_left_in_video_says_where_it_is_now(self):
         doc = M.normalize(M.to_json(self.v.doc))
-        P.build(doc)
-        doc.pop("podcast")
-        v.open_doc(doc)
-        self.assertEqual(v.part, "cut")                                                       # un montaje no se abre en un Podcast vacío
-        self.assertEqual(v.part_for("pod"), "cut")
+        doc["id"] = M.new_project_id()
+        v = VV.VideoView(self.cfg, doc)
+        self.addCleanup(v.close)
+        self.assertEqual((v.part, v.part_for("pod"), v.part_for("sound")), ("cut", "cut", "sound"))
+        self.assertFalse(v.has())
+        with mock.patch.object(v, "window", return_value=mock.Mock(switch=lambda e: False)):
+            v._sync()
+            self.assertEqual(v._told[1], "Abrir en Podcast")
 
     def test_the_player_skips_what_is_out(self):
         self.pod.strike(None)
@@ -248,13 +242,13 @@ class Window(unittest.TestCase):
         with mock.patch.object(VV.QFileDialog, "getSaveFileName", return_value=("", "")) as ask:
             self.v.export()
         self.assertTrue(ask.called)
-        self.assertEqual(P.built(self.v.doc), "ok")
+        self.assertEqual((P.built(self.v.out()), P.built(self.v.doc)), ("ok", ""))              # la charla no cambia por exportarla
         self.assertEqual(self.v.part, "pod")
 
 
 class Choose(unittest.TestCase):
     def setUp(self):
-        self.v = VV.VideoView(tempfile.mkdtemp())
+        self.v = PodcastView(tempfile.mkdtemp())
         self.addCleanup(self.v.close)
         self.d = PU.Setup(self.v, [])
         self.addCleanup(self.d.deleteLater)
@@ -303,7 +297,6 @@ class Choose(unittest.TestCase):
         self.assertTrue(os.path.exists(p[:-5] + ".dañado.json"))
 
     def test_cancelling_starts_nothing(self):
-        self.v.set_part("pod")
         with mock.patch.object(PU.Setup, "exec", return_value=QDialog.Rejected):
             self.v.b_start.click()
         self.assertIsNone(self.v.pod.work)

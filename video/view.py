@@ -23,7 +23,6 @@ import video.light as LI
 import video.media as MD
 import video.model as M
 import video.ops as O
-import video.podcast as P
 import video.podcast_ui as PU
 from video.make_ui import Bring, MakeDialog, look
 from video.paint import title_image
@@ -52,15 +51,11 @@ TASKS = [("add", "Añadir", "Fotos y vídeos de tu equipo (Ctrl+I)"), ("music", 
          ("color", "Color", "Luz, temperatura, contraste, color y estilo"),
          ("format", "Formato", "La forma del vídeo. Cada una recuerda su encuadre"), ("sound", "Volumen", "Cuánto suena lo elegido"),
          ("record", "Grabar", "Grabar tu voz viendo el vídeo"), ("mix", "Pistas", "El volumen, el lado y el nivel de cada pista"),
-         ("clean", "Limpiar", "Quitar ruido y graves, igualar y aclarar la voz elegida"), ("level", "Nivel", "Con qué volumen sale el vídeo entero"),
-         ("pcams", "Cámaras", "Las cámaras de la charla: cuáles son y de quién"), ("pmics", "Voces", "Los micrófonos: de quién es cada uno"),
-         ("ptalk", "Quién habla", "Cuánto habla cada persona, y sus nombres"), ("pquiet", "Silencios", "Quitar los silencios largos. Se recuperan"),
-         ("pshots", "Planos", "Aceptar o cambiar los planos propuestos"), ("pedit", "Al Editor", "Pasar los planos y el sonido a la línea de tiempo de Montar")]
+         ("clean", "Limpiar", "Quitar ruido y graves, igualar y aclarar la voz elegida"), ("level", "Nivel", "Con qué volumen sale el vídeo entero")]
 # el selector de arriba: lo que no está en ninguna parte sale siempre
 BOTH = ("music", "split", "remove", "sound")
-PARTS = (("cut", "Montar", ("add", "text", "clip", "step", "color", "format", *BOTH)), ("sound", "Sonido", ("record", "mix", "clean", "level", *BOTH)),
-         ("pod", "Podcast", (*PU.PAGES, "pedit")))
-SAMPLES = {"record": ("88:88",), "mix": ("88",), "clean": ("sí",), "level": ("Tal como está", "Televisión"), "ptalk": ("Maximiliano",), "pquiet": ("888",), "pshots": ("888 propuestos",), "pedit": ("ha cambiado",), "clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",), "format": ("16:9",)}      # lo más largo que enseñan: el ancho no baila
+PARTS = (("cut", "Montar", ("add", "text", "clip", "step", "color", "format", *BOTH)), ("sound", "Sonido", ("record", "mix", "clean", "level", *BOTH)))
+SAMPLES = {"record": ("88:88",), "mix": ("88",), "clean": ("sí",), "level": ("Tal como está", "Televisión"), "clip": ("888,8 s",), "step": ("Por negro",), "sound": ("200 %",), "format": ("16:9",)}      # lo más largo que enseñan: el ancho no baila
 STEPS = {"": "Corte", "dissolve": "Suave", "black": "Por negro"}
 PANELS = {"text": "Texto", "clip": "Trozo", "step": "Paso", "color": "Color", "sound": "Volumen", "record": "Grabar voz", "mix": "Pistas", "clean": "Limpiar", "level": "Nivel final",
           "pcams": "Cámaras", "pmics": "Voces", "ptalk": "Quién habla", "pquiet": "Silencios", "pshots": "Planos"}
@@ -90,7 +85,7 @@ class VideoView(Room):
         super().__init__()
         T.load_ui_fonts()
         self.cfg, self.im, self.open_page, self.job, self.full = cfg, None, "", None, None
-        self.part, self.sound, self.pod = PARTS[0][0], None, None
+        self.part, self.sound, self.pod = self.PARTS[0][0], None, None
         self.lost: list = []
         self.motions: dict = {}                        # original de una animación → cómo está (`video.over.state`)
         self.editing, self.later = "", set()           # la que se ha ido a editar a MOTION; las que se han dejado para luego
@@ -103,7 +98,7 @@ class VideoView(Room):
         self.setStyleSheet(self._css())
         X.clean_leftovers(cfg)
         LI.clean(cfg)
-        self.ed = O.Editor(doc or M.new_project())
+        self.ed = O.Editor(doc or self.new_project())
         self.ed.on_change.append(self._changed)
         self.player = Player(cfg, lambda: self.seen, self)
         self.player.moved.connect(self._at)
@@ -130,6 +125,9 @@ class VideoView(Room):
         self._keys()
         self._changed(first=True)
         self.setFocus()
+        self._attach()
+
+    def _attach(self) -> None:
         VA.attach(self)
 
     @property
@@ -498,29 +496,30 @@ class VideoView(Room):
                "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] not in M.SILENT), "record": True,
                "mix": M.frames(self.doc) > 0, "clean": bool(m and m["kind"] not in M.SILENT), "level": M.frames(self.doc) > 0}
         pod, mine = self.part == "pod", next(ts for k, _w, ts in self.PARTS if k == self.part)
-        can = {k: x and not pod for k, x in can.items()} | {k: pod and self.pod.can(k) for k in PARTS[2][2]}
+        can.update({k: self.pod.can(k) for k in (*PU.PAGES, "pedit")} if pod else {})
         away = [t for _k, _w, ts in self.PARTS for t in ts if t not in mine]
         for k, b in self.bt.items():
             b.setEnabled(can.get(k, True))
             b.setVisible(k not in away)
         for k, b in self.picks.items():
             b.set_on(k == self.part)
-        for k in PARTS[1][2]:
-            self.bt[k].set_value(self.sound.value(k))
+        if pod:
+            self.bt["pedit"].set_value(self.pod.value("pedit"))
+        else:
+            for k in PARTS[1][2]:
+                self.bt[k].set_value(self.sound.value(k))
+            tr = c.get("trans") if c else None
+            self.bt["clip"].set_value(_secs(round(c["dur"] * 10)) if c else "")
+            self.bt["step"].set_value(STEPS[tr["kind"] if tr else ""] if i > 0 else "")
+            self.bt["format"].set_value(self.doc["format"])
+            self.bt["sound"].set_value(f"{round(c['volume'] * 100)} %" if can["sound"] else "")
         if self.tl.big:
             self.tl.put_heads()
-        tr = c.get("trans") if c else None
-        self.bt["clip"].set_value(_secs(round(c["dur"] * 10)) if c else "")
-        self.bt["step"].set_value(STEPS[tr["kind"] if tr else ""] if i > 0 else "")
-        self.bt["format"].set_value(self.doc["format"])
         self.b_join.setVisible(0 <= i < len(clips) - 1 and O.can_join(self.doc, c["id"], clips[i + 1]["id"]))
-        self.bt["sound"].set_value(f"{round(c['volume'] * 100)} %" if can["sound"] else "")
         if self.open_page and not can.get(self.open_page, True) or self.open_page == "text" and kind != "title":
             self.show_page("")
         for k, b in self.bt.items():
             b.set_on(k == self.open_page)
-        if pod:
-            self.bt["pedit"].set_value(self.pod.value("pedit"))
         self.pod.sync()
         self.stage.setAttribute(Qt.WA_TransparentForMouseEvents, pod)
         self.b_name.set_text(self.b_name.fontMetrics().elidedText(self.doc["name"], Qt.ElideRight, 260))
@@ -637,34 +636,19 @@ class VideoView(Room):
             ears = [{"id": m, "media": m, "start": F(0), "in": F(0), "dur": F(1), "volume": 1.0} for m in {s["media"] for _i, s in self.pod.line.voices()} if doc["media"][m].get("sound", True)]
             self.sounds.want(dict(seen, tracks=[*seen["tracks"], M.new_track("audio", clips=ears)]))      # y la onda de cada voz
 
-    _where: dict = {}
-
     def part_for(self, last: str) -> str:
-        """La parte con la que empieza el marco: la que ya pide este vídeo o, si no, la última que se usó. Un montaje nunca se abre en un Podcast vacío."""
-        if self.part != "cut" or (last == "pod" and not self.pod.has() and M.frames(self.doc)):
-            return self.part
-        return last or self.part
+        """La parte con la que empieza el marco: la última que se usó."""
+        return last if last in [k for k, _w, _t in self.PARTS] else self.part
 
     def set_part(self, part: str) -> None:
-        """Montar, Sonido o Podcast: cambia la barra y la línea de tiempo."""
-        if part == self.part:
+        """Montar o Sonido: cambia la barra y la línea de tiempo."""
+        if part == self.part or part not in [k for k, _w, _t in self.PARTS]:
             return
         if self.open_page and self.open_page not in [t for k, _w, ts in self.PARTS if k == part for t in ts] and any(self.open_page in ts for _k, _w, ts in self.PARTS):
             self.show_page("")
         self.player.stop()
-        away = "pod" in (part, self.part)              # la charla y el montaje no duran lo mismo: cada uno, por donde iba
-        if away:
-            self._where[self.part] = self.player.t
         self.part = part
         self.tl.set_big(part == "sound")
-        if away:
-            self.tl.sel = "" if part == "pod" else self.tl.sel
-            self._want_sound()
-            self.start.setVisible(not self.has())
-            self._begin_words()
-            self.pod.sync()
-            self.player.seek(self._where.get(part) or F(0))
-            self._gain()
         if self.mc is not None:
             self.mc.set_part(part)
         self._sync()
@@ -709,6 +693,8 @@ class VideoView(Room):
             word, do = "Buscar…", self.relink
         elif self._said:
             text, word, do = self._said
+        elif self.part != "pod" and self.doc.get("podcast") and not M.frames(self.doc) and hasattr(self.window(), "switch"):
+            text, word, do = "Este trabajo es una charla: ahora se hace en Podcast.", "Abrir en Podcast", self.to_podcast
         elif old := self._old_motions():
             name = next((m["name"] for m in self.doc["media"].values() if m.get("orig") == old[0]), "")
             if shots := [o for o in old if isinstance(o, tuple)]:
@@ -785,12 +771,11 @@ class VideoView(Room):
 
     def press(self, key: str) -> None:
         if key == "pcams" and not self.pod.has():
-            self.set_part("pod")
             return self.pod.setup()
         if key in self.bt and not self.bt[key].isEnabled():
             return
         if key == "pedit":
-            self.pod.to_editor()
+            self.to_montar()
         elif key == "add":
             self.from_disk()
         elif key == "music":
@@ -820,7 +805,7 @@ class VideoView(Room):
 
     def add_files(self, paths: list[str], at=None) -> int:
         """Los pone en el vídeo, en su orden, en un solo paso, esperando a leerlos. Desde la ventana, `bring`."""
-        b = Bring(self.cfg, paths, songs=STORE.song_dir(self.cfg, self.doc["id"]))
+        b = Bring(self.cfg, paths, songs=self.STORE.song_dir(self.cfg, self.doc["id"]))
         b.run()
         return self._put(b, at)
 
@@ -831,7 +816,7 @@ class VideoView(Room):
         paths = [p for p in paths if not p.lower().endswith(".pfmotion")]
         if not paths or self.bringing is not None:
             return
-        b = self.bringing = Bring(self.cfg, paths, self, STORE.song_dir(self.cfg, self.doc["id"]))
+        b = self.bringing = Bring(self.cfg, paths, self, self.STORE.song_dir(self.cfg, self.doc["id"]))
         pid = self.doc["id"]
         self.count = (0, len(paths))
         b.step.connect(lambda i, n: (setattr(self, "count", (i, n)), self._notices()))
@@ -881,7 +866,7 @@ class VideoView(Room):
         import video.over as OV
         MP.load_fonts(self.cfg)
         try:
-            return self._try(lambda: OV.keep(STORE.motion_dir(self.cfg, self.doc["id"]), path))
+            return self._try(lambda: OV.keep(self.STORE.motion_dir(self.cfg, self.doc["id"]), path))
         except OSError:
             self.say("No se ha podido guardar la animación con el vídeo: puede que no quede sitio en el disco.")
             return None
@@ -1231,17 +1216,12 @@ class VideoView(Room):
         self.sound.voice.close()
         self.pod.close()
         self.player.stop()
-        self._where = {}
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
         self.player.t, self.tl.sel, self.tl.thumbs, self._sigs = F(0), "", {}, {}
         self.editing, self.later = "", set()
         self.show_page("")
-        PU.sweep(self.cfg, self.doc)
-        if self.pod.has() and P.built(self.doc) == "":  # una charla a medias se abre donde se dejó
-            self.set_part("pod")
-        elif self.part == "pod" and not self.pod.has() and M.frames(self.doc):
-            self.set_part("cut")
+        PU.sweep(self.cfg, self.doc, self.STORE)
         self._changed(first=True)
         self.tl.fit()
         self.pod.line.fit()
@@ -1254,23 +1234,46 @@ class VideoView(Room):
 
     def open_path(self, path: str) -> bool:
         """Un montaje de aquí, o uno de fuera, que entra como otro (nunca pisa); fotos y vídeos sueltos, al que está abierto."""
-        if os.path.splitext(path)[1].lower() != M.EXT:
+        if os.path.splitext(path)[1].lower() != self.STORE.ext:
             self.bring([path])
             return True
         try:
             home = os.path.dirname(os.path.abspath(path))
-            if os.path.normcase(os.path.dirname(home)) == os.path.normcase(os.path.abspath(STORE.projects_dir(self.cfg))):
+            if os.path.normcase(os.path.dirname(home)) == os.path.normcase(os.path.abspath(self.STORE.projects_dir(self.cfg))):
                 try:
-                    STORE.read(path)
+                    self.STORE.read(path)
                 except ValueError:                       # uno de aquí, dañado: su última versión buena
-                    STORE.repair(self.cfg, os.path.basename(home))
-            pid = STORE.import_file(self.cfg, path)["id"]
+                    self.STORE.repair(self.cfg, os.path.basename(home))
+            pid = self.STORE.import_file(self.cfg, path)["id"]
             return pid == self.doc["id"] and bool(self.path) or self.open_project(pid)
         except (OSError, ValueError, KeyError, TypeError) as e:
             import errores
             errores.report(e, accion="video.abrir")
             self.say(f"No se ha podido abrir «{os.path.basename(path)}»: el archivo no se puede leer.")
             return False
+
+    # -------------------------------------------------------------- PODCAST
+    def fill_talk(self, m: QMenu) -> None:
+        import podcast
+        if podcast.on():
+            m.addAction("Volver a la charla en Podcast" if self.doc.get("podcast") else "Llevar los vídeos y las voces a Podcast…", self.to_podcast).setEnabled(
+                bool(self.doc.get("podcast") or self.talk_files()))
+
+    def talk_files(self) -> list[str]:
+        """Lo que puede ser una charla: los vídeos y los sonidos del montaje, sin canciones de MUSIC ni animaciones."""
+        used = M.used_media(self.doc)
+        return [m["path"] for k, m in self.doc["media"].items() if k in used and m["kind"] in ("video", "audio") and not m.get("song") and not m.get("own")]
+
+    def to_podcast(self) -> bool:
+        """La charla de este montaje, en PODCAST. Si aún no la hay, se eligen allí las cámaras y los micrófonos; este montaje no cambia."""
+        shell, paths, pid = self.window(), self.talk_files(), self.doc.get("podcast_from") or self.doc["id"]
+        talk = bool(self.doc.get("podcast"))
+        if not (talk or paths) or not hasattr(shell, "switch"):
+            self.say("Añade antes los vídeos de las cámaras o el sonido de los micrófonos.")
+            return False
+        if not self.save() or not shell.switch("podcast"):
+            return False
+        return shell.podcast.come(pid if talk else "", paths)
 
     def fill_name(self, m: QMenu) -> None:
         """Lo del vídeo entero: su nombre, otro nuevo o los de antes."""
@@ -1279,24 +1282,27 @@ class VideoView(Room):
         m.addAction("Hacer un vídeo de una sesión de Events…", self.session_menu)
         m.addAction("Hacer un vídeo con lo de Library…", self.make_from_library)
         m.addSeparator()
+        self.fill_talk(m)
         m.addAction("Llevar el montaje a otro programa…", self.export_edit).setEnabled(self.has() and self.job is None)
-        old = [r for r in STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]
+        old = [r for r in self.STORE.list_projects(self.cfg) if r["id"] != self.doc["id"]][:12]
         if old:
             m.addSeparator()
             for r in old:
                 m.addAction(r["name"].replace("&", "&&"), lambda r=r: self.open_project(r["id"]))
 
     # ------------------------------------------------------------- exportar
+    def out(self) -> dict:
+        """Lo que sale al exportar."""
+        return self.doc
+
     def export(self) -> None:
         if not self.b_export.isEnabled():
             if self.job is None:                             # el Exportar del marco siempre se puede pulsar
                 self.say("Aún no hay nada que exportar: añade fotos o vídeos.")
             return
-        if self.part == "pod" and not self.pod.to_editor(stay=True):      # lo que sale es lo que se ve
-            return
         if self._old_motions():                        # sin contestar al aviso: que se sepa cuál va a salir
             self.look_motions()
-        why = X.check(self.doc)
+        why = X.check(self.out())
         if why:
             self.say("⚠  " + " ".join(why))
             return
@@ -1316,13 +1322,11 @@ class VideoView(Room):
         if self.job is not None or not self.has():
             self.say("Aún no hay nada que exportar: añade fotos o vídeos." if self.job is None else "Espera a que acabe lo que se está guardando.")
             return
-        if self.part == "pod" and not self.pod.to_editor(stay=True):
-            return
         if self._old_motions():
             self.look_motions()
         import export_visible as EV
         import video.interchange as IC
-        off = IC.lost(self.doc)
+        off = IC.lost(self.out())
         text = "Se guarda un archivo OTIO con los cortes, las pistas y los pasos suaves. Tus fotos y vídeos no se copian: tienen que seguir en su sitio."
         if off:
             text += "\n\nNo va:\n" + "\n".join("·  " + x for x in off)
@@ -1333,12 +1337,12 @@ class VideoView(Room):
         p = QFileDialog.getSaveFileName(self, "Guardar el montaje", os.path.join(folder, EV.safe_name(self.doc["name"]) + IC.EXT), "Montaje OTIO (*.otio)",
                                         options=QFileDialog.DontConfirmOverwrite)[0]
         if p:
-            self.run_job(IC.Export(self.doc, p))
+            self.run_job(IC.Export(self.out(), p))
 
     def export_to(self, path: str) -> None:
         self.sound.voice.close()
         self.player.stop()
-        self.run_job(X.Export(self.doc, path, self.cfg))
+        self.run_job(X.Export(self.out(), path, self.cfg))
 
     def _job_state(self, on: bool) -> None:
         self.copies.hold(on)

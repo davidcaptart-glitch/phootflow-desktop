@@ -385,4 +385,4 @@ def size_for(fmt: str, short: int = 1080) -> tuple[int, int]:
 
 
 def list_summary(d: dict) -> dict:
-    return {"format": d["format"], "duration": str(duration(d)), "clips": len(main_track(d)["clips"])}
+    return {"format": d["format"], "duration": str(duration(d)), "clips": len(main_track(d)["clips"]), "talk": bool(d.get("podcast"))}

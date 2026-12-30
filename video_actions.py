@@ -24,8 +24,6 @@ def handlers(v) -> dict:
     def need(fn):
         return lambda: fn() if v.has() else v.say(NO_TALK if v.part == "pod" else EMPTY)
 
-    def talk(fn):
-        return lambda: (v.set_part("pod"), fn() if v.pod.has() and v.pod.work is None else v.say(NO_TALK))[1]
 
     def press(key):                                        # si ahora no se puede, se dice qué falta en vez de callar
         return need(lambda: v.press(key) if v.bt[key].isEnabled() else v.say(WHY[key]))
@@ -64,8 +62,6 @@ def handlers(v) -> dict:
         "sound.fix": clean(lambda: v.act("Arreglar la voz", O.set_clean, [v.tl.sel], **SC.FIX)),
         "sound.even": clean(lambda: v.sound.alike() if v.sound.b_alike.isEnabled() else v.say("Hace falta más de un trozo para igualarlos.")),
         **{"level." + k: need(lambda x=x: v.act("Nivel final", O.set_final, x)) for k, x, _n in AV.LEVELS},
-        "podcast.setup": lambda: (v.set_part("pod"), v.pod.setup()), "podcast.accept": talk(lambda: v.pod.accept()), "podcast.accept_all": talk(lambda: v.pod.accept_all()),
-        "podcast.propose": talk(lambda: v.pod.propose()), "podcast.quiet": talk(lambda: v.pod.strike(None)), "podcast.build": talk(lambda: v.pod.to_editor()),
     }
     return {"video." + k: f for k, f in h.items()}
 
@@ -138,8 +134,9 @@ class RecipeHistory:
 def late_thumb(view) -> None:
     from history import live as HL
     from history import store as HS
-    tr = HL.tracker("video")
-    h = AB.history("video")
+    env = getattr(view, "ENV", "video")
+    tr = HL.tracker(env)
+    h = AB.history(env)
     if tr is None or getattr(h, "view", None) is not view:
         return
     fid, tok = tr.current()

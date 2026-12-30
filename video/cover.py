@@ -13,6 +13,9 @@ def frame(path: str, side: int):
     from video.store import STORE
     try:
         doc = STORE.read(path)
+        if doc.get("podcast") and not M.frames(doc):                # una charla (PODCAST): sus planos
+            import video.podcast as P
+            doc = P.seen(doc)
         n = M.frames(doc)
         if not n:
             return None

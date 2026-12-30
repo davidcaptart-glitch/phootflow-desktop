@@ -1,7 +1,7 @@
 """PODCAST en la ventana de VIDEO (D-509, lámina `podcast`): la tercera parte del selector. Es el mismo vídeo, el mismo deshacer y el mismo guardar.
 
 A la izquierda, las cámaras; en el centro, el plano de ese momento y, si nadie lo ha decidido, la propuesta; abajo, la voz de cada uno, quién habla y los
-planos. «Al Editor» lo pasa a la línea de tiempo de siempre. El motor es `video.podcast`; aquí no se decide nada.
+planos. «Llevar a Montar» lo pasa a un montaje de VIDEO (`podcast.montar`). El motor es `video.podcast`; aquí no se decide nada.
 
 `Work` = leer, poner a la vez, escuchar y mezclar, en un hilo y sobre una copia: entra en el vídeo al acabar, en un solo paso, y cancelar no deja nada."""
 from __future__ import annotations
@@ -29,7 +29,6 @@ import video.podcast_teams as PT
 import video.sound as S
 from sound_core import RATE
 from video.stage import tint, veil
-from video.store import STORE
 from video.timeline import RULER, clock
 
 HEAD, GAP = 140, 4
@@ -76,7 +75,7 @@ class Work(QThread):
         QTH.stop_at_exit(self)
         from sound_core.read_qt import ready
         ready()
-        self.cfg, self.doc, self.rows, self.line = view.cfg, M.clone(view.doc), rows, line
+        self.cfg, self.doc, self.rows, self.line, self.store = view.cfg, M.clone(view.doc), rows, line, view.STORE
         self.stage, self.progress, self.error, self.stop, self.bad = "Preparando", 0.0, "", False, []
 
     def cancel(self) -> None:
@@ -140,7 +139,7 @@ class Work(QThread):
         pod.pop("stale", None)
         old, pod["sound"] = pod["sound"], ""
         if any(x is not None for x in pcms.values()):
-            folder = STORE.voice_dir(self.cfg, doc["id"])
+            folder = self.store.voice_dir(self.cfg, doc["id"])
             os.makedirs(folder, exist_ok=True)
             out = os.path.join(folder, f"{MIX}{uuid.uuid4().hex[:8]}.wav")
             try:
@@ -782,7 +781,7 @@ class Pod:
         if key == "pshots":
             n = sum(s["state"] == P.PROPOSED for s in pod["shots"])
             return (f"{n} propuesto" + "s" * (n != 1)) if n else "decididos"
-        return {"": "", "ok": "al día", "old": "ha cambiado"}[P.built(doc)]
+        return {"": "", "ok": "al día", "old": "ha cambiado"}[self.v.taken()]
 
     def can(self, key: str) -> bool:
         return self.work is None if key == "pcams" else self.has() and (self.work is None or key != "pedit")
@@ -962,7 +961,7 @@ class Pod:
     def _fill_shots(self) -> None:
         doc, pod = self.v.doc, self.v.doc["podcast"]
         i, n = P.shot_at(doc, self.frame()), sum(s["state"] == P.PROPOSED for s in pod["shots"])
-        self.l_shots.setText(f"{len(pod['shots'])} planos, {n} por decidir. «Al Editor» lleva también los propuestos." if n else f"{len(pod['shots'])} planos, todos decididos.")
+        self.l_shots.setText(f"{len(pod['shots'])} planos, {n} por decidir. «Llevar a Montar» lleva también los propuestos." if n else f"{len(pod['shots'])} planos, todos decididos.")
         new = i >= 0 and pod["shots"][i]["state"] == P.PROPOSED
         self.b_here.setEnabled(new)
         self.b_every.setText(f"Todos · {n}" if n else "Todos")
@@ -1253,28 +1252,10 @@ class Pod:
         if q:
             self.v.player.seek(_sec(self.v.doc, q["a"]))
 
-    def to_editor(self, stay: bool = False) -> bool:
-        """Los planos y el sonido, a la línea de tiempo. False = se ha dejado."""
-        v = self.v
-        if not self.has() or self.work is not None:
-            return False
-        state = P.built(v.doc)
-        if state != "ok":
-            if state and P.touched(v.doc) and QMessageBox.question(v, "Podcast", "En Montar has cambiado los planos que se llevaron. ¿Los cambio por los de ahora? "
-                                                                  "Los títulos y la música se quedan. Se puede deshacer.") != QMessageBox.Yes:
-                return False
-            if v.act("Pasar al Editor", P.build) is None:
-                return False
-        if not stay:
-            v.set_part("cut")
-            v.tl.fit()
-            v.say("✓  La charla está en Montar. Aquí puedes poner títulos y música." if state != "ok" else "Ya estaba en Montar.")
-        return True
 
-
-def sweep(cfg: str, doc: dict) -> None:
+def sweep(cfg: str, doc: dict, store) -> None:
     """Las mezclas de antes que este vídeo ya no usa: se vuelven a hacer y ocupan mucho."""
-    d = STORE.voice_dir(cfg, doc["id"])
+    d = store.voice_dir(cfg, doc["id"])
     keep = {m.get("own") for m in doc["media"].values()}
     try:
         for n in os.listdir(d):

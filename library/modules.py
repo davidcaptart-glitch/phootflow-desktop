@@ -710,6 +710,21 @@ class VideoAdapter(RenderAdapter):
         return [m.get("orig") if m.get("kind") == "motion" or m.get("song") else m.get("path") for m in got if isinstance(m, dict)]      # de una animación, la de MOTION; de una canción, la de MUSIC
 
 
+class PodcastAdapter(VideoAdapter):
+    """Las charlas de PODCAST (`podcast.store`): solo con su interruptor (`podcast.turn`). Las cámaras y los micrófonos «se usan en» ellas."""
+    name, module, editable_in = "podcast", "podcast", "env:podcast"
+    folder, ext, doc_type = ("podcast", "proyectos"), ".pfpodcast", "podcast.project"
+
+    @staticmethod
+    def _clips(doc):
+        p = doc.get("podcast") if isinstance(doc.get("podcast"), dict) else {}
+        return [s for k in ("cams", "mics") for s in p.get(k) or () if isinstance(s, dict)]
+
+    def meta(self, doc):
+        p = doc.get("podcast") if isinstance(doc.get("podcast"), dict) else {}
+        return {"cams": len(p.get("cams") or ()), "mics": len(p.get("mics") or ())}
+
+
 class MusicAdapter(RenderAdapter):
     """Las canciones de MUSIC (`music.store`): solo con su interruptor (`music.turn`). Los archivos de sonido que están puestos «se usan en» ellas."""
     name, module, editable_in = "music", "music", "env:music"

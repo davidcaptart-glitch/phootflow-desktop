@@ -29,6 +29,8 @@
      "meta": [{"key": "duration", "label": "Duración (s)", "type": "number"}, {"key": "width", "label": "Ancho (px)", "type": "int"}, {"key": "height", "label": "Alto (px)", "type": "int"}]},
     {"id": "video.project", "parent": "video", "label": "Montaje de vídeo", "ext": [".pfvideo"],
      "meta": [{"key": "clips", "label": "Trozos", "type": "int"}, {"key": "format", "label": "Forma", "type": "str"}]},
+    {"id": "podcast.project", "parent": "video", "label": "Podcast", "ext": [".pfpodcast"],
+     "meta": [{"key": "cams", "label": "Cámaras", "type": "int"}, {"key": "mics", "label": "Micrófonos", "type": "int"}]},
     {"id": "motion.project", "parent": "video", "label": "Animación de Motion", "ext": [".pfmotion"],
      "meta": [{"key": "layers", "label": "Capas", "type": "int"}, {"key": "size", "label": "Medida", "type": "str"}]},
     {"id": "audio", "label": "Sonido", "icon": "waves", "ext": [".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff", ".wma"],

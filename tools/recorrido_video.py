@@ -40,7 +40,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
 
     def told(name, back):
         return staticmethod(lambda *a, **k: (opened.append(name), back)[1])
-    talk, which = which == "podcast", "video" if which == "podcast" else which
+    module, talk, which = which, which == "podcast", "video" if which == "podcast" else which
     home = os.path.join(tempfile.mkdtemp(), "Paseo por la costa")
     os.makedirs(home)
     clips, song = material(home)
@@ -49,8 +49,8 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
     f.set_on(True)
     f.set_environment("PF-VID")
     sh.resize(*map(int, size.split("x")))
-    sh.switch(which)
-    v = sh.made(which)
+    sh.switch(module)
+    v = sh.made(module)
     wait(600)
     menus = []
 
@@ -130,7 +130,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
 
     def reset(page, part="", choose=None) -> None:
         if not v.isVisible():                             # se había ido a otro módulo
-            sh.switch(which)
+            sh.switch(module)
             wait(200)
         if state() != base["state"]:
             v.open_doc(copy.deepcopy(base["doc"]))
@@ -389,7 +389,11 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         check("volver a abrir el de antes", v.open_path(path) and state() == now)
         wait(600)
         if talk:
-            check("la charla pasa al montaje para exportar", v.pod.to_editor(True))
+            check("la charla, a Montar", v.to_montar())
+            w = sh.made("video")
+            check("… y se ve allí", w is not None and w.isVisible() and w.has() and w.doc["id"] == "charla-" + v.doc["id"])
+            check("… y vuelta a la charla", w.to_podcast() and v.isVisible() and v.path == path)
+            wait(400)
         broken = os.path.join(home, "roto" + ext)
         with open(broken, "w") as q:
             q.write("{esto no es un trabajo")

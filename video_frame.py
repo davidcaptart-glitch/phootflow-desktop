@@ -18,10 +18,9 @@ class VideoDeck(FT.Deck):
     env, rest = "video", "Lo demás de Video"
     look = "video", "PF-VID"                                             # de quién son la letra y el color de sus páginas (`shell_inside`)
     icons = {"add": "anadir", "music": "musica", "text": "texto", "split": "partir_clip", "remove": "quitar", "clip": "trozo", "step": "paso", "color": "color",
-             "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas",
-             "pcams": "camara", "pmics": "grabar", "ptalk": "personas", "pquiet": "partir_clip", "pshots": "claqueta", "pedit": "al_editor"}
-    words = ("step", "color", "clean", "level", "pmics", "ptalk", "pshots", "pedit")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
-    overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level", "pmics", "ptalk")
+             "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas"}
+    words = ("step", "color", "clean", "level")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
+    overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level")
 
     def __init__(self, fc, view):
         self.parts, self.names = view.PARTS, view.PANELS

@@ -17,6 +17,7 @@ import sys
 import broadcast as BC
 import cinematics_shell as CS
 import music as MU
+import podcast as PC
 
 KEY, ENV_VAR = "video/encendido", "PHOOTFLOW_VIDEO"       # los mismos de `video.view` (aquí, sin cargarla)
 ENV, CODE = "video", "PF-VID"
@@ -50,17 +51,18 @@ def has(target: str) -> bool:
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((BC.ENV,) if BC.on() else ()))
+    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((PC.ENV,) if PC.on() else ()), *((BC.ENV,) if BC.on() else ()))
 
 
 def asleep() -> tuple:
     """Los que están apagados: nada suyo se enseña."""
-    return (*(() if _on else ENVS), *MU.asleep(), *BC.asleep(), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
+    return (*(() if _on else ENVS), *MU.asleep(), *PC.asleep(), *BC.asleep(), *(() if CS.on() else (CS.WAS, *CS.SPACES)))
 
 
 def environments(base: dict) -> dict:
     """Los entornos del programa, con lo que esté encendido."""
     d = {**base, **(ENVIRONMENTS if _on else {}), **(MU.ENVIRONMENTS if MU.on() else {})}
+    d = PC.environments(d) if PC.on() else d
     return CS.environments(BC.environments(d) if BC.on() else d)
 
 
@@ -68,6 +70,7 @@ def start(settings) -> None:
     """Al crear la ventana, antes de montar la barra."""
     turn(wanted(settings))
     MU.turn(MU.wanted(settings))
+    PC.turn(PC.wanted(settings))
     BC.turn(BC.wanted(settings))
     CS.start(settings)
 
@@ -104,12 +107,14 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = L
 
 
 def rail() -> list[tuple]:
-    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(BC.RAIL if BC.on() else ())]
+    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(PC.RAIL if PC.on() else ()), *(BC.RAIL if BC.on() else ())]
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
     out = [("play", "Ir a Music", "modulo compose cancion musica componer piano bateria acordes", lambda: shell.switch(MU.ENV))] if MU.on() else []
+    if PC.on():
+        out.append(("play", "Ir a Podcast", "modulo podcast charla entrevista camaras microfonos silencios planos", lambda: shell.switch(PC.ENV)))
     if BC.on():
         out.append(("play", "Ir a Broadcast", "modulo directo grabar webcam camaras plato multipantalla emitir streaming", lambda: shell.switch(BC.ENV)))
     if not _on:
@@ -132,6 +137,8 @@ def from_session(shell) -> bool:
 def build(cfg: str, stack, env: str = ENV):
     if env == ENV:
         from video.view import VideoView as View
+    elif env == PC.ENV:
+        from podcast.view import PodcastView as View
     elif env == BC.ENV:
         from broadcast.module import BroadcastView as View
     elif env == MU.ENV:
@@ -147,4 +154,4 @@ def title(view) -> str:
     """El nombre de lo que tiene abierto; nada mientras está vacío y sin nombre."""
     if hasattr(view, "cast"):
         return view.title()
-    return view.doc["name"] if view.has() or view.doc["name"] != view.M.new_project()["name"] else ""
+    return view.doc["name"] if view.has() or view.doc["name"] != view.new_project()["name"] else ""

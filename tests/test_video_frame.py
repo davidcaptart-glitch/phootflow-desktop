@@ -13,6 +13,7 @@ import shell_frame as F
 import shell_open as SO
 import shell_panes as SP
 import shell_views as SV
+import podcast as PC
 import video_shell as VS
 from tests import video_media as V
 from tests.shell_frame_case import FrameCase, pump
@@ -21,6 +22,7 @@ from tests.shell_frame_case import FrameCase, pump
 class Switch(unittest.TestCase):
     def tearDown(self):
         VS.turn(False)
+        PC.turn(False)
 
     def test_off_nobody_names_it_and_back(self):
         s = QSettings(os.path.join(tempfile.mkdtemp(), "a.ini"), QSettings.IniFormat)
@@ -37,6 +39,7 @@ class Switch(unittest.TestCase):
             self.assertEqual((SP.CHOICES[-1], F.home_of("video"), F.home_of("edits")), ("library", "PF-VID", "PF-PHO"))
             SV.check_target("video")
             VS.turn(False)
+            PC.turn(False)                                         # PODCAST se enciende con él
             self.assertEqual(before, [(BI.MODULES, SP.ENVS, SP.CHOICES, SO.ENVS)])
 
     def test_the_same_switch_as_the_module(self):
@@ -78,7 +81,7 @@ class Video(FrameCase):
     def test_its_own_environment(self):
         d, f = self.deck(), self.f
         self.assertEqual((f.environment(), f.color("video").lower()), ("PF-VID", "#4fb0ff"))
-        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion"])
+        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion", "podcast"])
         f.open_pop("env")
         self.assertTrue(f.env_rows["PF-VID"].isEnabled())
         self.assertNotIn("Video", f.env_rows)                            # ya no es «Próximamente»
