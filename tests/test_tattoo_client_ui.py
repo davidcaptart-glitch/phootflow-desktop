@@ -211,6 +211,64 @@ class Ventana(Base):
         h.b_no.click()
         self.assertEqual(p.currentIndex(), 1)
 
+    def test_corregir_mover_quitar_y_retirar_el_permiso(self):
+        cid, p = self.client()
+        v, tid = self.v, p.tattoos[0]["id"]
+        p.select(tid)
+        p.card[tid].b_move.click()                                                           # a su sitio en «Probar en 3D», elegido
+        self.assertEqual((v.frame.current(), self.t.pick), ("body_mapping", v.doc["bodymaps"][0]["placements"][0]["id"]))
+        v.show_section("client")
+        settle(p.skin.engine)
+        p.card[tid].b_done.click()
+
+        def fix(d):
+            d.date.setText("nunca")
+            d._take()
+            self.assertTrue(d.out is None and d.say.text())
+            d.date.setText("02/03/2025")
+            d.wide.setText("64")
+            d.name.setText("Brújula vieja")
+            d._take()
+            return d.result()
+        with mock.patch.object(CU.FactsDialog, "exec", fix):
+            p.card[tid].b_fix.click()
+        x = C.load(self.cfg, cid)["tattoos"][0]
+        self.assertEqual((x["name"], x["date"], x["size_mm"][0]), ("Brújula vieja", "2025-03-02", 64.0))
+        for i in range(p.filter.count()):
+            p.filter.setCurrentIndex(i)
+            settle(p.skin.engine)
+            self.assertEqual(len(p.skin.last["layers"]), 1 if p.filter.currentData() in ("", "done") else 0)
+        with mock.patch.object(CU.QMessageBox, "exec", lambda b: 0), mock.patch.object(CU.QMessageBox, "clickedButton", lambda b: b.buttons()[0]):
+            p.card[tid].b_drop.click()                                                       # cancelar
+        self.assertEqual(len(p.tattoos), 1)
+        with mock.patch.object(CU.QMessageBox, "exec", lambda b: 0), \
+                mock.patch.object(CU.QMessageBox, "clickedButton", lambda b: next(x for x in b.buttons() if x.text() == "Quitar")):
+            p.card[tid].b_drop.click()
+        self.assertEqual((p.tattoos, C.load(self.cfg, cid)["tattoos"]), ([], []))
+        with mock.patch.object(CU.EraseDialog, "exec", lambda d: 1):
+            p.b_take.click()
+        self.assertEqual((C.listing(self.cfg), p.currentIndex()), ([], 0))
+        self.assertEqual(self.seen(HEIGHT) + self.seen(WHO), [])
+
+    def test_ajustar_desde_la_ficha(self):
+        """Sin su cuerpo aún: se parte del que hay, y «Guardar» ya sabe de quién es."""
+        cid = self.make()
+        v, p = self.v, self.v.client
+        v.show_section("client")
+        p.open(cid)
+        self.assertFalse(p.sample.isHidden())
+        p.b_adjust.click()
+        settle(self.t.engine)
+        self.assertEqual(self.t.b_client.text(), "Guardar en Cliente 12")
+        self.t.b_client.click()
+        self.assertTrue(C.load(self.cfg, cid)["body"])
+        v.show_section("client")
+        self.assertTrue(p.sample.isHidden())
+        settle(p.skin.engine)
+        p.b_adjust.click()
+        settle(self.t.engine)
+        self.assertEqual((v.frame.current(), len(self.t.canvas.tapes), v.doc["bodymaps"][0]["client"]), ("body_mapping", 8, cid))
+
     def test_elegir_cliente_pide_permiso(self):
         d = CU.PickDialog(self.cfg)
         rows = {d.list.item(i).text(): d.list.item(i) for i in range(d.list.count())}
