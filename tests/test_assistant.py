@@ -297,6 +297,135 @@ class Pantalla(unittest.TestCase):
         self.assertEqual((a.pose, steps), ("working", []))
         sh.close()
 
+    def talk(self, handlers=None, undo=True):
+        """El bocadillo abierto en un módulo de mentira («graphics») con un documento que se puede deshacer."""
+        import actions.bind as AB
+        from PySide6.QtCore import QCoreApplication
+        sh = self.make()
+        sh.env, doc = "graphics", ["a"]
+
+        class History:
+            token = staticmethod(lambda: tuple(doc))
+            describe = staticmethod(lambda: "el diseño «Otoño»")
+
+            @staticmethod
+            def rollback(tok):
+                doc[:] = tok
+                return True
+        old = {k: dict(getattr(AB, k)) for k in ("_HANDLERS", "_HISTORY", "_PREPARE")}
+
+        def back():
+            for k, v in old.items():
+                getattr(AB, k).clear()
+                getattr(AB, k).update(v)
+        self.addCleanup(back)
+        AB._PREPARE.pop("graphics", None)
+        AB.bind("graphics", handlers or {"graphics.text.add_title": lambda: doc.append("título")}, history=History if undo else None)
+        sh.show()
+        self.addCleanup(sh.close)
+
+        def wait(cond, s=6):
+            t0 = time.time()
+            while not cond() and time.time() - t0 < s:
+                QCoreApplication.processEvents()
+            self.assertTrue(cond())
+        sh.assistant.toggle_bubble()
+        return sh, sh.assistant, doc, wait
+
+    @staticmethod
+    def labels(a):
+        return [b.text() for b in a.bubble.buttons.items]
+
+    def test_saluda_y_se_le_escribe(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        sh, a, doc, wait = self.talk()
+        self.assertEqual(a.bubble.text.text(), "¡Hola! ¿Qué hacemos con «Otoño»?")
+        self.assertEqual(len(self.labels(a)), 3)
+        a.bubble.write.insert("Añade un títul")
+        QTest.keyClicks(a.bubble.write, "o")
+        self.assertFalse(a.bubble.hint.isHidden())
+        QTest.keyClick(a.bubble.write, Qt.Key_Return)
+        self.assertEqual(a.bubble.said.text(), "Añade un título")
+        self.assertIn("Cambiará el diseño «Otoño»", a.bubble.text.text())
+        self.assertEqual(self.labels(a), ["Hazlo", "Enséñame", "Dime cómo"])
+        self.assertEqual(doc, ["a"])                                 # propone antes de tocar
+        QTest.keyClick(a.bubble.write, Qt.Key_Escape)
+        self.assertTrue(a.bubble.isHidden())
+        a.toggle_bubble()
+        a.chat.send("hazme un café")
+        self.assertIn("no lo sé", a.bubble.text.text())
+        self.assertNotIn("Hazlo", self.labels(a))
+
+    def test_lo_hace_y_lo_deshace(self):
+        sh, a, doc, wait = self.talk()
+        a.chat.send("Añade un título")
+        a.chat.press("do")
+        self.assertEqual((a.state.state, self.labels(a), a.bubble.dots.isHidden()), ("working", ["Parar"], False))
+        a.chat.send("otra cosa")                                     # trabajando no se le corta: para eso está «Parar»
+        wait(lambda: "Hecho" in a.bubble.text.text())
+        self.assertEqual((doc, a.bubble.dots.isHidden()), (["a", "título"], True))
+        self.assertEqual(self.labels(a), ["Vale", "Deshacer"])
+        a.chat.press("undo")
+        self.assertEqual(doc, ["a"])
+        a.chat.send("Añade un título")                                # si se sigue trabajando encima, deshacer pregunta
+        a.chat.press("do")
+        wait(lambda: "Hecho" in a.bubble.text.text())
+        doc.append("a mano")
+        a.chat.press("undo")
+        self.assertEqual((len(doc), self.labels(a)), (3, ["Deshacer todo", "Dejarlo"]))
+        a.chat.press("undo_all")
+        self.assertEqual(doc, ["a"])
+
+    def test_parar_y_seguir_a_mano(self):
+        import academy.recipe as R
+        import assistant_help as H
+        sh, a, doc, wait = self.talk()
+        a.chat.send("Añade un título")
+        a.chat.press("do")
+        a.chat.press("stop")
+        self.assertFalse(a.chat.busy)
+        self.assertEqual(doc, ["a"])
+        two = R.new_recipe("Dos pasos", steps=[R.new_step("automated", env="graphics", action="graphics.text.add_title", text_md="Un título."),
+                                               R.new_step("manual", env="graphics", text_md="Escribe **tu** texto.")])
+        a.chat.said, a.chat.answer = "dos pasos", H.Answer("recipe", "", env="graphics", recipe=two)
+        a.chat.do()
+        wait(lambda: "te toca a ti" in a.bubble.text.text())
+        self.assertEqual((a.bubble.steps.text(), len(doc)), ("Escribe tu texto.", 2))
+        a.chat.close()                                               # cerrado a medias: al volver sigue donde estaba
+        a.toggle_bubble()
+        self.assertIn("te toca a ti", a.bubble.text.text())
+        a.chat.press("done")
+        wait(lambda: "Hecho" in a.bubble.text.text())
+
+    def test_nunca_se_salta_una_aprobacion(self):
+        from unittest import mock
+        import approval_card as AC
+        ran, asked = [], []
+        sh, a, doc, wait = self.talk({"graphics.text.add_title": lambda: ran.append(1)}, undo=False)      # sin historial no se puede deshacer
+        with mock.patch.object(AC, "ask", lambda _p, v, **k: asked.append(v) or {"answer": "cancel_task"}):
+            a.chat.send("Añade un título")
+            a.chat.press("do")
+            wait(lambda: "Sigue" in self.labels(a))
+            a.chat.press("go")
+            wait(lambda: asked)
+        self.assertEqual((ran, len(asked), asked[0].reversible), ([], 1, False))
+        self.assertIn("no lo hago", a.bubble.text.text())
+
+    def test_puntos_fijos_y_colores_del_tema(self):
+        import assistant_bubble as B
+        import theme as T
+        from unittest import mock
+        sh, a, doc, wait = self.talk()
+        a.bubble.dots.run(True, still=True)
+        self.assertFalse(a.bubble.dots._t.isActive())
+        a.bubble.dots.run(True)
+        self.assertTrue(a.bubble.dots._t.isActive())
+        with mock.patch.object(T, "VIOLET_LIGHT", "#123456"):                # se leen al enseñarlo: el tema se cambia con el programa abierto
+            self.assertIn("#123456", B.css())
+            a.chat.send("hola")
+            self.assertIn("#123456", a.bubble.styleSheet())
+
     def test_demo(self):
         import assistant_ui as AU
         sh = self.make("manual")

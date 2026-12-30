@@ -297,7 +297,7 @@ class Low(FrameCase):
         pump(12)
         self.assertEqual(self.seen_px(), 72)
         f.set_on(False)
-        self.assertEqual((a.big, a.home, a.bubble.maximumWidth(), a.bubble.styleSheet()), (AU.SIZE, (24, 34), 300, ""))
+        self.assertEqual((a.big, a.home), (AU.SIZE, (24, 34)))
 
     def test_what_has_to_be_approved_comes_out_bottom_right(self):
         import approval as AP

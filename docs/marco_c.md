@@ -338,3 +338,11 @@ Medidas, Precio) y Compartir (Galería, Revisión, Comentarios, Presentar). Pág
 - Pieza común: `shell_buttons.task_icon` + `WordButton.set_task_icon`; los dibujos, en `assets/interfaz/barra` (su `LEEME.md` dice cómo son).
 - Un módulo los enciende con `icons = {tarea: dibujo}` en su `Deck`; sin eso, su barra sigue con palabras. `short(tarea, valor)` resume lo que va junto al dibujo: el valor entero queda en la ayuda y en el nombre accesible.
 - El nombre se ve siempre, con ratón, lápiz y dedo. Aprobado para todos los módulos. Hechos: Events, Studio, Edits, Graphics, Vector, Flow, Fashion, Render, Sculpt, Video, Motion, Library, los espacios y Forms: todos. Las herramientas de la fila de encima, `B.ToolButton`: dibujo, nombre y tecla en una línea.
+
+## La mascota y su bocadillo (D-538)
+
+- **Vídeos:** `mascots.Mascot.route` encadena las transiciones por postura; `Assistant._go_pose` acaba el que está a medias y vuelve a mirar adónde ir. Con movimiento reducido, sin transiciones y puntos fijos.
+- **`assistant_bubble.Bubble`** solo enseña (los colores se leen de `theme` al enseñarlo y al pintar); **`assistant_chat.Chat`** lleva la conversación; **`assistant_help.ask`** (sin Qt) contesta con el registro de acciones, las guías y recetas de Academy y las fichas de módulo. Si no llega a `ENOUGH`, propone lo parecido; si no hay nada, «no lo sé». No llama a ningún modelo ni proveedor.
+- **«Hazlo»** = `academy.runner.Runner` con sus aprobaciones; varios pasos seguidos que se deshacen van con un solo clic, los demás preguntan. «Parar» corta entre pasos. «Deshacer» pregunta si se ha seguido trabajando.
+- Abierto a propósito no mueve a la mascota de su sitio; a sus lados se puede seguir pulsando.
+- Capturas: `python tools/capturas.py mascota`. Pruebas: `tests/test_assistant.py` y `tests/test_assistant_help.py`.

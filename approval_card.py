@@ -22,7 +22,7 @@ QFrame#apCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-l
     border-radius: 12px; }}
 QFrame#apCard[expired="true"] {{ border-left-color: {T.FAINT}; }}
 QLabel#apKicker {{ color: {T.WARN}; font-size: 10.5px; font-weight: 700; letter-spacing: 0.6px; }}
-QLabel#apTitle {{ color: #FFFFFF; font-size: 15px; font-weight: 700; }}
+QLabel#apTitle {{ color: {T.lit()}; font-size: 15px; font-weight: 700; }}
 QLabel#apText {{ color: {T.TEXT}; font-size: 12.5px; }}
 QLabel#apMuted {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#apTag {{ border-radius: 8px; padding: 1px 8px; font-size: 11px; background: {T.SURFACE_3}; color: {T.TEXT}; }}

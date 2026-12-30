@@ -233,19 +233,12 @@ def unwindow(win) -> None:
 
 # ---------------------------------------------------------------- la mascota y sus preguntas
 def mascot(fc) -> None:
-    """Su tamaño y su sitio, y la nube con la letra del marco. Dónde no estorba lo decide ella, como siempre."""
+    """Su tamaño y su sitio. Dónde no estorba lo decide ella, como siempre."""
     a = getattr(fc.shell, "assistant", None)
     if a is None or not hasattr(a, "fit"):
         return
     import assistant_ui as AU
     a.perch(AU.PERCH_NARROW if fc.root.width() < 1500 else AU.PERCH, (30, fc.low + 6))
-    b = a.bubble
-    if b.property("mcOwn") is None:
-        b.setProperty("mcOwn", True)
-        b.setMaximumWidth(320)
-        text = T.ui_css(T.UI_TEXT)
-        b.setStyleSheet(f"QLabel, QPushButton {{ {text} }}\nQLabel#asName {{ color: {T.TEXT_SOFT}; font-size: 13px; }}\n"
-                        f"QLabel#asText {{ font-size: 15px; }}\nQPushButton#asBtn {{ min-height: 26px; font-size: 14px; }}")
 
 
 def unmascot(shell) -> None:
@@ -258,10 +251,6 @@ def unmascot(shell) -> None:
     a.fit(round(AU.SIZE * AP.size_factor(shell.s)), (24, 34))
     a._set_small(False)
     a._place()
-    if a.bubble.property("mcOwn") is not None:
-        a.bubble.setProperty("mcOwn", None)
-        a.bubble.setMaximumWidth(300)
-        a.bubble.setStyleSheet("")
 
 
 def approval(fc, dlg) -> None:

@@ -5,6 +5,7 @@
   `assistant_prefs.can_suggest`).
 - `show_state(AssistantState)`: pose de la mascota (`Mascot.pose_of`), con la transición una vez si la hay (al revés
   con «#rev»; sin transiciones con «Reducir movimiento»), distintivo común (`Mascot.badge`) y nube con el mensaje.
+- Al pulsarla se abre el bocadillo (`assistant_bubble`) y se le escribe: saluda, contesta, enseña y hace (`assistant_chat`, D-538).
 - Nube de sugerencia: «Ahora no», «No sugerir esto» y «Cambiar en Ajustes ›». Nube de error: «Entendido».
 - Sin motor todavía: `demo(shell)` recorre los estados con `assistant_state.Simulator` (Ctrl+K «Asistente: probar los
   estados»)."""
@@ -14,16 +15,17 @@ import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QBitmap, QCursor, QGuiApplication, QImage, QMovie, QRegion
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QGraphicsOpacityEffect,
-                               QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QGraphicsOpacityEffect,
+                               QGraphicsView, QLabel, QLineEdit, QListView, QVBoxLayout, QWidget)
 
 import assistant_prefs as AP
 import assistant_state as AS
 import mascots as MS
 import theme as T
+from assistant_bubble import Bubble
 
 BADGE_ICON = {"waves": "waves", "dots": "dots", "bulb": "bulb", "hand": "hand", "check": "check", "warn": "warn"}
-BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
+BADGE_COLOR = {"error": "DANGER", "completed": "OK", "waiting_approval": "WARN"}      # nombres de `theme`: se leen al pintar
 SIZE = 96
 BESIDE = "assistantBeside" # el marco nuevo la pone en su grupo de abajo a la derecha: encogida, va a su izquierda
 AVOID = "assistantAvoid"   # propiedad de lo que la mascota no debe tapar (los módulos la ponen en sus botones)
@@ -43,16 +45,8 @@ SIT_MS = 700              # sentada un momento al guardar el ordenador, antes de
 SLIDE_MS = 450            # el ordenador ocupa más: se corre despacio, sin dar un salto
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
-QSS = f"""
-QFrame#asBubble {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 14px; }}
-QFrame#asBubble[kind="error"] {{ border-color: {T.DANGER}; }}
-QFrame#asBubble[kind="waiting_approval"] {{ border-color: {T.WARN}; }}
-QFrame#asBubble[kind="suggesting"] {{ border-color: {T.ACCENT}; }}
-QLabel#asName {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px; }}
-QLabel#asText {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
-QPushButton#asBtn {{ background: {T.SURFACE_3}; border: 1px solid {T.LINE}; border-radius: 7px; color: {T.TEXT};
-    padding: 4px 10px; font-size: 11.5px; }}
-QPushButton#asBtn:hover {{ border-color: {T.FAINT}; color: {T.TEXT_STRONG}; }}
+def _qss() -> str:
+    return f"""
 QLabel#asBadge {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 13px; }}
 """
 
@@ -76,61 +70,6 @@ def body_box(mascot, pose: str):
     return _BOXES[path]
 
 
-class Bubble(QFrame):
-    """La nube: nombre de la mascota, texto y botones según el estado."""
-
-    later = Signal()
-    mute = Signal()
-    seen = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        import settings_link as SL
-        self.setObjectName("asBubble")
-        self.setMaximumWidth(300)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(12, 10, 12, 10)
-        v.setSpacing(6)
-        self.name = QLabel()
-        self.name.setObjectName("asName")
-        v.addWidget(self.name)
-        self.text = QLabel()
-        self.text.setObjectName("asText")
-        self.text.setWordWrap(True)
-        v.addWidget(self.text)
-        self.row = QHBoxLayout()
-        self.row.setSpacing(6)
-        self.b_later = self._btn(SL.tr("Ahora no"), self.later)
-        self.b_mute = self._btn(SL.tr("No sugerir esto"), self.mute)
-        self.b_seen = self._btn(SL.tr("Entendido"), self.seen)
-        self.row.addStretch(1)
-        v.addLayout(self.row)
-        self.link = SL.link(SL.tr("Cambiar en Ajustes ›"), "assistant", "ai_assistant")
-        v.addWidget(self.link, 0, Qt.AlignLeft)
-        self.kind = ""
-
-    def _btn(self, text, sig) -> QPushButton:
-        b = QPushButton(text)
-        b.setObjectName("asBtn")
-        b.setCursor(Qt.PointingHandCursor)
-        b.clicked.connect(sig.emit)
-        self.row.addWidget(b)
-        return b
-
-    def set_content(self, name: str, state: str, text: str) -> None:
-        self.kind = state
-        self.name.setText(name.upper())
-        self.text.setText(text)
-        self.b_later.setVisible(state == "suggesting")
-        self.b_mute.setVisible(state == "suggesting")
-        self.link.setVisible(state == "suggesting")
-        self.b_seen.setVisible(state == "error")
-        self.setProperty("kind", state)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.adjustSize()
-
-
 class Assistant(QWidget):
     """Mascota + distintivo + nube, flotando sobre el Shell (no roba el foco ni tapa el clic fuera de sí)."""
 
@@ -141,7 +80,7 @@ class Assistant(QWidget):
         import mascots_ui as MU
         self.shell = shell
         self.cfg = cfg_dir
-        self.setStyleSheet(QSS)
+        self.setStyleSheet(_qss())
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.mascot = MS.get(cfg_dir, MS.chosen(shell.s))
         v = QVBoxLayout(self)
@@ -189,6 +128,8 @@ class Assistant(QWidget):
         self._slide = QVariantAnimation(self, duration=SLIDE_MS)
         self._slide.valueChanged.connect(self._slid)
         self._off = None                    # del borde derecho de su hueco al origen de la imagen (`_trim`)
+        from assistant_chat import Chat
+        self.chat = Chat(self)
         self.show_state(self.state)
 
     # ------------------------------------------------------------------ estado
@@ -203,39 +144,48 @@ class Assistant(QWidget):
         self.show_state(self.state)
 
     def show_state(self, st: AS.AssistantState, kind: str = "") -> None:
-        import icons
         self.state = st
         self.kind = kind or self.kind
-        m = self.mascot
-        pose = m.pose_of(st.state) if m else "idle"
-        self._go_pose(pose)
-        b = m.badge(st.state) if m else ""
-        if b:
-            self._badge = (BADGE_ICON.get(b, b), BADGE_COLOR.get(st.state, T.ACCENT_HOVER))
-            self.badge.setPixmap(icons.pixmap(self._badge[0], self._badge_px(), self._badge[1]))
-        self.badge.setVisible(bool(b))
+        self._pose_state(st.state)
         text = st.message or ""
         auto = st.state in ("suggesting", "waiting_approval", "error", "completed")
         if text and (auto or self.bubble_open):
-            self.bubble.set_content(m.name if m else "", st.state, text)
+            self.bubble.set_content(self.mascot.name if self.mascot else "", st.state, text)
             self.bubble.show()
             self._fold.start()
-        elif not self.bubble_open or not text:
+        elif not self.bubble_open:
             self.bubble.hide()
         self._place()
 
-    def toggle_bubble(self) -> None:
-        """Clic en la mascota: abre o cierra la nube (en «A demanda» es la forma de llamarlo)."""
-        import settings_link as SL
-        self.bubble_open = not self.bubble.isVisible()
-        if self.bubble_open:
-            text = self.state.message or SL.tr("¿En qué te ayudo? Pronto podrás pedírmelo aquí.")
-            self.bubble.set_content(self.mascot.name if self.mascot else "", self.state.state, text)
-            self.bubble.show()
-            self._fold.stop()                # abierta a propósito: se queda
+    def talk(self, state: str) -> None:
+        """Lo que hace mientras se habla con ella: contar algo («speaking»), trabajar, haber acabado o descansar. No toca lo que dice."""
+        self.state = AS.AssistantState("idle" if state == "speaking" else state, time.time())
+        if state == "speaking":
+            self._pose_state("idle")
+            self._go_pose("speaking" if self.mascot and "speaking" in self.mascot.poses else "idle")
         else:
-            self.bubble.hide()
+            self._pose_state(state)
         self._place()
+
+    def _pose_state(self, state: str) -> None:
+        """La postura y el distintivo de un estado."""
+        import icons
+        m = self.mascot
+        self._go_pose(m.pose_of(state) if m else "idle")
+        b = m.badge(state) if m else ""
+        if b:
+            self._badge = (BADGE_ICON.get(b, b), getattr(T, BADGE_COLOR.get(state, "ACCENT_HOVER")))
+            self.badge.setPixmap(icons.pixmap(self._badge[0], self._badge_px(), self._badge[1]))
+        self.badge.setVisible(bool(b))
+
+    def toggle_bubble(self) -> None:
+        """Clic en la mascota: abre el bocadillo, saluda y se le puede escribir; otro clic lo cierra."""
+        if self.bubble.isVisible():
+            self.chat.close()
+        else:
+            self._fold.stop()                # abierta a propósito: se queda
+            self.chat.open()
+            self._place()
 
     # ------------------------------------------------------------------ vídeos encadenados por postura (D-538)
     def _go_pose(self, pose: str) -> None:
@@ -375,6 +325,7 @@ class Assistant(QWidget):
 
     # ------------------------------------------------------------------ botones de la nube
     def _later(self) -> None:
+        self.bubble_open = False
         self.bubble.hide()
         self.show_state(AS.AssistantState("idle", time.time()))
 
@@ -507,6 +458,7 @@ class Assistant(QWidget):
                 right = self.geometry().right()
                 self.adjustSize()
                 self.move(right + 1 - self.width(), self.y())
+                self._cut()                  # con el bocadillo abierto no cambia de tamaño: el recorte se rehace igual
         self.view.setGeometry(off + wide, 0, self._goal[0], self.side)
 
     def _perch(self, p, seen: list) -> None:
@@ -528,14 +480,44 @@ class Assistant(QWidget):
                 self.big = side
                 self._set_small(False)
             self.adjustSize()
-            sz = self.sizeHint()
+            sz = self.holder.size() if self.bubble_open else self.sizeHint()      # abierto a propósito, el bocadillo no la mueve de su sitio
             at = self._seat(p, home, boxes, sz, left)
             if at is not None:
                 break
         self._lean(left)
+        if self.bubble_open:
+            self._hold(p, at if at is not None else QPoint(home.left() if left else home.right() + 1 - sz.width(), home.top() - sz.height()), left)
+            return
         self.resize(sz)
         self.move(at if at is not None else QPoint(*self._clear_of(p, QRect(home.right() - sz.width(), home.top() - sz.height(), sz.width(), sz.height()), seen)))
         self.raise_()
+
+    def _hold(self, p, at: QPoint, left: bool = False) -> None:
+        """La mascota en `at` y el bocadillo encima de ella, sin salirse de la ventana; el pico la señala."""
+        self.adjustSize()
+        sz, one = self.sizeHint(), self.holder.size()
+        mid = one.width() // 2
+        x = at.x() if left else at.x() + one.width() - sz.width()
+        if x < 4 and not left:                               # pegada a la izquierda: crece hacia el otro lado
+            left, x = True, at.x()
+            self._lean(True)
+        self.bubble.tail_left, self.bubble.tail_at = left, max(24, min(mid, 60))
+        self.resize(sz)
+        self.move(max(0, x), max(0, at.y() + one.height() - sz.height()))
+        self.bubble.update()
+        self.raise_()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._cut()
+
+    def _cut(self) -> None:
+        """A los lados de la mascota, debajo del bocadillo, se puede seguir pulsando lo que hay detrás."""
+        if self.bubble.isVisible() and self.bubble.width() > self.holder.width():
+            self.layout().activate()
+            self.setMask(QRegion(self.bubble.geometry()).united(QRegion(self.holder.geometry())))
+        else:
+            self.clearMask()
 
     @staticmethod
     def _seat(p, home: QRect, boxes: list, sz, left: bool) -> QPoint | None:
@@ -549,7 +531,7 @@ class Assistant(QWidget):
             col = [b for b in boxes if b.left() < x + w + 4 and b.right() > x - 4]
             y = home.top()
             for b in sorted(col, key=lambda b: -b.top()):        # sube lo justo por encima de las barras de abajo
-                if b.height() < 110 and b.bottom() >= y - 4 and b.top() < y and b.top() > home.top() - 90:
+                if b.height() < 110 and b.bottom() > y - h and b.top() < y and b.top() > home.top() - 90:
                     y = b.top()
             r = QRect(x - 4, y - h, w + 8, h - 2)
             if r.top() > 0 and not any(b.intersects(r) for b in col):
@@ -584,7 +566,7 @@ class Assistant(QWidget):
         if mv is not None and mv.state() != QMovie.NotRunning:
             mv.setPaused(self._held)
         if not self.away:
-            if inside and busy and (down or not self.bubble.isVisible()) and not m["own"]:
+            if inside and busy and (down or not self.bubble.isVisible()) and not m["own"] and not self.chat.busy:
                 self._step_aside(True)
         elif not down and (not inside or now - m["moved"] > REST_S):
             m["out"] = m["out"] or now
@@ -691,11 +673,19 @@ class Assistant(QWidget):
         seen = _on_screen(p)
         if self.framed:
             self._perch(p, seen)
+            self._cut()
             return
         self._set_small(self._over_canvas(p, seen))
         if self.small and self._dock(p, seen):
+            self._cut()
             return
         self.adjustSize()
+        if self.bubble_open:                                 # abierto a propósito, el bocadillo no la mueve de su sitio
+            one = self.holder.size()
+            at = self._clear_of(p, QRect(p.width() - one.width() - self.home[0], p.height() - one.height() - self.home[1], one.width(), one.height()), seen)
+            self._hold(p, QPoint(*at))
+            self._cut()
+            return
         sz = self.sizeHint()
         self.resize(sz)
         x, y = p.width() - sz.width() - self.home[0], p.height() - sz.height() - self.home[1]
