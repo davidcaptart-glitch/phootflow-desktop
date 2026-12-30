@@ -25,6 +25,18 @@ class Print3dTeacher(unittest.TestCase):
         self.assertFalse([k for k in res["report"]["rejected"] if k != "repetida"])
         self.assertGreaterEqual(len([k for k in ("hollow", "lie", "repair", "gap", "pick", "send") if res["report"]["tags"].get(k)]), 4)
 
+    def test_each_step_sees_only_its_past(self):
+        res = B.generate(2, seed=4, print3d=1.0)
+        by = {}
+        for r in res["examples"]:
+            by.setdefault(r["errand"], []).append(r)
+        for recs in by.values():
+            sizes = [len(r["messages"]) for r in recs]
+            self.assertEqual(sizes, sorted(set(sizes)), sizes)          # cada paso, más largo que el anterior
+            last = recs[-1]["messages"]
+            finishes = [m for m in last if any(c["function"]["name"] == "finish" for c in m.get("tool_calls") or ())]
+            self.assertEqual(len(finishes), 1)
+
     def test_nothing_like_the_exam(self):
         rng = random.Random(1)
         close = [s.text for s in (P3.make(rng) for _ in range(200)) if X.too_close(s.text)]

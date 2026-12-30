@@ -56,6 +56,14 @@ class _Format:
         return {"messages": msgs, "tools": tools}
 
 
+def _frozen(req):
+    """La petición tal como era en ese turno. Sin pasos (`small`), el encargo pasa su propia lista de mensajes y la sigue
+    llenando: guardada tal cual, cada ejemplo llevaría la conversación entera, también lo que aún no había pasado."""
+    import dataclasses
+    from ai_system import providers as PV
+    return dataclasses.replace(req, messages=[PV.Msg(m.role, list(m.parts)) for m in req.messages])
+
+
 def _key(text: str) -> str:
     return re.sub(r"\W+", " ", X._fold(text)).strip()
 
@@ -116,7 +124,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
 
             def fn(req, teacher=teacher, pairs=pairs):
                 t = teacher(req)
-                pairs.append((req, t))
+                pairs.append((_frozen(req), t))
                 return t
             prov = PV.FakeProvider(fn=fn)
             prov.small = True

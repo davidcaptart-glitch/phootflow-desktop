@@ -33,6 +33,8 @@ M_PLA = {"id": "m-pla", "name": "Plástico de prueba", "kind": "filament", "dens
          "min_wall_mm": 0.8}
 NUM = {1: "una", 2: "dos", 3: "tres", 4: "cuatro", 5: "cinco", 6: "seis", 8: "ocho", 10: "diez", 12: "doce"}
 OPEN = ["Prepárame", "Necesito", "Quiero", "Ponme", "Te pido", "Me gustaría"]   # nada de «Diseña» ni «¿…»
+FOR = ["es para un cliente", "es para la feria del sábado", "es para regalar", "es para la clase de tecnología",
+       "es para una maqueta", "es para el taller", "las necesito mañana", "es una prueba"]
 END = "Ábrelo en tu programa de la impresora y míralo antes de imprimir: los soportes los pone él."
 
 
@@ -76,7 +78,7 @@ def _n(k: int) -> str:
 
 
 def make(rng: random.Random, focus: dict | None = None) -> P3Spec:
-    w = {"hollow": 1.0, "lie": 1.0, "repair": 0.7, "gap": 0.8, "pick": 0.5, "send": 0.4}
+    w = {"hollow": 0.5, "lie": 1.0, "repair": 0.9, "gap": 0.8, "pick": 0.7, "send": 0.5}     # vaciar, poco: avisa de la ventosa
     for k, v in (focus or {}).items():
         if k in w:
             w[k] *= max(0.2, float(v))
@@ -111,7 +113,12 @@ def make(rng: random.Random, focus: dict | None = None) -> P3Spec:
     elif kind == "repair":
         text = rng.choice(["Esta pieza la quiero imprimir, pero el archivo viene con agujeros: arréglalo.",
                            "El STL que me pasaron no está bien cerrado. ¿Lo arreglas y lo pones en la bandeja?",
-                           "me da error el stl al imprimir, a ver si lo puedes reparar"])
+                           "me da error el stl al imprimir, a ver si lo puedes reparar",
+                           f"{o} esta caja lista para imprimir: el programa dice que la malla está abierta.",
+                           "La pieza que me bajé de internet tiene huecos en la malla; déjala bien para la impresora.",
+                           "Arregla el archivo de la caja, que no se puede laminar, y ponlo en la de filamento.",
+                           "el stl de la caja viene roto, ¿me lo dejas imprimible?",
+                           "Antes de imprimir esta pieza, repárala: le faltan caras."])
         spec = P3Spec(text, kind, ["caja abierta"], [FILAMENT], [M_PLA])
     elif kind == "gap":
         k = rng.choice([4, 6, 8, 10])
@@ -123,13 +130,24 @@ def make(rng: random.Random, focus: dict | None = None) -> P3Spec:
         resin = rng.random() < 0.5
         name = "resina" if resin else "filamento"
         text = rng.choice([f"Tengo dos impresoras 3D: la caja va en la de {name}.",
-                           f"{o} la caja para imprimir, pero en la de {name}, no en la otra."])
+                           f"{o} la caja para imprimir, pero en la de {name}, no en la otra.",
+                           f"Esta vez la caja la imprimo con la de {name}.",
+                           f"de las dos impresoras, usa la de {name} para la caja",
+                           f"Prepara la caja en la máquina de {name}, que la otra está ocupada."])
         spec = P3Spec(text, kind, ["caja"], [FILAMENT, RESIN], [M_PLA, M_RESIN], printer=name)
     else:
         text = rng.choice(["Prepara la bola para la impresora de resina y mándala a la máquina.",
-                           f"{o} la caja para la de filamento y que empiece a imprimir ya."])
+                           f"{o} la caja para la de filamento y que empiece a imprimir ya.",
+                           "Pon la caja en la bandeja y dale a imprimir.",
+                           "¿Puedes mandar la bola a la impresora de resina cuando esté lista?",
+                           "Prepara la caja y lánzala tú a la impresora, que no estoy en el taller.",
+                           "la bola, a la de resina y que empiece ya"])
         bola = "bola" in text
         spec = P3Spec(text, kind, ["bola" if bola else "caja"], [RESIN if bola else FILAMENT], [M_RESIN if bola else M_PLA])
+    if kind not in ("repair", "send", "pick") and rng.random() < 0.5:        # para qué es, a veces
+        spec.text = spec.text.rstrip(".") + ", " + rng.choice(FOR) + "."
+    if rng.random() < 0.3:
+        spec.text = RQ.typo(spec.text, rng, 1)
     spec.tags = ["print3d", kind]
     return spec
 
@@ -213,7 +231,18 @@ class Teacher:
         if isinstance(data.get("issues"), list) and not self.steps:          # la comprobación del final
             bad = [i for i in data["issues"] if i.get("severity") in ("error", "warn", "risk")]
             fix = next((i for i in bad if (i.get("fix") or {}).get("tool") == "print3d.piece.posture" and i.get("piece")), None)
-            if fix and not self.fixed and self.s.kind not in ("lie", "hollow"):      # girar la quitaría el vaciado
+            cup = next((i for i in bad if i.get("rule") == "cups" and i.get("piece")), None)
+            if cup and not self.fixed and self.s.kind == "hollow":
+                # Hueca y con ventosa: otra postura y vaciarla otra vez (girarla quita el vaciado), y volver a comprobar.
+                self.fixed = True
+                self.fix_reason = "cups"
+                self.steps = [("piece.postures", {"piece": cup["piece"]}, "Hace ventosa: miro otras posturas."),
+                              ("piece.posture", {"piece": cup["piece"], "option": "@pick!"}, "La giro."),
+                              ("piece.hollow", {"piece": cup["piece"], **({"wall_mm": self.s.wall} if self.s.wall else {})},
+                               "Girarla quita el vaciado: la vacío otra vez, con los agujeros donde toca ahora."),
+                              ("tray.place", {}, "La vuelvo a colocar."),
+                              ("doc.check", {}, "Compruebo otra vez.")]
+            elif fix and not self.fixed and self.s.kind not in ("lie", "hollow"):      # girar la quitaría el vaciado
                 self.fixed = True
                 self.fix_reason = fix.get("rule")
                 self.steps = [("piece.postures", {"piece": fix["piece"]}, "La comprobación avisa: miro otras posturas."),
@@ -244,6 +273,11 @@ class Teacher:
                 "repair": "la pieza arreglada", "gap": f"{s.copies} cajas con {s.gap:g} mm entre ellas, en una bandeja",
                 "pick": f"la caja en la impresora de {s.printer}", "send": "la pieza en la bandeja"}[s.kind]
         out = f"Preparado: {what}. {END}"
+        if self.fixed and self.left and self.s.kind == "hollow":
+            self.left = []
+            return (f"Preparado: {what}. {END} Ojo: aun girándola y vaciándola otra vez, sigue haciendo ventosa, porque "
+                    "el agujero de abajo no queda pegado a la plataforma. Antes de imprimir, hazle un agujero de salida "
+                    "junto a la plataforma en el programa de tu impresora, o imprímela maciza.")
         if self.fixed:
             out = out.replace(". ", ", girada para que no " + ("haga ventosa" if getattr(self, "fix_reason", "") == "cups" else
                                                                    "pida tantos soportes") + ". ", 1)
