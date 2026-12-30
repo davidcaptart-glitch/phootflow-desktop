@@ -171,6 +171,7 @@ def _modules(was: str) -> dict:
                             changed.setdefault(m.__name__, []).append(f"{name}.{k}")
             elif callable(getattr(v, "cache_clear", None)):
                 v.cache_clear()
+                _function(getattr(v, "__wrapped__", v), was, seen)      # y sus colores por defecto
             elif isinstance(v, types.FunctionType):
                 if v.__module__ == m.__name__:
                     _function(v, was, seen)

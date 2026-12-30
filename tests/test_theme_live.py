@@ -63,6 +63,13 @@ class EnVivo(LiveCase):
         self.assertEqual((b.icon().pixmap(18, 18).toImage(), lb.pixmap().toImage(), b.styleSheet()), was)
         self.assertIsInstance(lb.pixmap(), QPixmap)
 
+    def test_a_default_colour_follows(self):
+        """Una función con `@T.picture` y un color por defecto: el de ahora, también en lo que se pinta después."""
+        import app_settings_ui as ASU
+        TL.switch(T.DAY)
+        self.assertEqual(ASU.svg_pixmap.__wrapped__.__defaults__, (T.ICON,))
+        self.assertEqual(ASU.svg_pixmap("gear", 18).toImage(), ASU.svg_pixmap("gear", 18, T.ICON).toImage())
+
     def test_the_work_is_not_touched(self):
         """El documento, su historial y si está guardado: igual antes y después."""
         self.f.set_on(True)

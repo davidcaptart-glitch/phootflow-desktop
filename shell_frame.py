@@ -489,6 +489,7 @@ def _empty(lay) -> None:
             _empty(it.layout())
 
 
+@T.picture
 def _view_pixmap(n: int) -> QPixmap:
     """Dibujo de Una, Dividida o Cuatro."""
     pm = QPixmap(104, 68)
