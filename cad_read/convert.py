@@ -31,14 +31,15 @@ REL, SIZE = 1e-5, 0.01                           # diferencia admitida: volumen 
 
 
 def convert(source: str, target: str, format: str = "step", config: int | None = None, engine=None, progress=None, cancel=None,
-            quality: str = "normal") -> dict:
+            quality: str = "normal", version: str = "") -> dict:
+    """`version` = la de salida, en los formatos que van por versiones; sin decirla, la más antigua de las probadas."""
     with cancelling(cancel):
-        return _convert(source, target, format, config, engine, progress, cancel, quality)
+        return _convert(source, target, format, config, engine, progress, cancel, quality, version)
 
 
-def _convert(source, target, format, config, engine, progress, cancel, quality) -> dict:
+def _convert(source, target, format, config, engine, progress, cancel, quality, version) -> dict:
     """`config` (desde 1) elige la configuración si el archivo trae varias formas distintas; sin decirla, se pregunta con un error."""
-    _target(target, format)
+    version = _target(target, format, version)
     if quality not in QUALITY:
         raise CadError("bad_quality", str(quality))
     _free(target)
@@ -47,19 +48,19 @@ def _convert(source, target, format, config, engine, progress, cancel, quality) 
         raise CadError("configs", str(len(groups)))
     if config is not None and not 1 <= config <= len(groups):
         raise CadError("no_config", f"{config} de {len(groups)}")
-    return _make(source, groups[(config or 1) - 1], target, format, engine, progress, cancel, quality) | {"config": config or 1, "configs": len(groups)}
+    return _make(source, groups[(config or 1) - 1], target, format, engine, progress, cancel, quality, version) | {"config": config or 1, "configs": len(groups)}
 
 
-def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None, quality: str = "normal") -> dict:
+def convert_many(sources: list[str], folder: str, format: str = "step", progress=None, cancel=None, quality: str = "normal",
+                 version: str = "") -> dict:
     with cancelling(cancel):
-        return _many(sources, folder, format, progress, cancel, quality)
+        return _many(sources, folder, format, progress, cancel, quality, version)
 
 
-def _many(sources, folder, format, progress, cancel, quality) -> dict:
+def _many(sources, folder, format, progress, cancel, quality, version) -> dict:
     """Uno detrás de otro; que uno falle no para a los demás. Un archivo con varias configuraciones da uno por cada una."""
     done, failed = [], []
-    if format not in FORMATS:
-        _target("x" + str(format), format)
+    version = _target("x" + FORMATS.get(format, (str(format),))[0], format, version)
     if quality not in QUALITY:
         raise CadError("bad_quality", str(quality))
     if not os.path.isdir(folder):
@@ -81,7 +82,7 @@ def _many(sources, folder, format, progress, cancel, quality) -> dict:
             for k, got in enumerate(groups, 1):
                 name = stem if len(groups) == 1 else f"{stem} (configuración {k} de {len(groups)})"
                 try:
-                    done.append(_make(source, got, _unused(folder, name, FORMATS[format][0]), format, engine, None, cancel, quality) | {"config": k, "configs": len(groups)})
+                    done.append(_make(source, got, _unused(folder, name, FORMATS[format][0]), format, engine, None, cancel, quality, version) | {"config": k, "configs": len(groups)})
                 except CadError as e:
                     failed.append({"source": source, "config": k, "code": e.code, "why": str(e)})
     finally:
@@ -89,8 +90,8 @@ def _many(sources, folder, format, progress, cancel, quality) -> dict:
     return {"done": done, "failed": failed}
 
 
-def _target(path: str, format: str) -> None:
-    """Lo que se puede escribir. Todo va a la puerta del registro, que hoy rechaza los formatos de otros programas."""
+def _target(path: str, format: str, version: str = "") -> str:
+    """Lo que se puede escribir, y en qué versión. Todo va a la puerta del registro, que hoy rechaza los formatos de otros programas."""
     named = [R.KNOWN[format]] if format in R.KNOWN else R.of("x." + str(format).lstrip("."))
     for p in named + R.of(path):
         R.require(p.id, R.WRITE)
@@ -98,6 +99,7 @@ def _target(path: str, format: str) -> None:
         raise CadError("bad_format", str(format))
     if R.extension(path) not in FORMATS[format]:
         raise CadError("bad_format", f"{os.path.basename(path)} · {format.upper()}")
+    return R.version(format, version)
 
 
 def _free(path: str) -> None:
@@ -149,7 +151,7 @@ def _make(*a) -> dict:
     return _once(*a)
 
 
-def _once(source: str, neutral: list[dict] | str, target: str, format: str, engine, progress, cancel, quality: str) -> dict:
+def _once(source: str, neutral: list[dict] | str, target: str, format: str, engine, progress, cancel, quality: str, version: str = "") -> dict:
     work = temporales.carpeta("pf_cad_")
     own = engine or FE.Engine()
     try:
@@ -178,7 +180,7 @@ def _once(source: str, neutral: list[dict] | str, target: str, format: str, engi
         elif format == "parasolid":             # el nuestro: se vuelve a leer con nuestro lector y se mide punto a punto en los dos sentidos
             ours = [s["path"] for s in r["solids"]]
             with open(made, "wb") as f:
-                f.write(xt_write.write(solid.run({"neutral": ours}, work)["parts"]))
+                f.write(xt_write.write(solid.run({"neutral": ours}, work)["parts"], version))
             again = os.path.join(work, "vuelta")
             os.mkdir(again)
             back = solid.build(solid.read_parasolid(made), again)["solids"]
@@ -195,7 +197,7 @@ def _once(source: str, neutral: list[dict] | str, target: str, format: str, engi
             back = solid.run({"path": made}, work)["solids"]
             off = compare(r["solids"], back)
         _deliver(made, target, format)
-        return {"source": source, "path": os.path.abspath(target), "format": format, "unit": "mm", "solids": len(back),
+        return {"source": source, "path": os.path.abspath(target), "format": format, "version": version, "unit": "mm", "solids": len(back),
                 "volume": sum(s["volume"] for s in r["solids"]), "area": sum(s["area"] for s in r["solids"]),
                 "box": _box(r["solids"]), "difference": off, "approx": max(s.get("approx", 0.0) for s in r["solids"]), "lost": lost, **extra,
                 "bytes": os.path.getsize(target)}

@@ -20,11 +20,28 @@ FILE = "conversor_cad.json"
 
 
 @dataclass(frozen=True)
+class Version:
+    """Una versión de salida. Solo se ofrece si otro programa ha abierto de verdad lo que escribimos en ella."""
+    id: str
+    proof: str = ""                             # con qué programa, qué versión y cuándo se probó; vacío = sin probar
+    note: str = ""
+
+    @property
+    def proven(self) -> bool:
+        return bool(self.proof)
+
+
+@dataclass(frozen=True)
 class Ability:
     exists: bool = False
     tested: tuple[str, ...] = ()                # versiones con las que se ha comprobado
     limits: tuple[str, ...] = ()
-    proven: bool = True                         # False = hecho, pero apagado hasta probarlo de verdad: no se puede encender
+    versions: tuple[Version, ...] = ()          # las de salida, de la más antigua a la más nueva; vacío = el formato no va por versiones
+
+    @property
+    def proven(self) -> bool:
+        """Con versiones y ninguna probada, está hecho pero apagado: no se puede encender."""
+        return not self.versions or any(v.proven for v in self.versions)
 
 
 @dataclass(frozen=True)
@@ -68,7 +85,7 @@ NEUTRAL = {p.id: p for p in (                   # los de intercambio: no son de 
     Program("parasolid", "Parasolid", (".x_t", ".x_b"), (), read=Ability(True, limits=(
         "Solo piezas sueltas: los conjuntos no se abren.",
         "Los de versiones muy antiguas y los escritos para una sola clase de ordenador no se abren.")),
-            write=Ability(True, proven=False, limits=(
+            write=Ability(True, versions=(Version("12.0", note="La más antigua que la referencia pública explica cómo escribir."),), limits=(
         "Solo .x_t, con la forma y sin colores ni nombres.",
         "Lo escrito vuelve a leerse igual en PhootFlow; en otro programa está sin probar."))),
 )}
@@ -110,6 +127,22 @@ def require(program: str, what: str) -> Program:
     return KNOWN[program]
 
 
+def versions(program: str, what: str = WRITE) -> list[dict]:
+    """Todas las de salida de un formato, cada una con su estado y su prueba."""
+    return [{"id": v.id, "proven": v.proven, "proof": v.proof, "note": v.note} for v in _ability(program, what).versions]
+
+
+def version(program: str, wanted: str = "") -> str:
+    """La versión en que se escribe: la que se pide o, sin pedir ninguna, la más antigua de las probadas. «» = el formato no va por versiones."""
+    every = _ability(program, WRITE).versions
+    good = [v.id for v in every if v.proven]
+    if wanted and wanted not in [v.id for v in every]:
+        raise CadError("no_version", f"{KNOWN[program].name} {wanted}")
+    if every and (not good or wanted and wanted not in good):
+        raise CadError("not_proven", f"{KNOWN[program].name} {wanted}".strip())
+    return wanted or (good[0] if good else "")
+
+
 def turn(program: str, what: str, on: bool) -> None:
     if not _ability(program, what).exists:
         raise CadError("no_reader" if what == READ else "no_writer", KNOWN[program].name)
@@ -139,5 +172,5 @@ def load(cfg_dir: str) -> None:
 def table(which: dict = PROGRAMS) -> list[dict]:
     """Para enseñarlo: un programa (o un formato, con `NEUTRAL`) por fila, con sus dos estados."""
     return [{"id": p.id, "name": p.name, "parts": p.parts, "assemblies": p.assemblies,
-             **{w: {"state": state(p.id, w), "tested": getattr(p, w).tested, "limits": getattr(p, w).limits} for w in (READ, WRITE)}}
+             **{w: {"state": state(p.id, w), "tested": getattr(p, w).tested, "limits": getattr(p, w).limits, "versions": versions(p.id, w)} for w in (READ, WRITE)}}
             for p in which.values()]

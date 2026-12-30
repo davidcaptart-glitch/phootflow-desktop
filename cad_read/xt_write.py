@@ -1,7 +1,8 @@
 """Escribir piezas neutras (`occt_neutral`) en Parasolid XT de texto, `.x_t` (D-521, D-545).
 
-Hecho con la «Parasolid XT Format Reference» publicada, que dice cómo deben escribirlo otros programas: esquema 12006, versión
-1200000. En la cabecera firma PhootFlow: no se hace pasar por ningún otro programa. Que lo lea nuestro lector no demuestra que
+Hecho con la «Parasolid XT Format Reference» publicada. La versión es un dato (`VERSIONS`, de la más antigua a la más nueva) y por defecto
+va la primera: cuanto más antigua, más programas la abren. Hoy solo hay una, la 12.0, porque es la única que la referencia explica cómo
+escribir a otros programas (y la que les pide). Una más nueva se añade cuando haya una pieza que la necesite y su documentación. En la cabecera firma PhootFlow: no se hace pasar por ningún otro programa. Que lo lea nuestro lector no demuestra que
 lo abra otro programa: hasta probarlo en uno, el registro lo tiene apagado.
 """
 from __future__ import annotations
@@ -13,18 +14,21 @@ from .xt import NULL
 from .xt_schema import BASE
 
 MM = 1000.0
-VERSION, SCHEMA = 1200000, "SCH_1200000_12006"
+VERSIONS = {"12.0": (1200000, "SCH_1200000_12006")}         # versión -> modelador y esquema de la cabecera
+OLDEST = next(iter(VERSIONS))
 _TYPE = {name: k for k, (name, _) in BASE.items()}
 _PRE = ("**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".ljust(80, "*") + "\n"
         + "**PARASOLID !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~0123456789".ljust(80, "*") + "\n")
 HALF = 500.0                                    # m: lo que cabe a cada lado del origen
 
 
-def write(solids: list[dict]) -> bytes:
-    """El archivo entero, un cuerpo por sólido."""
+def write(solids: list[dict], version: str = OLDEST) -> bytes:
+    """El archivo entero, un cuerpo por sólido, en esa versión de Parasolid."""
+    if version not in VERSIONS:
+        raise CadError("no_version", f"Parasolid {version}")
     if not solids:
         raise CadError("no_solid")
-    return File(solids).text()
+    return File(solids).text(version)
 
 
 def _m(p) -> tuple:
@@ -259,11 +263,12 @@ class File:
         return self._trim(base, fin, a, b, lo, hi)
 
     # -------------------------------------------------------------------------------------------------------- texto
-    def text(self) -> bytes:
+    def text(self, version: str = OLDEST) -> bytes:
+        number, schema = VERSIONS[version]
         head = (_PRE + "**PART1;MC=unknown;OS=unknown;FRU=PhootFlow_XT_writer;APPL=PhootFlow;\nFORMAT=text;GUISE=transmit;\n"
-                + f"**PART2;SCH={SCHEMA};USFLD_SIZE=0;\n**PART3;\n" + "**END_OF_HEADER".ljust(80, "*") + "\n")
-        made = f": TRANSMIT FILE created by modeller version {VERSION}"
-        out = [f"T{len(made)} {made}{len(SCHEMA)} {SCHEMA}0 "]
+                + f"**PART2;SCH={schema};USFLD_SIZE=0;\n**PART3;\n" + "**END_OF_HEADER".ljust(80, "*") + "\n")
+        made = f": TRANSMIT FILE created by modeller version {number}"
+        out = [f"T{len(made)} {made}{len(schema)} {schema}0 "]
         for i, (kind, values, _) in enumerate(self.nodes, 1):
             fields = BASE[_TYPE[kind]][1]
             row = [f"{_TYPE[kind]} "]

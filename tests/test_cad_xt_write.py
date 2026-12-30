@@ -40,6 +40,18 @@ class TestText(unittest.TestCase):
             self.assertNotIn(other.lower(), b.lower())
         self.assertIn(b"T51 : TRANSMIT FILE created by modeller version 1200000", rest)
 
+    def test_the_version_is_data_and_the_oldest_goes_first(self):
+        self.assertEqual(xt_write.write([tube()]), xt_write.write([tube()], "12.0"))
+        self.assertEqual(xt_write.OLDEST, "12.0")
+        self.assertEqual([v["id"] for v in R.versions("parasolid")], list(xt_write.VERSIONS))
+        with mock.patch.dict(xt_write.VERSIONS, {"99.0": (9900000, "SCH_9900000_99000")}):
+            b = xt_write.write([tube()], "99.0")
+        self.assertIn(b"SCH=SCH_9900000_99000;", b)
+        self.assertNotIn(b"1200000", b)
+        with self.assertRaises(CadError) as e:
+            xt_write.write([tube()], "7.0")
+        self.assertEqual(e.exception.code, "no_version")
+
     def test_lines_never_lose_a_space(self):
         for line in xt_write.write([tube()]).split(b"\n")[:-2]:            # el último da igual
             self.assertLessEqual(len(line), 80)
@@ -96,7 +108,7 @@ class TestThereAndBack(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp()
         p = R.KNOWN["parasolid"]
-        cls.on = mock.patch.dict(R.KNOWN, parasolid=dataclasses.replace(p, write=dataclasses.replace(p.write, proven=True)))
+        cls.on = mock.patch.dict(R.KNOWN, parasolid=dataclasses.replace(p, write=dataclasses.replace(p.write, versions=(R.Version("12.0", "prueba"),))))
         cls.on.start()
         cls.engine = FP.E.Engine()
 
@@ -109,6 +121,7 @@ class TestThereAndBack(unittest.TestCase):
     def trip(self, source: str) -> dict:
         r = C.convert(source, source + ".x_t", "parasolid", engine=self.engine)
         self.assertLess(r["difference"]["apart"], 1e-3)
+        self.assertEqual(r["version"], "12.0")
         return r
 
     def step(self, name: str, make: str) -> str:
