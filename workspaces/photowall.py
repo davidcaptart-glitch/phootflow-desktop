@@ -181,7 +181,7 @@ def column(*parts, width: int = 330) -> QScrollArea:
     s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     w = QWidget()
     v = QVBoxLayout(w)
-    v.setContentsMargins(0, 0, 0, 0)
+    v.setContentsMargins(0, 0, 0, 64)                          # al llegar abajo, la mascota no tapa el último botón
     v.setSpacing(14)
     for x, k in parts:
         v.addWidget(x, k)
