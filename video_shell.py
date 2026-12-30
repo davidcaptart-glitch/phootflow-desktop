@@ -126,7 +126,12 @@ def from_session(shell) -> bool:
 
 def build(cfg: str, stack, env: str = ENV):
     if env == ENV:
-        from video.view import VideoView as View
+        import broadcast as BC
+        from PySide6.QtCore import QSettings
+        if BC.wanted(QSettings("PhootFlow", "PhootFlow")):       # con su propio interruptor: la misma vista con una parte más
+            from broadcast.in_video import CastView as View
+        else:
+            from video.view import VideoView as View
     elif env == MU.ENV:
         from music.view import ComposeView as View
     else:

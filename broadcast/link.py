@@ -46,7 +46,7 @@ class Desk(QObject):
 
     @property
     def recording(self) -> bool:
-        return self.state.get("state") in ("recording", "stopping")
+        return self.state.get("state") in ("starting", "recording", "stopping")
 
     def start(self, plato: dict) -> None:
         import temporales

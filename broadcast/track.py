@@ -32,6 +32,7 @@ class Video:
                                           QVideoFrameInput)
         self.path, self.w, self.h, self.fps, self.why, self.done = path, w, h, fps, "", False
         self.missed, self.frames, self.samples = 0, 0, 0
+        self.ready = False                            # ya ha pedido la primera imagen: el codificador tarda en arrancar
         self.v: deque = deque()
         self.a: deque = deque()
         f = self.vf = QVideoFrameFormat(QSize(w, h), QVideoFrameFormat.PixelFormat.Format_NV12)
@@ -61,10 +62,14 @@ class Video:
         r.setVideoFrameRate(float(fps))
         r.setOutputLocation(QUrl.fromLocalFile(path))
         r.setAutoStop(True)
-        self.vi.readyToSendVideoFrame.connect(self.pump)
+        self.vi.readyToSendVideoFrame.connect(self._go)
         r.errorOccurred.connect(self._failed)
         r.recorderStateChanged.connect(self._state)
         r.record()
+
+    def _go(self) -> None:
+        self.ready = True
+        self.pump()
 
     def _failed(self, _e, text: str) -> None:
         self.why = text or "el equipo no lo deja escribir"

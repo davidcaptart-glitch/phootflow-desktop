@@ -49,6 +49,14 @@ def new(name: str = "Mi plató", cams=(), mics=()) -> dict:
     return normalize(p)
 
 
+def one(dev: tuple[str, str] | None, mic: tuple[str, str] | None) -> dict:
+    """«Una pantalla»: la cámara, el micrófono y a grabar."""
+    p = new("Una pantalla", [dev] if dev else [], [mic] if mic else [])
+    for m in p["mics"]:
+        m["person"] = ""
+    return normalize(dict(p, one=True, mode="hand", each=False))
+
+
 def add_cam(p: dict, dev: str, name: str, person: str = "") -> dict:
     c = {"id": _id("c"), "dev": dev, "name": name, "person": person, "delay": 0}
     p["cams"].append(c)
@@ -100,6 +108,8 @@ def normalize(d: dict) -> dict:
     p["each"] = p.get("each") is not False                       # cada cámara aparte
     p["soft"] = bool(p.get("soft"))
     p["simple"] = p.get("simple") is not False
+    p["one"] = bool(p.get("one"))                                 # «Una pantalla»: una cámara y ya
+    p["folder"] = str(p.get("folder") or "")                      # dónde se guarda; «» = Vídeos
     p["sound_delay"] = int(_num(p.get("sound_delay"), 0, 0, 500))  # ms que espera la voz a la imagen
     p["tv"] = str(p.get("tv") or "")                              # la pantalla donde se ve lo que sale
     return p

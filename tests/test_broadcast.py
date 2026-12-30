@@ -323,6 +323,8 @@ class Disk(unittest.TestCase):
                 d.tick()
                 time.sleep(.005)
         run(lambda: made[0].n > 30)
+        d.set_plato(dict(d.p, mics=[dict(m, gain=3.0, mute=True) for m in d.p["mics"]]))          # tocar el volumen no deja ninguna cámara a oscuras
+        self.assertTrue(all(d.shot(c["id"]) is not d.dark[c["id"]] for c in d.p["cams"]))
         free[0] = 1e8
         run(lambda: d.rec is None)
         self.assertIsNone(d.rec)

@@ -78,7 +78,9 @@ class Desk:
             if i not in self.cams:
                 self.cams[i] = SR.camera(c["dev"], self.w, self.h, fps)
                 self.cams[i].open()
-        self.past = {i: deque(maxlen=c["delay"] + 1) for i, c in want.items()}
+        past = {} if again else getattr(self, "past", {})                  # sin perder la imagen: tocar el volumen no puede dejar nada a oscuras
+        self.past = {i: deque(past.get(i, ()) if old and any(o["id"] == i and o["dev"] == c["dev"] for o in old["cams"]) else (), maxlen=c["delay"] + 1)
+                     for i, c in want.items()}
         want = {m["id"]: m for m in p["mics"]}
         wait = int((SO.HOLD + p["sound_delay"] / 1000) * RATE)
         for i in list(self.mics):
@@ -90,12 +92,13 @@ class Desk:
                 self._open_mic(i, m["dev"], p["sound_delay"])
             elif self.lanes[i].target != wait:
                 self.lanes[i].target, self.lanes[i].full = wait, False
-        self.mixer = SO.Mixer()
-        self.people = P.people(p)
-        self.dir = D.Live(len(self.people), **p["rules"])
-        self.dir.t = self.dir.since = 0.0
-        self.born = time.monotonic()
-        self.power, self.heard = np.zeros(max(1, len(self.people))), 0
+        if again or (P.people(p), p["rules"], [c["dev"] for c in p["cams"]], [m["dev"] for m in p["mics"]]) != \
+                (self.people, old["rules"], [c["dev"] for c in old["cams"]], [m["dev"] for m in old["mics"]]):
+            self.mixer = SO.Mixer()
+            self.people = P.people(p)
+            self.dir = D.Live(len(self.people), **p["rules"])
+            self.born = time.monotonic()
+            self.power, self.heard = np.zeros(max(1, len(self.people))), 0
         self.cards = {s["id"]: X.card(s["title"] or s["name"], s["sub"], self.w, self.h) for s in p["scenes"] if s["kind"] == "card"}
         self.titles = {t["id"]: X.Title(t["a"], t["b"], self.w, self.h) for t in p["titles"] if t["a"] or t["b"]}
         self.dark = {c["id"]: X.card(c["name"], "Sin imagen", self.w, self.h, True) for c in p["cams"]}
@@ -206,15 +209,26 @@ class Desk:
         except OSError as e:
             return self.note("error", f"No se puede grabar en esa carpeta ({e.strerror or e}). Elige otra.")
         self.rec = {"k0": self.k, "n0": self.k * self.block, "video": video, "wavs": wavs, "log": log, "info": info, "stop": 0, "lost": {}, "why": ""}
-        self.folder, self.state, self.late = folder, "recording", 0
+        self.folder, self.state = folder, "starting"
+        self.rec["asked"] = time.monotonic()
+
+    def _starting(self) -> None:
+        """Los codificadores tardan en arrancar: se empieza a contar cuando están todos, y así no se pierde el principio."""
+        r = self.rec
+        if not all(getattr(v, "ready", True) or v.why for v in r["video"].values()) and time.monotonic() - r["asked"] < 8:
+            return
+        self.state, self.late = "recording", 0
+        r["k0"], r["n0"] = self.k, self.k * self.block
         self._log({"f": 0, "scene": self.scene, "how": "start"})
         if self.t_on:
             self._log({"f": 0, "title": self.title})
 
     def stop(self, why: str = "") -> None:
         r = self.rec
-        if r is None or self.state != "recording":
+        if r is None or self.state not in ("starting", "recording"):
             return
+        if self.state == "starting":
+            r["k0"] = self.k
         self.state = "stopping"
         r["why"], r["stop"] = why, time.monotonic()
         r["info"]["frames"] = self.rec_frame()
@@ -277,6 +291,8 @@ class Desk:
         return self.shot(s["cams"][0]) if s["kind"] == "cam" else X.two(*(self.shot(c) for c in s["cams"]))
 
     def one(self) -> None:
+        if self.state == "starting":
+            self._starting()
         for i, c in self.cams.items():
             if c.last is not None:
                 self.past[i].append(c.last)
