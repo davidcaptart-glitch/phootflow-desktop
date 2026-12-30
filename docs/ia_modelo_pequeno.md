@@ -349,3 +349,62 @@ tanda no se compara con las anteriores (otro apartado), pero el cuaderno mide an
 `plantilla_equivalente`): una plantilla de la última lista que vio, de la misma medida que la esperada y, si la lista
 dice cuántas fotos lleva, con las mismas, vale como la esperada (en `doc.new`, lo demás se corrige igual).
 `comparacion_eq` y `antes_eq`/`despues_eq` en «decidido» son solo para mirar: **quedarse o no sigue con `score`**.
+
+## 11 · Preguntar antes de empezar, la ayuda de la mascota y uno o varios aprendizajes (30-12)
+
+**Examen de la v9 (con gramática, interruptor apagado): 29 de 46, antes 21; llamadas mal, de 308 a 59.** De los 17
+que fallan, **6 son por no preguntar** (`vago-cumple`, `vago-mercadillo`, `vago-boda`, `vago-presentacion`,
+`ex-vago-perro`, `ex-vago-podcast`: 0 preguntas). Al no preguntar, además, se queda sin la medida y sin el dato que
+traía la respuesta: en 4 de esos 6 la medida es equivocada y en 4 falta un dato. Un séptimo, `ex-vago-jubilacion`,
+pregunta pero no usa la respuesta para la medida. El resto: 3 no dicen lo que no se puede hacer (`a4-para-movil`,
+`cartel-y-post`, `ex-pide-imprimir`), 4 por datos que sí estaban en la petición (`datos-cruzados`, `ex-cv`,
+`ex-pide-video`, `ex-tres-paginas`), 1 sin la marca y 2 parados.
+
+**Preguntar o no** (`requests.Spec.ask`, `_date_missing`, `_use_said`; el profesor en `teacher._brief`):
+- *falta-dato*: nombra la pieza y el título, pero no la fecha. El profesor la pregunta («¿Qué día es y a qué
+  hora?»), la respuesta la trae y el caso exige que salga (`asked_min` 1, `strict`).
+- *sin-preguntar*: no nombra la pieza, pero dice dónde se usará («va en las historias», «lo dejaré en el
+  mostrador»). La medida sale de ahí y **no** se pregunta (`asked_max` 0).
+- Lo vago de siempre sigue preguntando. Nada se parece al apartado ni al examen (`avoid`, `too_close`).
+- `tools/ejemplos_preguntar_ayuda.py` los escribe en `kaggle\proximos\`, no en `subir\`. Hechos el 30-12: 120
+  encargos (23 con la fecha que falta, 22 que no tienen que preguntar, 33 vagos de siempre); 3 descartados por el
+  propio profesor.
+
+**Ayuda de la mascota (D-538)** (`ai_system/train/help_teacher.py`):
+- El profesor es `assistant_help.ask`: registro de acciones, recetas y guías de Academy y fichas de módulo, con una
+  carpeta de Academy vacía (solo lo incluido).
+- El modelo llama a `phootflow_help` (lo preguntado, dicho como lo llama PhootFlow, y el módulo abierto) y contesta
+  solo con lo que devuelve: la frase, los pasos numerados, las dudas como opciones y «Hazlo» si se puede.
+- 886 cosas que el profesor encuentra por su nombre (780 acciones, 97 guías, 9 recetas). Las preguntas se dicen como
+  lo diría la gente («copiar» por «duplicar», «voltear» por «reflejar»), con alguna falta.
+- 1 de cada 6 son funciones que PhootFlow no tiene: la respuesta es «no lo sé». Se comprueba que el profesor de
+  verdad no las encuentra (`tests/test_ai_train_preguntar.py`).
+- Hechas el 30-12: 600 para aprender (510 que sabe, 69 «no lo sé», 21 con dudas) en `ayuda-entrenar-2026-12-30.jsonl`.
+- Juego apartado propio (`ayuda-apartado.jsonl`, 80: 69, 10 y 1): lo elige la huella del nombre, así que nunca se cruza con lo
+  de aprender aunque se rehaga.
+- Se mide con `phootflow_help` bien llamada (lo devuelto es lo esperado) y con la respuesta que no añade nada fuera
+  de lo devuelto, sobre todo en «no lo sé».
+- **Hueco:** la mascota aún no llama a ninguna IA (`assistant_help` contesta solo). Falta el enganche, y la
+  herramienta `phootflow_help` es una propuesta.
+
+### Propuesta: ¿un aprendizaje o uno por oficio?
+
+Tres oficios sobre el mismo Qwen3.5-4B: diseñar en Graphics; la ayuda de la mascota; FLOW y VECTOR. Este último no
+cabe entero en 4 864 tokens (0 de 103) y va por trozos.
+
+| | **Uno para todo** | **Uno por oficio** (adaptadores sobre la misma base) |
+|---|---|---|
+| Kaggle | Una tanda de ≈ 3,5 h por ronda. El presupuesto se reparte entre oficios y la ayuda (cortas, ≈ 0,4 K tokens) apenas gasta. | ≈ 3,5 h por oficio y ronda: 2–3 veces más. Con 30 h a la semana (≈ 10 h 12 min gastadas con la de hoy) caben ≈ 5 tandas más esta semana. |
+| Disco | 42 MB | 42 MB por oficio (≈ 130 MB los tres). La base, 4,5 GB, es una sola. |
+| Cambiar en el PC | Nada | `llama-server` puede cargar varios adaptadores y elegir uno por petición. Si nuestra versión no lo hace, reiniciar con otro `--lora` son ≈ 20–40 s. **Sin probar aquí.** |
+| Riesgo | Lo que se aprende de un oficio empeora otro (ya se vio: más Graphics, FLOW igual). Cada tanda hay que medirla en todos. | Cada uno se mide y se queda o no por su cuenta; uno malo no tumba a los otros. |
+| Cómo se mide | Una nota por oficio en el mismo informe. Se queda solo si ninguna baja más que el margen. | Graphics: el examen congelado (46) y su apartado. Ayuda: su apartado de 80. FLOW/VECTOR: su apartado y su examen cuando lo haya. |
+
+**Recomendación: dos, no tres.**
+- **Graphics + FLOW + VECTOR juntos.** Comparten herramientas de diseño y la forma de trabajar (ficha, ideas,
+  plantilla, rellenar, comprobar). Hoy van juntos, y separarlos triplica el gasto sin saber si ayuda.
+- **La ayuda de la mascota, aparte.** Es otra cosa: una pregunta, una consulta y una respuesta corta. Va siempre
+  encendido en Híbrido, mientras que diseñar es solo a veces. Si cambia algo del programa, se rehace en una tanda
+  corta (≈ 1 h; sus ejemplos son ≈ 10 veces más cortos) sin tocar el de diseñar.
+- Antes de decidir, probar en el PC si `llama-server` cambia de adaptador por petición. Si no lo hace, uno para todo
+  con una nota por oficio sigue siendo razonable.
