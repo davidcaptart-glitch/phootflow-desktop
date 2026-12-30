@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import os
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QSize, QThread, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
@@ -66,6 +66,11 @@ class Thumb(QLabel):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.caption = caption
         self._pm: QPixmap | None = None
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()       # con la hoja puesta, QLabel pide lo que mide: la página se quedaba más alta que la pantalla
+
+    minimumSizeHint = sizeHint
 
     def set_image(self, img) -> None:
         self._pm = QPixmap.fromImage(img) if img is not None else None

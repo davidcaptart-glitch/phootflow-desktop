@@ -132,6 +132,29 @@ class Window(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
+    def test_the_sheet_never_outgrows_the_screen(self):
+        """La hoja sigue el alto de la ventana al encogerla y al volver de «Folleto»: nada queda por debajo."""
+        from realestate.view import RealEstateView
+        cfg = tempfile.mkdtemp()
+        v = RealEstateView(cfg, None)
+        v.qs = QSettings(os.path.join(cfg, "t.ini"), QSettings.IniFormat)
+        doc = make_doc(cfg)
+        RS.STORE.save(cfg, doc)
+        v._set_doc(doc)
+        v.show()
+        pg = v.extra["marketing"]
+        v.show_section("marketing")
+        for tab, height in (("sheet", 1500), ("sheet", 768), ("brochure", 1500), ("sheet", 900), ("sheet", 768)):
+            if pg.tab != tab:
+                pg.set_tab(tab)
+            v.resize(1366, height)
+            for _ in range(20):
+                pg.wait()
+                self.app.processEvents()
+            self.assertEqual(pg.page.verticalScrollBar().maximum(), 0, f"{tab} a {height}")
+        self.assertGreater(pg.sheet_img.height(), 300, "y la hoja llena su tarjeta")
+        v.close()
+
     def test_sheet_and_brochure_pages(self):
         from realestate.view import RealEstateView
         cfg = tempfile.mkdtemp()
