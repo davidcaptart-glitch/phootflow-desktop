@@ -67,7 +67,8 @@ def run(c) -> None:
     v.bring_recording(k.rec)
     pump(3)
     c.save("en_montar", "En Montar, con los cambios puestos", True)
-    sh.switch("ws:broadcast")
+    if (sh.env, sh.video.part) != ("video", "cut") or not sh.go_back() or (sh.env, k.where) != ("ws:broadcast", "done"):
+        raise RuntimeError("Llevar a Montar, o volver, no ha ido donde debía")
     k.one_screen()
     k.p["simple"] = True
     k.change()

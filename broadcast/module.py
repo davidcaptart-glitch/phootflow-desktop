@@ -97,23 +97,19 @@ class BroadcastView(QWidget):
     def bring_recording(self, rec: dict) -> None:
         import broadcast.montar as MO
         import video.model as M
+        import video.store as VT
         import video_shell as VS
         shell = self.window()
-        if not VS.has("video") or not hasattr(shell, "switch"):
+        if not VS.has("video") or not hasattr(shell, "open_in"):
             return self.say("Montar está en Video, que ahora no está encendido. Lo grabado sigue en su carpeta.")
         try:
-            doc = MO.project(rec)
+            path = VT.STORE.save(self.cfg, MO.project(rec))
         except (M.VideoError, OSError, ValueError) as e:
             import errores
             errores.report(e, accion="broadcast.montar")
             return self.say(str(e) if isinstance(e, M.VideoError) else "No se ha podido llevar a Montar: algún archivo no se puede leer.")
-        if not shell.switch("video"):
-            return
-        v = shell.video
-        if v.save():
-            v.STORE.save(v.cfg, doc)
-            v.set_part("cut")
-            v.open_doc(doc)
+        if shell.open_in("video", path, "ws:broadcast", True):             # con vuelta: «Volver a Broadcast»
+            shell.video.set_part("cut")
 
     def export(self) -> None:
         self.cast.go("done")
