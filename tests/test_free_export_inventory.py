@@ -247,7 +247,7 @@ INVENTORY = {
     "free_export.py::_limit_tiff16": ENGINE + " (la propia pieza de la gratuita)",
     "visor/window.py::open_at": NOT_EXPORT + " (Visor: «Abrir en…» pasa la ruta a PhootFlow)",
     "workspace_context_ui.py::export": OWN + " (perfil de trabajo .pfperfil)",
-    "video/view.py::export_edit": "la lista de cortes (.otio) y el sonido propio del proyecto, no el vídeo: si entra en la gratuita lo decide David",
+    "video/view.py::export_edit": "la lista de cortes (.otio) y el sonido propio del proyecto, no el vídeo: también en la gratuita (David, 30/12/2026: «Sí, también gratis»)",
     "video/view.py::session_menu": OWN + " (solo elige de qué carpeta traer fotos y vídeos)",
 }
 
