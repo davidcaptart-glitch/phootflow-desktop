@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import music.harmony as H
+import music.loops as LP
 import music.model as M
 import video.ops as VO
 from music.model import MusicError
@@ -49,13 +51,15 @@ def move_track(doc: dict, tid: str, index: int) -> None:
 
 
 def set_track(doc: dict, tid: str, **kw) -> None:
-    """name, instrument, volume, pan, mute, solo."""
-    if not kw.keys() <= {"name", "instrument", "volume", "pan", "mute", "solo"}:
+    """name, instrument, volume, pan, room, mute, solo."""
+    if not kw.keys() <= {"name", "instrument", "volume", "pan", "room", "mute", "solo"}:
         raise TypeError(f"Eso no es de una pista: {kw}")
     if "volume" in kw:
         kw["volume"] = min(M.MAX_VOLUME, max(0.0, float(kw["volume"])))
     if "pan" in kw:
         kw["pan"] = min(1.0, max(-1.0, float(kw["pan"])))
+    if "room" in kw:
+        kw["room"] = min(1.0, max(0.0, float(kw["room"])))
     M.find_track(doc, tid).update(kw)
 
 
@@ -72,13 +76,13 @@ def _put(doc: dict, t: dict, p: dict) -> None:
     t["parts"].sort(key=lambda q: q["start"])
 
 
-def add_part(doc: dict, tid: str, start: int, length: int, notes=()) -> dict:
+def add_part(doc: dict, tid: str, start: int, length: int, notes=(), loop: int = 0) -> dict:
     t = M.find_track(doc, tid)
     if t["kind"] != "notes":
         raise MusicError("Esta pista es de sonido: aquí van grabaciones y archivos.")
     if length < 1:
         raise MusicError("El trozo tiene que durar algo.")
-    p = {"id": M.new_id("p"), "start": int(start), "len": int(length), "notes": []}
+    p = {"id": M.new_id("p"), "start": int(start), "len": int(length), "loop": max(0, int(loop)), "notes": []}
     _put(doc, t, p)
     add_notes(doc, p["id"], notes)
     return p
@@ -141,6 +145,14 @@ def split_part(doc: dict, pid: str, step: int) -> dict:
         q.update({"in": p["in"] + n, "dur": p["dur"] - n, "fade_in": 0})
         p.update(dur=n, fade_out=0)
     else:
+        if p["loop"] and cut % p["loop"]:
+            unroll(doc, pid)                                        # el corte cae en medio de una vuelta: sus notas pasan a ser normales
+            q = dict(p, id=q["id"], start=step)
+        elif p["loop"]:
+            q["len"], p["len"] = p["len"] - cut, cut
+            q["notes"] = [dict(n, id=M.new_id("n")) for n in p["notes"]]
+            _put(doc, t, q)
+            return q
         q["len"], p["len"], left, right = p["len"] - cut, cut, [], []
         for n in p["notes"]:
             if n["at"] >= cut:
@@ -153,6 +165,85 @@ def split_part(doc: dict, pid: str, step: int) -> dict:
         p["notes"], q["notes"] = left, right
     _put(doc, t, q)
     return q
+
+
+def set_loop(doc: dict, pid: str, loop: int) -> None:
+    """Que lo escrito en los primeros `loop` pasos se repita hasta el final del trozo; 0 = no repetir."""
+    p = M.find_part(doc, pid)[1]
+    if "media" in p:
+        raise MusicError("Un sonido no se puede repetir así: ponlo otra vez detrás.")
+    p["loop"] = max(0, int(loop))
+
+
+def unroll(doc: dict, pid: str) -> None:
+    """Las vueltas del bucle pasan a ser notas normales, para poder cambiar una sola. Suena igual."""
+    p = M.find_part(doc, pid)[1]
+    k = p.get("loop")
+    if k:
+        p["notes"] = [dict(n, id=n["id"] if not r else M.new_id("n"), at=n["at"] + r, len=min(n["len"], k - n["at"]))
+                      for r in range(0, p["len"], k) for n in p["notes"] if n["at"] < k and n["at"] + r < p["len"]]
+        p["loop"] = 0
+
+
+def add_loop(doc: dict, tid: str, start: int, length: int, lid: str, cfg: str = "") -> dict:
+    """Un bucle de PhootFlow o de los tuyos en una pista de notas, durante `length`."""
+    if lid in LP.DRUMS:
+        if M.find_track(doc, tid).get("instrument") != M.DRUMS:
+            raise MusicError("Ese ritmo es para una pista de batería.")
+        return add_part(doc, tid, start, length, LP.drums(doc, lid), M.bar(doc))
+    if lid in LP.TUNES:
+        if M.find_track(doc, tid).get("instrument") == M.DRUMS:
+            raise MusicError("Eso no se puede tocar con la batería.")
+        return add_part(doc, tid, start, length, LP.write(doc, lid, start, length))
+    got = next((x for x in LP.own(cfg) if x["id"] == lid), None) if cfg else None
+    if got is None:
+        raise MusicError("Ese bucle ya no está.")
+    return add_part(doc, tid, start, length, got["notes"], got["len"])
+
+
+# ------------------------------------------------------------------ acordes
+def set_chord(doc: dict, start: int, length: int, name: str) -> dict:
+    """Un acorde en ese hueco. Lo que hubiera debajo se recorta: dos nunca suenan a la vez."""
+    c = H.parse(name)
+    if c is None:
+        raise MusicError(f"No conozco el acorde «{name}». Prueba con «La m», «Do7» o «Sol sus4».")
+    if start < 0 or length < 1:
+        raise MusicError("El acorde tiene que durar algo.")
+    clear_chords(doc, start, length)
+    new = {"id": M.new_id("s"), "name": H.name_of(c), "start": int(start), "len": int(length)}
+    doc["chords"] = sorted(doc["chords"] + [new], key=lambda x: x["start"])
+    return new
+
+
+def clear_chords(doc: dict, start: int, length: int) -> None:
+    """Sin acordes entre esos dos pasos."""
+    out, end = [], start + length
+    for c in doc["chords"]:
+        a, b = c["start"], c["start"] + c["len"]
+        if a < start:
+            out.append(dict(c, len=min(b, start) - a))
+        if b > end:
+            out.append(dict(c, id=c["id"] if a >= start else M.new_id("s"), start=max(a, end), len=b - max(a, end)))
+    doc["chords"] = sorted(out, key=lambda x: x["start"])
+
+
+def put_progression(doc: dict, start: int, names, each: int = 0) -> None:
+    """Varios acordes seguidos, `each` pasos cada uno (0 = un compás)."""
+    each = each or M.bar(doc)
+    for i, n in enumerate(names):
+        set_chord(doc, start + i * each, each, n)
+
+
+# ------------------------------------------------------------------ partes de la canción
+def set_section(doc: dict, start: int, length: int, name: str) -> dict:
+    """Intro, verso, estribillo… Recorta las de debajo, como los acordes."""
+    if start < 0 or length < 1 or not str(name).strip():
+        raise MusicError("Esa parte necesita un nombre y durar algo.")
+    rest = {"chords": doc["sections"]}
+    clear_chords(rest, start, length)
+    new = {"id": M.new_id("s"), "name": str(name).strip(), "start": int(start), "len": int(length)}
+    doc["sections"] = sorted(rest["chords"] + [new], key=lambda x: x["start"])
+    return new
 
 
 def remove_part(doc: dict, pid: str) -> None:
@@ -186,7 +277,7 @@ def move_notes(doc: dict, pid: str, ids, steps: int = 0, tones: int = 0) -> None
         if n["id"] in ids:
             n["at"] += int(steps)
             n["pitch"] += int(tones)
-            if not 0 <= n["at"] < p["len"]:
+            if not 0 <= n["at"] < M.turn(p):
                 raise MusicError("Se saldrían del trozo.")
             if not 0 <= n["pitch"] <= 127:
                 raise MusicError("No hay notas más allá.")
@@ -210,3 +301,13 @@ def set_notes(doc: dict, pid: str, ids, **kw) -> None:
 def remove_notes(doc: dict, pid: str, ids) -> None:
     p, ids = M.find_part(doc, pid)[1], set(ids)
     p["notes"] = [n for n in p["notes"] if n["id"] not in ids]
+
+
+def played(doc: dict, presses, grid: int = 0) -> list[dict]:
+    """Lo tocado en directo, como notas de la canción (`at` desde el principio). `presses` = [(muestra al pulsar, al soltar, nota, fuerza)]."""
+    out = []
+    for on, off, pitch, vel in presses:
+        a, b = M.step_at(doc, max(0, on)), M.step_at(doc, max(0, off))
+        a, b = M.snap(a, grid), M.snap(b, grid)
+        out.append(dict(at=a, len=max(b - a, grid or M.BEAT // 16), pitch=int(pitch), vel=int(vel)))
+    return sorted(out, key=lambda n: (n["at"], n["pitch"]))

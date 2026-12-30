@@ -4,9 +4,13 @@
     store    guardar, autoguardar, recuperar y versiones (el almacén común de los espacios)
     ops      lo que se le hace a la canción; deshacer = `video.ops.Editor` con este modelo
     synth    los instrumentos, calculados aquí: ningún sonido grabado por otros
+    harmony  notas, tonos y acordes con sus nombres
+    loops    ritmos, bajos y acompañamientos propios, y los que guarda cada uno
+    sounds   traer un archivo de sonido
     mix      la mezcla: las muestras de cada instante, iguales pedidas a trozos o de una vez
     export   el WAV
-    player   tocar y parar (lo único con Qt)
+    player   tocar y parar (Qt)
+    live     tocar en directo: el sonido va en otro proceso, `live_child` (Qt)
 
 Medir, colocar a izquierda y derecha, limitar, limpiar y grabar es de `sound_core`; sacar el sonido de un archivo y su caché, de `video.sound_qt`
 y `video.sound`: aquí no se repite nada de eso. El plan y las cifras de retraso: `tools/medir_sonido_music.py`."""

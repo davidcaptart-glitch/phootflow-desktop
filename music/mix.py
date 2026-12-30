@@ -4,6 +4,9 @@
 (`sound_core.levels.Master`). Pedirlo a trozos o de una vez da lo mismo. Un `doc` cambiado es otro `Mixer`."""
 from __future__ import annotations
 
+from collections import OrderedDict
+from functools import lru_cache
+
 import numpy as np
 
 import music.model as M
@@ -47,11 +50,13 @@ class _Voices:
         rows = []
         for p in t["parts"]:
             end = p["start"] + p["len"]
-            for n in p["notes"]:
-                if n["at"] < p["len"]:
-                    a = p["start"] + n["at"]
-                    s = M.at(doc, a)
-                    rows.append((s, max(1, M.at(doc, min(a + n["len"], end)) - s), n["pitch"], (n["vel"] / 127) ** 1.5))
+            k = M.turn(p)
+            for r in range(p["start"], end, k):
+                for n in p["notes"]:
+                    a = r + n["at"]
+                    if n["at"] < k and a < end:
+                        s = M.at(doc, a)
+                        rows.append((s, max(1, M.at(doc, min(a + n["len"], r + k, end)) - s), n["pitch"], (n["vel"] / 127) ** 1.5))
         rows.sort()
         self.start = np.array([r[0] for r in rows], np.int64)
         self.held = np.array([r[1] for r in rows], np.int64)
@@ -76,31 +81,56 @@ class _Voices:
                     for s, h, p in zip(self.start, self.held, self.pitch)), default=0)
 
     def add(self, out: np.ndarray, a: int) -> bool:
-        any_, b, ins = False, a + len(out), self.ins
+        any_, b = False, a + len(out)
         for i in self.span(a, b):
-            s, held = int(self.start[i]), int(self.held[i])
-            x = Y.tone(self.key, self.pitch[i])
-            last = s + (held + ins.release if ins.way == "loop" else len(x) if ins.way == "hit" else min(len(x), held + ins.release))
-            x0, x1 = max(a, s), min(b, last)
-            if x1 <= x0:
-                continue
-            k0, k1 = x0 - s, x1 - s
-            part = x.take(np.arange(k0, k1), axis=0, mode="wrap") if ins.way == "loop" else x[k0:k1]
-            g = self.gain[i]
-            rising, falling = ins.way == "loop" and k0 < ins.attack, ins.way != "hit" and k1 > held
-            if rising or falling:
-                k = np.arange(k0, k1, dtype=np.float32)
-                g = np.full(k1 - k0, g, np.float32)
-                if rising:
-                    g *= np.minimum(1, k / ins.attack)
-                if falling:
-                    g *= np.clip(1 - (k - held) / ins.release, 0, 1) ** 2
-                part = part * g[:, None]
-            else:
-                part = part * np.float32(g)
-            out[x0 - a:x1 - a] += part
-            any_ = True
+            s = int(self.start[i])
+            any_ |= sound(out, a, s, int(self.held[i]), self.ins, Y.tone(self.key, self.pitch[i]), self.gain[i])
         return any_
+
+
+def sound(out: np.ndarray, a: int, s: int, held: int, ins, x: np.ndarray, gain: float) -> bool:
+    """Suma en `out` (que empieza en la muestra `a`) lo que toca de una nota que empieza en `s` y se suelta `held` muestras después."""
+    last = s + (held + ins.release if ins.way == "loop" else len(x) if ins.way == "hit" else min(len(x), held + ins.release))
+    x0, x1 = max(a, s), min(a + len(out), last)
+    if x1 <= x0:
+        return False
+    k0, k1 = x0 - s, x1 - s
+    part = x.take(np.arange(k0, k1), axis=0, mode="wrap") if ins.way == "loop" else x[k0:k1]
+    rising, falling = ins.way == "loop" and k0 < ins.attack, ins.way != "hit" and k1 > held
+    if rising or falling:
+        k = np.arange(k0, k1, dtype=np.float32)
+        g = np.full(k1 - k0, gain, np.float32)
+        if rising:
+            g *= np.minimum(1, k / ins.attack)
+        if falling:
+            g *= np.clip(1 - (k - held) / ins.release, 0, 1) ** 2
+        part = part * g[:, None]
+    else:
+        part = part * np.float32(gain)
+    out[x0 - a:x1 - a] += part
+    return True
+
+
+BLOCK = 4096                        # la mezcla va por bloques fijos de la canción: por eso la sala da lo mismo a trozos
+ROOM_S = 1.5
+
+
+@lru_cache(1)
+def _room() -> np.ndarray:
+    """La sala, calculada: unos primeros rebotes y una cola que se apaga, antes los agudos. En frecuencias, por tramos de un bloque: (tramos, frecuencias, 2)."""
+    n, r = int(ROOM_S * RATE), np.random.default_rng(11)
+    t = np.arange(n) / RATE
+    spec, w = np.fft.rfft(r.normal(0, 1, (n, 2)), axis=0), np.fft.rfftfreq(n, 1 / RATE)[:, None]
+    low, high = np.fft.irfft(spec / (1 + (w / 1800) ** 2) * (w / (w + 120)), n, axis=0), np.fft.irfft(spec * (w / 1800) ** 2 / (1 + (w / 1800) ** 2) / (1 + (w / 7000) ** 2), n, axis=0)
+    h = low * np.exp(-6.9 * t / ROOM_S)[:, None] + high * np.exp(-6.9 * t / 0.7)[:, None]
+    h[:960] *= (np.arange(960) / 960)[:, None] ** 2
+    for ms, g, side in ((13, 9, 0), (17, 8, 1), (23, 7, 1), (29, 6, 0), (37, 5, 0), (43, 4, 1)):
+        h[ms * RATE // 1000, side] += g
+        h[ms * RATE // 1000 + 31, 1 - side] += g * 0.5
+    h *= np.minimum(1, (n - np.arange(n)) / 2400)[:, None]
+    h /= np.sqrt((h ** 2).sum(0).mean())
+    h = np.concatenate([h, np.zeros((-n % BLOCK, 2))]).reshape(-1, BLOCK, 2)
+    return np.fft.rfft(h, 2 * BLOCK, axis=1).astype(np.complex64)
 
 
 class Mixer:
@@ -108,6 +138,10 @@ class Mixer:
         self.doc, self.pcm = doc, pcm or (lambda m: None)
         self.on = [(t, _Voices(doc, t) if t["kind"] == "notes" else None) for t in heard(doc)]
         self.master = SL.Master(self.mix)
+        self.wet = any(t["room"] > 0 for t, _v in self.on)
+        self._blocks: OrderedDict = OrderedDict()                   # bloque → (sin sala, lo que va a la sala, picos por pista)
+        self._specs: OrderedDict = OrderedDict()
+        self._done: OrderedDict = OrderedDict()                     # bloque → ya con su sala
 
     def _sounds(self, t: dict, out: np.ndarray, a: int) -> bool:
         any_, b = False, a + len(out)
@@ -139,24 +173,57 @@ class Mixer:
                 g = np.array(SL.balance(t["pan"]), np.float32) if t["pan"] else np.float32(1)
                 yield t, out * (g * np.float32(t["volume"] * HEADROOM))
 
+    def _keep(self, d: OrderedDict, j: int, make):
+        if j not in d:
+            d[j] = make()
+            while len(d) > len(_room()) + 8 if self.wet else len(d) > 8:
+                d.popitem(last=False)
+        return d[j]
+
+    def _dry(self, j: int):
+        def make():
+            out, send, peaks = np.zeros((BLOCK, 2), np.float32), np.zeros((BLOCK, 2), np.float32), {}
+            for t, x in self.tracks(j * BLOCK, BLOCK) if j >= 0 else ():
+                out += x
+                if t["room"]:
+                    send += x * np.float32(t["room"])
+                peaks[t["id"]] = tuple(float(v) for v in np.abs(x).max(0))
+            return out, send, peaks
+        return self._keep(self._blocks, j, make)
+
+    def _spec(self, j: int) -> np.ndarray:
+        return self._keep(self._specs, j, lambda: np.fft.rfft(np.concatenate([self._dry(j - 1)[1], self._dry(j)[1]]), axis=0).astype(np.complex64))
+
+    def _block(self, j: int) -> np.ndarray:
+        def make():
+            if not self.wet:
+                return self._dry(j)[0]
+            h = _room()
+            x = np.stack([self._spec(i) for i in range(j - len(h) + 1, j + 1)])[::-1]          # en orden: así no se vuelve a calcular nada
+            return self._dry(j)[0] + np.fft.irfft((x * h).sum(0), axis=0)[BLOCK:].astype(np.float32)
+        return self._keep(self._done, j, make)
+
     def mix(self, a: int, n: int) -> np.ndarray:
-        """Todo sumado, sin limitar."""
-        out = np.zeros((n, 2), np.float32)
-        for _t, x in self.tracks(a, n):
-            out += x
+        """Todo sumado, con la sala y sin limitar."""
+        out, j = np.zeros((n, 2), np.float32), a // BLOCK
+        while n and j * BLOCK < a + n:
+            x0, x1 = max(a, j * BLOCK), min(a + n, (j + 1) * BLOCK)
+            out[x0 - a:x1 - a] = self._block(j)[x0 - j * BLOCK:x1 - j * BLOCK]
+            j += 1
         return out
 
     def read(self, a: int, n: int) -> np.ndarray:
         """Lo que sale: sumado y sin pasar de −1 dB."""
         return self.master.read(a, n)
 
-    def levels(self, a: int, n: int) -> dict:
-        """El pico de cada lado de cada pista, para los medidores."""
-        return {t["id"]: tuple(float(v) for v in np.abs(x).max(0)) for t, x in self.tracks(a, n)}
+    def levels(self, a: int) -> dict:
+        """El pico de cada lado de cada pista donde va sonando, para los medidores: lo ya mezclado, sin volver a calcular (vacío si no está)."""
+        got = self._blocks.get(a // BLOCK)
+        return dict(got[2]) if got else {}
 
     def total(self) -> int:
         """Muestras hasta que se calla del todo: los compases enteros y lo que tarde en apagarse lo último."""
-        return max([M.at(self.doc, M.length(self.doc))] + [v.end() for _t, v in self.on if v])
+        return max([M.at(self.doc, M.length(self.doc))] + [v.end() for _t, v in self.on if v]) + (int(ROOM_S * RATE) if self.wet else 0)
 
     def prepare(self, a: int, b: int, cancelled=None) -> bool:
         """Calcula ya las notas que harán falta entre dos muestras. False = se ha dejado a medias."""

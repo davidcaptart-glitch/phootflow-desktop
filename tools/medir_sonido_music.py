@@ -1,5 +1,5 @@
 """Mide el sonido de MUSIC en este equipo: `python tools/medir_sonido_music.py` (≈1 min, sin sonar: todo va a volumen cero).
-Con `cancion`, el reproductor de MUSIC con una canción grande.
+Con `cancion`, el reproductor de MUSIC con una canción grande; con `tocar`, el proceso de tocar en directo.
 
 Escuchar: ¿se corta con el programa ocupado?   Tocar: ¿cuánto pasa desde la tecla hasta que Windows recibe el sonido?
 El trozo final (tarjeta, altavoz o Bluetooth) no se puede medir sin un micrófono delante: aquí no se cuenta y se dice."""
@@ -195,10 +195,49 @@ def song(app) -> None:
     print("Preparar la canción tras un cambio:", round((time.perf_counter() - t) * 1000), "ms")
 
 
+def play(app) -> None:
+    """Tocar en directo de verdad, en su proceso y con este ocupado: 20 s de notas seguidas, sin sonar."""
+    from music.live import Live
+    v, ms, bad, ready = Live(extra=["--mudo"]), [], [], []
+    v.heard.connect(lambda _p, t: ms.append(t))
+    v.failed.connect(bad.append)
+    v.ready.connect(ready.append)
+    t0 = time.perf_counter()
+
+    def go(secs, ok=lambda: False):
+        t = time.perf_counter()
+        while time.perf_counter() - t < secs and not ok():
+            app.processEvents()
+            time.sleep(0.002)
+    for key in ("piano", "strings"):
+        t0 = time.perf_counter()
+        v.start(key)
+        go(15, lambda: key in ready)
+        print(key, "listo en", round((time.perf_counter() - t0) * 1000), "ms", bad)
+        ms.clear()
+        n = 0
+        with Busy(True):
+            for i in range(65):
+                ps = [48 + (i * 5) % 36, 60 + (i * 7) % 24]
+                n += 2
+                for p in ps:
+                    v.on(p, 90)
+                go(0.12)
+                for p in ps:
+                    v.off(p)
+                go(0.03)
+            go(0.3)
+        print(json.dumps({"notas": n, "oidas": len(ms), "espera_ms": pct(ms, 50), "la_peor_ms": pct(ms, 100), "cortes": v.cuts, "fallos": bad}, ensure_ascii=False), flush=True)
+    v.stop()
+
+
 if __name__ == "__main__":
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtMultimedia import QMediaDevices
     app = QCoreApplication([])
+    if sys.argv[1:] == ["tocar"]:
+        play(app)
+        sys.exit()
     if sys.argv[1:] == ["cancion"]:
         song(app)
         sys.exit()

@@ -79,20 +79,51 @@ def _bass(p: int) -> np.ndarray:
     return _level(_strings(hz(p), parts, 0.00005, 0.0), 0.16)
 
 
-def _synth(p: int) -> np.ndarray:
-    """Tres sierras casi iguales por lado. Cada una da un número entero de vueltas en el tramo: por eso casa al repetirse."""
+def _loop(p: int, voices, force, rms: float, breath: float = 0.0) -> np.ndarray:
+    """Un sonido que se mantiene. `voices` = por cada lado, las vueltas de más o de menos de cada voz; `force(k, f)` = la fuerza de cada armónico.
+    Cada voz da un número entero de vueltas en el tramo: por eso casa al repetirse."""
     f = hz(p)
     turns = max(4, round(2.0 * f))
     n = round(turns * RATE / f)
     out, r = np.zeros((n, 2), np.float32), np.random.default_rng(p)
     for ch in (0, 1):
         spec = np.zeros(n // 2 + 1, np.complex128)
-        for off in ((-2, 0, 3), (-3, 0, 2))[ch]:
+        for off in voices[ch]:
             base = turns + off
             k = np.arange(1, int(TOP * n / RATE / base) + 1)
-            spec[k * base] += np.exp(1j * r.uniform(0, 2 * np.pi, len(k))) / k * np.exp(-k * f / 4200)
+            spec[k * base] += np.exp(1j * r.uniform(0, 2 * np.pi, len(k))) * force(k, f)
+        if breath:                                                                         # aire: ruido alrededor de la nota
+            w = np.arange(len(spec)) * RATE / n
+            spec += breath * r.normal(0, 1, len(spec)) * np.exp(-((w - 1.5 * f) / (f + 400)) ** 2) * np.sqrt(turns) / len(spec) ** 0.5
         out[:, ch] = np.fft.irfft(spec, n)
-    return _level(out, 0.09)
+    return _level(out, rms)
+
+
+def _drawbars(k, _f):
+    return np.select([k == 1, k == 2, k == 3, k == 4, k == 6, k == 8], [1.0, 0.8, 0.5, 0.35, 0.2, 0.15], 0.0)
+
+
+def _pluck(life, low: float, high: float):
+    """Una cuerda pulsada o una lámina: lo que dura según la nota."""
+    return lambda p: min(high, max(low, life * 2 ** (-(p - 40) / 26)))
+
+
+_guitar_life, _epiano_life, _marimba_life = _pluck(4.5, 0.6, 4.5), _pluck(6.0, 0.8, 6.0), _pluck(1.8, 0.25, 1.8)
+
+
+def _guitar(p: int) -> np.ndarray:
+    life = _guitar_life(p)
+    return _level(_strings(hz(p), [(k, abs(np.sin(np.pi * k * 0.19)) / k ** 1.05, life / (1 + 0.35 * (k - 1))) for k in range(1, 22)], 0.0001, 0.0002), 0.12)
+
+
+def _epiano(p: int) -> np.ndarray:
+    life = _epiano_life(p)
+    return _level(_strings(hz(p), [(1, 1.0, life), (2, 0.22, life * 0.6), (3, 0.08, life * 0.35), (7, 0.10, min(life, 0.5)), (14, 0.05, min(life, 0.2))], 0.0, 0.0004), 0.12)
+
+
+def _marimba(p: int) -> np.ndarray:
+    life = _marimba_life(p)
+    return _level(_strings(hz(p), [(1, 1.0, life), (3.93, 0.3, life * 0.3), (9.2, 0.12, life * 0.12)], 0.0, 0.0), 0.12)
 
 
 def _noise(seed: int, n: int, low: float, high: float) -> np.ndarray:
@@ -149,8 +180,17 @@ class Instrument:
     life: Callable[[int], float] = lambda p: 1e9      # segundos que suena como mucho, sin tener que calcularla
 
 
-INSTRUMENTS = {"piano": Instrument("Piano", "ring", _piano, release=9600, life=_piano_life), "bass": Instrument("Bajo", "ring", _bass, release=3840, life=_bass_life),
-               "synth": Instrument("Sinte", "loop", _synth, attack=480, release=9600), "drums": Instrument("Batería", "hit", _drum, life=lambda p: KIT[_piece(p)][1])}
+INSTRUMENTS = {
+    "piano": Instrument("Piano", "ring", _piano, release=9600, life=_piano_life),
+    "epiano": Instrument("Piano eléctrico", "ring", _epiano, release=7200, life=_epiano_life),
+    "organ": Instrument("Órgano", "loop", lambda p: _loop(p, ((0,), (0,)), _drawbars, 0.08), attack=240, release=2400),
+    "guitar": Instrument("Guitarra", "ring", _guitar, release=4800, life=_guitar_life),
+    "bass": Instrument("Bajo", "ring", _bass, release=3840, life=_bass_life),
+    "synth": Instrument("Sinte", "loop", lambda p: _loop(p, ((-2, 0, 3), (-3, 0, 2)), lambda k, f: np.exp(-k * f / 4200) / k, 0.09), attack=480, release=9600),
+    "strings": Instrument("Cuerdas", "loop", lambda p: _loop(p, ((-3, -1, 2, 4), (-4, -2, 1, 3)), lambda k, f: np.exp(-k * f / 2600) / k, 0.08), attack=5760, release=16800),
+    "flute": Instrument("Flauta", "loop", lambda p: _loop(p, ((0,), (0,)), lambda k, _f: 0.3 ** (k - 1.0), 0.09, 0.05), attack=2400, release=4800),
+    "marimba": Instrument("Marimba", "ring", _marimba, release=9600, life=_marimba_life),
+    "drums": Instrument("Batería", "hit", _drum, life=lambda p: KIT[_piece(p)][1])}
 
 
 def instrument(key: str) -> Instrument:

@@ -1,8 +1,9 @@
 """La canción (`.pfmusic`), sin Qt.
 
-    doc    = {id, name, bpm, beats, unit, key, media: {id: ficha}, tracks: [pista], sections: [{id, name, start, len}]}
-    pista  = {id, kind: notes|audio, name, instrument, volume, pan −1…1, mute, solo, parts: [trozo]}
-    trozo  = {id, start, len, notes: [{id, at, len, pitch, vel}]}                     en una pista de notas
+    doc    = {id, name, bpm, beats, unit, key, media: {id: ficha}, tracks: [pista], sections: [{id, name, start, len}],
+              chords: [{id, name, start, len}]}
+    pista  = {id, kind: notes|audio, name, instrument, volume, pan −1…1, room 0…1 (sala), mute, solo, parts: [trozo]}
+    trozo  = {id, start, len, loop, notes: [{id, at, len, pitch, vel}]}               en una pista de notas; `loop` = cada cuánto se repiten (0 = no)
              {id, start, media, in, dur, volume, fade_in, fade_out}                   en una de sonido
     ficha  = {id, path, name, size, mtime, duration}                                  el archivo va por referencia: ni se copia ni se toca
 
@@ -72,6 +73,11 @@ def part_end(doc: dict, p: dict) -> int:
     return s
 
 
+def turn(p: dict) -> int:
+    """Lo que dura una vuelta de las notas de un trozo: el bucle, o el trozo entero."""
+    return p["loop"] or p["len"]
+
+
 def length(doc: dict) -> int:
     """Lo que dura la canción, en pasos: compases enteros hasta lo último que hay."""
     ends = [part_end(doc, p) for t in doc["tracks"] for p in t["parts"]] + [s["start"] + s["len"] for s in doc["sections"]]
@@ -81,7 +87,7 @@ def length(doc: dict) -> int:
 
 # ------------------------------------------------------------------ crear y leer
 def new_track(kind: str = "notes", **kw) -> dict:
-    t = {"id": new_id("t"), "kind": kind, "name": "", "volume": 1.0, "pan": 0.0, "mute": False, "solo": False, "parts": []}
+    t = {"id": new_id("t"), "kind": kind, "name": "", "volume": 1.0, "pan": 0.0, "room": 0.0, "mute": False, "solo": False, "parts": []}
     if kind == "notes":
         t["instrument"] = "piano"
     return dict(t, **kw)
@@ -125,6 +131,7 @@ def _part(p, kind: str, media: dict, lost: list) -> dict | None:
     out["len"] = _whole(p.get("len"), 0)
     if out["len"] < 1:
         return None
+    out["loop"] = _whole(p.get("loop"), 0)
     out["notes"] = []
     for n in p.get("notes") or []:
         c = clean_note(n)
@@ -154,7 +161,7 @@ def normalize(d: dict) -> dict:
             lost.append(t)
             continue
         n = {**new_track(t["kind"]), **t}
-        n.update(id=str(n["id"]), name=str(n["name"] or ""), volume=_num(n["volume"], 1.0, 0, MAX_VOLUME), pan=_num(n["pan"], 0.0, -1, 1),
+        n.update(id=str(n["id"]), name=str(n["name"] or ""), volume=_num(n["volume"], 1.0, 0, MAX_VOLUME), pan=_num(n["pan"], 0.0, -1, 1), room=_num(n["room"], 0.0, 0, 1),
                  mute=bool(n["mute"]), solo=bool(n["solo"]), parts=[])
         for p in t.get("parts") or []:
             c = _part(p, t["kind"], media, lost)
@@ -162,8 +169,9 @@ def normalize(d: dict) -> dict:
         n["parts"].sort(key=lambda p: p["start"])
         tracks.append(n)
     out["tracks"] = tracks
-    out["sections"] = sorted((dict(s, id=str(s.get("id") or new_id("s")), name=str(s.get("name") or ""), start=_whole(s.get("start"), 0), len=_whole(s.get("len"), 1, 1))
-                              for s in out.get("sections") or [] if isinstance(s, dict)), key=lambda s: s["start"])
+    for k in ("sections", "chords"):
+        out[k] = sorted((dict(s, id=str(s.get("id") or new_id("s")), name=str(s.get("name") or ""), start=_whole(s.get("start"), 0), len=_whole(s.get("len"), 1, 1))
+                         for s in out.get(k) or [] if isinstance(s, dict)), key=lambda s: s["start"])
     if lost:
         out["set_aside"] = lost
     return out

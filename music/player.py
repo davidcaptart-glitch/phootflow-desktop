@@ -72,6 +72,7 @@ class Player(QThread):
         self.click = False
         self.on = False
         self.cuts = 0                       # veces que el altavoz se ha quedado sin nada
+        self.mixer = None                   # el que está sonando
         self._clock = (0, 0, 0.0)           # muestras enviadas, las que faltan por salir y cuándo se miró
         self._path = (0, None)              # desde dónde y qué bucle
         self._at = 0                        # dónde está la línea cuando no suena
@@ -121,6 +122,10 @@ class Player(QThread):
         sent, held, when = self._clock
         return where(max(0, min(sent, sent - held + int((time.perf_counter() - when) * RATE))), *self._path)
 
+    def levels(self) -> dict:
+        """Lo que marca cada pista ahora mismo (`Mixer.levels`)."""
+        return self.mixer.levels(self.position()) if self.on and self.mixer else {}
+
     def finish(self) -> None:
         with self.cond:
             self.over = True
@@ -160,7 +165,8 @@ class Player(QThread):
         self.playing.emit(False)
 
     def _sound(self, turn: int, start: int, loop):
-        doc, mixer = self.doc, X.Mixer(self.doc, self.pcm)
+        doc = self.doc
+        mixer = self.mixer = X.Mixer(doc, self.pcm)
         gone = lambda: self.turn != turn                                  # noqa: E731
         if not mixer.prepare(start, start + AHEAD, gone):
             return None
@@ -185,7 +191,7 @@ class Player(QThread):
                 hollow = empty
                 if self.doc is not doc:
                     doc = self.doc
-                    mixer = X.Mixer(doc, self.pcm)
+                    mixer = self.mixer = X.Mixer(doc, self.pcm)
                     total = mixer.total()
                     helper = self._help(mixer, where(sent, start, loop), gone, helper)
                 if silent or free < min(BLOCK, sp.size // 4):
