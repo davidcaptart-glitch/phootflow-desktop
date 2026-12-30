@@ -346,6 +346,41 @@ class TestLighting(unittest.TestCase):
         self.assertEqual(r2["source"], "soften")
         self.assertIn("note", r2)
 
+    def _burnt_room(self):
+        """Una pared clara con la ventana: en la toma clara se quema también la pared; en la oscura, nada. (tomas, ventana)."""
+        h, w = 400, 600
+        rng = np.random.default_rng(5)
+        room = np.full((h, w, 3), 0.045, np.float32) * np.array([1.05, 1.0, 0.92], np.float32)
+        room[:260, 60:540] = np.array([0.28, 0.265, 0.24], np.float32)
+        ys, xs = slice(90, 190), slice(220, 380)
+        room[ys, xs] = np.linspace([0.45, 0.85, 1.4], [1.0, 1.05, 1.0], 100, dtype=np.float32)[:, None]
+        room[160:190, 250:290] = [0.4, 0.36, 0.33]                   # un edificio oscuro que toca el marco
+        return [np.clip(room * k + rng.normal(0, 0.001, room.shape), 0, 1).astype(np.float32) for k in (0.25, 1, 4)], (ys, xs)
+
+    def test_burnt_wall_is_not_window(self):
+        (dark, mid, bright), (ys, xs) = self._burnt_room()
+        tone = lambda im, y, x: im[y - 5:y + 5, x - 5:x + 5].mean((0, 1)) / im[y - 5:y + 5, x - 5:x + 5].mean()   # noqa: E731
+        m0, _ = SL.window_mask(bright)
+        self.assertGreater((m0 > 0.5).mean(), 0.3)                   # sin la toma oscura no se puede saber
+        for lin in (mid, bright):
+            m, boxes = SL.window_mask(lin, dark=dark)
+            self.assertEqual(len(boxes), 1)
+            self.assertAlmostEqual(float((m > 0.5).mean()), 100 * 160 / 240000, delta=0.008)
+            out, _ = SL.interior(lin, {"windows": True, "walls": 60}, dark)
+            near, far = out[130, 195:205].mean(0), out[130, 80:90].mean(0)            # la pared, a 20 y a 140 px de la ventana
+            self.assertLess(np.abs(near - far).max(), 0.03)                          # sin cerco
+            self.assertLess(abs(SL.luma(out)[130, 195:205].mean() / SL.luma(lin)[130, 195:205].mean() - 1), 0.02)
+            np.testing.assert_allclose(tone(out, 115, 340), tone(dark, 115, 340), atol=0.02)     # el cielo, con el tono de fuera
+            y = SL.luma(out)[110:155, 300:370].mean(1)
+            self.assertTrue((np.diff(y[::10]) > 0).all(), "lo más claro de fuera sigue siendo lo más claro")
+
+    def test_walls_never_touch_the_view(self):
+        (dark, mid, _), (ys, xs) = self._burnt_room()
+        a, _ = SL.interior(mid, {"windows": True, "walls": 0}, dark)
+        b, _ = SL.interior(mid, {"windows": True, "walls": 100}, dark)
+        np.testing.assert_allclose(b[110:150, 240:360], a[110:150, 240:360], atol=0.01)
+        self.assertGreater(np.abs(b[230, 300] - a[230, 300]).max(), 0.005)
+
     def test_no_window_no_change(self):
         room = np.full((200, 300, 3), 0.2, np.float32)
         m, boxes = SL.window_mask(room)

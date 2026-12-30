@@ -81,7 +81,7 @@ class MarketingTest(unittest.TestCase):
             self.assertIn("Datos: Nota simple del Registro.", txt)
             if kind in ("sheet", "brochure", "window"):
                 self.assertIn("Dormitorios: 2", txt)
-                self.assertIn("Superficie aproximada de las estancias: 47,2 m²", txt)
+                self.assertIn("Superficie aproximada de las estancias: 47,2\u00a0m²", txt)
                 if kind != "window":                               # el escaparate lleva solo la foto grande
                     self.assertIn(RM.STAGING_DISCLOSURE, txt, "el amueblado virtual lo dice")
                 self.assertNotIn("Baños", txt, "lo que falta no se nombra")

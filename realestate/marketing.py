@@ -119,7 +119,7 @@ def facts(doc: dict) -> tuple[list[str], str, list[str]]:
         src = ""
     if src and t["inside_m2"]:
         src += " La superficie aproximada, medida sobre el plano, sin paredes."
-    return lines, src, warns
+    return [x.replace(" m²", "\u00a0m²") for x in lines], src, warns     # la unidad, nunca sola en otra línea
 
 
 def notices(doc: dict) -> list[str]:

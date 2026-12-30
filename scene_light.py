@@ -20,6 +20,9 @@ import cv2
 import numpy as np
 
 WORK_PX = 1024
+WINDOW_OVER = 3.0        # la vista de una ventana tiene al menos estas veces la luz mediana de la foto; una pared iluminada, unas 2
+HULL_FULL = 0.85         # una ventana con muescas pequeñas es entera
+KNEE = 0.6               # desde aquí se comprime la vista para que no se queme
 LIGHT_DEFAULTS = {"windows": True, "win_level": 60, "walls": 60, "sky": "", "sky_amount": 100}
 SKIES = {"clear": ("Azul despejado", (0.10, 0.25, 0.62), (0.50, 0.66, 0.85)),
          "soft": ("Azul suave", (0.22, 0.36, 0.62), (0.72, 0.78, 0.86)),
@@ -65,13 +68,40 @@ def _refine(alpha: np.ndarray, guide: np.ndarray, r: float) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ ventanas
-def window_mask(lin: np.ndarray, min_area: float = 0.003) -> tuple[np.ndarray, list]:
-    """(alfa 0..1 a tamaño de `lin`, cajas (x0, y0, x1, y1) en 0..1) de las ventanas quemadas o casi."""
+def _gain(lin: np.ndarray, dark: np.ndarray) -> float:
+    """Cuántas veces más luz tiene `lin` que `dark`, medido solo donde ninguna de las dos está quemada ni es ruido."""
+    y, d = luma(lin), luma(dark)
+    ok = (lin.max(-1) < 0.9) & (y > 0.02) & (d > 0.002)
+    if ok.mean() < 0.02:
+        return float((np.median(y) + 1e-4) / (np.median(d) + 1e-4))
+    return float(np.median(y[ok] / d[ok]))
+
+
+def match_dark(lin: np.ndarray, dark: np.ndarray) -> tuple[np.ndarray, bool]:
+    """La toma oscura al tamaño de `lin` y puesta en su sitio. (imagen, si se ha podido alinear)."""
+    import stack as ST
+    if dark.shape[:2] != lin.shape[:2]:
+        dark = cv2.resize(dark, (lin.shape[1], lin.shape[0]), interpolation=cv2.INTER_AREA)
+    dark, _, ok = ST.align(dark.astype(np.float32), lin.astype(np.float32), float(np.clip(_gain(lin, dark), 1, 4096)))
+    return dark, bool(ok)
+
+
+def window_mask(lin: np.ndarray, min_area: float = 0.003, dark: np.ndarray | None = None) -> tuple[np.ndarray, list]:
+    """(alfa 0..1 a tamaño de `lin`, cajas (x0, y0, x1, y1) en 0..1) de las ventanas quemadas o casi. En una toma clara también se
+    quema la pared de alrededor: con `dark` (otra más oscura de la serie) se ve cuál es la ventana y cuál la pared."""
     small, s = _small(lin)
     y = luma(small)
     med = float(np.median(y)) + 1e-4
     thr = min(0.80, max(0.35, 6.0 * med))          # muy por encima de la sala, o casi blanco
     seed = (y >= thr).astype(np.uint8)
+    g = np.clip(y, 0, 1) ** (1 / 2.2)              # por dónde va el borde: lo dice la foto
+    if dark is not None:
+        d = cv2.resize(dark, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_AREA)
+        gain = max(_gain(small, d), 1.0)
+        real = d.max(-1) * gain                     # la luz que había de verdad, sin el tope del blanco; por el canal más alto: un cielo azul da poca luminancia
+        over = min(WINDOW_OVER * float(np.median(real)), 0.9 * gain)
+        seed &= (real >= over).astype(np.uint8)
+        g = np.clip(real / (1.5 * over), 0, 1) ** (1 / 2.2)     # en la foto clara el marco también está quemado y no hay borde que seguir
     k = max(3, int(round(min(y.shape) * 0.012)) | 1)
     seed = cv2.morphologyEx(seed, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))   # parteluces y cortinas finas
     n, lab, st, _ = cv2.connectedComponentsWithStats(seed, 8)
@@ -88,18 +118,22 @@ def window_mask(lin: np.ndarray, min_area: float = 0.003) -> tuple[np.ndarray, l
         # rellenar los huecos de dentro (lo que se ve por la ventana y no está quemado)
         cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(comp, cnts, -1, 1, -1)
+        hull = np.zeros_like(comp)                  # un edificio oscuro que toca el marco le hace una muesca
+        cv2.fillConvexPoly(hull, cv2.convexHull(np.vstack(cnts)), 1)
+        if comp.sum() >= HULL_FULL * hull.sum():
+            comp = hull
         keep = np.maximum(keep, comp.astype(np.float32))
         boxes.append((x0 / w, y0 / h, (x0 + bw) / w, (y0 + bh) / h))
     if not boxes:
         return np.zeros(lin.shape[:2], np.float32), []
-    g = np.clip(y, 0, 1) ** (1 / 2.2)
     a = _refine(keep, g, max(2.0, 0.004 * max(h, w)))
     a = cv2.GaussianBlur(a, (0, 0), max(1.0, 0.002 * max(h, w)))
     return np.clip(_up(a, lin.shape[:2]), 0, 1), boxes
 
 
-def window_pull(lin: np.ndarray, mask: np.ndarray, dark: np.ndarray | None = None, level: float = 60) -> tuple:
-    """La vista por la ventana. `dark` = toma más oscura de la misma escena (lineal, mismo tamaño o no: se alinea).
+def window_pull(lin: np.ndarray, mask: np.ndarray, dark: np.ndarray | None = None, level: float = 60, aligned: bool | None = None) -> tuple:
+    """La vista por la ventana. `dark` = toma más oscura de la misma escena (lineal, mismo tamaño o no: se alinea,
+    salvo que venga ya de `match_dark` con lo que dijo, `aligned`).
     `level` 0..100 = lo clara que queda la ventana. Devuelve (imagen, informe)."""
     out = lin.astype(np.float32).copy()
     rep = {"windows": int(mask.max() > 0.5), "source": "", "aligned": None}
@@ -109,18 +143,17 @@ def window_pull(lin: np.ndarray, mask: np.ndarray, dark: np.ndarray | None = Non
     a = mask[..., None]
     target = 0.25 + 0.55 * level / 100            # mediana de la vista, en lineal
     if dark is not None:
-        import stack as ST
-        if dark.shape[:2] != lin.shape[:2]:
-            dark = cv2.resize(dark, (lin.shape[1], lin.shape[0]), interpolation=cv2.INTER_AREA)
+        if aligned is None:
+            dark, aligned = match_dark(lin, dark)
         inside = mask > 0.5
-        gain = float(np.median(luma(lin)[~inside] + 1e-4) / (np.median(luma(dark)[~inside]) + 1e-4))
-        dark, _, ok = ST.align(dark.astype(np.float32), lin.astype(np.float32), float(np.clip(gain, 1, 4096)))
-        rep["aligned"] = bool(ok)
+        rep["aligned"] = aligned
         dy = luma(dark)[inside]
         g = target / (float(np.median(dy)) + 1e-4)
         view = dark * g
-        # rodilla suave: lo que aún pasara de 1 se comprime en lugar de quemarse
-        view = view / (1 + np.maximum(view - 0.85, 0) * 2.0)
+        # rodilla suave: lo que aún pasara de 1 se comprime en lugar de quemarse; los tres canales a la vez, que si no el cielo se vuelve rosa
+        top = view.max(-1, keepdims=True)
+        soft = KNEE + (1 - KNEE) * (1 - np.exp(-(np.maximum(top, KNEE) - KNEE) / (1 - KNEE)))
+        view = np.where(top > KNEE, view * soft / (top + 1e-6), view)
         out = out * (1 - a) + view * a
         rep["source"] = "dark"
         rep["gain"] = round(g, 3)
@@ -167,7 +200,8 @@ def cast_map(lin: np.ndarray, exclude: np.ndarray | None = None) -> tuple[np.nda
 
 
 def wall_neutral(lin: np.ndarray, amount: float = 60, exclude: np.ndarray | None = None) -> tuple:
-    """Quita el tinte de la luz medido en paredes y techo, por zonas. `amount` 0..100. (imagen, informe)."""
+    """Quita el tinte de la luz medido en paredes y techo, por zonas. `amount` 0..100. Lo de `exclude` (la vista por las ventanas) no se
+    mide ni se cambia: tiene la luz de fuera. (imagen, informe)."""
     out = lin.astype(np.float32).copy()
     if amount <= 0:
         return out, {"cast": 0.0, "measured": 0.0}
@@ -185,6 +219,9 @@ def wall_neutral(lin: np.ndarray, amount: float = 60, exclude: np.ndarray | None
     # el mismo brillo que antes
     y0, y1 = luma(lin), luma(out)
     out *= (y0 / (y1 + 1e-6))[..., None]
+    if exclude is not None:
+        a = (_up(exclude, lin.shape[:2]) if exclude.shape != lin.shape[:2] else exclude)[..., None]
+        out = out * (1 - a) + lin * a
     return np.clip(out, 0, 1), rep
 
 
@@ -239,10 +276,12 @@ def interior(lin: np.ndarray, p: dict | None = None, dark: np.ndarray | None = N
     q = params(p)
     rep: dict = {}
     out = lin.astype(np.float32)
-    win = np.zeros(lin.shape[:2], np.float32)
+    ok = None
+    if dark is not None and (q["windows"] or q["walls"] > 0):
+        dark, ok = match_dark(out, dark)
+    win, boxes = window_mask(out, dark=dark) if q["windows"] or q["walls"] > 0 else (None, [])
     if q["windows"]:
-        win, boxes = window_mask(out)
-        out, r = window_pull(out, win, dark, q["win_level"])
+        out, r = window_pull(out, win, dark, q["win_level"], ok)
         r["count"] = len(boxes)
         rep["windows"] = r
     if q["walls"] > 0:
