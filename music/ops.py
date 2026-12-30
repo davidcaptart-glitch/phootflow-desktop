@@ -185,16 +185,16 @@ def unroll(doc: dict, pid: str) -> None:
         p["loop"] = 0
 
 
-def add_loop(doc: dict, tid: str, start: int, length: int, lid: str, cfg: str = "") -> dict:
-    """Un bucle de PhootFlow o de los tuyos en una pista de notas, durante `length`."""
+def add_loop(doc: dict, tid: str, start: int, length: int, lid: str, cfg: str = "", made=None) -> dict:
+    """Un bucle de PhootFlow (o su versión `made`, de `loops.vary`) o de los tuyos en una pista de notas, durante `length`."""
     if lid in LP.DRUMS:
         if M.find_track(doc, tid).get("instrument") != M.DRUMS:
             raise MusicError("Ese ritmo es para una pista de batería.")
-        return add_part(doc, tid, start, length, LP.drums(doc, lid), M.bar(doc))
+        return add_part(doc, tid, start, length, LP.drums(doc, lid, made), M.bar(doc) * (len(next(iter(made.values()))) // 16 if made else 1))
     if lid in LP.TUNES:
         if M.find_track(doc, tid).get("instrument") == M.DRUMS:
             raise MusicError("Eso no se puede tocar con la batería.")
-        return add_part(doc, tid, start, length, LP.write(doc, lid, start, length))
+        return add_part(doc, tid, start, length, LP.write(doc, lid, start, length, made))
     got = next((x for x in LP.own(cfg) if x["id"] == lid), None) if cfg else None
     if got is None:
         raise MusicError("Ese bucle ya no está.")
@@ -361,7 +361,108 @@ def square_notes(doc: dict, pid: str, ids, grid: int) -> None:
 
 
 def remove_section(doc: dict, sid: str) -> None:
+    """Solo su nombre: la música se queda."""
     doc["sections"] = [s for s in doc["sections"] if s["id"] != sid]
+
+
+# --- ordenar la canción por partes: cada una va con sus trozos, sus acordes y su nombre
+def _section(doc: dict, sid: str) -> dict:
+    s = next((s for s in doc["sections"] if s["id"] == sid), None)
+    if s is None:
+        raise MusicError("Esa parte ya no está.")
+    return s
+
+
+def _lay_out(doc: dict, blocks) -> None:
+    """La canción, hecha con esos tramos [(desde, hasta)] uno detrás de otro. Uno repetido se copia; lo que no está en ninguno se va."""
+    for at in sorted({x for b in blocks for x in b}):
+        for t in doc["tracks"]:
+            p = next((p for p in t["parts"] if p["start"] < at < M.part_end(doc, p)), None)
+            if p:
+                split_part(doc, p["id"], at)
+        for rows in (doc["chords"], doc["sections"]):
+            for c in [c for c in rows if c["start"] < at < c["start"] + c["len"]]:
+                rows.append(dict(c, id=M.new_id("s"), start=at, len=c["start"] + c["len"] - at))
+                c["len"] = at - c["start"]
+    parts, rows, to, seen = {t["id"]: [] for t in doc["tracks"]}, {"chords": [], "sections": []}, 0, set()
+    for a, b in blocks:
+        def mine(x):
+            if not a <= x["start"] < b:
+                return None
+            y = M.clone(x)
+            if x["id"] in seen:                                     # la segunda vez que sale es otra
+                y["id"] = M.new_id("p" if "notes" in x or "media" in x else "s")
+                for n in y.get("notes", ()):
+                    n["id"] = M.new_id("n")
+            y["start"] += to - a
+            return y
+        for t in doc["tracks"]:
+            for p in t["parts"]:
+                q = mine(p)
+                if q:
+                    if "media" in q:                                # sus muestras, sin pasarse por el redondeo de su sitio nuevo
+                        n = M.part_end(doc, p) - p["start"]
+                        q["dur"] = max(1, min(q["dur"], M.at(doc, q["start"] + n) - M.at(doc, q["start"])))
+                    parts[t["id"]].append(q)
+        for k, out in rows.items():
+            out += [y for y in map(mine, doc[k]) if y]
+        seen |= {x["id"] for group in (*(t["parts"] for t in doc["tracks"]), doc["chords"], doc["sections"]) for x in group if a <= x["start"] < b}
+        to += b - a
+    for t in doc["tracks"]:
+        t["parts"] = sorted(parts[t["id"]], key=lambda p: p["start"])
+    doc.update(rows)
+    _tidy_media(doc)
+
+
+def _end(doc: dict) -> int:
+    return max(M.length(doc), max((c["start"] + c["len"] for c in doc["chords"]), default=0))
+
+
+def _blocks(*cuts) -> list:
+    return [(a, b) for a, b in cuts if b > a]
+
+
+def move_section(doc: dict, sid: str, by: int) -> None:
+    """La parte cambia el sitio con la de antes (−1) o la de después (1), con toda su música."""
+    s, rows = _section(doc, sid), sorted(doc["sections"], key=lambda s: s["start"])
+    i = rows.index(s) + (1 if by > 0 else -1)
+    if not 0 <= i < len(rows):
+        raise MusicError("No hay otra parte por ese lado.")
+    a, b = sorted((s, rows[i]), key=lambda s: s["start"])
+    a0, a1, b0, b1 = a["start"], a["start"] + a["len"], b["start"], b["start"] + b["len"]
+    _lay_out(doc, _blocks((0, a0), (b0, b1), (a1, b0), (a0, a1), (b1, _end(doc))))
+
+
+def repeat_section(doc: dict, sid: str) -> dict:
+    """La misma otra vez, justo detrás; lo que venía después se corre. Devuelve la nueva."""
+    s = _section(doc, sid)
+    a, b = s["start"], s["start"] + s["len"]
+    _lay_out(doc, _blocks((0, b), (a, b), (b, _end(doc))))
+    return next(x for x in doc["sections"] if x["start"] == b)
+
+
+def cut_section(doc: dict, sid: str) -> None:
+    """Fuera la parte con su música; lo de detrás ocupa su sitio."""
+    s = _section(doc, sid)
+    _lay_out(doc, _blocks((0, s["start"]), (s["start"] + s["len"], _end(doc))))
+
+
+def transpose(doc: dict, tones: int) -> None:
+    """Toda la canción más aguda o más grave: notas, acordes y tono. La batería y las grabaciones, no."""
+    ns = [n for t in doc["tracks"] if t["kind"] == "notes" and t["instrument"] != M.DRUMS for p in t["parts"] for n in p["notes"]]
+    if any(not 0 <= n["pitch"] + tones <= 127 for n in ns):
+        raise MusicError("No hay notas más allá.")
+    for n in ns:
+        n["pitch"] += tones
+
+    def up(name):
+        c = H.parse(name)
+        return H.name_of(H.Chord((c.root + tones) % 12, c.kind)) if c else name
+    k = H.key_of(up(doc["key"])) if doc["key"] else None
+    doc["key"] = H.name_of(k) if k else doc["key"]
+    for c in doc["chords"]:
+        x = H.parse(up(c["name"]))
+        c["name"] = H.name_of(H.Chord(x.root, x.kind, bool(k and k.flat))) if x else c["name"]
 
 
 def relink(doc: dict, mid: str, rec: dict) -> None:

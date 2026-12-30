@@ -1,19 +1,34 @@
 """Empezar una canción, sin Qt: cinco puntos de partida hechos con los ritmos y acompañamientos propios (`loops`) y las progresiones de siempre
-(`harmony`). Todo queda en pistas, trozos y notas normales. Y el color y el dibujo de cada instrumento, que son de la canción, no de la ventana."""
+(`harmony`). Cada vez sale otra (`draw`): dos personas que empiezan por el mismo estilo no se llevan la misma. Todo queda en pistas, trozos y notas normales. Y el color y el dibujo de cada instrumento, que son de la canción, no de la ventana."""
 from __future__ import annotations
 
+import random
+
 import music.harmony as H
+import music.loops as LP
 import music.model as M
 import music.ops as O
+import music.synth as Y
 
-# clave → nombre, cómo es, pulsos, tono, acordes del verso y del estribillo, ritmo, bajo, (instrumento, cómo toca los acordes), (el del estribillo, cómo)
+# clave → nombre, cómo es, pulsos (desde, hasta), tonos, acordes del verso, del estribillo, ritmos, bajos, (instrumento, cómo toca los acordes), los del estribillo
 STYLES = {
-    "pop": ("Pop", "Alegre y con ritmo", 116, "Do", (1, 5, 6, 4), (6, 4, 1, 5), "pop", "bass_beat", ("piano", "beats"), ("synth", "arp_up")),
-    "ballad": ("Balada", "Despacio, para emocionar", 72, "Sol", (1, 6, 4, 5), (1, 5, 6, 4), "slow", "bass_root", ("piano", "arp_up"), ("strings", "pad")),
-    "dance": ("Baile", "Para una fiesta", 124, "La m", (1, 6, 3, 7), (6, 7, 1, 1), "dance", "bass_jump", ("epiano", "offbeat"), ("synth", "arp_wave")),
-    "urban": ("Urbano", "Con el bajo delante", 94, "Mi m", (1, 7, 6, -5), (1, 6, 3, 7), "urban", "bass_jump", ("epiano", "pad"), ("marimba", "arp_up")),
-    "calm": ("Tranquila", "De fondo, sin batería", 84, "Re", (1, 4, 1, 5), (6, 4, 1, 5), "", "bass_root", ("guitar", "arp_up"), ("strings", "pad"))}
-SECTIONS = (("Intro", 4), ("Verso", 8), ("Estribillo", 8), ("Final", 4))
+    "pop": ("Pop", "Alegre y con ritmo", (104, 122), ("Do", "Re", "Sol", "La", "Fa"), ((1, 5, 6, 4), (1, 4, 6, 5), (1, 6, 2, 5), (6, 4, 1, 5), (1, 3, 4, 5)),
+            ((6, 4, 1, 5), (4, 1, 5, 6), (4, 5, 6, 1), (1, 5, 6, 4)), ("pop", "rock"), ("bass_beat", "bass_root"),
+            (("piano", "beats"), ("guitar", "arp_up"), ("epiano", "beats")), (("synth", "arp_up"), ("strings", "pad"), ("marimba", "arp_wave"), ("organ", "pad"))),
+    "ballad": ("Balada", "Despacio, para emocionar", (62, 80), ("Sol", "Do", "Re", "La m", "Mi m", "Fa"), ((1, 6, 4, 5), (1, 4, 6, 5), (1, 3, 6, 4), (6, 4, 1, 5)),
+               ((1, 5, 6, 4), (4, 5, 1, 6), (4, 1, 5, 6), (6, 5, 4, 5)), ("slow",), ("bass_root",),
+               (("piano", "arp_up"), ("guitar", "arp_up"), ("piano", "pad"), ("epiano", "arp_up")), (("strings", "pad"), ("flute", "arp_up"), ("organ", "pad"))),
+    "dance": ("Baile", "Para una fiesta", (118, 130), ("La m", "Sol m", "Fa# m", "Re m", "Mi m"), ((1, 6, 3, 7), (1, 7, 6, 7), (6, 7, 1, 3), (1, 3, 7, 4)),
+              ((6, 7, 1, 1), (6, 3, 7, 1), (1, 6, 3, 7), (4, 6, 1, 7)), ("dance",), ("bass_jump", "bass_beat"),
+              (("epiano", "offbeat"), ("organ", "offbeat"), ("synth", "offbeat"), ("piano", "beats")), (("synth", "arp_wave"), ("marimba", "arp_wave"), ("epiano", "arp_wave"))),
+    "urban": ("Urbano", "Con el bajo delante", (84, 100), ("Mi m", "Re m", "Fa m", "Sol m", "Si m"), ((1, 7, 6, -5), (1, 6, 7, 1), (1, 4, 6, -5), (6, 7, 1, 1)),
+              ((1, 6, 3, 7), (6, 3, 7, 1), (4, 6, 1, 7), (1, 7, 6, 7)), ("urban", "break"), ("bass_jump", "bass_root"),
+              (("epiano", "pad"), ("guitar", "arp_up"), ("piano", "pad"), ("strings", "pad")), (("marimba", "arp_up"), ("flute", "arp_up"), ("synth", "arp_wave"))),
+    "calm": ("Tranquila", "De fondo, sin batería", (70, 92), ("Re", "Sol", "Do", "La", "Mi m"), ((1, 4, 1, 5), (1, 6, 4, 1), (1, 3, 4, 1), (1, 5, 4, 1)),
+             ((6, 4, 1, 5), (4, 1, 6, 5), (4, 5, 6, 4), (6, 3, 4, 5)), ("",), ("bass_root",),
+             (("guitar", "arp_up"), ("piano", "arp_up"), ("marimba", "arp_up"), ("epiano", "arp_up")), (("strings", "pad"), ("flute", "arp_up"), ("organ", "pad")))}
+SHAPES = ((("Intro", 4), ("Verso", 8), ("Estribillo", 8), ("Final", 4)), (("Intro", 4), ("Verso", 8), ("Estribillo", 8), ("Puente", 4), ("Estribillo", 8), ("Final", 4)),
+          (("Verso", 8), ("Estribillo", 8), ("Verso", 8), ("Estribillo", 8), ("Final", 4)), (("Intro", 4), ("Verso", 8), ("Estribillo", 8), ("Verso", 8), ("Estribillo", 8), ("Final", 4)))
 COLORS = {"drums": "#E86A8B", "bass": "#E8A33C", "piano": "#5AA8F0", "epiano": "#5FC4E8", "organ": "#C78BE8", "guitar": "#D98A5B", "synth": "#A98BF5", "strings": "#E07FB8",
           "flute": "#8FC96A", "marimba": "#D9BE55", "audio": "#46C08A"}
 ICONS = {"drums": "canciones", "bass": "tono", "guitar": "tono", "piano": "piano", "epiano": "piano", "organ": "piano", "synth": "mandos", "audio": "voces"}
@@ -27,26 +42,37 @@ def icon(t: dict) -> str:
     return ICONS["audio"] if t["kind"] == "audio" else ICONS.get(t.get("instrument"), "musica")
 
 
-def begin(doc: dict, style: str) -> None:
-    """Una canción de 24 compases en `doc`, que está vacía."""
-    name, _w, bpm, key, verse, chorus, beat, bass, (chords, how), (extra, how2) = STYLES[style]
-    O.set_song(doc, bpm=bpm, key=key)
-    b, k, at, spans = M.bar(doc), H.key_of(key), 0, []
-    for title, n in SECTIONS:
+def draw(style: str, rng=None) -> dict:
+    """Una canción de ese estilo, distinta cada vez: pulsos, tono, acordes, partes, instrumentos y la versión de cada ritmo. `begin` la escribe."""
+    rng = rng or random.SystemRandom()
+    _n, _w, (slow, fast), keys, verses, choruses, beats, basses, chords, extras = STYLES[style]
+    chorus, (ins, how) = rng.choice(choruses), rng.choice(chords)
+    beat, bass, extra = rng.choice(beats), rng.choice(basses), rng.choice([x for x in extras if x[0] != ins])
+    return {"bpm": rng.randint(slow, fast), "key": rng.choice(keys), "sections": rng.choice(SHAPES), "verse": rng.choice([v for v in verses if v != chorus]), "chorus": chorus,
+            "bridge": rng.choice([v for v in verses if v != chorus]), "drums": (beat, LP.vary(beat, rng)) if beat else None, "bass": (bass, LP.vary(bass, rng)),
+            "chords": (ins, how, LP.vary(how, rng)), "extra": (extra[0], extra[1], LP.vary(extra[1], rng))}
+
+
+def begin(doc: dict, song: dict | str) -> None:
+    """Escribe en `doc`, que está vacía, una canción de `draw` (o una nueva de ese estilo)."""
+    s = draw(song) if isinstance(song, str) else song
+    O.set_song(doc, bpm=s["bpm"], key=s["key"])
+    b, k, at, spans = M.bar(doc), H.key_of(s["key"]), 0, []
+    for title, n in s["sections"]:
         O.set_section(doc, at * b, n * b, title)
-        names = [H.name_of(c) for c in H.progression(k, chorus if title == "Estribillo" else verse)]
+        names = [H.name_of(c) for c in H.progression(k, s["chorus"] if title == "Estribillo" else s["bridge"] if title == "Puente" else s["verse"])]
         O.put_progression(doc, at * b, names * (n // 4))
         spans.append((title, at * b, n * b))
         at += n
-    import music.synth as Y
+    O.set_chord(doc, (at - 1) * b, b, H.name_of(k))                   # acaba en casa
 
-    def track(instrument, loop, where, **kw):
+    def track(instrument, loop, made, where, **kw):
         t = O.add_track(doc, instrument=instrument, name=Y.INSTRUMENTS[instrument].name, **kw)
         for title, a, ln in spans:
             if title in where:
-                O.add_loop(doc, t["id"], a, ln, loop)
-    if beat:
-        track("drums", beat, ("Verso", "Estribillo", "Final"), volume=.9)
-    track("bass", bass, ("Verso", "Estribillo", "Final"), volume=.85)
-    track(chords, how, [s for s, _n in SECTIONS], volume=.8, room=.15)
-    track(extra, how2, ("Estribillo",), volume=.55, pan=.2, room=.25)
+                O.add_loop(doc, t["id"], a, ln, loop, made=made)
+    if s["drums"]:
+        track("drums", *s["drums"], ("Verso", "Estribillo", "Final"), volume=.9)
+    track("bass", *s["bass"], ("Verso", "Estribillo", "Puente", "Final"), volume=.85)
+    track(*s["chords"], [x for x, _n in s["sections"]], volume=.8, room=.15)
+    track(*s["extra"], ("Estribillo",), volume=.55, pan=.2, room=.25)

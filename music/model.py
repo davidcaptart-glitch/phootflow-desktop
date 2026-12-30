@@ -54,7 +54,8 @@ def at(doc: dict, step: int) -> int:
 
 def step_at(doc: dict, sample: int) -> int:
     """El paso que suena en esa muestra."""
-    return sample * round(doc["bpm"] * 100) * BEAT // (6000 * RATE)
+    s = sample * round(doc["bpm"] * 100) * BEAT // (6000 * RATE)
+    return s + 1 if at(doc, s + 1) <= sample else s         # `at` redondea: la muestra donde empieza un compás ya es de ese compás
 
 
 def snap(step: float, grid: int) -> int:

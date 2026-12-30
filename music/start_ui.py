@@ -5,7 +5,6 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-import music.loops as LP
 import music.starts as MS
 import shell_buttons as B
 import theme as T
@@ -18,15 +17,22 @@ class Card(QAbstractButton):
     def __init__(self, view, key: str):
         super().__init__()
         self.view, self.key = view, key
-        name, what, bpm, tone, *_ = MS.STYLES[key]
+        name, what, *_ = MS.STYLES[key]
         self.setText(name)
-        self.what, self.small = what, f"{bpm} pulsos  ·  {tone}"
+        self.what = what
+        self.renew()
         self.setAccessibleName(f"Empezar una canción: {name}. {what}")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(150, 150)
+
+    def renew(self) -> None:
+        """Otra canción del mismo estilo: la que se ve es la que sale al pulsar."""
+        self.song = MS.draw(self.key)
+        self.small = f"{self.song['bpm']} pulsos  ·  {self.song['key']}"
+        self.update()
 
     def sizeHint(self):
         return QSize(260, 260)
@@ -39,9 +45,9 @@ class Card(QAbstractButton):
         p.setPen(QPen(QColor(T.TEXT_STRONG if self.hasFocus() else B.tone_of(tone) if hot else T.EDGE), 2 if hot else 1))
         p.setBrush(QColor(T.SURFACE_3 if hot else T.SURFACE_2))
         p.drawPath(B.frame_path(r, 12, 18))
-        _n, _w, _b, _k, _v, _c, beat, bass, (chords, how), _x = MS.STYLES[self.key]
-        rows = [(MS.COLORS["drums"], [(i, 1) for i in range(16) if any(line[i] != "." for line in LP.DRUMS[beat][1].values())])] if beat else []
-        rows += [(MS.COLORS["bass"], [(s[0], s[1]) for s in LP.TUNES[bass][2]]), (MS.COLORS[chords], [(s[0], s[1]) for s in LP.TUNES[how][2]])]
+        beat, (_b, bass), (chords, _h, how) = self.song["drums"], self.song["bass"], self.song["chords"]
+        rows = [(MS.COLORS["drums"], [(i, 1) for i in range(16) if any(line[i] != "." for line in beat[1].values())])] if beat else []
+        rows += [(MS.COLORS["bass"], [(s[0], s[1]) for s in bass[0]]), (MS.COLORS[chords], [(s[0], s[1]) for s in how[0]])]
         top, h = 18, max(40.0, self.height() - 126)
         rh = min(96.0, h * .8 / len(rows))
         y = top + (h - rh * len(rows)) / 2
@@ -111,7 +117,9 @@ class Start(QWidget):
             c.setMaximumHeight(max(220, h * 11 // 20))
 
     def fill(self) -> None:
-        """Las últimas canciones guardadas."""
+        """Las últimas canciones guardadas, y otras cinco para empezar."""
+        for c in self.cards.values():
+            c.renew()
         while self.old.count():
             w = self.old.takeAt(0).widget()
             if w:

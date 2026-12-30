@@ -1,5 +1,6 @@
 """COMPOSE en la ventana de verdad, con su marco: apagado no existe; encendido se empieza, se toca, se cambia y se exporta. Aquí nada suena."""
 import os
+import random
 import tempfile
 import time
 import unittest
@@ -17,6 +18,7 @@ import brand_icons as BI
 import music as MU
 import music.live as ML
 import music.model as M
+import music.starts as MS
 import shell_frame as F
 import shell_open as SO
 import shell_panes as SP
@@ -83,6 +85,7 @@ class Compose(FrameCase):
         v.open_doc(M.new_project())
         v.show_page("")
         if style:
+            v.first.cards[style].song = next(s for s in (MS.draw(style, random.Random(k)) for k in range(999)) if s["chords"][0] == "piano" and s["sections"][0][0] == "Intro")
             v.begin(style)
             v.player.stop()
         QTest.qWait(80)
@@ -114,10 +117,11 @@ class Compose(FrameCase):
         d = v.mc
         self.assertEqual(set(d.icons) - {"more"}, set(v.bt) - {"more"})
         piano = next(t for t in v.doc["tracks"] if t["instrument"] == "piano")
-        for key in v.page:
+        for key, picked in [(k, False) for k in v.page] + [("parts", True)]:
             for i in range(60):
                 v.choose(("part", piano["parts"][0]["id"], piano["id"]))
                 v.seek(0)
+                v.tl.section = v.doc["sections"][1]["id"] if picked else ""
                 v.show_page(key)
                 if key == "notes":                                          # fuera de la rejilla, para que cuadrarlas haga algo
                     v.act("x", lambda d: [n.update(at=n["at"] + 40) for n in M.find_part(d, piano["parts"][0]["id"])[1]["notes"]])
@@ -147,6 +151,80 @@ class Compose(FrameCase):
                 piano = next(t for t in v.doc["tracks"] if t["instrument"] == "piano")
             self.assertGreater(len(bs), 0, key)
         v.show_page("")
+
+    def test_a_song_from_beginning_to_end(self):
+        """Como lo haría una persona: empezar, escribir, ordenar las partes, mezclar, guardar, cerrar, reabrir y sacarla entera."""
+        v = self.room("")
+        seen = v.first.cards["pop"].song
+        QTest.mouseClick(v.first.cards["pop"], Qt.LeftButton)
+        v.player.stop()
+        pump(10)
+        self.assertEqual((v.doc["bpm"], v.doc["key"], [s["name"] for s in v.doc["sections"]]), (seen["bpm"], seen["key"], [n for n, _k in seen["sections"]]))
+        self.assertIsNot(v.first.cards["pop"].song, seen)                    # la próxima, otra
+        b = M.bar(v.doc)
+        # una melodía a mano en otra pista
+        v.new_track("flute")
+        v.show_page("")
+        pump(5)
+        tid = v.tl.track
+        v.new_part(tid, 0)
+        pid = M.find_track(v.doc, tid)["parts"][0]["id"]
+        v.choose(("part", pid, tid))
+        pump(5)
+        n = v.notes
+        p = n.pitch(n.floor() / 2)
+        QTest.mouseDClick(n, Qt.LeftButton, Qt.NoModifier, QPoint(int(n.x(M.BEAT)) + 4, int(n.y(p) + n.row_h() / 2)))
+        self.assertEqual(len(M.find_part(v.doc, pid)[1]["notes"]), 1)
+        # un ritmo dos veces: sale distinto
+        v.choose(("head", v.doc["tracks"][0]["id"]))
+        v.show_page("loops")
+        pump(5)
+        rock, got = next(x for x in v.page["loops"].findChildren(QAbstractButton) if x.text() == "Rock"), []
+        for _ in range(4):
+            QTest.mouseClick(rock, Qt.LeftButton)
+            got.append(str([(x["at"], x["pitch"]) for x in v.the_part()["notes"]]))
+        self.assertGreater(len(set(got)), 1)
+        # las partes, con sus botones y con la de la línea elegida de verdad
+        s = v.doc["sections"][0]
+        QTest.mouseClick(v.tl, Qt.LeftButton, Qt.NoModifier, QPoint(int(v.tl.x(s["start"])) + 20, 12))
+        self.assertEqual(v.tl.section, s["id"])
+        v.show_page("parts")
+        pump(5)
+        self.assertTrue(v.b_after.isVisible() and v.b_after.isEnabled() and not v.b_before.isEnabled())
+        size = M.length(v.doc)
+        v.b_after.click()
+        self.assertEqual((v.doc["sections"][1]["id"], v.tl.section, v.tl.t), (s["id"], s["id"], v.doc["sections"][1]["start"]))
+        v.b_again.click()
+        self.assertEqual(M.length(v.doc), size + s["len"])
+        v.b_cut.click()
+        self.assertEqual(M.length(v.doc), size)
+        v.b_before.click() if v.b_before.isEnabled() else None
+        v.undo()
+        # mezclar y guardar
+        v.go_part("mix")
+        v.set_track(volume=.5)
+        v.go_part("song")
+        v.act("Nombre", lambda d: d.__setitem__("name", "De principio a fin") or True)
+        self.assertTrue(v.save())
+        was, path = M.clone(v.doc), v.path
+        v.new_doc()
+        pump(10)
+        self.assertFalse(v.has())
+        old = next(v.first.old.itemAt(i).widget() for i in range(v.first.old.count()) if "De principio" in v.first.old.itemAt(i).widget().toolTip() + v.first.old.itemAt(i).widget().text())
+        QTest.mouseClick(old, Qt.LeftButton)
+        pump(10)
+        self.assertEqual((v.path, v.doc["tracks"], v.doc["chords"], v.doc["sections"], v.doc["bpm"]), (path, was["tracks"], was["chords"], was["sections"], was["bpm"]))
+        out = os.path.join(tempfile.mkdtemp(), "fin.wav")
+        v.export_to(out)
+        loop, tick, t0 = QEventLoop(), QTimer(), time.perf_counter()
+        tick.timeout.connect(lambda: loop.quit() if v.job is None or time.perf_counter() - t0 > 90 else None)
+        tick.start(20)
+        loop.exec()
+        tick.stop()
+        with wave.open(out) as w:
+            self.assertGreaterEqual(w.getnframes(), M.at(v.doc, M.length(v.doc)))
+            w.setpos(M.at(v.doc, M.length(v.doc) - b // 2))
+            self.assertTrue(any(w.readframes(2000)))                         # el último compás suena
 
     def test_panels_fit_with_mouse_pen_and_finger(self):
         v = self.room()
@@ -293,10 +371,11 @@ class Compose(FrameCase):
     def test_the_key_changes(self):
         v = self.room()
         v.show_page("key")
+        was = v.doc["key"]
         v.set_key(9, True)
         self.assertEqual((v.doc["key"], v.mc.value("key"), v.seg_mode.value()), ("La m", "La m", "m"))
         v.undo()
-        self.assertEqual(v.doc["key"], "Do")
+        self.assertEqual(v.doc["key"], was)
 
     def test_leaving_stops_the_sound(self):
         v = self.room()

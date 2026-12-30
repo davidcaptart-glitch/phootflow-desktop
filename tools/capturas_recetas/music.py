@@ -34,6 +34,10 @@ def run(c) -> None:
     v.play = lambda *a, **k: None
     pump(1)
     c.save("inicio", "Entrar en Compose: cinco canciones de partida, en blanco o con un sonido", True)
+    import random
+    import music.starts as MS                                               # siempre la misma, con piano y las cuatro partes de siempre
+    v.first.cards["pop"].song = next(s for s in (MS.draw("pop", random.Random(k)) for k in range(999))
+                                     if s["chords"][0] == "piano" and s["extra"][0] == "synth" and s["sections"] == MS.SHAPES[1])
     v.begin("pop")
     v.doc["name"] = "Canción de verano"
     v.renamed.emit()
@@ -76,6 +80,10 @@ def run(c) -> None:
     page("tempo", "pulsos", "Pulsos, compás y metrónomo")
     page("key", "tono", "El tono de la canción")
     page("parts", "partes", "Intro, verso, estribillo…")
+    v.tl.section = v.doc["sections"][2]["id"]
+    v._sync()
+    page("parts", "ordenar", "Cambiar de sitio, repetir o quitar una parte con su música", True)
+    v.tl.section = ""
     v.show_page("")
     drums = v.doc["tracks"][0]
     v.choose(("head", drums["id"]))

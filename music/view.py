@@ -5,6 +5,7 @@ Está detrás del interruptor de MUSIC (`music.wanted`, `video_shell`). Todo cam
 from __future__ import annotations
 
 import os
+import random
 import time
 
 from PySide6.QtCore import QRect, Qt, QTimer
@@ -379,12 +380,16 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         p.addStretch(1)
         # tono
         p = self._page("key")
+        p.addWidget(IN.section("Toda la canción"))
+        self._pair(p, IN.button("Más grave", lambda: self.act("Bajar la canción", O.transpose, -1), tip="Un semitono, con sus acordes y su tono"),
+                   IN.button("Más aguda", lambda: self.act("Subir la canción", O.transpose, 1), tip="Un semitono, con sus acordes y su tono"))
+        p.addWidget(IN.section("Tono"))
         self.seg_mode = IN.Segments((("", "Mayor"), ("m", "Menor")), "")
         self.seg_mode.changed.connect(lambda k: self.set_key(minor=k == "m"))
         p.addWidget(self.seg_mode)
         self.b_key = [self._choice(n, lambda i=i: self.set_key(root=i)) for i, n in enumerate(H.SHARP)]
         self._grid_of(p, self.b_key, 4)
-        self._page_text(p, "El tono decide los acordes que se proponen y marca sus notas en el teclado. Lo que ya está escrito no cambia.")
+        self._page_text(p, "El tono decide los acordes que se proponen y marca sus notas en el teclado. Cambiarlo aquí no mueve lo escrito.")
         p.addStretch(1)
         # partes
         p = self._page("parts")
@@ -397,8 +402,16 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         self.e_part.setAccessibleName("Otro nombre para la parte")
         self.e_part.returnPressed.connect(lambda: self.put_section(self.e_part.text()) and self.e_part.clear())
         p.addWidget(self.e_part)
-        self.b_nopart = IN.button("Quitar esta parte", self.remove_section, "inQuiet", "Se va su nombre; la música se queda")
-        p.addWidget(self.b_nopart)
+        self.s_order = IN.section("Ordenar, con su música")
+        p.addWidget(self.s_order)
+        self.b_before, self.b_after = IN.button("Antes", lambda: self.move_section(-1), tip="Cambia el sitio con la parte de delante"), \
+            IN.button("Después", lambda: self.move_section(1), tip="Cambia el sitio con la parte de detrás")
+        self._pair(p, self.b_before, self.b_after)
+        self.b_again = IN.button("Repetirla detrás", self.repeat_section, tip="Otra igual a continuación; el resto se corre")
+        self.b_cut = IN.button("Quitarla con su música", self.cut_section, tip="Lo de detrás ocupa su sitio")
+        self.b_nopart = IN.button("Quitar solo el nombre", self.remove_section, "inQuiet", "La música se queda")
+        for x in (self.b_again, self.b_cut, self.b_nopart):
+            p.addWidget(x)
         p.addStretch(1)
         # exportar
         p = self._page("export")
@@ -788,7 +801,8 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
         def go(d):
             O.clear_track(d, t["id"], a, a + n)
-            return O.add_loop(d, t["id"], a, n, lid, self.cfg)
+            return O.add_loop(d, t["id"], a, n, lid, self.cfg, made)
+        made = LP.vary(lid, random.SystemRandom()) if lid in LP.DRUMS or lid in LP.TUNES else None
         p = self.act("Poner un ritmo", go)
         if p:
             self.tl.sel = p["id"]
@@ -877,6 +891,39 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         self.act("Quitar una parte", O.remove_section, self.tl.section)
         self.tl.section = ""
         self._sync()
+
+    def _ordered(self, start: int) -> None:
+        """Tras ordenar: la línea, en la parte movida, y esa sigue elegida."""
+        self.tl.sel = ""
+        self.tl.section = next((s["id"] for s in self.doc["sections"] if s["start"] == start), "")
+        self.seek(start)
+        self._sync()
+
+    def move_section(self, by: int) -> None:
+        s = self.picked_section()
+        if s is None:
+            return self.say("Pulsa antes una parte de la canción, arriba: intro, verso…")
+        self.player.stop()
+        if self.act("Ordenar las partes", lambda d: O.move_section(d, s["id"], by) or True):
+            now = next((x for x in self.doc["sections"] if x["id"] == s["id"]), None)
+            self._ordered(now["start"] if now else 0)
+
+    def repeat_section(self) -> None:
+        s = self.picked_section()
+        if s is None:
+            return self.say("Pulsa antes una parte de la canción, arriba: intro, verso…")
+        self.player.stop()
+        got = self.act("Repetir una parte", O.repeat_section, s["id"])
+        if got:
+            self._ordered(got["start"])
+
+    def cut_section(self) -> None:
+        s = self.picked_section()
+        if s is None:
+            return self.say("Pulsa antes una parte de la canción, arriba: intro, verso…")
+        self.player.stop()
+        if self.act("Quitar una parte con su música", lambda d: O.cut_section(d, s["id"]) or True):
+            self._ordered(s["start"])
 
     # ------------------------------------------------------------- tocar
     def _instrument(self) -> None:
@@ -970,7 +1017,9 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
     # ------------------------------------------------------------- empezar, traer y abrir
     def begin(self, style: str) -> None:
-        self.act("Empezar una canción", MS.begin, style)
+        c = self.first.cards[style]
+        self.act("Empezar una canción", MS.begin, c.song)
+        c.renew()                                             # la próxima, otra
         self._opened()
         self.play(0)
 
@@ -1149,7 +1198,13 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
                 m.addAction("Un sonido del equipo aquí…", self.from_disk)
         elif got[0] == "section":
             m.addAction("Cambiarle el nombre…", lambda: self.show_page("parts"))
-            m.addAction("Quitar esta parte", self.remove_section)
+            i = next((i for i, s in enumerate(self.doc["sections"]) if s["id"] == got[1]), 0)
+            m.addAction("Ponerla antes", lambda: self.move_section(-1)).setEnabled(i > 0)
+            m.addAction("Ponerla después", lambda: self.move_section(1)).setEnabled(i < len(self.doc["sections"]) - 1)
+            m.addAction("Repetirla detrás", self.repeat_section)
+            m.addSeparator()
+            m.addAction("Quitarla con su música", self.cut_section)
+            m.addAction("Quitar solo el nombre", self.remove_section)
         else:
             m.addAction("Poner aquí una parte…", lambda: self.show_page("parts"))
         m.exec(at)
@@ -1350,7 +1405,11 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
             self.l_part.setText(f"«{s['name']}», del compás {s['start'] // b + 1} al {(s['start'] + s['len']) // b}. Elige otro nombre para ella." if s else
                                 f"Se pone desde el compás {self.bar_now() // b + 1}, donde está la línea.")
             self.seg_len.setVisible(s is None)
-            self.b_nopart.setVisible(s is not None)
+            for w in (self.s_order, self.b_before, self.b_after, self.b_again, self.b_cut, self.b_nopart):
+                w.setVisible(s is not None)
+            i = self.doc["sections"].index(s) if s else 0
+            self.b_before.setEnabled(i > 0)
+            self.b_after.setEnabled(i < len(self.doc["sections"]) - 1)
         elif key == "export":
             self._fill_export(b)
         self._filling = False
@@ -1366,7 +1425,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
     def _fill_loops(self, t: dict, b: int) -> None:
         a, n = self.span()
         self.seg_where.b["section"].setEnabled(bool(self.doc["sections"]))
-        self.l_loops.setText(f"Para «{self.track_name(t)}». Pulsa uno y se pone; lo que hubiera ahí en esta pista se cambia por él.")
+        self.l_loops.setText(f"Para «{self.track_name(t)}». Pulsa uno y se pone en lugar de lo que haya ahí en esta pista. Cada vez que lo pulsas sale distinto.")
         self.l_span.setText(f"Del compás {a // b + 1} al {(a + n) // b}.")
         p = self.the_part()
         self.b_keep.setVisible(bool(p and p.get("notes")))
