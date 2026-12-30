@@ -174,8 +174,32 @@ class VectorTeacher(unittest.TestCase):
         rng = random.Random(6)
         specs = [self.VT.make(rng) for _ in range(400)]
         self.assertEqual(sum(bool(X.too_close(s.text)) for s in specs), 0)
-        self.assertEqual({s.kind for s in specs}, {"logo", "seal", "icon", "tattoo", "tee"})
+        self.assertEqual({s.kind for s in specs}, {"logo", "seal", "icon", "tattoo", "tee", "mandala", "badge", "vinyl"})
         self.assertFalse([s.text for s in specs if " de el " in s.text])
+
+
+class VectorNewKinds(unittest.TestCase):
+    """Mandala, insignia y vinilo de corte: cada uno sale entero y sin que el encargo pida datos que no son datos."""
+
+    def test_mandala_badge_and_vinyl(self):
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])
+        from ai_system.train import build as B
+        res = B.generate(6, seed=12, vector=1.0, vector_focus={"mandala": 9, "badge": 9, "vinyl": 9, "slip": 0.2})
+        self.assertEqual(res["report"]["errands"], 6, res["report"]["rejected"])
+        last = {}
+        for r in res["examples"]:
+            last[r["errand"]] = r
+        calls = {}
+        for r in last.values():
+            kind = next((t for t in r["tags"] if t in ("mandala", "badge", "vinyl")), "otro")
+            names = [c["function"]["name"] for m in r["messages"] for c in m.get("tool_calls") or ()]
+            calls.setdefault(kind, set()).update(names)
+            self.assertFalse([m for m in r["messages"] if m["role"] == "tool" and "Aún no" in str(m["content"])])
+        self.assertIn("vector__el__radial_repeat", calls.get("mandala", {"vector__el__radial_repeat"}))
+        self.assertIn("vector__add__polygon", calls.get("badge", {"vector__add__polygon"}))
+        self.assertIn("vector__el__combine", calls.get("vinyl", {"vector__el__combine"}))
+        self.assertGreaterEqual(len(calls), 2)
 
 
 class Mix(unittest.TestCase):

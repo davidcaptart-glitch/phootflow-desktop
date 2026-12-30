@@ -7,7 +7,10 @@ herramientas de verdad:
 - **sello**: un aro, el nombre en círculo arriba y una frase abajo (`vector.add.text_circle` con `bottom`);
 - **icono**: una o dos piezas a 512 o 1024 px, sin texto;
 - **tatuaje de línea**: en mm, sin fondo, solo trazo (`fill` none) de 0,5 mm o más;
-- **dibujo para estampar**: en mm, sin fondo, piezas y a veces un nombre.
+- **dibujo para estampar**: en mm, sin fondo, piezas y a veces un nombre;
+- **mandala**: un centro, una pieza encima y `vector.el.radial_repeat` alrededor del centro, con un aro;
+- **insignia**: una estrella o un polígono (`vector.add.polygon`) con el nombre debajo;
+- **vinilo de corte**: en mm, sin fondo, de un solo color, dos piezas unidas en un solo trazado (`vector.el.combine`).
 
 En parte de los encargos (`slip`) se equivoca una vez a propósito y sale del error leyendo lo que le devuelven: una
 pieza que no existe (la lista de las que hay viene en el error), una línea demasiado fina para tatuar (el aviso de la
@@ -53,13 +56,22 @@ TEES = [(("mountains", "sun"), "unas montañas al amanecer"), (("star",), "una e
         (("bolt",), "un rayo")]
 TEE_FOR = ["el equipo de baloncesto {n}", "la peña {n}", "la despedida de {a}", "el coro {n}", "la carrera de {n}"]
 BAD_PIECES = ["ancla", "trébol", "espiga", "pez"]
+DOC_NAME = {"logo": "Logo", "seal": "Sello", "icon": "Icono", "tattoo": "Tatuaje", "tee": "Estampado", "mandala": "Mandala",
+            "badge": "Insignia", "vinyl": "Vinilo"}
+MANDALA = [("leaf", "hojas"), ("drop", "gotas"), ("heart", "corazones"), ("star", "estrellas")]
+MANDALA_FOR = ["una pared del salón", "la portada de una libreta", "un azulejo", "una camiseta", "un cuadro"]
+BADGES = [("el club de senderismo", 5, 0.5), ("el equipo de petanca", 6, 0.55), ("la escuela de música", 8, 0.7),
+          ("el grupo de scouts", 5, 0.45), ("la liga de dardos", 6, 0)]
+VINYL = [(("sun", "cloud"), "un sol con una nube"), (("moon", "star"), "una luna con una estrella"),
+         (("mountains", "sun"), "unas montañas con el sol"), (("heart", "star"), "un corazón con una estrella")]
+VINYL_FOR = ["el cristal del coche", "la puerta de la tienda", "un portátil", "la nevera", "el casco de la moto"]
 
 
 @dataclass
 class VectorSpec:
     text: str
     answer: str
-    kind: str                       # logo | seal | icon | tattoo | tee
+    kind: str                       # logo | seal | icon | tattoo | tee | mandala | badge | vinyl
     unit: str = "px"
     w: float = 1000
     h: float = 1000
@@ -68,6 +80,8 @@ class VectorSpec:
     color: str = INK
     texts: list = field(default_factory=list)   # [(texto, papel)] papel = name | top | bottom
     slip: str = ""                  # "" | piece | thin | outside
+    count: int = 0                  # copias del mandala / lados de la insignia
+    star: float = 0.0
     tags: list = field(default_factory=list)
 
     def case(self, i: int) -> dict:
@@ -76,18 +90,18 @@ class VectorSpec:
             ex["texts_contain"] = [self.texts[0][0][:20]]
         else:
             ex["texts_min"] = 0
-        if self.kind in ("icon", "tattoo"):
+        if self.kind in ("icon", "tattoo", "mandala", "vinyl"):
             ex["box"] = [self.w, self.h]
         if self.kind == "tattoo":
             ex["line_art"] = True
-        if self.kind in ("tattoo", "tee"):
+        if self.kind in ("tattoo", "tee", "vinyl"):
             ex["background"] = "none"
         return {"id": f"genv-{i:05d}", "level": 0, "text": self.text, "answer": self.answer,
                 "answers": {"*": self.answer}, "choose": 1, "expect": ex}
 
 
 def make(rng: random.Random, focus: dict | None = None) -> VectorSpec:
-    w = {"logo": 1.0, "seal": 0.5, "icon": 0.8, "tattoo": 1.0, "tee": 0.8}
+    w = {"logo": 1.0, "seal": 0.5, "icon": 0.8, "tattoo": 1.0, "tee": 0.8, "mandala": 0.9, "badge": 0.7, "vinyl": 0.8}
     for k, v in (focus or {}).items():
         if k in w:
             w[k] *= max(0.2, float(v))
@@ -122,6 +136,34 @@ def make(rng: random.Random, focus: dict | None = None) -> VectorSpec:
         text = f"{o} un tatuaje de {what}, línea fina, para {rng.choice(PLACES)}, de {cm} cm."
         spec = VectorSpec(text=RQ.typo(text, rng, rng.choice([0, 1])), answer="Línea fina y limpia.", kind="tattoo",
                           unit="mm", w=cm * 10, h=cm * 10, background="none", pieces=(piece,), color=INK)
+    elif kind == "mandala":
+        piece, many = rng.choice(MANDALA)
+        k = rng.choice([6, 8, 10, 12])
+        kw = {6: "seis", 8: "ocho", 10: "diez", 12: "doce"}[k]           # con letras: una cifra suelta sería un dato que escribir
+        cm = rng.choice([20, 25, 30])
+        where = rng.choice(MANDALA_FOR)
+        text = rng.choice([f"{o} un mandala de {kw} {many} alrededor de un círculo, para {where}, de {cm} cm.",
+                           f"Quiero un mandala sencillo con {kw} {many} repetidas en círculo ({cm} cm, para {where}).",
+                           f"un mandala de {many} alrededor del centro, {kw} en total, de {cm} cm"])
+        spec = VectorSpec(text=RQ.typo(text, rng, rng.choice([0, 1])), answer=answer, kind="mandala", unit="mm",
+                          w=cm * 10, h=cm * 10, background="none", pieces=(piece,), count=k,
+                          color=rng.choice(["#5E35B1", "#00897B", "#C2185B", "#3949AB"]))
+    elif kind == "badge":
+        club, sides, star = rng.choice(BADGES)
+        name = f"{club.split()[1].capitalize()} {n}"
+        shape = "estrella" if star else f"forma de {'hexágono' if sides == 6 else 'polígono'}"
+        text = rng.choice([f"{o} una insignia con {shape} para {club} {n}, con el nombre debajo.",
+                           f"Insignia para {club} {n}: {shape} y el nombre."])
+        spec = VectorSpec(text=text, answer=answer, kind="badge", count=sides, star=star,
+                          color=rng.choice(["#2E7D32", "#1565C0", "#AD1457", "#EF6C00"]), texts=[(name, "name")])
+    elif kind == "vinyl":
+        pieces, what = rng.choice(VINYL)
+        cm = rng.choice([8, 10, 12, 15])
+        where = rng.choice(VINYL_FOR)
+        text = rng.choice([f"{o} una pegatina de vinilo de corte de un solo color con {what}, de {cm} cm, para {where}.",
+                           f"Voy a cortar en vinilo {what} para {where}; que sea una sola pieza de {cm} cm."])
+        spec = VectorSpec(text=text, answer=answer, kind="vinyl", unit="mm", w=cm * 10, h=cm * 10, background="none",
+                          pieces=pieces, color="#111111")
     else:
         pieces, what = rng.choice(TEES)
         team = rng.choice(TEE_FOR).format(n=n, a=a)
@@ -139,8 +181,8 @@ def make(rng: random.Random, focus: dict | None = None) -> VectorSpec:
     spec.tags = [kind]
     if rng.random() < SLIP * max(0.5, float((focus or {}).get("slip", 1.0))):
         options = ["piece", "outside"] + (["thin"] if spec.kind == "tattoo" else [])
-        if spec.kind == "seal":
-            options = ["outside"]
+        if spec.kind in ("seal", "mandala", "badge", "vinyl"):
+            options = ["outside"] if spec.kind in ("seal", "badge") else ["piece"]
         spec.slip = rng.choice(options)
         spec.tags.append("slip")
     return spec
@@ -178,6 +220,7 @@ class Teacher:
         self.checks = 0
         self.pending_fix: dict | None = None
         self.lines: list[str] = []          # ids de lo que es línea (tatuaje)
+        self.made: list[str] = []           # ids de lo añadido, en orden
 
     def call(self, tool: str, say: str = "", **args) -> PV.Turn:
         self.n += 1
@@ -220,7 +263,7 @@ class Teacher:
         why = {"px": "en px, para pantalla", "mm": "en mm, para imprimir"}[s.unit]
         return self.call("vector__doc__new", f"Creo la mesa de {s.w:g} × {s.h:g} {s.unit} ({why}).", width=s.w,
                          height=s.h, unit=s.unit, background=s.background, name=(s.texts[0][0] if s.texts else
-                                                                                   s.kind.capitalize())[:60])
+                                                                                   DOC_NAME.get(s.kind, "Dibujo"))[:60])
 
     def _plan(self) -> None:
         """Lo que se va a poner, en la unidad del dibujo, desde arriba a la izquierda de la mesa."""
@@ -248,6 +291,36 @@ class Teacher:
                                                          "size": r(m * 0.3), "fill": s.color},
                                   f"En el centro, {MOTIF.get(p, 'la pieza')}."))
             return
+        if s.kind == "mandala":
+            c = r(w / 2)
+            self.todo.append(("vector__add__ellipse", {"cx": c, "cy": c, "rx": r(m * 0.08), "fill": s.color}, "El centro."))
+            self.todo.append(("vector__add__piece", {"piece": s.pieces[0], "cx": c, "cy": r(h / 2 - m * 0.22),
+                                                     "size": r(m * 0.2), "fill": s.color}, f"Una de las piezas, encima del centro."))
+            self.todo.append(("vector__el__radial_repeat", {"ids": "@prev", "count": s.count, "cx": c, "cy": c},
+                              f"La repito {s.count} veces alrededor del centro."))
+            self.todo.append(("vector__add__ellipse", {"cx": c, "cy": c, "rx": r(m * 0.44), "fill": "none", "stroke": s.color,
+                                                       "stroke_w": r(max(1.0, m * 0.008))}, "Un aro que lo cierra."))
+            return
+        if s.kind == "badge":
+            self.todo.append(("vector__add__polygon", {"cx": r(w / 2), "cy": r(h * 0.42), "r": r(m * 0.32), "sides": s.count,
+                                                       "star": s.star, "fill": s.color, "angle": 0 if s.star else 90 / s.count},
+                              "La forma de la insignia."))
+            for t, _role in s.texts:
+                self.todo.append(("vector__add__text", {"text": t, "x": r(w / 2), "y": r(h * 0.88), "size": r(m * 0.09),
+                                                        "align": "center", "weight": 700, "fill": s.color},
+                                  f"El nombre, «{t}», debajo."))
+            return
+        if s.kind == "vinyl":
+            a, b = s.pieces
+            self.todo.append(("vector__add__piece", {"piece": a, "cx": r(w * 0.45), "cy": r(h * 0.55), "size": r(m * 0.6),
+                                                     "fill": s.color, **({"count": 12} if a == "sun" else {})},
+                              f"Pongo {MOTIF.get(a, 'la pieza')}."))
+            self.todo.append(("vector__add__piece", {"piece": b, "cx": r(w * 0.62), "cy": r(h * 0.4), "size": r(m * 0.38),
+                                                     "fill": s.color, **({"count": 12} if b == "sun" else {})},
+                              f"Y {MOTIF.get(b, 'la pieza')}, que la toca."))
+            self.todo.append(("vector__el__combine", {"ids": "@all", "op": "unite"},
+                              "Las uno en un solo trazado: así se corta de una vez."))
+            return
         has_text = bool(s.texts)
         k = len(s.pieces)
         for i, p in enumerate(s.pieces):
@@ -269,6 +342,8 @@ class Teacher:
     def _fill(self, last: dict) -> PV.Turn:
         s = self.s
         data = last.get("data") if isinstance(last.get("data"), dict) else {}
+        if last.get("ok") and isinstance(data.get("id"), str) and data["id"] not in self.made:
+            self.made.append(data["id"])
         # salir de un error: lo que dice la herramienta manda
         if last.get("ok") is False and "pieza" in str(last.get("text", "")).lower() and self.todo:
             tool, args, say = self.todo.pop(0)
@@ -296,11 +371,22 @@ class Teacher:
                 if turn:
                     return turn
             tool, args, say = self.todo.pop(0)
-            return self.call(tool, say, **args)
+            return self.call(tool, say, **self._ids(args, last))
         if self.checks == 0 or s.slip == "thin" and self.checks < 2:
             self.checks += 1
             return self.call("vector__doc__check")
         return self._finish()
+
+    def _ids(self, args: dict, last: dict) -> dict:
+        """«@prev» = lo último que se añadió; «@all» = todo lo añadido (con los ids que devolvieron las herramientas)."""
+        out = {}
+        for k, v in args.items():
+            if v == "@prev":
+                v = self.made[-1] if self.made else v
+            elif v == "@all":
+                v = ",".join(self.made)
+            out[k] = v
+        return out
 
     def _slip(self) -> PV.Turn | None:
         s = self.s
@@ -327,8 +413,10 @@ class Teacher:
     def _finish(self) -> PV.Turn:
         s = self.s
         what = {"logo": "el logo", "seal": "el sello", "icon": "el icono", "tattoo": "el tatuaje de línea",
-                "tee": "el dibujo para estampar"}[s.kind]
-        extra = " Sin fondo, para la prenda." if s.kind == "tee" else (
+                "tee": "el dibujo para estampar", "mandala": f"el mandala de {s.count}", "badge": "la insignia",
+                "vinyl": "la pegatina en un solo trazado"}[s.kind]
+        extra = " Sin fondo y de un color, lista para la máquina de corte." if s.kind == "vinyl" else \
+            " Sin fondo, para la prenda." if s.kind == "tee" else (
             " Solo línea, sin fondo; probarlo en la piel y la hoja del stencil no los hago yo." if s.kind == "tattoo"
             else "")
         return self.call("finish", summary=f"Hecho: {what}, a {s.w:g} × {s.h:g} {s.unit}.{extra}")
