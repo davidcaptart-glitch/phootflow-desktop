@@ -182,7 +182,7 @@ def brand(_sh, v, _cfg, tmp) -> None:
         lv["family"] = "Red Hat Text"
     ident = v.b["identity"]
     ident.update(tagline="El primer café del puerto", mission="Que el barrio desayune bien, sin prisa.", story="Abrimos en 1987 junto al muelle, con un tostador y seis mesas.")
-    ident.setdefault("contact", {}).update(web="cafefaro.example", email="hola@cafefaro.example", phone="600 000 000", address="Muelle Viejo, 3")
+    ident.setdefault("contact", {}).update(web="cafefaro.example", email="hola@cafefaro.example", phone="000 000 000", address="Muelle Viejo, 3")
     v._changed("Ejemplo", refresh=True)
     v.save_now()
     v._reload()

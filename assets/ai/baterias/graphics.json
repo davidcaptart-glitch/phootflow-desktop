@@ -47,7 +47,7 @@
     },
     {
       "id": "tarjeta-marca",
-      "text": "Tarjeta de visita con mi marca: David Martín, fotógrafo, 600 123 456, hola@ejemplo.com.",
+      "text": "Tarjeta de visita con mi marca: Lucía Ejemplo, fotógrafo, 000 000 000, hola@ejemplo.com.",
       "answer": "Por delante el nombre y por detrás el teléfono y el correo.",
       "choose": 1,
       "brand": {
@@ -64,8 +64,8 @@
         "size": "Tarjeta de visita",
         "unit": "mm",
         "texts_contain": [
-          "David Martín",
-          "600 123 456",
+          "Lucía Ejemplo",
+          "000 000 000",
           "hola@ejemplo.com"
         ],
         "fonts_from_brand": true,
