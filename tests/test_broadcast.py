@@ -77,7 +77,7 @@ class Director(unittest.TestCase):
         for who, secs in turns:
             for _ in range(round(secs / D.STEP)):
                 t += D.STEP
-                out.append((t, d.step([1e-2 if i == who or who == "all" else 1e-6 for i in range(d.n)], t)))
+                out.append((t, d.step(*((0, d.n) if who == "all" else (D.WIDE, 0) if who is None else (who, 1)), t)))
         return out
 
     def test_shows_who_speaks_soon_but_not_a_cough(self):
@@ -99,6 +99,30 @@ class Director(unittest.TestCase):
         out = self.play(d, [(None, 4)] + [(i % 3, 1.2) for i in range(20)])
         cuts = [b[0] for a, b in zip(out, out[1:]) if a[1] != b[1]]
         self.assertTrue(cuts and all(y - x >= 2.5 - 1e-6 for x, y in zip(cuts, cuts[1:])))
+
+
+    def test_the_microphone_of_one_hears_the_other(self):
+        import tools.medir_voces as V
+        for leak, least in ((12, .85), (6, .85)):
+            mic, *true = V.talk(np.random.default_rng(7), 2, 90, leak, [0, -8])
+            ok, wrong, late, _, bad, _ = V.judge(V.run(mic, [0.0, -8.0]), *true)
+            self.assertTrue(ok > least and wrong < .1 and late < 1.2 and bad < .15, (leak, ok, wrong, late, bad))
+
+    def test_a_knock_on_the_table_is_nobody(self):
+        t = np.arange(4000) / 8000
+        knock = (.5 * np.sin(2 * np.pi * 70 * t) * np.exp(-t / .04)).astype(np.float32)
+        e = D.Ears(2, 8000)
+        for k in range(20):
+            e.hear([np.random.default_rng(k + i).normal(size=400).astype(np.float32) * 4e-4 for i in range(2)])
+        self.assertTrue(all(e.hear([knock[k:k + 400]] * 2)[1] == 0 for k in range(0, 1600, 400)))
+
+    def test_the_host_the_guest_and_following_someone(self):
+        d = D.Live(2, host=0)
+        self.play(d, [(None, 4), (1, 12)])
+        self.assertEqual(self.play(d, [(0, .9)], 16)[-1][1], 1)                  # un «ajá» de quien presenta no corta al invitado
+        self.assertEqual(self.play(d, [(0, 3)], 17)[-1][1], 0)
+        d.follow = 1
+        self.assertEqual((self.play(d, [(0, 1)], 20)[-1][1], D.words(d.why, "Leo")), (1, "Sigues a Leo"))
 
 
 class Picture(unittest.TestCase):

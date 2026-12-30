@@ -264,7 +264,7 @@ class SimCam(_Cam):
         cv2.putText(a, str(self.n), (int(60 * u), int(170 * u)), cv2.FONT_HERSHEY_DUPLEX, 5 * u, (235, 235, 235), int(10 * u), cv2.LINE_AA)
         if self.jpeg:                                             # con detalle de foto, para que cueste lo que una de verdad
             r = np.random.default_rng(k)
-            a = cv2.add(a, cv2.resize(r.integers(0, 40, (h // 2, w // 2, 3), np.uint8), (w, h)))
+            a = cv2.add(a, cv2.resize(r.integers(0, 9, (h // 2, w // 2, 3), np.uint8), (w, h)))
         return a
 
     def _run(self) -> None:

@@ -43,6 +43,7 @@ class Desk:
         self.title, self.t_from, self.t_on = "", -999, False
         self.offer, self.held = "", -999.0
         self.levels: dict = {}
+        self.follow, self.ears, self.level = "", None, None
         self.rec: dict | None = None
         self.state, self.folder = "ready", ""
         self.views = {"prog": (640, 360), "cams": True}
@@ -97,8 +98,14 @@ class Desk:
             self.mixer = SO.Mixer()
             self.people = P.people(p)
             self.dir = D.Live(len(self.people), **p["rules"])
+            self.dir.follow = self.people.index(self.follow) if self.follow in self.people else None
             self.born = time.monotonic()
-            self.power, self.heard = np.zeros(max(1, len(self.people))), 0
+            self.heard = np.zeros((len(self.people), 0), np.float32)
+            self.ears = None
+        self.dir.host = self.people.index(p["host"]) if p["host"] in self.people else D.WIDE
+        level = [next((m["level"] for m in p["mics"] if m["person"] == x and m["level"] is not None), None) for x in self.people]
+        if self.ears is None or level != self.level:
+            self.ears, self.level = D.Ears(len(self.people), RATE, level), level
         self.cards = {s["id"]: X.card(s["title"] or s["name"], s["sub"], self.w, self.h) for s in p["scenes"] if s["kind"] == "card"}
         self.titles = {t["id"]: X.Title(t["a"], t["b"], self.w, self.h) for t in p["titles"] if t["a"] or t["b"]}
         self.dark = {c["id"]: X.card(c["name"], "Sin imagen", self.w, self.h, True) for c in p["cams"]}
@@ -124,6 +131,10 @@ class Desk:
             self.set_plato(d["plato"])
         if d.get("scene"):
             self.go(d["scene"], "hand")
+        if "follow" in d:
+            self.follow = d["follow"] or ""
+            self.dir.follow = self.people.index(self.follow) if self.follow in self.people else None
+            self.held = -999.0
         if "title" in d:
             self.put_title(d["title"])
         if d.get("accept") and self.offer:
@@ -143,6 +154,7 @@ class Desk:
             return
         if how != "auto":
             self.held = self.now if how == "hand" else -999.0
+            self.follow, self.dir.follow = "", None                     # elegir otra cosa a mano suelta a quien se seguía
             who = P.cam(self.p, s["cams"][0])["person"] if s["kind"] == "cam" else ""
             self.dir.reset(self.people.index(who) if who in self.people else D.WIDE)
         self.offer = ""
@@ -329,12 +341,13 @@ class Desk:
 
     def _sound(self) -> None:
         n, rows, r = self.block, [], self.rec if self.state == "recording" else None
+        said = np.zeros((len(self.people), n), np.float32)
         for m in self.p["mics"]:
             x = self.lanes[m["id"]].take(n)
             pw = float((x * x).mean()) if len(x) else 0.0
             self.levels[m["id"]] = max(pw, self.levels.get(m["id"], 0.0) * .75)
             if m["person"] in self.people and not m["mute"]:
-                self.power[self.people.index(m["person"])] += pw * n * 10 ** (m["gain"] / 10)
+                said[self.people.index(m["person"])] += x if x.ndim == 1 else x.mean(1)       # sin el volumen: lo que cuenta es cómo llega
             if r:
                 r["wavs"][m["id"]].add(x)                      # cada voz, tal cual entra: ni ganancia ni silencio
             if not m["mute"]:
@@ -343,27 +356,31 @@ class Desk:
         if r:
             r["wavs"][""].add(out)
             r["video"][""].sound(self.k * n - r["n0"], out)
-        self.heard += n
-        if self.heard >= D.STEP * RATE:
-            who = self.dir.step((self.power / self.heard).tolist(), time.monotonic() - self.born)
-            self.power[:], self.heard = 0, 0
+        if not self.people:
+            return
+        self.heard, hop, who = np.concatenate([self.heard, said], 1), round(D.STEP * RATE), None
+        while self.heard.shape[1] >= hop:
+            who = self.dir.step(*self.ears.hear(list(self.heard[:, :hop])), time.monotonic() - self.born, self.ears.on)
+            self.heard = self.heard[:, hop:]
+        if who is not None:
             self._direct(who)
 
     def _best(self, who: int) -> str:
         """La escena para esa persona; si su cámara no está, la general; si tampoco, cualquiera que se vea."""
         name = self.people[who] if who >= 0 else ""
-        rows = [P.scene(self.p, P.for_person(self.p, name)), P.scene(self.p, P.for_person(self.p, "")), *self.p["scenes"]]
+        two = [self.people[i] for i in self.dir.pair()] if who < 0 else []
+        rows = [P.scene(self.p, P.for_two(self.p, *two)) if two else None, P.scene(self.p, P.for_person(self.p, name)), P.scene(self.p, P.for_person(self.p, "")), *self.p["scenes"]]
         return next((s["id"] for s in rows if s and s["kind"] != "card" and all(map(self.live, s["cams"]))), "")
 
     def _direct(self, who: int) -> None:
         s = P.scene(self.p, self.scene)
-        if self.p["mode"] == "hand" or P.can_auto(self.p) or s is None or s["kind"] == "card":
+        if (self.p["mode"] == "hand" and not self.follow) or P.can_auto(self.p) or s is None or s["kind"] == "card":
             self.offer = ""
             return
         to = self._best(who)
         if not to or to == self.scene or (self.now - self.held < HOLD and all(map(self.live, s["cams"]))):
             self.offer = ""
-        elif self.p["mode"] == "solo":
+        elif self.p["mode"] == "solo" or self.follow:
             self.go(to, "auto")
         else:
             self.offer = to
@@ -435,6 +452,9 @@ class Desk:
                         "seconds": self.rec_frame() / self.fps if rec else 0, "folder": self.folder, "held": self.now - self.held < HOLD,
                         "levels": {i: round(SO.db(v), 1) for i, v in self.levels.items() if i in self.mics},
                         "talking": self.people[self.dir.talking] if self.people and self.dir.talking >= 0 else "",
+                        "why": D.words(self.dir.why, self.people[self.dir.now] if self.dir.now >= 0 else "") if (self.p["mode"] != "hand" or self.follow) and not P.can_auto(self.p) and self.now - self.held >= HOLD else "",
+                        "follow": self.follow,
+                        "voices": {x: round(D._db(v), 1) for x, v in zip(self.people, self.ears.lev)},        # cómo llega cada uno: la prueba «que hable Ana»
                         "cams": {i: {"ok": c.ok(), "why": c.why, "count": c.count, "on": i in on} for i, c in self.cams.items()},
                         "mics": {i: {"ok": m.ok(), "why": m.why} for i, m in self.mics.items()},
                         "late": self.late, "missed": self.missed(), "free": self.free, "ms": round(1000 * float(np.mean(self.took)), 1) if self.took else 0,

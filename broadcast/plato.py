@@ -1,10 +1,11 @@
 """«Mi plató»: qué hay montado y qué hace cada cosa, sin Qt. Un JSON por plató en `<datos>/broadcast/platos`; `last` = el último usado, que vuelve solo.
 
     cams    [{id, name, dev, person, delay}]      person «» = general; delay = imágenes que se retrasa para ir a la vez que las demás
-    mics    [{id, person, dev, gain, mute}]       gain en dB
+    mics    [{id, person, dev, gain, mute, level}]   gain en dB; level = lo alto que habla esa persona en su micrófono (la prueba «que hable Ana»), o None
     scenes  [{id, kind: cam|two|card, name, cams, title, sub}]
     titles  [{id, a, b}]                          rótulos: nombre y debajo
     mode    solo | offer | hand                   quién cambia de cámara
+    host    la persona que presenta («» = nadie)
 
 De un aparato solo se guarda su identificador del sistema y su nombre. Las claves que no se conocen se conservan."""
 from __future__ import annotations
@@ -87,7 +88,8 @@ def normalize(d: dict) -> dict:
         return [dict(x, id=_text(x.get("id"), 40) or _id(key[0])) for x in p.get(key) or () if isinstance(x, dict)][:n]
     p["cams"] = [dict(c, name=_text(c.get("name")) or f"Cámara {i + 1}", dev=str(c.get("dev") or ""), person=_text(c.get("person"), 40),
                       delay=int(_num(c.get("delay"), 0, 0, MAX_DELAY))) for i, c in enumerate(rows("cams", MAX_CAMS))]
-    p["mics"] = [dict(m, dev=str(m.get("dev") or ""), person=_text(m.get("person"), 40), gain=_num(m.get("gain"), 0.0, -30, 30), mute=bool(m.get("mute")))
+    p["mics"] = [dict(m, dev=str(m.get("dev") or ""), person=_text(m.get("person"), 40), gain=_num(m.get("gain"), 0.0, -30, 30), mute=bool(m.get("mute")),
+                      level=_num(m["level"], None, -90, 0) if isinstance(m.get("level"), (int, float)) else None)
                  for m in rows("mics", MAX_MICS)]
     have, out = {c["id"] for c in p["cams"]}, []
     for s in rows("scenes", MAX_SCENES):
@@ -103,6 +105,7 @@ def normalize(d: dict) -> dict:
     p["mode"] = p.get("mode") if p.get("mode") in MODES else "hand"
     r = p.get("rules") if isinstance(p.get("rules"), dict) else {}
     p["rules"] = {k: _num(r.get(k), v, *LIMITS[k]) for k, v in RULES.items()}
+    p["host"] = p.get("host") if p.get("host") in people(p) else ""
     p["size"] = str(p.get("size")) if str(p.get("size")) in SIZES else "1080"
     p["fps"] = p.get("fps") if p.get("fps") in (25, 30) else 25
     p["each"] = p.get("each") is not False                       # cada cámara aparte
@@ -134,6 +137,12 @@ def scene_name(p: dict, s: dict | None) -> str:
 
 def people(p: dict) -> list[str]:
     return list(dict.fromkeys(m["person"] for m in p["mics"] if m["person"]))
+
+
+def for_two(p: dict, a: str, b: str) -> str:
+    """La escena de esas dos personas a la vez, o «»."""
+    want = {a.casefold(), b.casefold()}
+    return next((s["id"] for s in p["scenes"] if s["kind"] == "two" and {cam(p, c)["person"].casefold() for c in s["cams"]} == want), "")
 
 
 def for_person(p: dict, person: str) -> str:
