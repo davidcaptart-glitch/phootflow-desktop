@@ -29,6 +29,7 @@ import temporales as T
 from ai_system import exam as X
 from ai_system.train import requests as RQ
 from ai_system.train import flow_teacher as FT
+from ai_system.train import print3d_teacher as P3
 from ai_system.train import teacher as TC
 from ai_system.train import vector_teacher as VT
 
@@ -64,12 +65,12 @@ AVOID_MAX = 0.7      # parecido de trigramas con una petición del juego apartad
 
 def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict | None = None,
              avoid=(), flow: float = 0.0, flow_focus: dict | None = None, vector: float = 0.0,
-             vector_focus: dict | None = None) -> dict:
+             vector_focus: dict | None = None, print3d: float = 0.0, print3d_focus: dict | None = None) -> dict:
     """Hasta `n` encargos válidos. Devuelve {"examples": [registros], "report": {...}}.
 
     `flow` = parte de los encargos que son de FLOW (`flow_teacher`, con sus pasos y sus equivocaciones a propósito;
     `flow_focus` refuerza doc, merge, sign o slip); `vector` = parte de VECTOR (`vector_teacher`: logo, sello,
-    icono, tatuaje de línea y dibujo para estampar). Las llamadas equivocadas a propósito van con `pf_quiet` en su
+    icono, tatuaje de línea y dibujo para estampar); `print3d` = parte de IMPRESIÓN 3D (`print3d_teacher`). Las llamadas equivocadas a propósito van con `pf_quiet` en su
     mensaje: el cuaderno no las enseña, solo cómo se sale de ellas.
 
     `focus` refuerza tipos de petición (`requests.make`). `avoid` = peticiones que no pueden salir ni parecidas (las
@@ -94,9 +95,10 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
         while len({r["errand"] for r in out}) < n and tries < n * 4:
             tries += 1
             pick = rng.random()
-            module = "flow" if pick < flow else ("vector" if pick < flow + vector else "graphics")
+            module = "flow" if pick < flow else ("vector" if pick < flow + vector else
+                                                 ("ws:print3d" if pick < flow + vector + print3d else "graphics"))
             maker = {"flow": lambda: FT.make(rng, flow_focus), "vector": lambda: VT.make(rng, vector_focus),
-                     "graphics": lambda: RQ.make(rng, focus)}[module]
+                     "ws:print3d": lambda: P3.make(rng, print3d_focus), "graphics": lambda: RQ.make(rng, focus)}[module]
             spec = maker()
             k = _key(spec.text)
             if k in avoid_keys or any(X._jac(X.trigrams(spec.text), a) > AVOID_MAX for a in avoid_tri):
@@ -109,7 +111,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
             if X.too_close(spec.text):
                 close += 1
                 continue
-            teacher = {"flow": FT, "vector": VT, "graphics": TC}[module].Teacher(spec, random.Random(rng.random()))
+            teacher = {"flow": FT, "vector": VT, "ws:print3d": P3, "graphics": TC}[module].Teacher(spec, random.Random(rng.random()))
             pairs = []
 
             def fn(req, teacher=teacher, pairs=pairs):
@@ -126,7 +128,7 @@ def generate(n: int, seed: int = 362, on_item=None, work: str = "", focus: dict 
             except Exception as e:  # noqa: BLE001
                 rejected[f"se cayó: {type(e).__name__}"] += 1
                 continue
-            good = ({"flow": FT, "vector": VT}[module].usable(r, spec) if module != "graphics" else
+            good = ({"flow": FT, "vector": VT, "ws:print3d": P3}[module].usable(r, spec) if module != "graphics" else
                     (X.usable(r) and not r.get("bad_calls") and not r.get("unknown")))
             if not good:
                 rejected["; ".join(r.get("why") or ["no utilizable"])[:160]] += 1
