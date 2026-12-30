@@ -1432,7 +1432,7 @@ class Ui(QObject):
         if t == "rotate":
             return " · ".join(f"{x['axis']} {self.worth(x['angle'])}°" for x in f["turns"])
         key = {"extrude": "distance", "push": "distance", "relief": "depth", "chamfer": "distance", "skim": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
-               "slot": "width", "revolve": "angle", "flange": "length", "fit": "gap", "bend": "angle", "fold": "length", "cap": "wall"}.get(t)
+               "slot": "width", "revolve": "angle", "tube": "diameter", "flange": "length", "fit": "gap", "bend": "angle", "fold": "length", "cap": "wall"}.get(t)
         if t == "extrude" and f.get("through"):
             return tr("pasante")
         if t == "thread":
@@ -1444,7 +1444,7 @@ class Ui(QObject):
         if t == "fix":
             return next((x["after"] for x in FX.done({"features": [{**f, "off": False}]})), "")
         if key:
-            pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°"), "bend": ("", "°")}.get(t, ("", " mm"))
+            pre, post = {"hole": ("Ø ", ""), "tube": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°"), "bend": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
         return "×" + self.worth(f["count"]) if "count" in f else ""
 
@@ -1880,6 +1880,12 @@ class Ui(QObject):
 
     def _f_helper(self, f: dict) -> None:
         AX.props(self, f)
+
+    def _f_tube(self, f: dict) -> None:
+        self._field("diameter", "Diámetro", f["diameter"])
+        self._field("wall", "Pared", f.get("wall"), "mm", "macizo")
+        if f.get("bend") is not None:                          # si no, los codos son los arcos de su croquis
+            self._field("bend", "Codos", f["bend"])
 
     def _f_sweep(self, f: dict) -> None:
         SW.props(self, f)

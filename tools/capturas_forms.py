@@ -162,11 +162,18 @@ def run(s: Shots, w: FormsWalk) -> None:
 def recognize(s: Shots, doc) -> None:
     """Una pieza de otro programa: la pregunta, y sus operaciones ya en el árbol; y una torneada, con sus agujeros en círculo."""
     from forms import doc as D
+    from forms import sketch_guess as SG
     from tests.test_forms_recognize_view import flange
     if _bring(s, doc, "hole", True):
         s.screen("Reconocer", "Un agujero reconocido: su medida se cambia, o se deja como venía", None, True)
     if _bring(s, D.new_form("Brida", flange()), "circular", False):
         s.screen("Reconocer_brida", "Una pieza torneada: una revolución y un agujero repetido en círculo", None, True)
+    bent = D.new_part("Tubo")
+    ps = [(0, 0), (80, 0), (80, 60), (140, 100)]
+    way = D.add(bent, "sketch", plane="XY", sketch=SG.draw([[{"k": "line", "a": a, "b": b} for a, b in zip(ps, ps[1:])]]))
+    D.add(bent, "tube", op="new", diameter=16, wall=2, bend=30, sketch=way)
+    if _bring(s, D.new_form("Tubo", bent), "tube", False):
+        s.screen("Reconocer_tubo", "Un tubo doblado: su grueso, su pared y el croquis de su recorrido", None, True)
 
 
 def _bring(s: Shots, doc, pick: str, ask_too: bool) -> bool:

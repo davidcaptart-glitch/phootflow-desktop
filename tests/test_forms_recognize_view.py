@@ -127,6 +127,33 @@ class Reconocer(V.Ventana):
         self.idle()
         self.assertEqual(self.types, ["import"])
 
+    def test_un_tubo_con_su_ficha(self):
+        w = self.w
+        bent = D.new_part("Tubo")
+        ps = [(0, 0), (80, 0), (80, 60)]
+        way = D.add(bent, "sketch", plane="XY", sketch=SG.draw([[{"k": "line", "a": a, "b": b} for a, b in zip(ps, ps[1:])]]))
+        D.add(bent, "tube", op="new", diameter=16, wall=2, bend=30, sketch=way)
+        p = os.path.join(self.cfg, "Tubo.step")
+        X.export(w.engine, bent, p)
+        w._choose_body, w._ask = (lambda r: (0, None, False)), (lambda t: True)
+        w.import_file(p)
+        self.assertTrue(V.wait(until=lambda: not w.busy and RZ.found(w.part), most=60000))
+        self.idle()
+        self.assertEqual(self.types, ["import", "sketch", "tube"])
+        vol, tid = self.vol, w.part["features"][-1]["id"]
+        w.select(tid)
+        self.idle()
+        self.assertEqual({k: e.text() for k, e in w.ui.fields.items()}, {"diameter": "16", "wall": "2"})
+        e = w.ui.fields["wall"]
+        e.setText("")                                         # sin pared: macizo
+        e.editingFinished.emit()
+        self.idle()
+        self.assertEqual((w.s.failed, D.get(w.part, tid).get("wall")), ([], None))
+        self.assertAlmostEqual(self.vol / vol, 64 / (64 - 36), places=5)
+        w.undo()
+        self.idle()
+        self.assertAlmostEqual(self.vol, vol, delta=1e-3)
+
     def test_decir_que_no_la_deja_como_vino(self):
         p, vol = self.drilled()
         w, asked = self.w, []
