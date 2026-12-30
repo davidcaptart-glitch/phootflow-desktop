@@ -64,7 +64,7 @@ def keep(cfg: str, folder: str, path: str, progress=None, cancelled=None) -> dic
     try:
         if not os.path.isfile(p):
             os.makedirs(folder, exist_ok=True)
-            E.wav(doc, p, X.files(cfg), 16, progress, cancelled)            # se escribe al lado: una a medias nunca ocupa su sitio
+            E.inside(doc, p, X.files(cfg), 16, progress, cancelled)            # se escribe al lado: una a medias nunca ocupa su sitio
         n = os.path.getsize(decode(p, cfg, None, cancelled)) // 4            # como cualquier otro sonido, listo para tocarlo
     except E.Cancelled as e:
         raise Cancelled() from e

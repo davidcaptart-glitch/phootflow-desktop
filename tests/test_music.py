@@ -214,7 +214,7 @@ class Wav(unittest.TestCase):
         import free_export as FE
         seen = []
 
-        def gate(env, paths, quiet=False):
+        def gate(env, paths, quiet=False, tail=0):
             seen.append(env)
             with wave.open(paths[0]) as w:
                 self.assertEqual(w.getnframes(), X.Mixer(d).total())
@@ -360,7 +360,7 @@ class Altavoz(unittest.TestCase):
         free = threading.Event()
         self.addCleanup(free.set)
         with mock.patch.object(SS, "PATIENCE", 0.3):
-            p, bad = P.Player(speaker=lambda: SS.Speaker(400, lambda _ms: free.wait())), []
+            p, bad = P.Player(speaker=lambda: SS.Speaker(400, lambda _ms: free.wait() and None)), []
             p.failed.connect(bad.append)
             d = song().doc
             t = time.perf_counter()

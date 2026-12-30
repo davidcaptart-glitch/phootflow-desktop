@@ -12,6 +12,8 @@ Un entorno «completo» (o un token sin `uso`, o sin licencia leída) no cambia 
 
 - imágenes (`RASTER`) y vídeo MP4: como mucho `export_max_px` por el lado largo, **sin marca** (D-289: para que se
   pueda usar y probar). Se reescribe **la copia exportada**, nunca el original ni lo guardado;
+- sonido de MUSIC (D-544): como mucho `MAX_SOUND_S` segundos por exportación, sin contar lo que tarda en apagarse lo último (`TAIL_S` como
+  mucho). `sound_piece` dice qué trozo sale; `finish` acorta lo que llegue más largo por cualquier otra vía. La canción guardada no se toca;
 - `PRINT` (imprenta y taller: PDF de imprenta, paños, DXF, EPS, ficha técnica, DTF, láser) y `VECTOR` (SVG, PDF
   vectorial, EPUB, 3D editable): son formatos de producción, no salen, con su motivo;
 - `OWN` (los formatos propios de PhootFlow, guardar, importar): siempre se puede.
@@ -30,12 +32,16 @@ import time
 from dataclasses import dataclass, field
 from textos import claro
 
-IMAGE, VIDEO, VECTOR, PRINT, OWN = "image", "video", "vector", "print", "own"
+IMAGE, VIDEO, AUDIO, VECTOR, PRINT, OWN = "image", "video", "audio", "vector", "print", "own"
 RASTER = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".avif")
 VIDEOS = (".mp4", ".mov", ".m4v")
+SOUNDS = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff", ".wma")
+MAX_SOUND_S = {"music": 30}                     # segundos; en los demás módulos, como hasta ahora
+TAIL_S = 10                                     # la nota más larga y la sala se apagan en menos
+FADE_S = 0.5                                    # al cortar una canción
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
              "fashion": "Fashion", "flow": "Flow", "render": "Render", "forms": "Forms", "sculpt": "Sculpt",
-             "video": "Video"}
+             "video": "Video", "music": "Music"}
 
 _source = None             # fn() -> Entitlements; por defecto, la licencia de este equipo
 _cache: list = [0.0, None]
@@ -68,16 +74,19 @@ class Policy:
     limited: bool = False
     max_px: int = 0
     print_ok: bool = True
+    max_s: int = 0                                     # segundos de sonido; 0 = este módulo no tiene ese límite
     families: list = field(default_factory=list)      # nombres de lo que lo quita («PHOOTFLOW PHOTOGRAPHY»…)
 
 
 def policy(env: str) -> Policy:
     ent = _ent()
     lim = ent.limits(env) if ent is not None and hasattr(ent, "limits") else None
+    if not lim and env in MAX_SOUND_S and getattr(ent, "uso", None) is not None and not ent.allowed(f"environment.{env}.access"):
+        lim = {"export_max_px": 0}                     # la licencia aún no lo conoce: como FORMS, SCULPT y RENDER (D-281)
     if not lim:
         return Policy(env)
     return Policy(env, True, int(lim.get("export_max_px") or 0),
-                  bool(lim.get("imprenta")), unlocking(env))
+                  bool(lim.get("imprenta")), MAX_SOUND_S.get(env, 0), unlocking(env))
 
 
 def unlocking(env: str) -> list[str]:
@@ -107,6 +116,9 @@ def notice(env: str) -> str:
     p = policy(env)
     if not p.limited:
         return ""
+    if p.max_s:
+        return (f"Versión gratuita de {ENV_NAMES.get(env, env)}: cada exportación lleva hasta {p.max_s} segundos. Una canción más corta sale entera; "
+                f"de una más larga eliges qué trozo. Tu canción se guarda y se escucha completa." + _with(p))
     size = f" como mucho a {p.max_px} px" if p.max_px else ""
     return (f"Versión gratuita de {ENV_NAMES.get(env, env)}: lo exportado sale en imagen o vídeo{size}, sin "
             f"imprenta, taller ni formatos de producción." + _with(p))
@@ -115,7 +127,7 @@ def notice(env: str) -> str:
 def blocked(env: str, kind: str, what: str = "") -> str:
     """"" si se puede exportar algo de este tipo; si no, el motivo para enseñarlo junto a la entrada (en gris)."""
     p = policy(env)
-    if not p.limited or kind in (IMAGE, VIDEO, OWN):
+    if not p.limited or kind in (IMAGE, VIDEO, OWN) or (kind == AUDIO and p.max_s):
         return ""
     if kind == PRINT and p.print_ok:
         return ""
@@ -127,7 +139,7 @@ def blocked(env: str, kind: str, what: str = "") -> str:
 
 def kind_of(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
-    return IMAGE if ext in RASTER else VIDEO if ext in VIDEOS else VECTOR
+    return IMAGE if ext in RASTER else VIDEO if ext in VIDEOS else AUDIO if ext in SOUNDS else VECTOR
 
 
 def blocked_path(env: str, path: str) -> str:
@@ -235,6 +247,53 @@ def _limit_video(path: str, p: Policy) -> bool:
     return True
 
 
+def sound_piece(env: str, length: int, rate: int, start: int = 0, end: int | None = None) -> tuple[int, int]:
+    """El trozo que sale de una canción de `length` muestras, de los que se piden (`start`, `end`; sin pedir, entera): en gratuita, desde
+    `start`, como mucho lo permitido."""
+    a = min(max(0, start), length)
+    b = length if end is None else min(max(a, end), length)
+    top = policy(env).max_s * rate
+    return a, min(b, a + top) if top else b
+
+
+_tails: dict = {}                                               # lo ya aceptado con su final apagándose: (tamaño, fecha) → segundos
+
+
+def _limit_sound(path: str, p: Policy, tail: float) -> bool:
+    """Acorta la copia exportada; False si ya cabía."""
+    import wave
+
+    import numpy as np
+    if os.path.splitext(path)[1].lower() != ".wav":
+        raise ValueError("de momento solo se puede acortar un WAV")
+    st = os.stat(path)
+    key = (st.st_size, st.st_mtime_ns)
+    tail = min(max(tail, _tails.get(key, 0)), TAIL_S)
+    with wave.open(path, "rb") as r:
+        rate, ch, wide, n = r.getframerate(), r.getnchannels(), r.getsampwidth(), r.getnframes()
+        if n <= (p.max_s + tail) * rate:
+            if tail:
+                _tails[key] = tail                              # la misma puede volver a pasar por aquí (`note_exports`)
+            return False
+        n, k = p.max_s * rate, int(FADE_S * rate)
+        tmp = path + ".part.wav"
+        with wave.open(tmp, "wb") as w:
+            w.setparams((ch, wide, rate, 0, "NONE", ""))
+            left = n - k
+            while left:
+                got = min(left, rate)
+                w.writeframesraw(r.readframes(got))
+                left -= got
+            b = np.frombuffer(r.readframes(k), np.uint8).reshape(-1, wide)
+            x = np.zeros((len(b), 4), np.uint8)
+            x[:, 4 - wide:] = b if wide > 1 else b ^ 128        # un WAV de 8 bits va sin signo
+            y = x.view("<i4")[:, 0].reshape(-1, ch) * np.linspace(1, 0, k)[:, None]
+            x = y.astype("<i4").reshape(-1, 1).view(np.uint8)[:, 4 - wide:]
+            w.writeframes((x if wide > 1 else x ^ 128).tobytes())
+    os.replace(tmp, path)
+    return True
+
+
 def _notify(text: str) -> None:
     fn = on_error
     if fn is None:
@@ -252,8 +311,9 @@ def _notify(text: str) -> None:
             pass
 
 
-def finish(env: str, paths, quiet: bool = False) -> list[str]:
-    """Tras escribir: reduce cada imagen o vídeo **que se acaba de escribir** en esta exportación.
+def finish(env: str, paths, quiet: bool = False, tail: float = 0) -> list[str]:
+    """Tras escribir: reduce cada imagen, vídeo o sonido **que se acaba de escribir** en esta exportación. `tail` = los segundos del
+    final de un sonido en los que solo se apaga lo último.
 
     Solo archivos, nunca carpetas (lo de otros que hubiera dentro no se toca), escritos hace menos de `FRESH_S` y más
     grandes que el límite (pasar dos veces no cambia nada). Si no se puede reducir uno, esa copia se borra y se lanza
@@ -270,12 +330,12 @@ def finish(env: str, paths, quiet: bool = False) -> list[str]:
         if not f or not os.path.isfile(f):
             continue
         k = kind_of(f)
-        if k not in (IMAGE, VIDEO):
+        if k not in (IMAGE, VIDEO) and not (k == AUDIO and p.max_s):
             continue
         try:
             if now - os.path.getmtime(f) > FRESH_S:
                 continue
-            if (_limit_image if k == IMAGE else _limit_video)(f, p):
+            if _limit_sound(f, p, tail) if k == AUDIO else (_limit_image if k == IMAGE else _limit_video)(f, p):
                 done.append(f)
         except Exception as e:  # noqa: BLE001 - nunca a tamaño completo en silencio: fuera esa copia
             why = why or claro(e)
