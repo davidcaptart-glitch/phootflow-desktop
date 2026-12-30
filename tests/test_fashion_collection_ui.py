@@ -106,6 +106,19 @@ class Page(unittest.TestCase):
         FCU.show(self.v, False)
         self.assertFalse(p.isVisible())
 
+    def test_without_garments_there_is_no_blank_table(self):
+        p = self.p
+        p.refresh()
+        self.assertTrue(p.table.isHidden() and p.thumbs.isHidden() and not p.empty.isHidden())
+        c = FC.new_collection(self.v.doc, "Verano")
+        p.cid = c["id"]
+        p.refresh()
+        self.assertTrue(p.table.isHidden() and not p.empty.isHidden() and p.b_add.isEnabled())
+        FC.add_item(self.v.doc, c["id"], self.tee["id"])
+        p.refresh()
+        self.assertFalse(p.table.isHidden() or p.thumbs.isHidden())
+        self.assertTrue(p.empty.isHidden())
+
     def test_layout_hook_is_used_when_it_exists(self):
         import fashion_layout as FL
         calls = []

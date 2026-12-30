@@ -170,6 +170,7 @@ class CollectionsPage(QWidget):
         sc.setWidget(self.strip)
         sc.setMinimumHeight(THUMB.height() + 90)
         right.addWidget(sc)
+        self.thumbs = sc
         self.empty = QLabel("")
         self.empty.setObjectName("empty")
         self.empty.setWordWrap(True)
@@ -195,6 +196,8 @@ class CollectionsPage(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.cellDoubleClicked.connect(lambda r, c: self.open_item(self._row_ids[r]))
         right.addWidget(self.table, 1)
+        self.space = QWidget()                     # sin prendas: el aviso arriba y nada debajo, no una tabla en blanco
+        right.addWidget(self.space, 1)
         root.addLayout(right, 1)
         self._row_ids: list[str] = []
         self.rows: list[dict] = []
@@ -265,6 +268,10 @@ class CollectionsPage(QWidget):
     def _show(self, c: dict | None) -> None:
         for b in (self.b_add, self.b_all, self.b_sheet, self.b_diff, self.b_all_cols):
             b.setEnabled(c is not None)
+        full = bool(c and c["items"])
+        for w in (self.thumbs, self.table, self.b_diff, self.b_all_cols, self.same):
+            w.setVisible(full)
+        self.space.setVisible(not full)
         self.title.setText(c["name"] if c else "")
         self.meta.setText(" · ".join(x for x in (c.get("season"), c.get("category")) if x) if c else "")
         while self.strip_lay.count() > 1:

@@ -235,6 +235,7 @@ class Fashion(RV.Vector):
         self.part("formas", "layers", "shape", "print", "shapes")
         self.part("colecciones", "collections", "", "make")
         self.with_coll = True
+        self.fresh()
         self.part("colecciones con prendas", "collections", "", "make")
         self.with_coll = False
         self.menu("más", self.v.mc.fill_more)
