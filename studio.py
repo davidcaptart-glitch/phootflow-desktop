@@ -46,7 +46,7 @@ CURVE_NAMES = {"curve_pts": "Curva de puntos", "curve_r": "Curva roja", "curve_g
                "curve_b": "Curva azul"}
 ROLE = Qt.UserRole + 7
 
-ON_PHOTO = T.load_theme(T.NIGHT)["colors"]          # los signos sobre una foto van sobre un cuadro oscuro, también de día
+ON_PHOTO = T.fixed(T.NIGHT)                        # los signos sobre una foto van sobre un cuadro oscuro, también de día
 
 
 def _pixmap(rgb01: np.ndarray) -> QPixmap:

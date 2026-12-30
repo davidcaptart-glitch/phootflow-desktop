@@ -123,6 +123,7 @@ QProgressBar#stProg::chunk {{ background: {GOLD}; }}
 """
 
 
+@T.picture
 def _tool_icon(name: str, color: str) -> QIcon:
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" '
            f'stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{_TOOL_SVG[name]}</svg>')
@@ -136,6 +137,7 @@ def _tool_icon(name: str, color: str) -> QIcon:
     return ic
 
 
+@T.picture
 def _tool_icons(name: str) -> QIcon:
     ic = _tool_icon(name, T.ICON)
     on = _tool_icon(name, "#FFFFFF")
