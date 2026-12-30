@@ -36,8 +36,9 @@ class _Row(QFrame):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(f"{r['name']}, {count} fotos, {state}")
+        lit = theme.per_theme({t: VK.mix(accent["color"], theme.of("SURFACE", t), VK.ACTIVE_ALPHA) for t in theme.THEMES})       # el de cada aspecto, para el cambio
         self.setStyleSheet("QFrame#nightRow { border-radius: 8px; border-left: 2px solid "
-                           f"{accent['color'] if on else 'transparent'}; background: {accent['nav_bg'] if on else 'transparent'}; }}"
+                           f"{accent['color'] if on else 'transparent'}; background: {lit if on else 'transparent'}; }}"
                            f"QFrame#nightRow:focus {{ border: 1px solid {accent['color']}; }}")
         h = QHBoxLayout(self)
         h.setContentsMargins(10, 8, 8, 8)
