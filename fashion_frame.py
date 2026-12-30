@@ -499,7 +499,7 @@ class FashionDeck(FT.Deck):
             self.put(v, name, wrap)
         sp, pat = v.vsplit, v.fa_pat.layout()
         sizes, m, css = sp.sizes(), pat.contentsMargins(), v.fa_pat.styleSheet()
-        v.fa_pat.setStyleSheet(f"QFrame#faPat {{ background: {T.either('BG', 'CHROME')}; border: 0; }}")
+        v.fa_pat.setStyleSheet(f"QFrame#faPat {{ background: {T.either(T.BG, 'CHROME')}; border: 0; }}")
         moved = lambda *_a: setattr(self, "_moved", True)               # noqa: E731 — la persona ha elegido el reparto
         sp.splitterMoved.connect(moved)
         spots = [(w, w.minimumSize()) for w in (v.canvas, v.viewer)]

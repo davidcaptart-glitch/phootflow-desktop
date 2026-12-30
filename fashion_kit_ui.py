@@ -57,6 +57,10 @@ class ColorButton(QPushButton):
             tip += "; clic derecho para quitarlo"
         self.setToolTip(tip)
 
+    def theme_changed(self) -> None:
+        if not self.color:                                     # el aspa de «sin color» es del programa; la muestra, del usuario
+            self.set_color("")
+
     def _pick(self) -> None:
         c = QColorDialog.getColor(QColor(self.color or "#FFFFFF"), self, self.title)
         if c.isValid():
@@ -315,6 +319,7 @@ class StylePanel(QWidget):
 
 # ------------------------------------------------------------------ prenda: combinaciones, lavado, forro
 
+@T.picture
 def swatch_icon(colors: list[str], size: QSize = QSize(44, 16)) -> QIcon:
     pm = QPixmap(size)
     pm.fill(Qt.transparent)

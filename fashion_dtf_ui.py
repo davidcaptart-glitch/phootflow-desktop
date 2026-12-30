@@ -21,17 +21,18 @@ THUMB = 96                 # px del lado de la miniatura de cada zona
 THUMB_DPI = 25.0           # basta para verla; el PNG de verdad sale a los ppp elegidos
 
 
+@T.picture
 def _thumb(img: QImage) -> QPixmap:
     """Miniatura sobre un cuadro de dos tonos de la interfaz (para ver el blanco y la transparencia)."""
     pm = QPixmap(THUMB, THUMB)
-    pm.fill(QColor(T.either("SURFACE_2", "MUTED")))            # de día, cuadros oscuros: el arte blanco se perdía
+    pm.fill(QColor(T.either(T.SURFACE_2, "MUTED")))            # de día, cuadros oscuros: el arte blanco se perdía
     p = QPainter(pm)
     p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
     step = 8
     for y in range(0, THUMB, step):
         for x in range(0, THUMB, step):
             if (x // step + y // step) % 2:
-                p.fillRect(x, y, step, step, QColor(T.either("SURFACE_3", "FAINT")))
+                p.fillRect(x, y, step, step, QColor(T.either(T.SURFACE_3, "FAINT")))
     s = img.scaled(THUMB - 8, THUMB - 8, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     p.drawImage((THUMB - s.width()) // 2, (THUMB - s.height()) // 2, s)
     p.end()
