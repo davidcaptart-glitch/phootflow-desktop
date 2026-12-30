@@ -106,9 +106,9 @@ class Shows(CT.PhotoGrid):
     said = Signal(str, bool)
     GAP, CAP = 12, 62
 
-    def __init__(self, thumbs, accent: str, min_w: int):
-        super().__init__(thumbs, accent, min_w)
-        self.on_text = max((theme.CHROME, theme.TEXT_STRONG), key=lambda c: VK.contrast(c, accent))
+    @property
+    def on_text(self) -> str:
+        return max((theme.CHROME, theme.TEXT_STRONG), key=lambda c: VK.contrast(c, self.accent.name()))
 
     def buttons(self, i: int) -> dict:
         r = self.rect_of(i)

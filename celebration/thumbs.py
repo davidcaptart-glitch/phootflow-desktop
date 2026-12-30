@@ -194,6 +194,7 @@ class PhotoGrid(QWidget):
 
     GAP, CAP = 12, 22
     max_w = 400
+    THEMED = ("accent",)
 
     def __init__(self, thumbs: Thumbs, accent: str, min_w: int = 190):
         super().__init__()

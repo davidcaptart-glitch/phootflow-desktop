@@ -765,9 +765,9 @@ class AlbumSection(QObject):
             return
         cur = self.pages[0] if self.at("page") and self.pages else self.op if self.at("opener") else -1
         dots = {c for x in self.notes for c in x["chapters"]}
-        lines = [(PORTADA, "", "Portada", "", theme.MUTED)]
+        lines = [(PORTADA, "", "Portada", "", "MUTED")]
         lines += [(c["chapter"], str(n), c["name"], ("● " if c["chapter"] in dots else "") + str(c["photos"]),
-                   theme.WARN if c["chapter"] in dots else theme.MUTED) for n, c in enumerate(self.a.index(), 1)]
+                   "WARN" if c["chapter"] in dots else "MUTED") for n, c in enumerate(self.a.index(), 1)]
         here = (self.a.d["pages"][cur].get("cel") or {}).get("chapter") or PORTADA if cur >= 0 else ""
         for k, left, name, right, color in lines:
             it = QListWidgetItem()

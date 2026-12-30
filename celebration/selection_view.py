@@ -79,7 +79,7 @@ class _Reader(QObject):
 
 
 class RowDelegate(QStyledItemDelegate):
-    """Una fila de momentos: hora (o número), nombre y, a la derecha, lo que hay."""
+    """Una fila de momentos: hora (o número), nombre y, a la derecha, lo que hay, con el nombre de su color en `theme`."""
 
     def sizeHint(self, opt, idx) -> QSize:
         return QSize(180, max(32, opt.fontMetrics.height() + 16))
@@ -100,7 +100,7 @@ class RowDelegate(QStyledItemDelegate):
         p.setFont(f)
         fm = opt.fontMetrics
         w = fm.horizontalAdvance(right) + 6
-        p.setPen(QColor(color))
+        p.setPen(QColor(getattr(theme, color)))
         p.drawText(r.adjusted(0, 0, -12, 0), Qt.AlignRight | Qt.AlignVCenter, right)
         p.setPen(QColor(theme.MUTED))
         p.drawText(r.adjusted(12, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, left)
@@ -677,22 +677,22 @@ class SelectionSection(QObject):
             ms = self._story_moments()
             for i, m in enumerate(ms):
                 n = len(self.picked(m["id"]))
-                rows.append((m["id"], str(i + 1), m["name"], str(n) if n else "—", theme.MUTED, bool(n)))
+                rows.append((m["id"], str(i + 1), m["name"], str(n) if n else "—", "MUTED", bool(n)))
         else:
             for m in d["moments"]:
                 n, q = len(self.picked(m["id"])), len(self.pending(m["id"]))
                 if m["status"] == "omitido":
-                    right, color = "no hubo", theme.FAINT
+                    right, color = "no hubo", "FAINT"
                 elif not self.groups.get(m["id"]):
-                    right, color = "sin fotos", theme.CROSS_WARN if m["priority"] == "alta" else theme.FAINT
+                    right, color = "sin fotos", "CROSS_WARN" if m["priority"] == "alta" else "FAINT"
                 elif n:
-                    right, color = f"✓ {n}" + (f" · {q}" if q else ""), theme.OK
+                    right, color = f"✓ {n}" + (f" · {q}" if q else ""), "OK"
                 else:
-                    right, color = str(q) if q else "—", theme.ACCENT_HOVER if q else theme.FAINT
+                    right, color = str(q) if q else "—", "ACCENT_HOVER" if q else "FAINT"
                 rows.append((m["id"], m["start"], m["name"], right, color, m["status"] != "omitido"))
             none = len(self.groups.get(CPH.NO_MOMENT, ()))
             if none:
-                rows.append((NONE_ROW, "", "Sin momento", plural(none, "foto", "fotos"), theme.CROSS_WARN, False))
+                rows.append((NONE_ROW, "", "Sin momento", plural(none, "foto", "fotos"), "CROSS_WARN", False))
         self.l_title.setText(f"La historia · {plural(len(rows), 'momento', 'momentos')}" if story else "Momentos")
         self.l_what.setText("" if story else "propuestas" if props else "elegidas")
         L = self.list
