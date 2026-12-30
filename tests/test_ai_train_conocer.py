@@ -46,5 +46,38 @@ class Know(unittest.TestCase):
         self.assertTrue(ho)
 
 
+class OpenNote(unittest.TestCase):
+    """El encargo dice a la IA qué tiene abierto la persona (D-550); el acceso lo sigue decidiendo el programa."""
+
+    def test_says_what_is_open_and_nothing_else(self):
+        from ai_system import entry as EN
+        note = EN.open_note(K.ent_of(["PF-PHO"]))
+        listed = note.split("PhootFlow: ", 1)[1].split(". ", 1)[0].split(", ")
+        for name in ("Events", "Studio", "Edits", "PORTRAIT STUDIO"):
+            self.assertIn(name, listed)
+        for name in ("Graphics", "Vector", "Flow", "Fashion", "DTF PRODUCTION"):
+            self.assertNotIn(name, listed)
+        self.assertNotRegex(note, r"€|\$|\d+[.,]\d+")                     # ninguna cifra de dinero
+        self.assertEqual(EN.open_note(None), "")                    # pruebas y examen: como siempre
+
+    def test_runner_gets_it_and_the_gate_still_decides(self):
+        import shutil
+        import tempfile
+        from ai_system import budget as BU, entry as EN, errand as ER, providers as PV
+        cfg = tempfile.mkdtemp()
+        try:
+            BU.Budget(cfg).set_limits(1.0, 10.0)
+            prov = PV.FakeProvider(fn=lambda req: None)
+            e = ER.new_errand("Un cartel", [], "graphics", prov.id, prov.default_model)
+            r = EN.make_runner(cfg, e, prov, ent=K.ent_of(["PF-DES"]))
+            self.assertIn("Lo que la persona tiene abierto en PhootFlow: Graphics, Vector", r.system)
+            self.assertNotIn("tiene abierto", EN.make_runner(cfg, e, prov).system)
+            e2 = ER.new_errand("Un cartel", [], "graphics", prov.id, prov.default_model)
+            with self.assertRaises(PermissionError):                 # sin Graphics, ni empieza
+                EN.make_runner(cfg, e2, prov, ent=K.ent_of(["PF-PHO"]))
+        finally:
+            shutil.rmtree(cfg, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

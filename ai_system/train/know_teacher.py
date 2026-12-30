@@ -153,11 +153,9 @@ def access(target: str, ent) -> dict:
 
 
 def open_list(ent) -> list[str]:
-    """Lo que el programa dice que está abierto (va en el encargo)."""
-    import module_cards as MC
-    mods = [c["name"] for m, c in MC.cards().items() if c.get("kind") == "module" and access(m, ent)["open"]]
-    sps = [s["name"] for s in _spaces() if s["state"].get("functional") and access("ws:" + s["id"], ent)["open"]]
-    return mods + sps
+    """Lo que el programa dice que está abierto: lo mismo que lleva el encargo (`entry.open_note`)."""
+    from workspaces import gate as WG
+    return WG.open_names(ent)
 
 
 def lookup_for(query: str, about: str, ent) -> dict:

@@ -341,11 +341,26 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
         sink = None
     engine = TL.ToolEngine(ent=ent, execute=host.call, history=lambda env: host.history(), audit=sink)
     keys = KY.Keys(cfg_dir)
+    system = SM.prompt(errand.module) if ER.small_mode(provider, errand) else KN.system_prompt(errand.module, mode)
     return ER.Runner(cfg_dir, errand, provider, host, engine, BU.Budget(cfg_dir), mode=mode, on_event=on_event,
                      guide=lambda topic: KN.guide(topic, errand.module),
-                     system=(SM.prompt(errand.module) if ER.small_mode(provider, errand)
-                             else KN.system_prompt(errand.module, mode)),
-                     scrub=keys.scrub)
+                     system=system + open_note(ent), scrub=keys.scrub)
+
+
+def open_note(ent) -> str:
+    """Lo que la persona tiene abierto, para que la IA lo sepa (D-550): módulos y espacios por su nombre, sin precios ni
+    nada de la persona. Solo informa: lo que se puede hacer lo sigue decidiendo el programa (`closed_refusal` y las
+    herramientas con licencia). Sin derechos que mirar (pruebas, el examen), nada."""
+    if ent is None:
+        return ""
+    try:
+        from workspaces import gate as WG
+        names = WG.open_names(ent)
+    except Exception:  # noqa: BLE001 — sin la lista, la IA no supone que tiene algo abierto
+        return ""
+    return ("\n\nLo que la persona tiene abierto en PhootFlow: " + (", ".join(names) or "nada") + ". Lo demás no está en "
+            "su licencia: si el encargo pide algo de ahí, di qué parte de PhootFlow hace falta, sin precios ni insistir, "
+            "y haz solo lo que sí puedes.")
 
 
 def confirm(runner) -> None:
