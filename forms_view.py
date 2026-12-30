@@ -32,6 +32,7 @@ import forms_fit_card as FI
 import forms_gear_card as GA
 import forms_limits_ui as LIM
 import forms_gem_card as GC
+import forms_jewel as JW
 import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
@@ -178,7 +179,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
+class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.SplitMixin, GA.GearMixin, FI.FitMixin, BE.BendMixin, TD.ThreadMixin, JW.JewelMixin, SU.SizesMixin, RC.ReliefMixin, SK.SketchMixin, SKN.StartMixin, SPL.PlaceMixin, GK.GripMixin, FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -228,6 +229,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         self.ui.weld.attach(self.v)
         self.v.did.connect(self._did)
         self.v.said.connect(self.ui.say)
+        self.v.toolWanted.connect(lambda _t: self.drop_jewel())
         self.v.toolWanted.connect(self.set_tool)
         self.v.touched.connect(lambda k: self.inside and self.inside.touched(k))
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la pieza en 3D: ") + e))
@@ -600,6 +602,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         self.v.dimmed = SK.DIM if self.skt else ""
         self.v.skins, self.v.part = self._skins(), self.sweep_part(now)
         self.v.gems = GC.shown(self.part, self.s.doc["params"], now)
+        self.v.wear_jewel(JW.look(self.s.doc))
         self.v.show_result(now, self._sketches(), refit or first)
         self.show_look()
         if self.v.apart:
@@ -618,6 +621,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         self.show_fit()
         self.show_bend()
         self.show_thread()
+        self.show_jewel()
         self.show_sketch()
         self.changed.emit()
 
@@ -724,6 +728,13 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
 
     # ------------------------------------------------------------------ herramientas
     def set_tool(self, tool: str) -> None:
+        if tool in JW.TOOLS and not self.is_jewel():
+            self.ui.say("Eso es para una joya: ábrela en Joyería y elige «Diseño libre»")
+            self.ui._tool(self.tool)
+            return
+        if self.jw and tool != self.tool and self.leave_jewel(tool):
+            self.ui._tool(self.tool)
+            return
         if not self.skt and (tool in SK.DRAWS or tool == SKN.TOOL) and not self._asking:      # se dibuja dentro de un croquis: antes, dónde
             return self.begin_sketch("" if tool == SKN.TOOL else tool)
         if tool == SKN.TOOL and self.skt:
@@ -822,7 +833,9 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             self.begin_bend(tool)
         elif tool == TD.TOOL:
             self.begin_thread()
-        elif was in (*GC.PUT, RC.TOOL, AX.TOOL, *SW.WAYS):
+        elif tool in JW.TOOLS:
+            self.begin_jewel(tool)
+        elif was in (*GC.PUT, *JW.TOOLS, RC.TOOL, AX.TOOL, *SW.WAYS):
             self.trial = None
             self._show()
         if tool in CC.TOOLS:
@@ -926,6 +939,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         """Prueba la combinación elegida y la enseña; la receta no cambia hasta «Aplicar»."""
         if self.tool in GC.PUT:
             return self._try_gems()
+        if self.tool in JW.TOOLS:
+            return self._try_jewel()
         if self.tool == RC.TOOL:
             return self._try_relief()
         if self.tool == AX.TOOL:
@@ -1089,6 +1104,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             self.change("Ranura", lambda p: G.groove(p, at, d["a"], d["b"], w, depth))
         elif kind == "relief":
             self.use_relief({**self.rel, "spot": RC.spot(d["face"], d["p"]), "center": self.rel["center"], "move": [0.0, 0.0]})
+        elif kind == "jewel":
+            self.tap_jewel(d)
         elif kind == "gem":
             self.use_gems({**self.gem, "spot": GC.spot(d["face"], d["p"])})
         elif kind in GC.TOOLS:
@@ -1214,6 +1231,8 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
             self.make_bend()
         elif t == TD.TOOL:
             self.make_thread()
+        elif t in JW.TOOLS:
+            self.jewel_done()
         elif t == RC.TOOL:
             self.put_relief()
         elif t in GC.PUT:
@@ -1810,6 +1829,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
 
     def _set_doc(self, doc: dict, fresh: bool) -> None:
         self.v.cancel()
+        self.drop_jewel()
         if self.skt:                                          # un croquis abierto es de la pieza de antes: se cierra con ella todavía puesta
             self._shut_sketch()
         self.s = SS.Session(self.engine, doc, MESH, ST.STORE.project_dir(self.cfg, doc["id"]))

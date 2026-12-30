@@ -24,6 +24,8 @@ import forms_fit_card as FI
 import forms_gear_card as GA
 import forms_limits_ui as LIM
 import forms_gem_card as GC
+import forms_jewel as JW
+import forms_jewel_ui as JU
 import forms_helper_card as AX
 import forms_loft_card as LO
 import forms_split_card as PT
@@ -93,6 +95,7 @@ GROUPS = (
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
     ("Gemas", (("gem_one", "Engastar una", "Una gema en la cara que toques, con su asiento", "", 1), ("gem_many", "Engastar varias", "Una hilera en la cara que toques, de un tamaño a otro", "", 1),
                ("gem_size", "Cambiar tamaño", "Toca una gema: su tarjeta sale a la derecha", "", 1), ("gem_off", "Quitar", "Toca una gema: se quita su hilera, con sus asientos", "", 1))),
+    ("Joyería", (("jadd", "Añadir", "Una forma o la copia de otro diseño, pegada a la joya", "", 1), ("jstone", "Piedra", "Toca la joya donde la quieras: se engasta sola. Una, en fila, en círculo o en una zona", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Entre dos caras planas dice también su ángulo, o lo que las separa. Las cotas se cambian en el árbol", "D", 1),
                ("section", "Sección", "Abre la pieza por un plano para verla por dentro. Solo cambia lo que ves", "", 1),
                ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
@@ -138,7 +141,7 @@ OPTIONS = {
                ("mirror.offset", "a", None, "mm")),
 }
 APPLY = ("text3d", "helper", *SW.WAYS, *GC.PUT, *MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
-HINT = {**GC.HINT, "sketch": "Toca una cara plana o elige un plano", "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+HINT = {**GC.HINT, **JW.HINT, "sketch": "Toca una cara plana o elige un plano", "trim": "Toca el trozo de línea que sobra", "round": "Toca una esquina del croquis", "helper": "Toca dónde se apoya", "sweep": "Toca la forma y luego el recorrido", "loft": "Toca las formas en el orden en que se recorren", "split": "Arrastra el plano o escribe la medida", "gear": "Toca dónde va el eje", "fit": "Toca las dos piezas que encajan", "bend": "Toca la línea por donde se dobla", "fold": "Toca el dibujo del canto", "thread": "Toca la pared de un cilindro", "text3d": "Toca una cara de la pieza y escribe", "flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "De esquina a esquina; escribe 60 × 40", "circle": "Escribe el diámetro mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos", "project": "Toca tu cara y luego la arista de la otra pieza"}
@@ -678,6 +681,8 @@ class Ui(QObject):
             lb.setContentsMargins(0, 7, 0, 1)
             lb.setStyleSheet("font-size: 9.5px; letter-spacing: 0px;")
             g.addWidget(lb, row, 0, 1, 2)
+            if t == "Joyería":
+                self.jewel_lbl = lb
             for i, it in enumerate(items):
                 row += i % 2 == 0
                 add(it[0], row, i % 2)
@@ -707,6 +712,9 @@ class Ui(QObject):
     def _tool(self, tool: str) -> None:
         for k, b in self.tool_btn.items():
             put(b, k == tool)
+        for w in (*(self.tool_btn.get(k) for k in JW.TOOLS), getattr(self, "jewel_lbl", None)):
+            if w is not None:
+                w.setVisible(self.v.is_jewel())
         if self.draw_area:
             put(self.draw_select, tool == "select")
         for k, _t, _f, every in TABS:
@@ -1165,7 +1173,7 @@ class Ui(QObject):
         t.itemSelectionChanged.connect(lambda: QTimer.singleShot(0, self, self._tree_more))
         for sig, shut in ((t.itemCollapsed, True), (t.itemExpanded, False)):
             sig.connect(lambda it, shut=shut: self._folded(it, shut))
-        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.v.open_split(i.data(0, Qt.UserRole)) or self.v.open_gear(i.data(0, Qt.UserRole)) or self.v.open_fit(i.data(0, Qt.UserRole)) or self.v.open_bend(i.data(0, Qt.UserRole)) or self.v.open_thread(i.data(0, Qt.UserRole)) or self.v.open_sketch(i.data(0, Qt.UserRole)) or self.focus_value())
+        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or i.data(0, GROUP) or self.v.open_jewel(i.data(0, Qt.UserRole)) or self.v.open_split(i.data(0, Qt.UserRole)) or self.v.open_gear(i.data(0, Qt.UserRole)) or self.v.open_fit(i.data(0, Qt.UserRole)) or self.v.open_bend(i.data(0, Qt.UserRole)) or self.v.open_thread(i.data(0, Qt.UserRole)) or self.v.open_sketch(i.data(0, Qt.UserRole)) or self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
         area = self.area = QScrollArea()
@@ -1244,7 +1252,8 @@ class Ui(QObject):
         self._magnet()
         self.out.setEnabled(bool(self.v.s.shown and self.v.s.shown.get("body")))
         bad = self.v.s.failed
-        self.warn.setVisible(bool(bad or self.v.s.error))
+        mine = bool(getattr(self, "jw_panel", None))                  # «Añadir» y «Piedra» lo dicen en su sitio
+        self.warn.setVisible(bool(bad or self.v.s.error) and not mine)
         self.warn_btn.setVisible(bool(bad))
         if bad:
             f = bad[0]
@@ -1256,7 +1265,7 @@ class Ui(QObject):
         else:
             say = X.turned_say((self.v.s.shown or {}).get("threads") or [])
             self.warn_lbl.setText("\n".join(say))
-            self.warn.setVisible(bool(say))
+            self.warn.setVisible(bool(say) and not mine)
         self._camera()
         self.empty_show()
         self.lost.sync()
@@ -1368,7 +1377,7 @@ class Ui(QObject):
         if f["type"] == "sketch":
             kinds = {e["type"] for e in f["sketch"]["entities"] if not e.get("construction")} - {"point"}
             return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
-        k = {"extrude": "push", "import": "cube", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
+        k = {"extrude": "push", "import": "cube", "stick": "jadd", "gems": "gem_many", "relief": "text3d", "combine": f.get("op")}.get(f["type"], f["type"])
         return k if k in RI.P else "cube"                      # las que aún no tienen pantalla
 
     def reads(self, text: str) -> str:
@@ -1548,13 +1557,16 @@ class Ui(QObject):
 
     def _fill_props(self) -> None:
         keep = next((k for k, e in self.fields.items() if e.hasFocus()), "") if self.v.tool == "flange" else ""
-        self._clear()
+        jewel = self.v.tool in JW.TOOLS and self.v.has_engine and bool(self.v.jw)
+        if not jewel:
+            JU.drop(self)
+            self._clear()
         f = self.v.feature()
         on = self.v.tool == "mass"
         for w in (self.ops_lbl, self.tree):
-            w.setVisible(not on and self.v.tool not in (SCU.TOOL, RC.TOOL, AX.TOOL, *SW.WAYS))              # al grabar o apoyar, el panel entero es para la tarjeta
+            w.setVisible(not on and self.v.tool not in (SCU.TOOL, RC.TOOL, AX.TOOL, *SW.WAYS, *JW.TOOLS))              # al grabar o apoyar, el panel entero es para la tarjeta
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro") if on else tr("Vista en sección") if self.v.tool == SCU.TOOL else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
+            self.r_title.setText(tr("Peso y centro") if on else tr(JW.TITLE[self.v.tool]) if self.v.tool in JW.TOOLS else tr("Vista en sección") if self.v.tool == SCU.TOOL else tr("Piezas para láser") if self.v.tool == "laser" else tr("Barrido") if self.v.tool == SW.TOOL else tr(LO.TITLE) if self.v.tool == LO.TOOL else tr(GA.TITLE) if self.v.tool == GA.TOOL else tr(FI.TITLE) if self.v.tool == FI.TOOL else tr(BE.TITLE[self.v.tool]) if self.v.tool in BE.TOOLS else tr(TD.TITLE) if self.v.tool == TD.TOOL else tr("Listas para imprimir" if self.v.spl["done"] else "Partir") if self.v.tool == PT.TOOL else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])
@@ -1562,6 +1574,10 @@ class Ui(QObject):
         if on:
             self.sel_lbl, self.mat_of = None, self.v.chosen_bodies()
             MSU.fill(self, m, MSU.PieceAct(self.v, m))
+        elif jewel:
+            JU.fill(self)
+            self.viewer.tags = CUI.tags(self.v)
+            return
         elif self.v.tool == SCU.TOOL:
             self.sel_lbl = None
             SCU.fill(self)
@@ -1617,7 +1633,8 @@ class Ui(QObject):
             self._part_props()
         else:
             self.p_lay.addWidget(label(self.v.op_name(f["id"]).upper(), "fmLbl"))
-            getattr(self, "_f_" + f["type"], lambda f: None)(f)
+            if not JU.brief(self, f):
+                getattr(self, "_f_" + f["type"], lambda f: None)(f)
             if f.get("seen"):                                  # reconocida por PhootFlow (D-530)
                 self.p_lay.addWidget(label("Reconocida por PhootFlow a partir de la forma."))
                 self.p_lay.addWidget(button("Dejarla como venía", lambda: self.v.unrecognize(f["id"]), ("La forma de base vuelve a ser la que se trajo, sin sus croquis" if f["seen"] == "whole" else "Sin repetir: cada una se queda en su sitio, con su medida" if RZ.is_repeat(f) else "Solo esta: vuelve a ser parte de la forma") + ". Se puede deshacer"))

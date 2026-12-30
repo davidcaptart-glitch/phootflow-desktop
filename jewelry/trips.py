@@ -161,7 +161,7 @@ class Trips:
         if old:
             FST.STORE.snapshot(v.cfg, old, "Antes de volver a traerla de Joyería")
             d["id"] = old["id"]
-        d["jewel"] = {"id": v.doc["id"], "name": v.doc["name"]}
+        d["jewel"] = {"id": v.doc["id"], "name": v.doc["name"], "metal": v.ring["metal"]}
         if not self._save(d):
             return
         self._note("forms", id=d["id"], sig=signature(D.first(d)), ring=copy.deepcopy(v.ring), sink=sink)
@@ -271,6 +271,8 @@ class Trips:
 
         def back(use: bool) -> None:
             v = self.v
+            if use and module == "forms" and self._finish_there(lambda: back(True)):
+                return
             v.host.switch(SPACE)
             if (v.doc or {}).get("id") != pid and not v.open_project(pid):
                 return
@@ -281,6 +283,19 @@ class Trips:
                 v.toast(f"Sin cambios. Lo que has hecho en {NAMES[module]} sigue allí.")
         back.band = {"space": "jewelry", "title": self.v.doc["name"], "note": f"viene de Joyería · {note}", "back": "Volver a Joyería"}
         return back
+
+    def _finish_there(self, again) -> bool:
+        """«Diseño libre» con algo puesto a la vista y sin «Listo»: se queda puesto antes de volver. True = se vuelve en cuanto esté."""
+        f = getattr(self.v.host, "__dict__", {}).get("_made_views", {}).get("forms")
+        if f is None or not getattr(f, "jw", None) or not f.jw["spot"] or f.jewel_ready() and f.trial_bad():
+            return False
+
+        def then():
+            f.set_tool("select")
+            f.save_now()
+            again()
+        f.jewel_done(then)
+        return True
 
     def _open(self, module: str, path: str, volver) -> bool:
         v = self.v

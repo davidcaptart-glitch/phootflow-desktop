@@ -51,6 +51,8 @@ TOOLS = {
     "gem_many": ("gems.many", "Engastar varias gemas", (), "joyeria hilera pave granos piedras"),
     "gem_size": ("gems.size", "Gemas: cambiar tamaño", (), "joyeria piedra ancho"),
     "gem_off": ("gems.remove", "Gemas: quitar", (), "joyeria piedra borrar"),
+    "jadd": ("jewel.add", "Joya: añadir una forma u otro diseño", (), "joyeria anillo bola gota estrella corazon copiar sculpt pegar"),
+    "jstone": ("jewel.stone", "Joya: engastar piedras", (), "joyeria anillo diamante pave halo fila carril garras bisel"),
     "text3d": ("finish.relief", "Grabar y relieve", ("Shift+X",), "texto letras 3d logo dibujo hundido marcar rotular"),
     "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
     "bend": ("sheet.bend", "Chapa: doblar por una línea", (), "plegar pliegue angulo caja plegado"),

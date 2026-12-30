@@ -82,18 +82,17 @@ def shown(part: dict, common: dict, r: dict | None) -> list[dict]:
 
 
 @functools.lru_cache(64)
-def _cut(ratios: tuple):
-    return ST.mesh({"cut": "brilliant", "w": 1.0 * 10, **dict(ratios)}, girdle=True)
+def _cut(cut: str, long: float, ratios: tuple, girdle: bool):
+    return ST.mesh({"cut": cut, "w": 10.0, **({} if cut == "brilliant" else {"l": 10.0 * long}), **dict(ratios)}, girdle=girdle)
 
 
-def mesh(g: dict) -> tuple:
-    """(puntos, normales, triángulos) de una gema en su sitio."""
-    pos, tri, nrm = _cut(tuple(sorted(g["stone"].items())))
+def mesh(g: dict, girdle: bool = True) -> tuple:
+    """(puntos, normales, triángulos) de una gema en su sitio. `girdle=False` = para el pintor de piedras (`jewelry.stones.facets`)."""
+    s = g["stone"]
+    pos, tri, nrm = _cut(g.get("cut") or s.get("cut") or "brilliant", round((g.get("l") or g["w"]) / g["w"], 4), tuple(sorted((k, s[k]) for k in GM.ROUND if k in s)), girdle)
     n, x = np.array(g["n"], float), np.array(g["x"], float)
-    m, k = np.stack([x, np.cross(n, x), n]), g.get("l", g["w"]) / g["w"]
-    nrm = nrm * [1 / k, 1, 1]
-    nrm = nrm / np.linalg.norm(nrm, axis=1, keepdims=True)
-    return pos * [k * g["w"] / 10, g["w"] / 10, g["w"] / 10] @ m + np.array(g["o"], float), nrm @ m, tri
+    m = np.stack([x, np.cross(n, x), n])
+    return pos * (g["w"] / 10) @ m + np.array(g["o"], float), nrm @ m, tri
 
 
 def color(gid: str) -> str:

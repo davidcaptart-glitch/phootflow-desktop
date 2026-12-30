@@ -195,6 +195,8 @@ P = {
         '<path d="M12 5c4 0 6 2 6 4s-3 3-3 5 3 3 3 5h-6Z"/>'),
     'ribbon': ('<path d="M4 18c3-6 7-6 10-3"/><path d="M8 11c3-6 7-6 10-3"/><path d="M4 18l4-7M14 15l4-7"/>',
         '<path d="M4 18c3-6 7-6 10-3l4-7c-3-3-7-3-10 3Z"/>'),
+    "jadd": ('<circle cx="10" cy="14.5" r="6.5"/><circle cx="10" cy="5.5" r="2.6"/><path d="M19 4v6M16 7h6"/>', '<circle cx="10" cy="5.5" r="2.6"/>'),
+    "jstone": ('<circle cx="12" cy="16" r="5.5"/><path d="M7.5 5.5 9 3.500h6l1.500 2L12 10.500Z"/><path d="M7.5 5.500h9"/>', '<path d="M7.5 5.5 9 3.500h6l1.500 2L12 10.500Z"/>'),
     "gem_one": ('<path d="M4 9l3.5-4h9L20 9l-8 10Z"/><path d="M4 9h16M9 9l3 10 3-10"/>', '<path d="M4 9h16l-8 10Z"/>'),
     "gem_many": ('<path d="M3 13l2-3h3l2 3-3.5 5Z"/><path d="M14 13l2-3h3l2 3-3.5 5Z"/><path d="M9 6l1.5-2h3L15 6l-3 4Z"/>', '<path d="M3 13h7l-3.5 5ZM14 13h7l-3.5 5Z"/>'),
     "gem_size": ('<path d="M3 12l2.5-3h6L14 12l-5.5 7Z"/><path d="M18 5v14M15.5 7.5 18 5l2.5 2.5M15.5 16.5 18 19l2.5-2.5"/>', '<path d="M3 12h11l-5.5 7Z"/>'),

@@ -42,6 +42,7 @@ AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y
 DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
 ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
 EDGE = ("fillet", "chamfer", "flange")
+JEWEL = ("jadd", "jstone")                    # «Diseño libre» de Joyería (`forms_jewel`)
 LOOK = ("select", "dim", "unfold")            # sin dibujar: el botón izquierdo gira la vista
 MIX = ("union", "subtract", "intersect")
 AROUND = "ctx-"                               # los objetos de las demás piezas (`FormsViewer.around`)
@@ -131,6 +132,7 @@ class FormsViewer(SceneViewer):
         self.open = None                     # el croquis abierto en su sitio (`forms_sketch_card.Layer`)
         self.grips = None                    # las asas de la operación elegida (`forms_grip_card.Grips`)
         self.opens = None                    # doble clic: abre el croquis de lo que se toca; False = no hay
+        self.jewel = None                    # una joya: su metal, sus piedras y su luz (`forms_jewel.Look`)
         self.dimmed = ""                     # el color de la pieza mientras tanto
         self.stamp = None                    # el marco de un grabado o relieve (`forms_relief_card.Grip`)
         self.gems: list[dict] = []            # las gemas que se ven (`forms_gem_card.shown`)
@@ -153,6 +155,8 @@ class FormsViewer(SceneViewer):
     def theme_changed(self) -> None:
         """De noche a día con la pieza abierta: el fondo, la cuadrícula y lo elegido."""
         RI.dress(self)
+        if self.jewel:
+            self.jewel.backdrop(self)
         self.set_option("select", MARK)
         for m in (self.sc or {}).get("materials", {}).values():
             if m.get("tone"):                                  # las vistas previas; el color de la pieza, nunca
@@ -160,6 +164,20 @@ class FormsViewer(SceneViewer):
         self._stills.clear()
         self._halos()
         self._dirty = True
+
+    def wear_jewel(self, look) -> None:
+        """Una joya se ve de metal y con sus piedras; lo demás, como siempre."""
+        if look and not self.jewel:
+            self._plain = {k: self.r.opts[k] for k in ("exposure", "edges", "mode")}
+            for k, v in (("exposure", look.EXPOSURE), ("edges", False), ("mode", "shaded")):
+                self.set_option(k, v)
+        elif self.jewel and not look:
+            for k, v in self._plain.items():
+                self.set_option(k, v)
+            RI.dress(self)
+        self.jewel = look
+        if look:
+            look.backdrop(self)
 
     COPY = ""                                 # delante del id de una copia, en un ensamblaje
 
@@ -190,9 +208,14 @@ class FormsViewer(SceneViewer):
             mat = SC.add_material(sc, SC.material(color=T.WARN, tone="warn", opacity=0.28, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
         for i, g in enumerate(self.gems if self.shown else ()):
+            if self.jewel:                                     # con su talla y su brillo (`Look.dress`)
+                self.jewel.stone(sc, i, g)
+                continue
             pos, nrm, tri = GC.mesh(g)
             mat = SC.add_material(sc, SC.material(color=GC.color(g["gem"]), roughness=0.08, metallic=0.25), "gem/" + g["gem"])
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Gema", G.ZUP, oid=f"gem-{i}")
+        if self.jewel and self.shown:
+            self.jewel.dress(sc, self)
         self._put_around(sc)
         self.nodes, self.faces = [], []
         self.held_body, self.carry = "", np.eye(4)
@@ -1017,6 +1040,11 @@ class FormsViewer(SceneViewer):
                 self.select([], [(self.shown.oid, 0, got[0])])
                 self.did.emit("relief", {"face": self.shown.faces[got[0]], "p": got[1]})
             return
+        if w in JEWEL:
+            g, got = self.gem_at(x, y), self.face_at(x, y)
+            if g or got:
+                self.did.emit("jewel", {"gem": g, "face": self.shown.faces[got[0]] if got else None, "p": got[1] if got else None})
+            return
         if w in GC.PUT:
             got = self.face_at(x, y)
             if got:
@@ -1072,7 +1100,10 @@ class FormsViewer(SceneViewer):
         if self.quiet and self._sel_dirty:
             self.faces = []
         self.cutter.dress()
+        new = self._dirty
         super()._sync()
+        if new and self.jewel and any(str(n["id"]).startswith("gem-") for n in self.sc["nodes"]):
+            self.r.look_around()                              # las piedras ven el metal que las sujeta
         self.faces = keep
 
     def chosen_faces(self) -> list[dict]:
@@ -1101,7 +1132,7 @@ class FormsViewer(SceneViewer):
                 self.skel.key(e)
             e.accept()
             return True
-        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and (self.open or self.grips and self.grips.held or self.work not in LOOK + WD.CALM) \
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and (self.open or self.grips and self.grips.held or self.work not in LOOK + WD.CALM + JEWEL) \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()
             return True
@@ -1118,6 +1149,8 @@ class FormsViewer(SceneViewer):
             return super().keyPressEvent(e)
         t, k = e.text(), e.key()
         enter = k in (Qt.Key_Return, Qt.Key_Enter)
+        if self.work in JEWEL:                               # las medidas se escriben en el panel
+            return self.did.emit("enter", "") if enter else self.toolWanted.emit("select") if k == Qt.Key_Escape else super().keyPressEvent(e)
         if self.work in PLACE:
             if enter and not self._text:
                 self.did.emit("enter", "")

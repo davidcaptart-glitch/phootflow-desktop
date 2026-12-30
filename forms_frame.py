@@ -18,6 +18,7 @@ import forms_colors_ui as CUI
 import forms_combine_card as CC
 import forms_gem_card as GC
 import forms_inplace_view as FIV
+import forms_jewel as JW
 import forms_move_card as MC
 import forms_panels as FPN
 import forms_prefs as FPR
@@ -45,7 +46,7 @@ SHOP = ("laser", "mass")
 DRAW_ROW = ("sketch", *SKN.PLANES, "helper", "vector")
 RULE_ROW = ("horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "midpoint", "concentric", "symmetric", "fixed")
 ROWS = {
-    "piece": {"place": ("move", "rotate"), "draw": DRAW_ROW, "volume": ("push", "sweep", "loft", "revolve", "gear"),
+    "piece": {"place": ("move", "rotate"), **{k: (k,) for k in JW.TOOLS}, "draw": DRAW_ROW, "volume": ("push", "sweep", "loft", "revolve", "gear"),
               "combine": ("fillet", "chamfer", "shell", "hole", "thread", "slot", "union", "subtract", "intersect", "split", "fit"), "dims": ("dim", "section"), "shop": SHOP},
     "sheet": {"draw": DRAW_ROW, "flange": ("flange", "bend", "fold"), "bends": ("unfold",), "unfold": ("unfold",), "review": ("unfold",), "shop": (*SHOP, "section")},
     "weld": {"w_lines": ("wl_line", "wl_rect"), "w_members": ("wl_member", "wl_gusset", "wl_end"), "w_corners": ("wl_corner",), "w_beads": ("wl_bead",),
@@ -55,7 +56,8 @@ ROWS = {
     "sketch": {**{k: (k,) for k in ("line", "rect", "circle", "arc", "polygon")}, "touch": ("trim", "round"), "rules": RULE_ROW},
 }
 FREE = ("place", "draw", "volume", "combine", "dims", "shop")                       # tareas de una pieza cualquiera
-BARS = {"piece": FREE, "sheet": ("draw", "flange", "bends", "unfold", "review", "shop"),
+BARS = {"piece": (FREE[0], *JW.TOOLS, *FREE[1:]),                                    # «Añadir» y «Piedra», solo con una joya (`away`)
+         "sheet": ("draw", "flange", "bends", "unfold", "review", "shop"),
         "weld": ("w_lines", "w_members", "w_corners", "w_beads", "w_after", "w_list"), "asm": ("place", "a_add", "a_join", "a_clash", "a_list", "a_mass"),
         "sketch": ("line", "rect", "circle", "arc", "polygon", "touch", "cota", "rules", "magnet")}
 MORE = (("Repetir", ("linear", "circular", "mirror")), ("Gemas", ("gem_one", "gem_many", "gem_size", "gem_off")), ("Acabar", ("text3d", "skim", "material", "bucket")))
@@ -76,7 +78,7 @@ ROW_ICON.update({(True, k): n for k, n in {
     "tangent": "r_tangente", "equal": "r_igual", "midpoint": "r_medio", "concentric": "r_concentrica", "symmetric": "r_simetrica", "fixed": "r_fija"}.items()})
 RULES = {"horizontal": "Horizontal", "vertical": "Vertical", "parallel": "Paralela", "perpendicular": "Perpendicular", "tangent": "Tangente", "equal": "Igual",
          "midpoint": "Punto medio", "concentric": "Concéntrica", "symmetric": "Simétrica", "fixed": "Fija", "coincident": "Coincidente", "point_on": "Punto en la línea"}
-GO = (*SW.WAYS, "helper", "text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS)               # las que llevan su botón en la tarjeta
+GO = (*JW.TOOLS, *SW.WAYS, "helper", "text3d", *GC.PUT, *MC.TOOLS, *CC.TOOLS)               # las que llevan su botón en la tarjeta
 CARD = {"piece": ("Pieza", "Nueva pieza"), "sheet": ("Chapa", "Nueva chapa"), "weld": ("Soldada", "Nueva soldada"), "asm": ("Ensamblaje", "Nuevo ensamblaje")}
 NEED = "Aún no es de chapa: con «Pestaña», toca una arista de una pieza plana y se dobla. O trae un STEP plegado"
 
@@ -182,7 +184,7 @@ class Section(QPushButton):
 class FormsDeck(FT.Deck):
     env = "forms"
     parts = (("piece", "Pieza", BARS["piece"]), ("sheet", "Chapa", BARS["sheet"]), ("weld", "Soldada", BARS["weld"]), ("asm", "Ensamblaje", BARS["asm"]))
-    icons = {"select": "elegir_2d", "place": "mover_3d", "a_add": "piezas", "a_join": "cara_cara", "a_clash": "choques", "a_list": "lista_corte", "a_mass": "peso",
+    icons = {"jadd": "anadir", "jstone": "piedra", "select": "elegir_2d", "place": "mover_3d", "a_add": "piezas", "a_join": "cara_cara", "a_clash": "choques", "a_list": "lista_corte", "a_mass": "peso",
              "draw": "croquis", "volume": "empujar", "combine": "unir", "dims": "medir", "flange": "pestana", "bends": "pliegues", "unfold": "desplegar",
              "review": "revisar_pieza", "shop": "laser", "w_lines": "esqueleto", "w_members": "trozo_perfil", "w_corners": "inglete", "w_beads": "soldar",
              "w_after": "planear", "w_list": "lista_corte", "line": "linea", "rect": "rect", "circle": "circulo", "arc": "arco", "polygon": "poligono",
@@ -194,6 +196,7 @@ class FormsDeck(FT.Deck):
              ("a_add", "Piezas", "Añadir piezas y poner otra copia", ("88",), None), ("a_join", "Unir", "Fija, cara con cara, eje con eje y ángulo", ("88",), None),
              ("a_clash", "Choques", "Qué piezas se meten una en otra, y cuánto", ("88",), None), ("a_list", "Materiales", "Una fila por pieza, y sus contornos para láser", (), None),
              ("a_mass", "Peso", "Lo que pesa y dónde tiene el centro", (), None),
+             ("jadd", "Añadir", "Una forma, o la copia de otro diseño, pegada a la joya", (), None), ("jstone", "Piedra", "Toca la joya donde la quieras: se engasta sola", (), None),
              ("draw", "Croquis", "Elige una cara plana o un plano y dibuja de frente. También planos auxiliares y dibujos de VECTOR", ("88",), None),
              ("volume", "Volumen", "Empujar, barrido, transición y revolución", ("Transición",), None),
              ("combine", "Combinar", "Redondeo, chaflán, vaciado, agujero, unir, restar y partir", ("Intersecar",), None),
@@ -596,7 +599,28 @@ class FormsDeck(FT.Deck):
 
     def away(self) -> list[str]:
         mine = {"select", "more", *BARS[self.bar_of()]} | {"magnet"}
+        if not self.is_jewel():
+            mine -= set(JW.TOOLS)
         return [s[0] for s in self.specs if s and s[0] not in mine]
+
+    def is_jewel(self) -> bool:
+        """«Diseño libre» de Joyería (D-539): la pieza abierta es una joya."""
+        return getattr(self.view, "is_jewel", lambda: False)()
+
+    def _jewel_on(self):
+        return getattr(self.ui, "jw_panel", None)
+
+    def width_of(self, key: str) -> int:
+        return max(super().width_of(key), 372) if self._jewel_on() else super().width_of(key)
+
+    def need_h(self, w: int) -> int:
+        """Con «Añadir» o «Piedra», lo que ocupan; lo demás, todo el alto."""
+        p = self._jewel_on()
+        if not p:
+            return super().need_h(w)
+        area = self.ui.area
+        low = p.layout().totalHeightForWidth(max(area.viewport().width() - 4, 200))
+        return self.panel.height() - area.viewport().height() + low + 14 if area.viewport().height() > 40 else super().need_h(w)
 
     def part_of(self, key: str) -> str:
         return ""                                                         # «Taller» y «Colocar» valen para varios: manda lo abierto

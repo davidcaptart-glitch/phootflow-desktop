@@ -156,7 +156,7 @@ class Forms(FrameCase):
         ui = v.ui
         self.assertFalse(any(w.isVisible() for w in (ui.ctx, ui.tool_area, ui.bar, ui.views, ui.nav, ui.weld.tools)))
         self.assertEqual((d.part, d.real(), d.sel.isVisible(), d.panel.isVisible(), d.pinned()), ("piece", "piece", True, True, True))
-        self.assertEqual(self.seen(d), ["select", *OF.BARS["piece"], "magnet", "more"])
+        self.assertEqual(self.seen(d), ["select", *(k for k in OF.BARS["piece"] if k not in ("jadd", "jstone")), "magnet", "more"])       # las de Joyería, solo en una joya
         self.assertTrue(d.panel.isAncestorOf(ui.tree) and ui.tree.isVisible())
         self.assertEqual(d.panel.title.text(), "Operaciones")
         d.press("volume")
