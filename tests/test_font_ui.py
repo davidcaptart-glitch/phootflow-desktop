@@ -268,7 +268,10 @@ class Letra(FrameCase):
 
     def test_desde_graphics_cancelando_no_cambia_nada(self):
         g, fonts = self.poster("letra3")
-        before, steps = json.dumps(g.d, sort_keys=True), len(g.undo_st)
+        def design():                                                          # sin la hora: guardar al salir la pone al día
+            return json.dumps({k: v for k, v in g.d.items() if k != "modified"}, sort_keys=True)
+
+        before, steps = design(), len(g.undo_st)
         paths = []
         for _ in range(2):
             self.assertTrue(g.new_font())
@@ -277,7 +280,7 @@ class Letra(FrameCase):
             SO.go_back(self.sh, True)                                      # «Volver a Graphics», sin haber guardado
             QTest.qWait(200)
             self.assertEqual(SO.current(self.sh), "graphics")
-        self.assertEqual((json.dumps(g.d, sort_keys=True), len(g.undo_st)), (before, steps))
+        self.assertEqual((design(), len(g.undo_st)), (before, steps))
         self.assertEqual(paths[0], paths[1], "cancelar no va dejando dibujos vacíos")
 
     def test_sin_vector_en_la_licencia_se_dice_y_no_se_abre_nada(self):

@@ -4736,7 +4736,7 @@ def selftest() -> int:
         sh._entitlements = lambda: rights("PF-PHO")
         sh.apply_rights()
         assert sh.env_btn[ENV_VECTOR].property("locked") and not sh.env_btn[ENV_STUDIO].property("locked")
-        assert "Incluido en" in sh.env_btn[ENV_VECTOR].toolTip()
+        assert sh.env_btn[ENV_VECTOR].toolTip() == WG.locked_text(ENV_VECTOR, WG.env_access(ENV_VECTOR, rights("PF-PHO")), rights("PF-PHO"))
         assert sh.switch(ENV_VECTOR) is False and sh.env == ENV_EVENTS and "VECTOR" in denied[-1]
         assert sh.switch(ENV_STUDIO) is True and sh.env == ENV_STUDIO
         assert sh.open_workspace_file(os.path.join(d, "x.pftattoo")) is False and sh.env == ENV_STUDIO

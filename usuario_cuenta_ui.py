@@ -651,10 +651,14 @@ class Screens(QObject):
             self.login = None
         self._done(task, d.person, None if d.person is not None else CP.Cancelled("cancelado"))
 
+    def _entering(self) -> bool:
+        """¿Se está entrando? Lo que se pida mientras tanto (salir, cambiar de usuario) se hace al acabar, no se pierde."""
+        return self.wait is not None or self.login is not None
+
     # ---- salir
     def ask_leave(self) -> None:
         if self.busy:
-            self.later = self.ask_leave if self.wait is not None else None
+            self.later = self.ask_leave if self._entering() else None
             return
         self.busy = True
         self.bridge.run("pending", lambda: U.left_to_upload(self.ctl.cfg))   # lo de ahora, no lo del último repaso
@@ -674,7 +678,7 @@ class Screens(QObject):
     # ---- cambiar de usuario
     def ask_change(self) -> None:
         if self.busy:
-            self.later = self.ask_change if self.wait is not None else None
+            self.later = self.ask_change if self._entering() else None
             return
         if U.people(self.ctl.cfg) is None:
             return
