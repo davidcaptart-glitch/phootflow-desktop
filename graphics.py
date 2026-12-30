@@ -1909,6 +1909,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         """«Texto en onda»: las letras suben y bajan con una onda (el texto sigue siendo texto; la curva se quita, no
         van juntas). «Quitar la onda» lo deja recto. Un paso de Ctrl+Z."""
         els = [e for e in self.selected() if e.get("type") == "text" and not e.get("locked")]
+        if not els:
+            self.saved_lbl.setText("Elige antes un texto")
+        elif not on and not any(e.get("wave") for e in els):
+            self.saved_lbl.setText("Este texto no está en onda")
         for el in els:
             if on:
                 old = el.get("wave") if isinstance(el.get("wave"), dict) else {}
@@ -1932,6 +1936,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if n:
             self.commit()
             self.rebuild()
+        else:
+            self.saved_lbl.setText("Elige un texto que lleve una foto dentro de sus letras")
         return bool(n)
 
     def person_front_remove(self) -> bool:
@@ -1940,6 +1946,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         ids = {e["id"] for e in sel if e.get("front_of")} | \
             {f["id"] for e in sel for f in GSB.fronts_of(self.d, e.get("id"))}
         n = sum(GSB.remove_front(self.d, i) for i in ids)
+        if not n:
+            self.saved_lbl.setText("Lo elegido no tiene ninguna persona puesta delante")
         if n:
             self.commit()
             self.rebuild()
@@ -2139,7 +2147,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if did:
             self.redo_st.append(self._last)
             self._restore(self.undo_st.pop())
+        was = self._last
         HL.module_undo("graphics", did)     # pila vacía: sigue el historial por acciones (CO-32)
+        if not did:
+            self._said(was, "No hay nada que deshacer")
 
     def redo(self):
         if self.flat_page is not None and self.root_stack.currentWidget() is self.flat_page:
@@ -2148,7 +2159,10 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         if did:
             self.undo_st.append(self._last)
             self._restore(self.redo_st.pop())
+        was = self._last
         HL.module_redo("graphics", did)
+        if not did:
+            self._said(was, "No hay nada que rehacer")
 
     def _update_undo(self):
         if getattr(self, "series_band", None) is not None:
@@ -2416,15 +2430,36 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.build_props()
 
     # ---------------------------------------------------------- edición
+    def _picked(self) -> list:
+        """Lo elegido que se puede mover; si no hay nada, lo dice."""
+        sel = self.selected()
+        free = [e for e in sel if not e.get("locked")]
+        if not free:
+            self.saved_lbl.setText("Lo elegido está bloqueado: desbloquéalo en Capas" if sel else "Elige antes algo en el diseño")
+        return free
+
+    def _said(self, was: str, same: str) -> None:
+        """Si el paso no ha cambiado nada, lo dice en vez de quedarse callado."""
+        if self._last == was:
+            self.saved_lbl.setText(same)
+
     def align(self, how):
-        sel = [e for e in self.selected() if not e.get("locked")]
-        G.align(self.d, sel, how)
-        self._resync(sel)
+        sel, was = self._picked(), self._last
+        if sel:
+            G.align(self.d, sel, how)
+            self._resync(sel)
+            self._said(was, "Ya está alineado así")
 
     def distribute(self, axis):
-        sel = [e for e in self.selected() if not e.get("locked")]
+        sel, was = self._picked(), self._last
+        if not sel:
+            return
+        if len(sel) < 3:
+            self.saved_lbl.setText("Para repartir hacen falta al menos tres elementos elegidos")
+            return
         G.distribute(sel, axis)
         self._resync(sel)
+        self._said(was, "Ya hay el mismo hueco entre ellos")
 
     def _resync(self, els):
         for e in els:
@@ -2446,8 +2481,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.live_geometry()
 
     def order(self, how):
-        sel = self.selected()
+        sel, was = self.selected(), self._last
         if not sel:
+            self.saved_lbl.setText("Elige antes algo en el diseño")
             return
         ids = {e["id"] for e in sel}
         els = self.d["elements"]
@@ -2465,6 +2501,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                     els[i], els[i - 1] = els[i - 1], els[i]
         self.rebuild()
         self.commit()
+        self._said(was, "Ya está delante de todo" if how in ("front", "up") else "Ya está detrás de todo")
 
     def duplicate(self):
         sel = self.selected()
@@ -2703,6 +2740,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def group(self):
         sel = self.selected()
         if len(sel) < 2:
+            self.saved_lbl.setText("Para agrupar hacen falta al menos dos elementos elegidos")
             return
         gid = G.new_id()
         for e in sel:
@@ -2710,9 +2748,11 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.commit()
 
     def ungroup(self):
+        was = self._last
         for e in self.selected():
             e.pop("group", None)
         self.commit()
+        self._said(was, "Lo elegido no es un grupo: no hay nada que desagrupar" if self.selected() else "Elige antes algo en el diseño")
 
     def add_qr(self):
         from PySide6.QtWidgets import QInputDialog
