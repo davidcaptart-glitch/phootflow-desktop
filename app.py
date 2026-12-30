@@ -2703,6 +2703,11 @@ class Main(QMainWindow):
             self.restore_session(ask=False)
         self.photos = E.list_photos(src, work_dir(self.out_dir()))      # con las descartadas ya apartadas: se ven y se recuperan
         if not self.photos:
+            self.cur = None                 # fuera las de la sesión de antes: seguían a la vista y tocarlas daba error
+            self.h1.setText(os.path.basename(os.path.normpath(src)))
+            self.sub.setText(f"Sin fotos · {src}")
+            self.fill_grid()
+            self.busy(False)
             return QMessageBox.information(self, APP, "No hay fotos RAW ni JPG en esa carpeta.")
         self.save()
         self.h1.setText(os.path.basename(os.path.normpath(src)))
