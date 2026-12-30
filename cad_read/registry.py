@@ -46,12 +46,12 @@ PROGRAMS = {p.id: p for p in (
     Program("nx", "NX", (".prt",), (), read=Ability(True, ("1980",), (
         "Solo piezas: los conjuntos no se abren.",
         "Hay redondeos de radio variable y algún cruce de superficies que aún no se saben leer: esas piezas se rechazan.",
-        "Con otras versiones está sin probar."))),
+        "De la 2406 solo se han abierto dos piezas sencillas, sin medirlas con otro archivo. Con otras versiones está sin probar."))),
     Program("creo", "Creo", (".prt",), (".asm",)),
     Program("inventor", "Inventor", (".ipt",), (".iam",), read=Ability(True, ("2021",), (
         "Solo piezas: los ensamblajes no se abren.",
         "Hay formas que aún no se saben leer: esas piezas se rechazan.",
-        "Con otras versiones está sin probar."))),
+        "De la 2024 solo se han abierto cuatro piezas, sin medirlas con otro archivo. Con otras versiones está sin probar."))),
     Program("solidedge", "Solid Edge", (".par", ".psm"), (".asm",)),
 )}
 

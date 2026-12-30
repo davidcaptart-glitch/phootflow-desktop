@@ -62,6 +62,7 @@ class TestContainer(Base):
         self.fails("damaged", nx.xt_streams, file[:-40])
         self.fails("no_shape", nx.xt_streams, file.replace(b"UG_PART/UG_PART", b"UG_PART/UG_OTRA"))
         self.fails("not_nx", nx.xt_streams, b"hola" * 50)
+        self.fails("assembly", nx.xt_streams, M.nx_prt() + nx.PLACES)           # un conjunto se dice, no parece un archivo roto
         self.fails("no_reader", nx.xt_streams, b"#UGC:2 PART 1 2 3")
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "a.prt")

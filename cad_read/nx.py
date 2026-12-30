@@ -15,6 +15,7 @@ MAGIC = b"SPLMSSTR"
 CREO = b"#UGC:"                         # la otra casa que usa `.prt`
 PART = b"/Root/UG_PART/UG_PART"
 ENTRY = struct.pack("<I", len(PART)) + PART
+PLACES = b"/Root/part/arrangements"          # dónde va cada pieza: solo lo llevan los conjuntos, que en NX también son `.prt`
 
 
 def xt_streams(b: bytes) -> list[bytes]:
@@ -35,6 +36,8 @@ def xt_streams(b: bytes) -> list[bytes]:
             raise CadError("damaged", "el archivo está cortado")
         some = True
         out += [z for z in inner(b[at:at + size], budget)]
+    if not out and PLACES in b:
+        raise CadError("assembly")
     if not some:
         raise CadError("no_shape")
     return list(dict.fromkeys(out))
