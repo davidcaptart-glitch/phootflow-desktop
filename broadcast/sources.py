@@ -1,7 +1,8 @@
 """Cámaras y micrófonos. `cams()` y `mics()` miran cuáles hay **sin abrir ninguno**; se abren en `open`, dentro del proceso de la mesa.
 
 Con `PHOOTFLOW_BROADCAST_SIM` (un número de cámaras) todo es simulado y no se toca ningún aparato: así van las pruebas y las capturas.
-    sim:cam:<n>[?lost=<s>][&jpeg=1][&file=<imagen>]      sim:mic:<n>:<cuántos>[?lost=<s>]"""
+    sim:cam:<n>[?lost=<s>][&jpeg=1][&file=<imagen>][&fps=<n>][&sync=1]      sim:mic:<n>:<cuántos>[?lost=<s>][&sync=1]
+`sync`: un destello y un pitido en el mismo instante cada 5 s, para medir el desfase de lo grabado."""
 from __future__ import annotations
 
 import os
@@ -17,6 +18,9 @@ from sound_core import RATE
 from sound_core.record import MicError
 
 SIM = "PHOOTFLOW_BROADCAST_SIM"
+
+
+SYNC = 5.0                               # cada cuántos segundos, con `sync`
 
 
 def simulated() -> int:
@@ -243,6 +247,7 @@ class SimCam(_Cam):
     def open(self) -> None:
         a, q = _query(self.dev)
         self.n, self.lost, self.jpeg = int(a[2]), float(q.get("lost") or 0), bool(q.get("jpeg"))
+        self.fps, self.sync = float(q.get("fps") or self.fps), bool(q.get("sync"))
         self._over = threading.Event()
         base = cv2.imdecode(np.fromfile(q["file"], np.uint8), cv2.IMREAD_COLOR) if q.get("file") else None
         self.base = X.fit(base, self.w, self.h) if base is not None else None
@@ -265,13 +270,18 @@ class SimCam(_Cam):
     def _run(self) -> None:
         loop = [self._draw(k) for k in range(1 if self.base is not None else 25)]
         loop = [cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 85])[1] if self.jpeg else X.nv12(a) for a in loop]
+        flash = np.full((self.h * 3 // 2, self.w), 128, np.uint8)
+        flash[:self.h] = 235
         t0, k = time.monotonic(), 0
         while not self._over.wait(max(0.0, t0 + k / self.fps - time.monotonic())):
             if self.lost and time.monotonic() - t0 > self.lost:
                 self.why = "se ha desconectado"
                 return
             a = loop[k % len(loop)]
-            self.put(X.nv12(cv2.imdecode(a, cv2.IMREAD_COLOR)) if self.jpeg else a)
+            if self.sync and time.monotonic() % SYNC < .2:
+                self.put(flash)
+            else:
+                self.put(X.nv12(cv2.imdecode(a, cv2.IMREAD_COLOR)) if self.jpeg else a)
             k = max(k + 1, int((time.monotonic() - t0) * self.fps))
 
     def close(self) -> None:
@@ -331,6 +341,7 @@ class SimMic:
     def __init__(self, dev: str, lane):
         a, q = _query(dev)
         self.n, self.of, self.lost = int(a[2]), int(a[3]), float(q.get("lost") or 0)
+        self.sync = bool(q.get("sync"))
         self.lane, self.t0, self.at, self.why = lane, 0.0, 0, ""
 
     def open(self) -> None:
@@ -345,7 +356,10 @@ class SimMic:
         if n > 0:
             k = np.arange(self.at, self.at + n)
             mine = (k // (self.TURN * RATE)) % self.of == self.n - 1
-            self.lane.give((voice(self.n)[k % (2 * RATE)] * np.where(mine, 1.0, .06)).astype(np.int16)[:, None])
+            x = voice(self.n)[k % (2 * RATE)] * np.where(mine, 1.0, .06)
+            if self.sync:
+                x = np.where((self.t0 + k / RATE) % SYNC < .2, 12000 * np.sin(2 * np.pi * 1000 * k / RATE), 0)
+            self.lane.give(x.astype(np.int16)[:, None])
             self.at += n
 
     def ok(self) -> bool:
