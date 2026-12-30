@@ -1,0 +1,71 @@
+"""La canción a un WAV de 48 kHz, 16 o 24 bits, sin Qt. Se escribe al lado y solo ocupa su sitio cuando está entera."""
+from __future__ import annotations
+
+import os
+import wave
+
+import numpy as np
+
+import music.model as M
+import music.mix as X
+from sound_core import RATE
+
+BLOCK = 2 * RATE
+
+
+class Cancelled(Exception):
+    pass
+
+
+def missing(doc: dict, pcm) -> list[str]:
+    """Los archivos de sonido que se oirían y no se pueden leer: exportar sin ellos daría una canción a la que le falta algo."""
+    used = {p["media"] for t in X.heard(doc) if t["kind"] == "audio" for p in t["parts"] if p["volume"] > 0}
+    return [m["name"] for k, m in doc["media"].items() if k in used and pcm(m) is None]
+
+
+def to_bytes(x: np.ndarray, bits: int) -> bytes:
+    top = 2 ** (bits - 1) - 1
+    y = np.clip(np.rint(x.astype(np.float64) * top), -top - 1, top)
+    if bits == 16:
+        return y.astype("<i2").tobytes()
+    return y.astype("<i4").view(np.uint8).reshape(-1, 4)[:, :3].tobytes()
+
+
+def wav(doc: dict, path: str, pcm=None, bits: int = 24, progress=None, cancelled=None) -> dict:
+    """Escribe `path` (si ya existe lo sustituye: preguntar es de la ventana). {path, seconds, peak}"""
+    if bits not in (16, 24):
+        raise ValueError(bits)
+    pcm = pcm or (lambda m: None)
+    lost = missing(doc, pcm)
+    if lost:
+        raise M.MusicError("Falta el sonido de " + ", ".join(f"«{n}»" for n in lost) + ".")
+    mixer = X.Mixer(doc, pcm)
+    total = mixer.total()
+    if not total:
+        raise M.MusicError("La canción está vacía: no hay nada que exportar.")
+    if total * 2 * bits // 8 > 0xFFFFFFFF - 100:
+        raise M.MusicError("La canción es demasiado larga para un WAV.")
+    tmp, a, peak = f"{path}.{os.getpid()}.part", 0, 0.0
+    try:
+        with open(tmp, "wb") as f, wave.open(f, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(bits // 8)
+            w.setframerate(RATE)
+            w.setnframes(total)
+            while a < total:
+                if cancelled and cancelled():
+                    raise Cancelled()
+                n = min(BLOCK, total - a)
+                x = mixer.read(a, n)
+                peak = max(peak, float(np.abs(x).max()))
+                w.writeframesraw(to_bytes(x, bits))
+                a += n
+                if progress:
+                    progress(a / total)
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return {"path": path, "seconds": total / RATE, "peak": peak}
