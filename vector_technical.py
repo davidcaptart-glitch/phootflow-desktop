@@ -28,6 +28,7 @@ del croquis), `make_normal` (vuelve a capa normal: el dibujo no cambia; se dice 
 from __future__ import annotations
 
 import copy
+import functools
 
 import vector_model as VM
 from sketch2d import tol as STOL
@@ -52,6 +53,21 @@ def screen_ink() -> str:
     """Color de la tinta de pantalla (token `theme.TECH`): nunca se guarda en el documento."""
     import theme as T
     return T.TECH
+
+
+@functools.lru_cache(maxsize=256)
+def ink_over(bg: str | None) -> str:
+    """La tinta que mejor se lee sobre ese papel: el azul de día o el de noche, sea cual sea el tema del programa."""
+    import theme as T
+    from brand_core.color import contrast
+    paper = bg if isinstance(bg, str) and len(bg) >= 7 and not (len(bg) == 9 and int(bg[7:], 16) < 128) else T.WHITE       # sin fondo: como el papel
+    return max((T.load_theme(t)["colors"].get("TECH") or T.TECH for t in ("dia", T.NIGHT)), key=lambda c: contrast(c, paper[:7]))
+
+
+def paper_ink(doc: dict | None) -> str:
+    """La tinta de lo que se está dibujando: la de la primera mesa, de donde sale el cero de la capa."""
+    ab = ((doc or {}).get("artboards") or [None])[0]
+    return ink_over(ab.get("bg")) if ab else screen_ink()
 
 
 def active_technical(doc: dict | None, layer_id: str | None) -> dict | None:

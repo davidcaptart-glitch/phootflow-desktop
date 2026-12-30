@@ -360,6 +360,9 @@ def paint_document(p: QPainter, doc: dict, skip: set | None = None, screen: bool
         VCP.paint_children(p, VM.out_layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
         return
     import vector_technical as VTE
+    m = p.transform()                                          # la tinta va según el papel: cada mesa, la suya; fuera de ellas, la del tema
+    _SCREEN.papers = [(m.mapRect(QRectF(a["x"], a["y"], a["w"], a["h"])), VTE.ink_over(a.get("bg"))) for a in doc["artboards"]]
+    _SCREEN.on = p.device()
 
     def node(q, n, opacity=1.0, sk=None):
         prev = getattr(_SCREEN, "tech", False)
@@ -377,7 +380,13 @@ def _tech_ink(p: QPainter, n: dict, path, op: float) -> bool:
     if not getattr(_SCREEN, "tech", False) or not n.get("sketch"):
         return False
     import vector_technical as VTE
-    pen = QPen(qcolor(VTE.screen_ink()), 1.5)
+    papers = getattr(_SCREEN, "papers", ())
+    if p.device() is not getattr(_SCREEN, "on", None):          # en una imagen aparte (una capa con opacidad) no se sabe dónde cae
+        ink = papers[0][1] if papers else VTE.screen_ink()
+    else:
+        at = p.transform().map(path.boundingRect().center())
+        ink = next((c for r, c in papers if r.contains(at)), None) or VTE.screen_ink()
+    pen = QPen(qcolor(ink), 1.5)
     pen.setCosmetic(True)
     if n["sketch"].get("construction"):
         pen.setDashPattern([5, 4])

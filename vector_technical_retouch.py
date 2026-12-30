@@ -191,9 +191,9 @@ class RetouchTool:
                 if kind == "remove":
                     self._stroke(p, data, QColor(T.OPEN_ERR), 3.0)
                 elif kind == "add":
-                    self._stroke(p, data, QColor(T.TECH), 2.5, dash=True)
+                    self._stroke(p, data, QColor(VTE.paper_ink(self.canvas.doc)), 2.5, dash=True)
                 elif kind == "pick" and m is not None and data in m.nodes:
-                    self._stroke(p, TE._span(m.sk, data, *self._dom(m, data)), QColor(T.TECH), 3.0)
+                    self._stroke(p, TE._span(m.sk, data, *self._dom(m, data)), QColor(VTE.paper_ink(self.canvas.doc)), 3.0)
                 elif kind == "mark":
                     s = self.host._scr(data)
                     p.setPen(QPen(QColor(T.BG), 1.5))

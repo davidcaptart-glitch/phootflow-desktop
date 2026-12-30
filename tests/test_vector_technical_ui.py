@@ -152,5 +152,37 @@ class WindowTest(unittest.TestCase):
         self.assertIsNone(c.tech_origin())
 
 
+
+class InkOnPaperTest(unittest.TestCase):
+    def test_the_ink_follows_the_paper_not_the_theme(self):
+        """Sobre papel blanco, azul oscuro; sobre negro, claro; cada mesa la suya, también dentro de una capa con opacidad."""
+        import theme as T
+        import vector_model as VM
+        import vector_render as VR
+        import vector_technical as VTE
+        from brand_core.color import contrast
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from sketch2d import vector_bridge as VB
+        for bg in ("#FFFFFF", "#05070F", "#F5E9C8", None):
+            self.assertGreaterEqual(contrast(VTE.ink_over(bg), bg or "#FFFFFF"), 4.5)
+        doc = VM.new_document(100, 100)
+        doc["artboards"].append(VM.artboard(100, 0, 100, 100, "Negra", "#05070F"))
+        lay = VM.layers(doc)[0]
+        lay[VTE.KEY] = {"v": VTE.VERSION, "units": "mm"}
+        lay["children"] = [VB.entity_node({"type": "line", "id": f"e{x}", "a": [x, 50.0], "b": [x + 60.0, 50.0]}, VTE.ink()) for x in (20.0, 120.0, 220.0)]
+        for opacity in (1.0, 0.99):
+            lay["opacity"] = opacity
+            im = QImage(300, 100, QImage.Format_ARGB32_Premultiplied)
+            im.fill(QColor("#FF0000"))
+            p = QPainter(im)
+            VR.paint_document(p, doc, screen=True)
+            p.end()
+            got = [im.pixelColor(x, 50).name().upper() for x in (50, 150, 250)]
+            if opacity == 1.0:
+                self.assertEqual(got, [VTE.ink_over("#FFFFFF"), VTE.ink_over("#05070F"), T.TECH.upper()])
+            else:
+                self.assertNotIn("#FF0000", got)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -315,7 +315,7 @@ class TechTools:
             return
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
-        blue = QColor(T.TECH)
+        blue = QColor(VTE.paper_ink(self.canvas.doc))
         for e in d.preview():
             pen = QPen(blue, 1.5)
             pen.setCosmetic(True)
@@ -439,7 +439,7 @@ def paint_points(canvas, p: QPainter) -> None:
     VCU.paint_markers(canvas, p)                        # avisos de los contornos, fijos en su sitio
     VCU.paint_flash(canvas, p)                          # «Ir al punto» del panel Contornos
     import sketch2d.vector_bridge as VB
-    pen = QPen(QColor(T.TECH), 1.5)
+    pen = QPen(QColor(VTE.paper_ink(doc)), 1.5)
     pen.setCosmetic(True)
     p.save()
     p.setPen(pen)
