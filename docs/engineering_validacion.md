@@ -23,6 +23,8 @@ Acero de los casos: rigidez 210000 MPa, Poisson 0,3.
 | **Esfera hueca con presión.** Radios de 50 y 100 mm, 10 MPa dentro | tensión circular por dentro | 7,143 MPa | sin calcular | — | 3 % | — | [Fórmula de Lamé; el problema, en TU Darmstadt](https://tuprints.ulb.tu-darmstadt.de/16989/7/10.1177_1081286517713243.pdf) |
 | **NAFEMS LE10, placa gruesa.** Un cuarto de placa elíptica de 600 mm de grueso (semiejes 3250 × 2750 por fuera y 2000 × 1000 por dentro), 1 MPa encima | tensión a lo largo de y en el punto D | -5,38 MPa | sin calcular | — | 5 % | — | [NAFEMS LE10, publicado en la guía de Abaqus](https://ceae-server.colorado.edu/v2016/books/bmk/ch04s02anf10.html); [su geometría, en Fino](https://www.seamplex.com/fino/cases/012-nafems-le10) |
 
+**Más adelante, con la temperatura** (este cálculo aún no la tiene en cuenta): barra sujeta por los dos lados y calentada, -126 MPa, tope 0,5 %.
+
 En LE10, la guía de Abaqus publica errores del 1 al 9,5 % con sus elementos de cuatro caras según la malla: el 5 % es un tope exigente, no holgado.
 
 Las fórmulas del agujero, el tubo y la esfera se comprueban además con las ecuaciones del equilibrio en `tests/test_engineering_trust.py`.

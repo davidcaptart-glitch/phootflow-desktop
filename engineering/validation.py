@@ -84,6 +84,11 @@ CASES = (
     Case("le10", "NAFEMS LE10, placa gruesa", "Un cuarto de placa elíptica de 600 mm de grueso (semiejes 3250 × 2750 por fuera y 2000 × 1000 por dentro), 1 MPa encima",
          "tensión a lo largo de y en el punto D", "MPa", .05, "public", (LE10, LE10_FORM), lambda: -5.38),
 )
+# Para cuando se calcule la temperatura (D-553): el tope, escrito ya. Hasta entonces no cuenta entre los que hay que pasar.
+LATER = (
+    Case("barra-calor", "Barra sujeta por los dos lados y calentada", "Barra de 10 × 10 × 100 mm entre dos paredes que no ceden, libre para ensancharse; 50 °C más que al montarla, "
+         "y se estira 0,000012 por grado", "tensión en el centro", "MPa", .005, "exact", (("Fórmula de libro (E·α·ΔT)", ""),), lambda: -E * 12e-6 * 50),
+)
 MUST_WARN = (
     ("esquina", "Ángulo con la esquina de dentro viva", "La tensión de la esquina crece cada vez que se afina la malla: tiene que avisar y no dar esa cifra por buena", (CORNER,)),
     ("empotrado", "Viga sujeta por una cara entera", "En las esquinas de la sujeción la tensión tampoco se asienta: tiene que avisar", (CORNER,)),
@@ -123,6 +128,8 @@ def page(results: dict | None = None, engine: str = "") -> str:
         out.append(f"| **{c.name}.** {c.setup} | {c.what} | {num(c.expected())} {c.unit} | "
                    + (f"{num(got)} {c.unit} | {pct(round(error(c, got), 8))}" if got is not None else "sin calcular | —")
                    + f" | {pct(c.limit)} | {'—' if got is None else 'Sí' if passes(c, got) else '**No**'} | {src(c.sources)} |")
+    out += ["", "**Más adelante, con la temperatura** (este cálculo aún no la tiene en cuenta): " + "; ".join(
+        f"{c.name.lower()}, {num(c.expected())} {c.unit}, tope {pct(c.limit)}" for c in LATER) + "."]
     out += ["", "En LE10, la guía de Abaqus publica errores del 1 al 9,5 % con sus elementos de cuatro caras según la malla: el 5 % es un tope exigente, no holgado.", "",
             "Las fórmulas del agujero, el tubo y la esfera se comprueban además con las ecuaciones del equilibrio en `tests/test_engineering_trust.py`.", "",
             "## Casos en los que tiene que avisar", "", "Aquí acertar es no dar por buena la cifra.", "", "| Caso | Qué tiene que pasar | ¿Avisa? | Fuente |", "|---|---|---|---|"]

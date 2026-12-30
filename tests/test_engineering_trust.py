@@ -51,6 +51,10 @@ class Formulas(unittest.TestCase):
                                                             "agujero": .03, "tubo-tension": .02, "tubo-abre": .01, "esfera": .03, "le10": .05})
         self.assertEqual((TR.BALANCE, TR.CHANGE, TR.SETTLING, TR.SMALL), (.001, .05, .8, .01))
 
+    def test_the_hot_bar_waits_its_turn(self):
+        self.assertEqual([(c.id, round(c.expected(), 6), c.limit) for c in V.LATER], [("barra-calor", -126, .005)])
+        self.assertFalse({c.id for c in V.LATER} & {c.id for c in V.CASES})
+
     def test_the_page(self):
         with open(V.DOC, encoding="utf-8") as f:
             text = f.read()
