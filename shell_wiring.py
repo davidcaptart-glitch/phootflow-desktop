@@ -779,6 +779,7 @@ def install(shell, v) -> None:
         import graphics_fonts
         from PySide6.QtCore import QTimer
         QTimer.singleShot(1500, graphics_fonts.load)
+        QTimer.singleShot(2500, graphics_fonts.mine)
     except Exception:
         pass
     try:   # STORAGE (modo híbrido): retoma en un hilo lo que quedó en la cola; sin modo híbrido no hace nada

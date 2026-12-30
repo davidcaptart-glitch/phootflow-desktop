@@ -59,6 +59,8 @@ def reserved(*texts: str) -> list[str]:
 def licence_of(names: dict, note: str = "", catalog: str = "") -> tuple[str, str]:
     """(licencia, motivo si no se puede). `note` = lo apuntado al añadirla (libre, personal, ?); `catalog` = la que declara el catálogo del que se bajó."""
     t = " ".join(names.get(i, "") for i in (0, 13, 14)).lower()
+    if note == "propia":                                   # hecha aquí, solo con lo nuestro
+        return OWN, ""
     if note == "personal":
         return "", "Es solo para uso personal: su licencia no deja cambiarla."
     if "microsoft" in t:
@@ -89,6 +91,22 @@ def combined(licences) -> tuple[str, str]:
     if len(ls) > 1:
         return "", "Sus licencias son distintas y no se pueden juntar en una fuente."
     return (ls.pop() if ls else OWN), ""
+
+
+# ---------------------------------------------------------------- lo que tarda, a trozos
+def run(steps, progress=None, cancelled=lambda: False):
+    """Hace de una vez algo que va por pasos (generador que da lo hecho, 0..1, y devuelve el resultado). La ventana lo hace a ratos en su propio hilo
+    (`font_start_ui.Turns`): en otro hilo, cada llamada a Qt esperaba su turno y leer una fuente pasaba de 2 a 27 segundos. None = cancelado."""
+    while True:
+        try:
+            v = next(steps)
+        except StopIteration as e:
+            return e.value
+        if progress:
+            progress(v)
+        if cancelled():
+            steps.close()
+            return None
 
 
 # ---------------------------------------------------------------- leer
@@ -191,6 +209,10 @@ def reverse(sub: dict) -> dict:
 
 
 def read(path: str, progress=None) -> dict:
+    return run(read_steps(path), progress)
+
+
+def read_steps(path: str):
     """{letra: {subs, w}} a 1000 por cuadratín, con el contorno de fuera girando siempre igual. Solo letras latinas, cifras y signos."""
     tt = _open(path)
     try:
@@ -208,8 +230,7 @@ def read(path: str, progress=None) -> dict:
             if max(areas, key=abs) < 0:
                 subs = [reverse(x) for x in subs]
             out[chr(c)] = {"subs": FM._round(_joined(subs)), "w": round(gs[g].width * s, 2)}
-            if progress and i % 10 == 0:
-                progress(i / len(want))
+            yield i / len(want)
         if " " not in out and 0x20 in cmap:
             out[" "] = {"subs": [], "w": round(gs[cmap[0x20]].width * s, 2)}
     except FontError:
@@ -246,6 +267,10 @@ def _poly(poly) -> float:
 
 
 def own_glyphs(kind: str, progress=None) -> dict:
+    return run(own_steps(kind), progress)
+
+
+def own_steps(kind: str):
     """Una de nuestras fuentes, en contornos, para mezclarla con otra."""
     f = FM.new([(kind, 100)])
     out = {}
@@ -253,8 +278,7 @@ def own_glyphs(kind: str, progress=None) -> dict:
         subs, _w = FM.outline(f, None, c)
         lb, adv = FM.bearings(f, None, c)
         out[c] = {"subs": FM._round(nested([{**s, "nodes": [{k: [n[k][0] + lb, n[k][1]] for k in ("p", "i", "o")} for n in s["nodes"]]} for s in subs])), "w": round(adv, 2)}
-        if progress and i % 10 == 0:
-            progress(i / len(F.CHARS))
+        yield i / len(F.CHARS)
     out[" "] = {"subs": [], "w": 230.0}
     return out
 
@@ -502,6 +526,10 @@ def blend(items: list[tuple[dict, float]]) -> tuple[dict | None, str]:
 
 
 def mix(sources: list[tuple[str, dict, float]], progress=None, cancelled=lambda: False) -> tuple[dict, dict]:
+    return run(mix_steps(sources), progress, cancelled) or ({}, {})
+
+
+def mix_steps(sources: list[tuple[str, dict, float]]):
     """[(nombre, letras, cuánto)…] → (letras, {letra: motivo} de las que no encajan). Las que no encajan salen enteras de la que más pesa."""
     sources = [s for s in sources if s[2] > 0]
     top = max(sources, key=lambda s: s[2])
@@ -510,8 +538,6 @@ def mix(sources: list[tuple[str, dict, float]], progress=None, cancelled=lambda:
     out, bad = {}, {}
     cs = sorted(set().union(*(s[1] for s in sources)))
     for i, c in enumerate(cs):
-        if cancelled():
-            return {}, {}
         have = [s for s in sources if c in s[1]]
         if len(have) < len(sources):
             pick = top if c in top[1] else max(have, key=lambda s: s[2])
@@ -523,8 +549,7 @@ def mix(sources: list[tuple[str, dict, float]], progress=None, cancelled=lambda:
             out[c] = g if g else top[1][c]
             if g is None:
                 bad[c] = why
-        if progress:
-            progress((i + 1) / len(cs))
+        yield (i + 1) / len(cs)
     return out, bad
 
 
@@ -569,6 +594,13 @@ def file_name(name: str, style: str = "Normal") -> str:
 
 
 def build(f: dict, glyphs: dict | None, path: str, licence: str = OWN, credits=(), progress=None, cancelled=lambda: False) -> dict:
+    got = run(build_steps(f, glyphs, path, licence, credits), progress, cancelled)
+    if got is None:
+        raise FontError("Cancelado: no se ha guardado nada.")
+    return got
+
+
+def build_steps(f: dict, glyphs: dict | None, path: str, licence: str = OWN, credits=()):
     """Escribe el .otf y lo vuelve a abrir para comprobarlo. → lo que lleva de verdad: {"letters", "pairs", "spanish", "bytes"}."""
     from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
     from fontTools.fontBuilder import FontBuilder
@@ -578,8 +610,6 @@ def build(f: dict, glyphs: dict | None, path: str, licence: str = OWN, credits=(
     todo = FM.chars(f, glyphs)
     lo, hi = -250.0, 900.0
     for i, c in enumerate(todo):
-        if cancelled():
-            raise FontError("Cancelado: no se ha guardado nada.")
         subs, _w = FM.outline(f, glyphs, c)
         if not subs:
             continue
@@ -601,8 +631,7 @@ def build(f: dict, glyphs: dict | None, path: str, licence: str = OWN, credits=(
         g = _glyph_name(c)
         cs.append(c)
         shapes[g], metrics[g] = pen.getCharString(), (max(0, round(adv)), round(box[0] + lb))
-        if progress:
-            progress((i + 1) / len(todo) * .9)
+        yield (i + 1) / len(todo) * .9
     if not cs:
         raise FontError("La fuente no tiene ninguna letra.")
     blank = T2CharStringPen(500, None)
@@ -655,8 +684,7 @@ def build(f: dict, glyphs: dict | None, path: str, licence: str = OWN, credits=(
     finally:
         if os.path.exists(part):
             os.remove(part)
-    if progress:
-        progress(1.0)
+    yield 1.0
     return out
 
 

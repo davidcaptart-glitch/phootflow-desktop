@@ -64,6 +64,25 @@ def need(family) -> None:
     """Antes de pintar con esta familia: si es de las nuestras y aún no están, se cargan."""
     if not _loaded and family in FILES:
         load()
+    elif family and family not in _here and family not in _asked:
+        _asked.add(family)
+        if not is_here(family):
+            mine()
+
+
+def mine() -> None:
+    """Las que la persona ha añadido, bajado o hecho en «Letra»: una vez, al arrancar o cuando un dibujo pide una que aún no está."""
+    global _mine
+    if _mine:
+        return
+    _mine = True
+    import graphics_elements as GE
+    import graphics_online as GO
+    from storage import home
+    try:
+        GE.register_fonts(GO.Store(home.data(fallback="~/.config")))
+    except OSError:
+        pass
 
 
 # ------------------------------------------------------------------ la letra que falta
@@ -77,6 +96,7 @@ _WORDS = (("Mono", ("mono", "code", "courier", "consol", "typewriter")),
           ("Serif", ("serif", "garamond", "baskerville", "bodoni", "didot", "caslon", "times", "roman", "georgia", "cambria", "palatino", "slab", "antiqua",
                      "playfair", "minion")),
           ("Display", ("black", "heavy", "poster", "display", "stencil", "ultra")))
+_mine, _asked = False, set()
 _here: set = set()                        # las que ya se ha visto que están
 
 

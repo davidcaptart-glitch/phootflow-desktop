@@ -31,6 +31,7 @@ THUMB_COLOR = T.TEXT_STRONG  # los iconos de un color se leen sobre el panel, de
 
 
 _registered: dict[str, list[str]] = {}   # archivo → familias (para no registrar dos veces)
+_ids: dict[str, int] = {}                # archivo → su número en Qt
 FONT_CHIPS = ["Destacadas", "Todas", "Instaladas", "Mías", "Serif", "Sans", "Manuscrita", "Display", "Mono"]
 SAMPLE_W, SAMPLE_H = 236, 34
 
@@ -42,9 +43,29 @@ def register_fonts(store: O.Store, files: list[str] | None = None) -> list[str]:
         if key not in _registered:
             with graphics_fonts.quiet():              # sin que un selector abierto cambie la letra de lo elegido
                 fid = QFontDatabase.addApplicationFont(f)
+            _ids[key] = fid
             _registered[key] = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
         fams += _registered[key]
     return sorted(set(fams))
+
+
+def sample_of(name: str, path: str) -> QPixmap:
+    """El nombre escrito con esa letra, leída de su archivo sin registrarla."""
+    try:
+        with open(path, "rb") as f:
+            return _name_pixmap(name, data=f.read())
+    except OSError:
+        return QPixmap()
+
+
+def forget_font(path: str) -> None:
+    """Qt deja de usar esa letra: su archivo se puede sustituir o quitar."""
+    k = os.path.normcase(os.path.abspath(path))
+    _registered.pop(k, None)
+    fid = _ids.pop(k, -1)
+    if fid >= 0:
+        with graphics_fonts.quiet():
+            QFontDatabase.removeApplicationFont(fid)
 
 
 @T.picture
@@ -208,6 +229,11 @@ class ElementsPanel(QWidget):
         fv.setContentsMargins(0, 0, 0, 0)
         fv.setSpacing(2)
         fv.addLayout(fr)
+        make = QPushButton("Crear una fuente…")
+        make.setCursor(Qt.PointingHandCursor)
+        make.setToolTip("Se hace en Vector, en «Letra». Al guardarla vuelves aquí con ella puesta en los textos elegidos.")
+        make.clicked.connect(self.make_font)
+        fv.addWidget(make)
         self.win_install = QCheckBox("Instalar también en Windows (Word, Photoshop…)")
         self.win_install.setChecked(bool(self.store.settings().get("instalar_windows", True)))
         self.win_install.setToolTip("Solo para tu usuario, sin permisos de administrador (como «Instalar» del "
@@ -529,6 +555,7 @@ class ElementsPanel(QWidget):
         n = 0
         cat = self.font_cat
         if cat == "Mías":
+            import font_files as FX
             meta = O.font_meta(self.store)
             for path in O.user_font_files(self.store):
                 info = meta.get(os.path.basename(path), {})
@@ -536,10 +563,12 @@ class ElementsPanel(QWidget):
                 for fam in register_fonts(self.store, [path]):
                     if q and q not in O._ascii(fam):
                         continue
-                    mark = {"libre": "✓", "personal": "⚠ personal"}.get(lic, "? licencia")
+                    mark = "✓ tuya" if info.get("made") else {"libre": "✓", "personal": "⚠ personal"}.get(lic, "? licencia")
                     it = QListWidgetItem(QIcon(_name_pixmap(fam, QFont(fam))), mark)
                     it.setData(Qt.UserRole, {"kind": "font", "family": fam, "user": path})
                     it.setToolTip(f"{fam}\n{os.path.basename(path)} · de {info.get('src') or 'tus archivos'}\n"
+                                  + "La has hecho tú: " + FX.LIC_NAME.get(info.get("lic_id"), "") if info.get("made") else
+                                  f"{fam}\n{os.path.basename(path)} · de {info.get('src') or 'tus archivos'}\n"
                                   + {"libre": "Licencia libre según su léeme: vale para clientes.",
                                      "personal": "Solo uso personal según su léeme: para un cliente hay que comprar "
                                                  "la licencia al autor."}.get(
@@ -614,6 +643,12 @@ class ElementsPanel(QWidget):
         it = self.items_by_key.get(fam)
         if gen == self.gen and it is not None:
             it.setIcon(QIcon(pm))
+
+    def make_font(self):
+        import font_list_ui
+        why = font_list_ui.from_graphics(self.owner)
+        if why:
+            self.info.setText(why)
 
     def add_fonts(self):
         files, _ = QFileDialog.getOpenFileNames(self, "Añadir fuentes", "",
@@ -707,11 +742,10 @@ class ElementsPanel(QWidget):
         m.exec(self.list.viewport().mapToGlobal(pos))
 
     def _remove_user_font(self, path):
-        _registered.pop(os.path.normcase(os.path.abspath(path)), None)
+        forget_font(path)
         O.remove_user_font(self.store, path)
         self.show_fonts(self.search.text())
-        self.info.setText("Quitada. Los diseños que la usaban la verán con otra letra hasta que la vuelvas a añadir "
-                          "(al reiniciar PhootFlow deja de estar disponible).")
+        self.info.setText("Quitada. Los diseños que la usaban la verán con otra letra hasta que la vuelvas a añadir.")
 
     # ---------------------------------------------------------- recientes
     def show_recent(self):

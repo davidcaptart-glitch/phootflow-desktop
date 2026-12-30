@@ -982,6 +982,8 @@ def on_open(v) -> list[str]:
     if not v.doc:
         return []
     bad = FMD.load_fonts(v.doc)
+    import font_list_ui
+    font_list_ui.offer(v, "flow")
     try:
         FMD.refresh_posters(v.doc)
     except Exception:

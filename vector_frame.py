@@ -1,6 +1,6 @@
 """VECTOR en el marco nuevo (D-493, trozo 11; dibujo `final/vector.png`, inventario en docs/marco_c.md).
 
-Reparte lo que ya hay en `VectorView` y `vector_layout`. Arriba, el selector Dibujo · Técnico (D-505), que va con la capa elegida; abajo, las tareas
+Reparte lo que ya hay en `VectorView` y `vector_layout`. Arriba, el selector Dibujo · Técnico · Letra (D-505; Letra, D-540: `font_ui.Desk`), que va con la capa elegida; abajo, las tareas
 y, encima, las herramientas de la que está abierta; a la derecha, el panel: Capas (con lo elegido, las opciones de la herramienta y las ayudas), Color,
 Contornos o cualquiera de los paneles de siempre. Todo se presta y al apagar vuelve."""
 from __future__ import annotations
@@ -32,7 +32,7 @@ ROWS = {
                ("tool", "builder", "Generador"), ("tool", "artboard", "Mesa"), ("tool", "perspective", "Perspectiva")),
     "nodes": (("tool", "direct", "Directa"), ("tool", "width", "Grosor"), ("do", "object.simplify", "Simplificar"),
               ("do", "object.expand_stroke", "Expandir trazo"), ("do", "object.offset_path", "Desplazar…"), ("do", "object.to_path", "A trazado")),
-    "text": (("tool", "text", "Texto"), ("do", "text.on_path", "En trazado"), ("do", "text.on_path_options", "Opciones…"),
+    "text": (("tool", "text", "Texto"), ("page", "fonts", "Fuentes"), ("do", "text.on_path", "En trazado"), ("do", "text.on_path_options", "Opciones…"),
              ("do", "text.release_path", "Soltar del trazado")),
     "color": (("tool", "eyedropper", "Cuentagotas"), ("tool", "gradient", "Degradado"), ("tool", "fill", "Relleno"), ("do", "style.swap", "Intercambiar"),
               ("do", "style.default", "Por defecto")),
@@ -51,7 +51,7 @@ ROWS = {
 TOOL_ICON = {"pen": "pluma", "pencil": "lapiz", "brush": "pincel", "paint": "pintar", "erase": "borrador", "brushes": "pinceles",
              "rect": "rect", "ellipse": "elipse", "polygon": "poligono", "line": "linea", "builder": "generador", "artboard": "mesa", "perspective": "perspectiva",
              "direct": "directa", "width": "trazo_grosor", "object.simplify": "simplificar", "object.expand_stroke": "expandir_trazo",
-             "object.offset_path": "desplazar", "object.to_path": "a_trazado", "text": "texto", "text.on_path": "texto_trazado",
+             "object.offset_path": "desplazar", "object.to_path": "a_trazado", "text": "texto", "fonts": "tipografia", "text.on_path": "texto_trazado",
              "text.on_path_options": "opciones", "text.release_path": "soltar_trazado", "eyedropper": "cuentagotas", "gradient": "degradado", "fill": "bote",
              "style.swap": "intercambiar", "style.default": "por_defecto", "bool.unite": "unir", "bool.minus_front": "restar", "bool.intersect": "intersecar",
              "bool.exclude": "excluir", "compound": "compuesto", "symbols": "simbolo", "warp": "deformar", "weave": "entrelazar", "pattern": "patron",
@@ -63,9 +63,10 @@ WORD = {it[1]: it[2] for row in ROWS.values() for it in row}
 PAGES = {"layers": ("Capas", ()), "color": ("Color", ("color", "stroke", "width", "gradient", "swatches", "effects")), "contours": ("Contornos", ("contours",)),
          "brushes": ("Pinceles", ("brushes", "paint_brushes")), "symbols": ("Símbolos", ("symbols",)), "transform": ("Transformar", ("transform",)),
          "history": ("Historial del dibujo", ("history",)), "nav": ("Navegador", ("nav",)), "export": ("Exportar por lotes", ("export",)),
-         "dxf": ("DXF y DWG", ("dxf",)), "brand": ("Marca", ("brand",)), "refs": ("Referencias", ())}
+         "dxf": ("DXF y DWG", ("dxf",)), "fonts": ("Fuentes", ()), "brand": ("Marca", ("brand",)), "refs": ("Referencias", ())}
 HOME = {d: k for k, (_n, ds) in PAGES.items() for d in ds}
 AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("grid", "Cuadrícula"))
+FONT = ("fpoints", "fform", "fmirror", "ffrom", "ftry", "fsave")                 # las tareas de «Letra» (`font_ui.Desk`)
 MORE_AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("guides", "Guías"), ("grid", "Cuadrícula"))
 
 
@@ -82,16 +83,23 @@ def _keys(aid: str) -> str:
 
 class VectorDeck(FT.Deck):
     env = "vector"
-    parts = (("draw", "Dibujo", ("draw", "shapes", "nodes", "text", "combine")), ("tech", "Técnico", ("tdraw", "tretouch", "constr", "contours")))
+    parts = (("draw", "Dibujo", ("draw", "shapes", "nodes", "text", "combine")), ("tech", "Técnico", ("tdraw", "tretouch", "constr", "contours")), ("font", "Letra", FONT))
     icons = {"select": "elegir_2d", "tdraw": "dibujar_tecnico", "tretouch": "retocar_tecnico", "constr": "construccion", "contours": "contornos",
-             "draw": "pluma", "shapes": "formas", "nodes": "nodos", "text": "texto", "color": "color", "combine": "combinar", "layers": "capas", "more": "mas"}
-    overflow = ("combine", "text", "nodes", "color", "contours", "constr", "tretouch")
+             "draw": "pluma", "shapes": "formas", "nodes": "nodos", "text": "texto", "color": "color", "combine": "combinar", "layers": "capas", "more": "mas",
+             "fpoints": "nodos", "fform": "tipografia", "fmirror": "simetria", "ffrom": "combinar", "ftry": "vista_previa", "fsave": "exportar"}
+    overflow = ("fmirror", "ffrom", "combine", "text", "nodes", "color", "contours", "constr", "tretouch")
     ready = False
     specs = (("select", "Elegir", "Elegir y mover lo que hay en el dibujo (V)", (), None), None,
              ("tdraw", "Dibujar", "Línea, círculo, arco, elipse, curva libre y punto, con su medida exacta", ("Curva libre",), None),
              ("tretouch", "Retocar", "Recortar, alargar, redondear una esquina y partir", ("Redondear",), None),
              ("constr", "Construcción", "Líneas de apoyo, discontinuas: no cuentan como contorno (Q)", ("no",), None),
              ("contours", "Contornos", "Los que están abiertos, los que se cruzan y los que están listos", ("88 avisos",), None),
+             ("fpoints", "Puntos", "Mover los puntos de la letra abierta", (), None),
+             ("fform", "Forma", "Grosor, anchura, curvas, inclinación y remates de todas las letras o de una", (), None),
+             ("fmirror", "Espejo", "Dar la vuelta a una letra, o sacar la d, la p y la q de la b", (), None),
+             ("ffrom", "Partir de", "De qué letra se parte: una nuestra, una tuya o varias mezcladas", (), None),
+             ("ftry", "Probar", "Verla escrita en grande, en pequeño y en un párrafo", (), None),
+             ("fsave", "Guardar", "Su nombre, su licencia y guardarla en «Mías»", (), None),
              ("draw", "Dibujar", "Pluma, lápiz, pincel, pintura y borrador", ("Borrador",), None),
              ("shapes", "Formas", "Rectángulo, elipse, polígono, línea, generador, mesa y perspectiva", ("Perspectiva",), None),
              ("nodes", "Nodos", "Mover nodos, corregir el grosor, simplificar y desplazar", ("Directa",), None),
@@ -103,6 +111,7 @@ class VectorDeck(FT.Deck):
     # ------------------------------------------------------------ montar
     def build(self) -> None:
         v = self.view
+        self.font = None                                                 # la parte «Letra», al entrar por primera vez
         self.task, self.used, self._menu, self._fit, self._pad = "", {}, None, None, (0, 0, 0, 0)
         self._made, self._layer, self._stale, self._count, self._row_now = None, None, True, "", None
         self.add_tasks([t and (t[0], tr(t[1]), tr(t[2]), t[3], None) for t in self.specs])
@@ -125,6 +134,8 @@ class VectorDeck(FT.Deck):
         self._pages()
         self._canvas()
         self._docks_off()
+        if self.part == "font":                                          # se quedó en «Letra» la última vez: la abre el dibujo, si lo es
+            self.part = "draw"
         self.ready = True
         self._follow()
         if not getattr(v, "vx_half", False) and self.fc.shell.s.value(self._key("open"), "layers") in PAGES:      # en media pantalla (TATTOO) taparía el dibujo
@@ -197,7 +208,7 @@ class VectorDeck(FT.Deck):
     def _pages(self) -> None:
         v, self.pages = self.view, {}
         for key, (_name, docks) in PAGES.items():
-            if key in ("layers", "refs"):
+            if key in ("layers", "refs", "fonts"):
                 continue
             lay = self._scroll(key)
             have = [k for k in docks if k in v.host.docks]
@@ -213,6 +224,11 @@ class VectorDeck(FT.Deck):
                 lay.addStretch(1)
         self._layers()
         self._refs()
+        import font_list_ui as FLU
+        self.fonts = FLU.FontsPage(self)
+        self._scroll("fonts").addWidget(self.fonts)
+        self.view.canvas.docChanged.connect(self.fonts.look)
+        self._undo.append(lambda: self.view.canvas.docChanged.disconnect(self.fonts.look))
         self.hide_for_now(v.contours_panel.title)                         # ya lo dice la cabecera
         for w in self.pages.values():
             self.panel.box.addWidget(w, 1)
@@ -436,15 +452,47 @@ class VectorDeck(FT.Deck):
         """Al elegir una capa técnica se pasa a Técnico; con una normal, a Dibujo."""
         now = (id(self.view.doc), self.view.canvas.active_layer)
         if now != self._layer:
+            other = self._layer is None or self._layer[0] != now[0]
             self._layer, self._stale = now, True
+            if other:
+                import font_list_ui as FLU
+                FLU.offer(self.view, "vector")
+            if other and self.only_font():                                # un dibujo que es una letra se abre en «Letra»
+                self.set_part("font")
+                return
+            if not other and self.part == "font":
+                return
             self.set_part("tech" if self.tech() else "draw")
             if self.part_of(self.task) not in ("", self.part):
                 self.task = ""
+
+    def only_font(self) -> bool:
+        d = self.view.doc
+        return bool(d and d.get("font")) and not any(x.get("children") for x in VM.layers(d)) and not self.quiet()
+
+    def set_part(self, part: str) -> None:
+        was = self.part
+        super().set_part(part)
+        if self.ready and was != self.part and "font" in (was, self.part):
+            if self.part == "font":
+                if self.font is None:
+                    import font_ui as FU
+                    self.font = FU.Desk(self)
+                self.font.enter()
+            elif self.font is not None:
+                self.font.leave()
+
+    def away(self) -> list[str]:
+        """En «Letra» no hay color ni capas: eso es del dibujo."""
+        return super().away() + (["select", "color", "layers"] if self.part == "font" else [])
 
     def choose(self, part: str) -> None:
         """La persona elige la parte: también la capa, si hay una de esa clase."""
         v, c = self.view, self.view.canvas
         self.set_part(part)
+        if part == "font":
+            self.sync()
+            return
         if self.part_of(self.task) not in ("", part):
             self.task = ""
             c.set_tool("select")
@@ -508,6 +556,8 @@ class VectorDeck(FT.Deck):
         return self._count
 
     def is_on(self, key: str) -> bool:
+        if key in FONT:
+            return self.font is not None and self.font.is_on(key)
         if key == "select":
             return not self.task and self.view.canvas.tool == "select"
         if key == "constr":
@@ -521,7 +571,10 @@ class VectorDeck(FT.Deck):
     # ------------------------------------------------------------ pulsar
     def press(self, key: str) -> None:
         c = self.view.canvas
-        if key == "select":
+        if key in FONT:
+            self.set_part("font")
+            self.font.press(key)
+        elif key == "select":
             self.task = ""
             c.set_tool("select")
         elif key == "more":
@@ -533,7 +586,7 @@ class VectorDeck(FT.Deck):
                 self.task = ""
                 if TASK_OF.get(c.tool) == key:
                     c.set_tool("select")
-                if self.at == "color" == key:
+                if self.at == {"color": "color", "text": "fonts"}.get(key):
                     self.close()
             else:
                 self.set_part(self.part_of(key))
@@ -545,8 +598,8 @@ class VectorDeck(FT.Deck):
                 else:
                     c.set_tool(self.used.get(key, first))
                 self.task = key
-                if key == "color":
-                    self.open("color")
+                if key in ("color", "text"):
+                    self.open("color" if key == "color" else "fonts")
         elif key in PAGES:
             self.close() if self.at == key else self.open(key)
         self.sync()
@@ -602,22 +655,28 @@ class VectorDeck(FT.Deck):
         elif key == "contours":
             self.view.contours_panel.refresh()
         super().open(key)
-        self.fc.shell.s.setValue(self._key("open"), key if key in ("layers", "color") else "layers")
+        if self.part != "font":
+            self.fc.shell.s.setValue(self._key("open"), key if key in ("layers", "color") else "layers")
 
     def close(self) -> None:
         super().close()
-        self.fc.shell.s.setValue(self._key("open"), "")
+        if self.part != "font":
+            self.fc.shell.s.setValue(self._key("open"), "")
 
     PIN = True
 
     def title(self, key: str) -> str:
-        return tr(PAGES[key][0])
+        return tr(PAGES[key][0] if key in PAGES else self.font.TITLES[key])
 
     def width_of(self, key: str) -> int:
+        if key in FONT:
+            return 400 if self.fc.mode == "touch" else 372
+        if key == "fonts":
+            return 372
         return self.view.refs.width() + 24 if key == "refs" else 360 if self.fc.mode == "touch" else 320
 
     def need_h(self, w: int) -> int:
-        if self.at in ("layers", "contours", "color", "transform", "brand", "dxf"):
+        if self.at in ("layers", "contours", "color", "transform", "brand", "dxf", "fonts") or self.at in FONT:
             body = self.pages[self.at].widget()
             lay = body.layout()
             lay.invalidate()
@@ -719,16 +778,19 @@ class VectorDeck(FT.Deck):
             top = max(top, self.sel.geometry().bottom() + 7)
         a = max(r.left() + m[0], d["left"] if not self.pen_side() else 0)
         b = r.right() + 1 - m[2]
-        rulers = show and c.view_opt("rulers") and c.rulers_fit()
+        font = self.part == "font" and self.font is not None
+        rulers = show and not font and c.view_opt("rulers") and c.rulers_fit()
         m[:] = [a - r.left(), top - r.top(), 0, 0] if rulers else [0, 0, 0, 0]          # las reglas, por dentro de los grupos; sin ellas, hasta el borde
         x0, y0 = (a, top) if rulers else (r.left(), r.top())
         n = VC.RULER if rulers else 0
-        low = d["floor"] if self.task or self.pen_side() or self.quiet() else d["floor"] - getattr(self, "_row_h", 46) - 6     # abrir una tarea no mueve el dibujo
+        low = d["floor"] if self.task or self.pen_side() or self.quiet() or font else d["floor"] - getattr(self, "_row_h", 46) - 6     # abrir una tarea no mueve el dibujo
         pad = (max(0, a - x0) + n, max(0, top - y0) + n, max(0, r.right() + 1 - b), max(0, r.bottom() + 1 - low)) if show else (0, 0, 0, 0)
         self.hole = QRect(a, top, max(1, b - a), max(1, d["floor"] - top))
         if pad != self._pad:
             self._pad = c.pad = pad
             QTimer.singleShot(0, self, self.refit)
+        if font and show:
+            self.font.stage.place(QRect(c.mapFrom(self.host, self.hole.topLeft()), self.hole.size()))
         self.float_toast()
 
     def _where(self) -> tuple:
@@ -774,6 +836,8 @@ class VectorDeck(FT.Deck):
     def paint(self, tone: str) -> None:
         v = self.view
         VC.ACTIVE = VL.GREEN = tone
+        if self.font is not None:
+            self.font.build_pages(tone)
         VST.ACTIVE = tone
         self.tint((v.vx_vs,), tone)
         if v.vx_tone != tone:
@@ -803,6 +867,8 @@ QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
 
     def drop(self) -> None:
         self._unmake()
+        if self.font is not None:
+            self.font.drop()
         self.ready = False
         super().drop()
 
@@ -821,6 +887,10 @@ QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
             add(words[k], lambda k=k: self.press(k), self.is_on(k))
         if self.hidden:
             m.addSeparator()
+        if self.part == "font":
+            add("Encajar la letra", self.font.stage.canvas.fit)
+            add("Cambiar el nombre del dibujo…", lambda: VL.rename(v))
+            return
         for k, text in (("hand", "Mover la vista"), ("zoom", "Lupa")):
             add(text, lambda k=k: v.canvas.set_tool("select" if v.canvas.tool == k else k), v.canvas.tool == k)
         sub = m.addMenu(tr("Paneles"))
@@ -845,7 +915,7 @@ QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
 
     # ------------------------------------------------------------ zoom y casillas (en «Vista»)
     def zoom(self, what: str) -> None:
-        c, h = self.view.canvas, self.hole
+        c, h = self.view.canvas if self.part != "font" else self.font.stage.canvas, self.hole
         off = c.mapTo(self.host, QPoint(0, 0))
         mid = (h.center().x() - off.x(), h.center().y() - off.y())
         if what == "fit":
@@ -858,7 +928,7 @@ QWidget#mcPanel QTreeWidget::branch:selected {{ background: {T.SURFACE_4}; }}
         """Imán, reglas, guías y cuadrícula, en Vista."""
         from PySide6.QtWidgets import QCheckBox
         v, out = self.view, []
-        for k, text in MORE_AIDS:
+        for k, text in MORE_AIDS if self.part != "font" else ():
             c = QCheckBox(tr(text))
             c.setChecked(bool(v.canvas.view_opt(k)))
             c.toggled.connect(lambda _on, k=k: v.toggle_view(k))

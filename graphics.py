@@ -1563,6 +1563,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             if note:
                 self.saved_lbl.setText(SL.tr(note))
         import graphics_fonts as GF
+        import font_list_ui
+        font_list_ui.offer(self, "graphics")     # una letra tuya que has cambiado después: se pregunta
         lost = GF.summary(GF.missing(self.d))    # con letras que no están: se pinta con una parecida, y se dice
         if lost:
             self.saved_lbl.setText(lost)
