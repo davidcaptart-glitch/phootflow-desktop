@@ -16,9 +16,10 @@ Los colores de un documento nunca pasan por aquí: ni se leen ni se escriben."""
 from __future__ import annotations
 
 import sys
+import time
 import types
 
-from PySide6.QtCore import QSizeF, Qt
+from PySide6.QtCore import QEvent, QObject, QSizeF, Qt, QTimer
 from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QListWidget, QTabBar, QTableWidget, QTreeWidget, QTreeWidgetItemIterator,
                                QWidget)
@@ -248,7 +249,7 @@ def refresh(w: QWidget, was: str) -> None:
     """Un widget ya hecho, con los colores de ahora."""
     own, make = w.property("ownColors"), _sheets.get(id(w))
     if not own:
-        css = "" if make else w.styleSheet()
+        css = "" if make or w in _worn else w.styleSheet()         # la de una ventana la acaba de poner `_wear`
         if css:
             new = T.moved(css, was)
             if new != css:
@@ -313,8 +314,12 @@ def _depth(w) -> int:
     return n
 
 
-def switch(tid: str) -> str:
-    """Cambia el aspecto ahora mismo. Devuelve el tema de antes. No toca ningún documento, ni el historial, ni lo que hay sin guardar."""
+def switch(tid: str, later: bool = False) -> str:
+    """Cambia el aspecto ahora mismo. Devuelve el tema de antes. No toca ningún documento, ni el historial, ni lo que hay sin guardar.
+
+    Con `later` (el botón) cambia ya lo que está a la vista, y lo que no se ve se termina enseguida, por trozos, sin parar la ventana; si algo de eso
+    se enseña antes, se termina en ese momento. Traducir dos veces no cambia nada, así que el orden da igual."""
+    finish()
     was = T.THEME["id"]
     if tid not in T.THEMES or tid == was:
         return was
@@ -333,10 +338,15 @@ def switch(tid: str) -> str:
         for fn in list(T._listeners):
             _safe(fn, was, tid)
         if app is not None:
-            _app_sheet(app)
+            _app_sheet(app, was)
             every = sorted(app.allWidgets(), key=_depth)
+            seen = {id(w) for w in every if w.isVisible()} if later else None
             for w in every:
-                _safe(refresh, w, was)
+                if seen is None or id(w) in seen:
+                    _safe(refresh, w, was)
+                else:
+                    _late.append(w)
+                    _wait.add(id(w))
             done = set()
             for a in [a for w in every for a in w.actions()] + [a for w in tops for a in w.findChildren(QAction)]:
                 if id(a) not in done:
@@ -347,12 +357,83 @@ def switch(tid: str) -> str:
     finally:
         for f in deaf:
             app.installEventFilter(f)
-        _sheets.clear()
+        if app is not None and _sheet is not None:
+            app.installEventFilter(_windows)
+        if not _late:
+            _sheets.clear()
         for w in tops:
             _safe(w.setUpdatesEnabled, True)
     for fn in list(_after):
         _safe(fn, was, tid)
+    if _late:
+        _rest.start(was)
     return was
+
+
+_wait: set = set()                                        # los mismos, por su id
+
+
+def pending(w) -> bool:
+    """¿Espera aún sus colores nuevos? Quien repase las hojas de una pantalla la salta: al terminar se avisa otra vez (`after`)."""
+    return id(w) in _wait
+
+
+_late: list = []                                          # lo que no estaba a la vista y falta por poner al día, de fuera adentro
+SLICE = 0.02                                              # segundos seguidos, como mucho, terminando lo que no se ve
+
+
+class _Rest(QObject):
+    """Termina lo que no estaba a la vista, un poco cada vez, y todo de golpe si algo de ello va a enseñarse."""
+    def __init__(self):
+        super().__init__()
+        self.was, self.timer = "", None
+
+    def start(self, was: str) -> None:
+        self.was = was
+        if self.timer is None:
+            self.timer = QTimer(self, interval=0)
+            self.timer.timeout.connect(self.step)
+        QApplication.instance().installEventFilter(self)
+        self.timer.start()
+
+    def eventFilter(self, o, e) -> bool:                  # noqa: N802
+        if e.type() == QEvent.Show and id(o) in _wait:
+            finish()
+        return False
+
+    def step(self, all_: bool = False) -> None:
+        import shiboken6
+        app, end = QApplication.instance(), time.perf_counter() + SLICE
+        deaf = [self, *(f for f in _filters() if f is not None)]
+        for f in deaf:
+            app.removeEventFilter(f)
+        try:
+            i = 0
+            while i < len(_late) and (all_ or time.perf_counter() < end):
+                if shiboken6.isValid(_late[i]):
+                    _safe(refresh, _late[i], self.was)
+                _wait.discard(id(_late[i]))
+                i += 1
+            del _late[:i]
+        finally:
+            for f in reversed(deaf):
+                app.installEventFilter(f)
+        if not _late:
+            app.removeEventFilter(self)
+            self.timer.stop()
+            _wait.clear()
+            _sheets.clear()
+            for fn in list(_after):
+                _safe(fn, self.was, T.THEME["id"])
+
+
+_rest = _Rest()
+
+
+def finish() -> None:
+    """Lo que quede por poner al día, ahora."""
+    if _late:
+        _rest.step(True)
 
 
 def _safe(fn, *a) -> None:
@@ -381,15 +462,58 @@ _sheet = None
 
 
 def app_sheet(app, make) -> None:
-    """La hoja del programa: `make()` la escribe con los colores de ahora. Se vuelve a escribir en cada cambio."""
+    """La hoja del programa: `make()` la escribe con los colores de ahora. Al cambiar, la nueva se pone en cada ventana (`_wear`)."""
     global _sheet
     _sheet = make
     app.setStyleSheet(make())
 
 
-def _app_sheet(app) -> None:
-    if _sheet is not None:
-        app.setStyleSheet(_sheet())
+_worn: dict = {}                                          # ventana → la hoja del programa que lleva delante de la suya
+
+
+class _Windows(QObject):
+    """Una ventana suelta que se enseña después de cambiar: con los colores de ahora. Solo escucha si se ha cambiado alguna vez."""
+    def eventFilter(self, o, e) -> bool:                  # noqa: N802
+        k = e.type()
+        if k == QEvent.Show and isinstance(o, QWidget) and o.isWindow() and o.parentWidget() is None and o not in _worn:
+            _wear(o)
+        elif k == QEvent.ParentChange and o in _worn and o.parentWidget() is not None:      # ya va dentro de otra: manda la de fuera
+            old = _worn.pop(o)
+            if o.styleSheet().startswith(old):
+                o.setStyleSheet(o.styleSheet()[len(old):])
+        return False
+
+
+_windows = _Windows()
+
+
+def _wear(w: QWidget, was: str = "") -> None:
+    """La hoja del programa, puesta en la ventana. Cambiarla en el programa entero costaba cuatro veces más: Qt rehace cada pieza una vez por cada una que la
+    contiene (22 860 veces para 2 700 piezas); puesta en la ventana, manda lo mismo sobre lo que hay dentro."""
+    if _sheet is None:
+        return
+    own = w.styleSheet()
+    if (old := _worn.get(w)) and own.startswith(old):
+        own = own[len(old):]
+    if was and own and not w.property("ownColors"):
+        own = T.moved(own, was)
+    _worn[w] = new = _sheet() + "\n"
+    if w not in _known:
+        _known.add(w)
+        w.destroyed.connect(lambda *_a, w=w: (_worn.pop(w, None), _known.discard(w)))
+    w.setStyleSheet(new + own)
+
+
+_known: set = set()
+
+
+def _app_sheet(app, was: str) -> None:
+    if _sheet is None:
+        return
+    app.removeEventFilter(_windows)
+    for w in app.topLevelWidgets():
+        if w.parentWidget() is None and (w.isVisible() or w in _worn):
+            _wear(w, was)
 
 
 def after(fn) -> None:

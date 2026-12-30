@@ -13,7 +13,7 @@ from unittest import mock
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import QApplication, QLabel, QListWidget, QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem
+from PySide6.QtWidgets import QApplication, QLabel, QListWidget, QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 import icons as I
 import theme as T
@@ -62,6 +62,63 @@ class EnVivo(LiveCase):
         TL.switch(T.NIGHT)                                 # varias veces: nada se va corriendo
         self.assertEqual((b.icon().pixmap(18, 18).toImage(), lb.pixmap().toImage(), b.styleSheet()), was)
         self.assertIsInstance(lb.pixmap(), QPixmap)
+
+    def test_first_what_is_seen_and_the_rest_at_once_if_it_shows(self):
+        """El botón: lo que está a la vista, ya; lo demás, por trozos, o en el momento en que se vaya a enseñar."""
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        seen, hid = QLabel("a"), QLabel("b")
+        for w in (seen, hid):
+            w.setStyleSheet(f"color: {T.TEXT};")
+            lay.addWidget(w)
+        hid.hide()
+        box.show()
+        pump(2)
+        night = f"color: {T.TEXT};"
+        TL.switch(T.DAY, later=True)
+        day = f"color: {T.TEXT};"
+        self.assertEqual((seen.styleSheet(), hid.styleSheet()), (day, night))
+        hid.show()
+        self.assertEqual((hid.styleSheet(), TL._late), (day, []))
+        hid.hide()
+        TL.switch(T.NIGHT, later=True)
+        self.assertEqual((seen.styleSheet(), hid.styleSheet()), (night, day))
+        TL.switch(T.DAY, later=True)                       # otra vez sin que diera tiempo
+        TL.finish()
+        self.assertEqual((seen.styleSheet(), hid.styleSheet(), TL._late), (day, day, []))
+        TL.switch(T.NIGHT, later=True)
+        for _ in range(400):
+            pump(1)
+            if not TL._late:
+                break
+        self.assertEqual((hid.styleSheet(), TL._late), (night, []))
+        box.close()
+        box.deleteLater()
+
+    def test_a_loose_window_opened_after_switching(self):
+        """La hoja nueva va en cada ventana, no en el programa: una sin dueña que se abre después también la lleva, y la suya sigue mandando."""
+        TL.switch(T.DAY)
+        w = QWidget()
+        w.setStyleSheet("QLabel#x { color: #123456; }")
+        b, x = QPushButton("a", w), QLabel("x", w)
+        x.setObjectName("x")
+        w.show()
+        pump(2)
+        self.assertTrue(w.styleSheet().startswith(TL._sheet()))
+        self.assertEqual(x.palette().windowText().color().name(), "#123456")
+        ref = QPushButton("a", self.sh)
+        ref.ensurePolished()
+        self.assertEqual(b.palette().buttonText().color(), ref.palette().buttonText().color())
+        TL.switch(T.NIGHT)
+        self.assertEqual(w.styleSheet().count("QLabel#x { color: #123456; }"), 1)
+        self.assertTrue(w.styleSheet().startswith(TL._sheet()))
+        new = QPushButton("suelto")                        # aún sin dueño, pero no es una ventana: midiéndose no se lleva la hoja
+        new.ensurePolished()
+        self.assertEqual(new.styleSheet(), "")
+        w.setParent(self.sh)                               # y una que pasa a ir dentro de otra, la deja
+        self.assertEqual(w.styleSheet().strip(), "QLabel#x { color: #123456; }")
+        for y in (w, ref, new):
+            y.deleteLater()
 
     def test_the_lists_do_not_say_they_were_edited(self):
         """Cambiar el color y el dibujo de una fila no es que el usuario la toque: quien escucha `itemChanged` cambiaría el trabajo."""

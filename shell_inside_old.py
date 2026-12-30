@@ -431,9 +431,12 @@ class _Keeper(QObject):
 
     def fresh(self) -> None:
         """Los de dentro que traen su propia hoja, rótulos en mayúsculas o algo pintado con código."""
+        import theme_live as TL
         tone, mode = self.now
         self._labels(IN.HIT.get(mode, 34))
         for c in [self.w, *self._mine()]:
+            if TL.pending(c):                               # a medio pasar de noche a día: vestirla ahora la vestía dos veces
+                continue
             css = c.styleSheet() if c is not self.w else ""
             if isinstance(c, QPushButton) and c not in self.tall and not QAbstractButton.text(c):             # una tarjeta que es un botón: su alto, no el de un botón
                 high = max(c.maximumHeight() if c.maximumHeight() < 1000 else 0, c.layout().minimumSize().height() if c.layout() is not None else 0)

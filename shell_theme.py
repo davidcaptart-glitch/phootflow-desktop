@@ -45,9 +45,13 @@ def start(s) -> None:
 
 def choose(shell, choice: str) -> None:
     shell.s.setValue(KEY, choice)
+    b = getattr(shell.frame_c, "b_look", None)
+    if b is not None and b.isVisible() and resolved(choice) != T.THEME["id"]:
+        b.set_icon("sol" if resolved(choice) != T.NIGHT else "luna")       # contesta al momento; lo demás viene detrás
+        b.repaint()
     QApplication.setOverrideCursor(Qt.WaitCursor)
     try:
-        TL.switch(resolved(choice))
+        TL.switch(resolved(choice), later=True)
     finally:
         QApplication.restoreOverrideCursor()
     sync(shell)
@@ -122,7 +126,7 @@ def install(shell) -> None:
     def system(_scheme):
         sh = ref()
         if sh is not None and shiboken6.isValid(sh) and offered() and chosen(sh.s) == TL.SYSTEM:
-            TL.switch(resolved(TL.SYSTEM))
+            TL.switch(resolved(TL.SYSTEM), later=True)
     TL.after(after)
     QApplication.instance().styleHints().colorSchemeChanged.connect(system)
     sync(shell)

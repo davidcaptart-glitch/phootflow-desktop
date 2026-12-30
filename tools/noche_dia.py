@@ -48,7 +48,7 @@ def shoot(recipe: str, size: str, dest: str, start: str, live: bool) -> int:
             return
         before = self.sh.grab().toImage()
         t = time.time()
-        TL.switch(other)
+        TL.switch(other, later=True)                      # como el botón
         t = time.time() - t
         C.THEME = other
         save(self, name, what, main)

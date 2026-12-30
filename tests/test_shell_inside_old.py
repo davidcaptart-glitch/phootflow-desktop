@@ -295,6 +295,28 @@ class Pantalla(unittest.TestCase):
             self.assertGreater(c.alpha(), 150)
             self.assertLess(max(abs(a - b) for a, b in zip(c.getRgb()[:3], ink.getRgb()[:3])), 4, (tid, c.name(), ink.name()))
 
+    def test_what_is_hidden_is_not_dressed_twice(self):
+        """El botón de noche y día deja para después lo que no se ve: un repaso entre medias no lo viste encima de lo de antes."""
+        import theme_live as TL
+        self.fc.on = True
+        self.own.setStyleSheet(f"QLabel {{ color: {T.WARN}; font-size: 11px; }}")
+        OLD.wear(self.d)
+        pump()
+        self.own.hide()
+        off = mock.patch.object(TL, "_filters", list)
+        self.addCleanup(off.stop)
+        self.addCleanup(TL.switch, T.THEME["id"])
+        off.start()
+        was, k = self.own.styleSheet(), next(k for k in OLD.KEPT if k.w is self.d)
+        TL.switch(T.DAY, later=True)
+        self.assertTrue(TL.pending(self.own))
+        k.fresh()
+        TL.finish()
+        self.assertEqual(self.own.styleSheet(), OLD.modern(f"QLabel {{ color: {T.WARN}; font-size: 11px; }}", *k.now))
+        TL.switch(T.NIGHT, later=True)
+        TL.finish()
+        self.assertEqual(self.own.styleSheet(), was)
+
     def test_a_menu_goes_and_comes_back(self):
         m = QMenu(self.win)
         m.addAction("Renombrar")
