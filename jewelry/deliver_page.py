@@ -29,6 +29,7 @@ class DeliverPage(QWidget):
     def __init__(self, view):
         super().__init__()
         self.v, self.kind, self.seen, self.pages, self.why = view, "shop", "", [], ""
+        self.printed: QLabel | None = None                     # el dibujo de la pieza para imprimir
         self.whose = ()                                        # de qué joya y qué hoja es lo que se ve
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 0, 0)
@@ -101,17 +102,22 @@ class DeliverPage(QWidget):
 
     def _tell(self, text: str) -> None:
         VK.clear_layout(self.sheets)
+        self.printed = None
         self.sheets.addWidget(VK.note(text, "empty"))
+
+    def print_picture(self) -> None:
+        if self.kind == "print" and self.printed is not None and self.v.page() == "deliver" and not self.blocked():
+            self.printed.setPixmap(self.v.picture("print", 420, 440) or QPixmap())
 
     def _print(self) -> None:
         VK.clear_layout(self.sheets)
-        self.seen = ""
+        self.seen, self.printed = "", None
         why = self.blocked()
         if why:
             self._tell(why)
             return
-        pic = QLabel()
-        pic.setPixmap(self.v.picture("print", 420, 440) or QPixmap())
+        self.printed = pic = QLabel()
+        self.print_picture()
         pic.setAlignment(Qt.AlignCenter)
         self.sheets.addWidget(pic)
         self.sheets.addWidget(U.title("Lo que ya lleva hecho"))

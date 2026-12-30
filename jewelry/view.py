@@ -1050,6 +1050,15 @@ class JewelryView(QWidget):
         self.stage.caption = "" if self.page() in ("check", "stones") else "Cambiada a mano" if HD.made(r) and self.version == "finished" else PG.CAPTION[self.version]
         self.stage.show_ring(sc, refit)
 
+    def theme_changed(self) -> None:
+        """De noche a día o al revés: el visor lleva el fondo de la ventana y pinta los avisos con sus colores. La joya, la vista y lo escrito no se tocan."""
+        if self.ring is None:
+            return
+        self.draw()
+        self.check.points()
+        self.design.three_pictures()
+        self.deliver.print_picture()
+
     @staticmethod
     def _tones(issues: list) -> dict:
         """{trozo: color} de lo que tiene avisos; manda el peor."""

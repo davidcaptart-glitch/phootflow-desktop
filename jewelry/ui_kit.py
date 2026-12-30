@@ -388,6 +388,22 @@ class Facts(QFrame):
                   f" <span style='color:{T.MUTED}; font-size:12px'>{small}</span>")
 
 
+class Dot(QLabel):
+    """El número de un aviso, en su círculo."""
+
+    def __init__(self, kind: str, number: str):
+        super().__init__(number)
+        self.kind = kind
+        self.setFixedSize(22, 22)
+        self.setAlignment(Qt.AlignCenter)
+        self.theme_changed()
+
+    def theme_changed(self) -> None:
+        """La tinta sale del contraste: con otro aspecto puede ser la contraria."""
+        q = QColor(TINT[self.kind])
+        self.setStyleSheet(f"background: rgb({q.red()}, {q.green()}, {q.blue()}); color: {ink_on(TINT[self.kind])}; border-radius: 11px; font-weight: 700;")
+
+
 class Notice(QFrame):
     """Un aviso: su número o su icono, una frase en negrita, otra que la explica y sus botones debajo."""
 
@@ -402,13 +418,9 @@ class Notice(QFrame):
         h = QHBoxLayout(self)
         h.setContentsMargins(12, 10, 12, 10)
         h.setSpacing(10)
-        ic = QLabel(number)
-        if number:
-            ic.setFixedSize(22, 22)
-            ic.setAlignment(Qt.AlignCenter)
-            ic.setStyleSheet(f"background: rgb({rgb}); color: {ink_on(TINT[kind])}; border-radius: 11px; font-weight: 700;")
-        else:
-            ic.setPixmap(I.icon(ICON[kind], 18, TINT[kind]).pixmap(18, 18))
+        ic = Dot(kind, number) if number else QLabel()
+        if not number:
+            ic.setPixmap(I.pixmap(ICON[kind], 18, TINT[kind]))
         h.addWidget(ic, 0, Qt.AlignTop)
         v = QVBoxLayout()
         v.setSpacing(3)

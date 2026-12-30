@@ -443,6 +443,13 @@ class DesignPage(StagePage):
         self.v.sides()
         self.refresh()
 
+    def three_pictures(self) -> None:
+        """Las tres versiones, sobre el fondo de ahora. Las que no se podían dibujar siguen con su texto."""
+        if self.v.page() == "design" and not self.stage_showing():
+            for k, (pic, _rows) in self.cards.items():
+                if not pic.pixmap().isNull() and (im := self.v.picture(k, 360, 260)) is not None:
+                    pic.setPixmap(im)
+
     def _refresh_three(self) -> None:
         v = self.v
         ring, shop = v.ring, v.shop
@@ -842,6 +849,14 @@ class CheckPage(StagePage):
         n = sum(i.level != C.MISSING for i in live)
         self.b_back.setText("‹ Los avisos" if n != 1 else "‹ El aviso")
         self.hint.setText("" if self.at else HINT)
+        self.points()
+        self.side.fill(*(self._place(next(x for x in self.found if x.code == self.at)) if self.at else self._list(live)))
+
+    def points(self) -> None:
+        """Los avisos, señalados sobre la joya."""
+        v = self.v
+        if v.page() != "check" or v.ring is None:
+            return
         places = v.spots()
         self._marks = [i.code for i in self.found if i.level != C.MISSING and i.code in places]
         color = {C.STOP: T.DANGER, C.ASK: T.CROSS_WARN}
@@ -849,10 +864,8 @@ class CheckPage(StagePage):
             i = next(x for x in self.found if x.code == self.at)
             text = W.value(i.code, i.value) if i.value is not None and i.code != "culet" else "Aquí"
             v.stage.marks = [(text, color.get(i.level, T.TEXT_SOFT), places[self.at])] if self.at in places else []
-            self.side.fill(*self._place(i))
         else:
             v.stage.marks = [(str(k + 1), color[next(i.level for i in self.found if i.code == c)], places[c]) for k, c in enumerate(self._marks)]
-            self.side.fill(*self._list(live))
         v.stage.update()
 
     def _ways(self, i: C.Issue) -> list[tuple[str, dict]]:
