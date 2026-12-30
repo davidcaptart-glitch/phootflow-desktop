@@ -162,6 +162,7 @@ class Flow(RG.Graphics):
         A.Shell.remember_start = False
         sh = self.sh = A.Shell()
         sh._ent = EN.Entitlements(None)
+        sh._rights_timer.stop()                          # a los 10 minutos volvería a mirar la licencia, que aquí no hay, y saltaría a otro módulo
         sh.apply_rights()
         sh.resize(RG.W, RG.H)
         sh.show()

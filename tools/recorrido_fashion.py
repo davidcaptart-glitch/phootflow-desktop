@@ -211,6 +211,7 @@ class Fashion(RV.Vector):
         A.Shell.remember_start = False
         sh = self.sh = A.Shell()
         sh._ent = EN.Entitlements(None)
+        sh._rights_timer.stop()                          # a los 10 minutos volvería a mirar la licencia, que aquí no hay, y saltaría a otro módulo
         sh._rights_timer.stop()                                  # a los 10 minutos releería la licencia, que aquí es de mentira
         sh.apply_rights()
         sh.setAttribute(Qt.WA_DontShowOnScreen, True)
