@@ -53,6 +53,8 @@ class BigThumbs(CT.Thumbs):
 
 
 class _Grid(CT.PhotoGrid):
+    THEMED = ("accent", "badges")                              # {foto: (texto, color)}
+
     def __init__(self, wall, thumbs, accent: str, min_w: int):
         self.wall = wall
         self._plan = (1, 0.0)
