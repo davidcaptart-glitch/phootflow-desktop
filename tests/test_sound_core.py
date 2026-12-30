@@ -128,6 +128,40 @@ class Clean(unittest.TestCase):
             d = 20 * np.log10(y[RATE:2 * RATE].std() / (.3 / 2 ** .5))
             self.assertTrue(lo < d < hi, f"{hz} Hz: {d:.1f} dB")
 
+    def test_the_voice_goes_towards_a_natural_one(self):
+        def lack(x):                                                   # lo lejos que queda de una voz natural
+            p = C._octaves((np.abs(C._frames(np.repeat(x[:, None], 2, 1).astype(np.float32))) ** 2).sum(2))
+            v = 10 * np.log10(p[p.sum(1) > np.percentile(p.sum(1), 60)].mean(0) + 1e-12)
+            return (v - v[2]) - C.NATURAL - C.BRIGHT
+        r = np.random.default_rng(6)
+        t = np.arange(20 * RATE) / RATE
+        x = np.fft.rfft(r.normal(0, 1, len(t)))
+        f = np.maximum(np.fft.rfftfreq(len(t), 1 / RATE), 1)
+        far = np.fft.irfft(x * 10 ** (np.interp(np.log2(f), np.log2([60, 125, 500, 1000, 2000, 4000, 8000, 16000]), [-30, -9, 0, -10, -17, -27, -34, -45]) / 20))
+        far = far / np.abs(far).max() * .5 * (np.sin(2 * np.pi * t / 4) > -.3)
+        y = self.go(far + r.normal(0, 1e-5, len(t)), voice=100)
+        self.assertLess(np.abs(lack(y)[1:]).mean(), np.abs(lack(far)[1:]).mean() * .7)
+        self.assertGreater((lack(y) - lack(far))[5], 3)
+        hiss = self.go(far + r.normal(0, .02, len(t)), voice=100)      # con mucho soplido, lo agudo es ruido: no se sube
+        q = np.sin(2 * np.pi * t / 4) < -.5
+        self.assertLess(20 * np.log10(hiss[q].std() / .02), 3)
+
+    def test_the_esses_are_held(self):
+        v, r = voice(10), np.random.default_rng(7)
+        s = np.fft.rfft(r.normal(0, 1, len(v)))
+        f = np.fft.rfftfreq(len(v), 1 / RATE)
+        s = np.fft.irfft(s * ((f > 5500) & (f < 9000)))
+        ess = s / s.std() * .15 * (np.arange(len(v)) % RATE < RATE // 10)
+        on = np.abs(ess) > 0
+        y = self.go(v * ~on + ess, voice=100)
+        plain = C._Ess.gains
+        C._Ess.gains = lambda me, p: np.ones(len(p), np.float32)
+        self.addCleanup(setattr, C._Ess, "gains", plain)
+        z = self.go(v * ~on + ess, voice=100)
+        self.assertLess(20 * np.log10(y[on].std() / z[on].std()), -3)
+        far = ~(np.convolve(on, np.ones(8192), "same") > .5)
+        self.assertLess(np.abs(y - z)[far].max(), .01)
+
     def test_even_brings_the_soft_part_closer(self):
         v = voice(30)
         v[10 * RATE:20 * RATE] *= .2                                   # 14 dB más flojo

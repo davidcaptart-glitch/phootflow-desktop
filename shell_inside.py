@@ -367,7 +367,7 @@ class Slider(QWidget):
             p.setPen(QPen(QColor(B.tone_of(tone)), 4, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(a, y), QPointF(b, y))
         p.setPen(QPen(QColor(T.TEXT_STRONG if self.hasFocus() else T.CHROME), 2 if self.hasFocus() else 1))
-        p.setBrush(QColor(T.WHITE if ok else T.MUTED))
+        p.setBrush(QColor(T.TEXT_STRONG if ok else T.MUTED))
         p.drawEllipse(QPointF(b, y), r, r)
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)
