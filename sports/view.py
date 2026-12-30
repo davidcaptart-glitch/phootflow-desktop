@@ -685,7 +685,9 @@ class SportsView(QWidget):
         self.permits = FUI.PermitsCard(self)
         left, right = page.row("", "Consentimientos", stretches=(4, 3))
         left.add(self.permits, 1)
+        self.permits.setMinimumWidth(740)          # a 1366 px, una debajo de otra y con todas las columnas
         right.add(t, 1)
+        t.setMinimumWidth(340)
         page.fill()
         page._cards.setStretch(1, 1)
         log.add(VK.note("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "

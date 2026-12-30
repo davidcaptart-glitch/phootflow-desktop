@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 import tests._qt_env  # noqa: F401
-from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QHBoxLayout, QListWidget, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QTextEdit, QVBoxLayout, QWidget
 
 import workspaces.cards as WC
 
@@ -45,6 +45,9 @@ class TestCards(unittest.TestCase):
         v = QVBoxLayout(side)
         v.addWidget(QComboBox())
         v.addWidget(lst, 1)
+        note = QLabel("Una nota larga que en una lista estrecha ocupa más de una línea, como la de Buscar fotos.")
+        note.setWordWrap(True)
+        v.addWidget(note)
         f = WC.FloatList(side, lst, "Prueba")
         h.addWidget(f)
         h.addWidget(QTextEdit(), 1)

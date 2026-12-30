@@ -174,11 +174,26 @@ class SpaceDeck(FT.Deck):
             g.setGeometry(d["left"], d["top"] - 4, min(w, d["r"].width() - 24), h)
             return h + 14
         x = (fc.notice if fc.notice.isVisible() else fc.left).geometry().right() + 13
-        if x + w <= fc.right.x() - 12:
+        if x + w <= fc.right.x() - 12 and self._sel_beside(x + w + 13):
             g.setGeometry(x, fc.left.y(), w, h)
             return 0
         g.setGeometry(d["left"], d["top"], min(w, d["r"].right() - d["left"]), h)
         return h + 10
+
+    def _sel_beside(self, x: int) -> bool:
+        """El selector de partes, a la derecha de `x` si el grupo del proyecto llega hasta él: se corre y, si hace falta, se estrecha."""
+        g, end = self.sel, self.fc.right.x() - 12
+        if g is None or not self.has_sel() or g.y() != self.fc.left.y() or g.x() >= x:
+            return True
+        cls = {"pen": "pick_pen", "touch": "pick_touch"}.get(self.fc.mode, "pick")
+        for level in (0, 1, 2):
+            self.dress(level, cls)
+            w = g.layout().sizeHint().width()
+            if x + w <= end:
+                g.setGeometry(x, g.y(), w, g.height())
+                return True
+        self._place_sel(self._room)                                           # no caben juntos: el del proyecto va debajo
+        return False
 
     def _moved(self, _key: str) -> None:
         self.soon.start()
@@ -285,7 +300,7 @@ class SpaceDeck(FT.Deck):
             m[:] = [0, 0, 0, 0]
 
     def _lay_pages(self, d: dict, show: bool, m: list) -> None:
-        r = d["r"]
+        r, self._room = d["r"], d
         more = self._lay_top(d, show) if self.top is not None else 0
         if self.host is self.view:
             m[1] = more

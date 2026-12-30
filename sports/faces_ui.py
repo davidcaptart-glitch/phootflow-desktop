@@ -870,7 +870,7 @@ class PermitsCard(QWidget):
         self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)         # el botón de cada fila, siempre entero
         self.t.setColumnWidth(0, 180)
         self.t.setColumnWidth(1, 120)
-        self.t.setColumnWidth(2, 160)
+        self.t.setColumnWidth(2, 185)
         self.t.setColumnWidth(4, 150)
         self.t.setMinimumHeight(220)
         self.t.cellDoubleClicked.connect(lambda r, _c: self.view.open_refs(self.rows[r]))

@@ -89,6 +89,23 @@ class Spaces(FrameCase):
                 self.assertFalse(fr.header.isHidden())
                 self.assertEqual(was, [[lay.itemAt(i).widget() for i in range(lay.count())] for lay in (fr._left, fr._right)])
 
+    def test_el_selector_no_queda_tapado(self):
+        """A 1366 px, el menú del espacio y «Preparar · Entregar» caben sin pisarse, también con un nombre largo."""
+        self.f.set_on(False)
+        self.sh.resize(1366, 768)
+        v = self.enter("celebration")
+        self.on()
+        pump(12)
+        for name in ("Boda", "Boda de Marta y Andrés en la finca de los tilos con toda la familia"):
+            v.name.setText(name)
+            v.saved_lbl.setText("Guardado 12:30")
+            self.f._soon.start()
+            pump(12)
+            sel, top = v.mc.sel, v.mc.top
+            self.assertFalse(sel.isHidden() or top.isHidden())
+            self.assertFalse(sel.geometry().intersects(top.geometry()), name)
+            self.assertFalse(sel.geometry().intersects(self.f.right.geometry()), name)
+
     def test_los_lados_flotan(self):
         """La tira y las propiedades no son columnas: miden lo que llevan dentro, y al apagar el marco vuelven a serlo."""
         self.f.set_on(False)

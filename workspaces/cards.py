@@ -284,8 +284,8 @@ class FloatList(_Holder):
         for sig in (lst.model().rowsInserted, lst.model().rowsRemoved, lst.model().modelReset):
             sig.connect(lambda *_: shiboken6.isValid(self) and self.updateGeometry())
 
-    def heightForWidth(self, w: int) -> int:                    # noqa: N802
-        return self.sizeHint().height() if self.floating else super().heightForWidth(w)
+    def hasHeightForWidth(self) -> bool:                       # noqa: N802
+        return not self.floating and super().hasHeightForWidth()      # flotando manda `need`; con una nota de varias líneas, Qt no lo miraba
 
     def follow(self, frame) -> None:
         """Flota si flotan los lados del espacio."""
