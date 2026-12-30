@@ -89,10 +89,34 @@ def target_access(target: str, ent, catalogo: dict | None = None, ahora: float |
 
 
 def short_offer(acc: R.Access, catalogo: dict | None = None) -> str:
-    """«Incluido en PHOOTFLOW DESIGN y PHOOTFLOW COMPLETE» para el botón en gris (vacío si no hay oferta)."""
+    """«Incluido en PHOOTFLOW CREATIVE y PHOOTFLOW COMPLETE» para el botón en gris. Un complemento no viene incluido en el
+    producto del que es opcional: «Se añade a PHOOTFLOW DESIGN; incluido en PHOOTFLOW COMPLETE» (lo dice el catálogo,
+    `acc.offer` = {producto: "incluido" | "opcional"}). Sin oferta: «No está en tu licencia»."""
     cat = _cat(catalogo)
-    names = [cat["productos"][c]["nombre"] for c in acc.offer if c in cat["productos"]]
-    return f"Incluido en {_join(names)}" if names else "No está en tu licencia"
+    offer = acc.offer if isinstance(acc.offer, dict) else {c: "incluido" for c in acc.offer}
+    name = lambda c: cat["productos"][c]["nombre"]  # noqa: E731
+    inc = [name(c) for c, how in offer.items() if c in cat["productos"] and how != "opcional"]
+    opt = [name(c) for c, how in offer.items() if c in cat["productos"] and how == "opcional"]
+    either = (opt[0] if len(opt) == 1 else ", ".join(opt[:-1]) + " o " + opt[-1]) if opt else ""
+    parts = ([f"Se añade a {either}"] if opt else []) + \
+        ([("incluido en " if opt else "Incluido en ") + _join(inc)] if inc else [])
+    return "; ".join(parts) if parts else "No está en tu licencia"
+
+
+def open_names(ent, catalogo: dict | None = None, ahora: float | None = None) -> list[str]:
+    """Lo que la persona tiene abierto, por su nombre: los módulos y luego los espacios que funcionan (para decírselo a
+    la IA; el acceso lo sigue decidiendo `target_access`). Sin precios ni nada de la persona."""
+    import module_cards as MC
+    R.load_builtin()
+    mods = [c["name"] for m, c in MC.cards().items() if c.get("kind") == "module" and env_access(m, ent, catalogo, ahora).ok]
+    sps = []
+    for ws in R.all_workspaces():
+        try:
+            if R.access(ws, ent, catalogo, ahora).ok:
+                sps.append(ws.name)
+        except Exception:  # noqa: BLE001 — ante la duda, no se dice que está abierto
+            pass
+    return mods + sps
 
 
 def allowed_envs(order, ent, ahora: float | None = None) -> list[str]:

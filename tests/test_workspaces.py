@@ -53,6 +53,12 @@ class TestEnvironments(unittest.TestCase):
         self.assertIn("PHOOTFLOW DESIGN", acc.message)
         self.assertTrue(G.short_offer(acc).startswith("Incluido en "))
 
+    def test_an_add_on_is_not_said_to_be_included(self):
+        acc = G.target_access("ws:dtf", product_rights("PF-DES"))
+        self.assertFalse(acc.ok)
+        self.assertEqual(G.short_offer(acc),
+                         "Se añade a PHOOTFLOW DESIGN o PHOOTFLOW FASHION SUITE; incluido en PHOOTFLOW COMPLETE")
+
     def test_design_starts_in_first_allowed(self):
         ent = product_rights("PF-DES")
         self.assertFalse(G.env_access("events", ent).ok)
