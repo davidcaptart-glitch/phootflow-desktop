@@ -54,13 +54,38 @@ Cinematics, el lector CAD y `manifold3d` no usan nada propio de Windows. El conv
 
 **Falta**
 
-- El motor de Forms para Mac, y que mientras tanto lo diga antes de descargar nada (pedido a la sesión de Forms).
+- El motor de Forms: preparado, falta probarlo en un Mac (abajo, «El motor de Forms»).
 - Sculpt (memoria libre), Impresión 3D y Render (abrir un archivo): una línea cada uno, pedido a sus sesiones.
 - La huella del equipo de la licencia (`license.py`): en Mac usa la dirección de red, que puede cambiar. No se ha tocado: es de licencias.
 - Autoactualización, instalador, firma y asociar los archivos `.phootflow` y los del Visor.
 - La tarjeta gráfica en las cuentas propias (`gpu.py`): sin ella se usa el procesador. Ratón 3D: no va.
 - `live/integrity.py` no sabe en Mac si otro programa tiene la foto abierta; queda lo demás que comprueba.
 - Muchos textos dicen «Windows» («Papelera de Windows», «con su programa de Windows»).
+
+## El motor de Forms
+
+Preparado el 30/12 y **sin probar en ningún Mac**. No hace falta compilar nada: quien hace la copia de Windows publica también la de Mac.
+
+| | Windows (hoy) | Mac con Apple Silicon |
+|---|---|---|
+| Open CASCADE | `cadquery-ocp-novtk` 8.0.1.1.0, de pypi.org, 47,8 MB | El mismo, 8.0.1.2.0, `macosx_11_0_arm64`, 67,3 MB |
+| Huella (SHA-256) | `7dec43cd…704f18f81` | `8f201cd12f660bd9b8f59faa3cb6d722a867957cc76f2f21d311585a6f028d74` |
+| Python del motor | 3.13.17 «embeddable», de python.org, 11,4 MB | 3.13.18 de `python-build-standalone` (GitHub, Astral), 23,0 MB |
+| Huella (SHA-256) | `0ba1ee4b…755c0d463b8` | `d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8` |
+| Licencias | OCCT, LGPL-2.1 con excepción; enlace, Apache-2.0; Python, PSF | Las mismas; la preparación del Python, MPL-2.0 |
+| Descarga | 59 MB | 90 MB |
+
+- **Otro Python** porque python.org no tiene para Mac uno que se pueda poner en una carpeta: solo un instalador para todo el equipo.
+- **Otra revisión del enlace** porque PyPI retiró el 8.0.1.1.0 («License fixes in newer release»): el 8.0.1.2.0, del 26/12, es el mismo Open
+  CASCADE 8.0.1 y trae los textos de las licencias que faltaban. **La de Windows es la retirada**: se sigue descargando, pero conviene pasar a la
+  misma después de probarla.
+- **Dónde:** `~/Library/Application Support/PhootFlow/motores/occt`, con su Python dentro (`python/bin/python3`). Se busca, se comprueba y se
+  arranca con el mismo código que en Windows (`forms/installer.py`, `forms/engine.py`).
+- **Hoy, en un Mac:** FORMS dice que todavía no funciona ahí y no ofrece descargar nada (`MAC_READY = False`). Un Mac con Intel, tampoco.
+- **Probarlo:** `gh workflow run motor_forms_mac.yml`, a mano y con el código en `main`. Lo monta y pasa las 143 pruebas de FORMS y de quien usa su
+  motor. No publica nada, no usa secretos y no guarda el motor. Si sale bien, `MAC_READY = True`.
+- **Distinto de Windows:** no hay techo de memoria para el motor, y si PhootFlow se cierra de golpe, el motor acaba lo que esté calculando y sale.
+- **Eso no probará:** el 3D en pantalla ni el PhootFlow empaquetado y firmado para Mac, que puede poner pegas a un programa descargado aparte.
 
 ## Lo que esto no dice
 

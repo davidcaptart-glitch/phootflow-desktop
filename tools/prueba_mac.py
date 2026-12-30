@@ -89,10 +89,11 @@ def imports() -> None:
     _save("importar.json", {"total": len(mods), "fallan": bad})
 
 
-def tests(i: int, n: int, logs: str) -> int:
+def tests(i: int, n: int, logs: str, only: list[str] | None = None) -> int:
+    """`only`: estos módulos y no toda la batería (`tools/motor_mac.py`)."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import bateria
-    every = bateria.modules()
+    every = only or bateria.modules()
     r = subprocess.run([sys.executable, "tools/bateria.py", "-j", "0", "--plataforma", "offscreen", "--max", "400",
                         "--total", "4500", "--latido", "120", "--pila", "--registros", logs, *every[i::n]], cwd=ROOT)
     try:
@@ -103,18 +104,20 @@ def tests(i: int, n: int, logs: str) -> int:
     out = {}
     for m in every[i::n]:
         d = last.get(m) or {}
-        errors, ran = [], 0
+        errors, ran, skipped = [], 0, 0
         for p in sorted(glob.glob(os.path.join(logs, "**", m + ".log"), recursive=True))[-1:]:
             with open(p, encoding="utf-8", errors="replace") as f:
                 text = f.read()
             k = re.findall(r"^Ran (\d+) tests?", text, re.M)
             ran = int(k[-1]) if k else 0
+            k = re.findall(r"skipped=(\d+)", text)
+            skipped = int(k[-1]) if k else 0
             for block in re.split(r"^={60,}$", text, flags=re.M)[1:]:
                 head = re.search(r"^(?:ERROR|FAIL): (\S+)", block, re.M)
                 why = [x.strip() for x in block.splitlines() if ERR.match(x.strip())]
                 if head:
                     errors.append([head[1], (why[-1] if why else "")[:300]])
-        out[m] = {"estado": d.get("state") or d.get("estado") or "sin pasar", "pruebas": ran, "errores": errors}
+        out[m] = {"estado": d.get("state") or d.get("estado") or "sin pasar", "pruebas": ran, "saltadas": skipped, "errores": errors}
     _save(f"pruebas_{i}.json", out)
     return r.returncode
 
@@ -157,7 +160,8 @@ def summary(folder: str) -> str:
     if res:
         states = collections.Counter(v["estado"] for v in res.values())
         ran, bad = sum(v["pruebas"] for v in res.values()), sum(len(v["errores"]) for v in res.values())
-        lines += [f"## Pruebas: {ran - bad} de {ran} pasan", "",
+        skipped = sum(v.get("saltadas", 0) for v in res.values())
+        lines += [f"## Pruebas: {ran - bad - skipped} de {ran} pasan" + (f" y {skipped} se saltan" if skipped else ""), "",
                   "Módulos de pruebas: " + ", ".join(f"{n} {s}" for s, n in states.most_common()) + ".", ""]
         by = collections.defaultdict(list)
         for m, v in res.items():

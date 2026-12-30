@@ -1,0 +1,65 @@
+name: Motor de FORMS en Mac
+
+# Solo a mano (D-471): descarga el motor de sólidos para Apple Silicon de sus sitios oficiales, comprobando su huella, lo monta en un
+# Mac de GitHub y pasa allí las pruebas de FORMS y de lo que lo usa. No publica nada, no usa secretos y no guarda el motor: solo los
+# registros. En rojo si no se monta o si falla alguna prueba. Si sale bien: `MAC_READY = True` en forms/installer.py.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  motor:
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        trozo: [0, 1]
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+      PHOOTFLOW_OCCT: ${{ github.workspace }}/../motores/occt
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Librerías de PhootFlow
+        timeout-minutes: 15
+        run: python tools/prueba_mac.py instalar
+      - name: Montar el motor y calcular una pieza
+        timeout-minutes: 15
+        run: python tools/motor_mac.py montar "$PHOOTFLOW_OCCT"
+      - name: Pruebas de FORMS (un trozo)
+        timeout-minutes: 85
+        run: python tools/motor_mac.py pruebas ${{ matrix.trozo }} 2 "$RUNNER_TEMP/bateria"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motor-mac-${{ matrix.trozo }}
+          path: |
+            mac_resultados
+            ${{ runner.temp }}/bateria/**/*.log
+          retention-days: 14
+  resumen:
+    needs: motor
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: mac_todo
+      - run: python3 tools/motor_mac.py resumen mac_todo | tee resumen.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resumen-motor-mac
+          path: resumen.md
+          retention-days: 30

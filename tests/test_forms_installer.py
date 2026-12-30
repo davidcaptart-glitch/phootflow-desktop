@@ -6,7 +6,9 @@ import http.server
 import io
 import os
 import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -19,6 +21,12 @@ from forms import installer as IN
 from forms import sheet as S
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@contextlib.contextmanager
+def system(name: str, cpu: str):
+    with mock.patch.object(IN.sys, "platform", name), mock.patch.object(IN.platform, "machine", lambda: cpu):
+        yield
 
 
 def pack(files: dict) -> bytes:
@@ -34,7 +42,7 @@ class Instalar(unittest.TestCase):
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(t.cleanup)
         self.dest = os.path.join(t.name, "motores", "occt")
-        self.data = {"/python": pack({"python.exe": b"py", "python313.zip": b"z"}),
+        self.data = {"/python": pack({"python.exe" if os.name == "nt" else "bin/python3": b"py", "python313.zip": b"z"}),
                      "/occt": pack({"OCP/__init__.py": b"", "OCP/OCP.cp313-win_amd64.pyd": b"x" * 300_000})}
         test = self
 
@@ -53,9 +61,10 @@ class Instalar(unittest.TestCase):
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
         self.parts = tuple(dataclasses.replace(p, url=f"http://127.0.0.1:{self.srv.server_port}/{p.id}", size=len(self.data["/" + p.id]),
-                                               sha256=hashlib.sha256(self.data["/" + p.id]).hexdigest()) for p in IN.PARTS)
+                                               sha256=hashlib.sha256(self.data["/" + p.id]).hexdigest()) for p in IN.PARTS)          # los paquetes de Windows valen de ejemplo en cualquier sistema
         self.tried = []
-        for p in (mock.patch.object(IN, "PARTS", self.parts), mock.patch.object(IN, "_try", lambda d, _c: self.tried.append(d))):
+        for p in (mock.patch.object(IN, "parts", lambda: self.parts), mock.patch.object(IN, "unavailable", lambda: ""),
+                  mock.patch.object(IN, "_try", lambda d, _c: self.tried.append(d))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -98,7 +107,8 @@ class Instalar(unittest.TestCase):
     def test_nothing_gets_out_of_its_folder(self):
         bad = pack({"../../fuera.txt": b"x"})
         self.data["/python"] = bad
-        with mock.patch.object(IN, "PARTS", (dataclasses.replace(self.parts[0], size=len(bad), sha256=hashlib.sha256(bad).hexdigest()),)):
+        one = (dataclasses.replace(self.parts[0], size=len(bad), sha256=hashlib.sha256(bad).hexdigest()),)
+        with mock.patch.object(IN, "parts", lambda: one):
             self.fails("changed")
         self.assertEqual(self.left(), [])
 
@@ -160,16 +170,93 @@ class LoQueSeDescarga(unittest.TestCase):
         for p in IN.PARTS:
             self.assertRegex(p.sha256, "^[0-9a-f]{64}$")
             self.assertIn(p.version, p.url)
-        self.assertEqual(IN.download_mb(), 59)
+        with system("win32", "AMD64"):
+            self.assertEqual((IN.parts(), IN.unavailable(), IN.download_mb()), (IN.PARTS, "", 59))
+
+    def test_mac_official_and_matching(self):
+        py, occ = IN.MAC_PARTS
+        self.assertTrue(py.url.startswith("https://github.com/astral-sh/python-build-standalone/releases/download/"))
+        self.assertIn("aarch64-apple-darwin-install_only", py.url)
+        self.assertTrue(occ.url.startswith("https://files.pythonhosted.org/"))
+        tag = "cp" + "".join(py.version.split(".")[:2])
+        self.assertRegex(occ.url, f"-{tag}-{tag}-macosx_[0-9]+_0_arm64.whl$")
+        self.assertEqual(occ.version.split(".")[:3], IN.PARTS[1].version.split(".")[:3])        # el mismo OCCT que en Windows
+        for p in IN.MAC_PARTS:
+            self.assertRegex(p.sha256, "^[0-9a-f]{64}$")
+            self.assertIn(p.version, p.url)
+
+    def test_where_it_is_not_ready_nothing_is_asked_to_the_network(self):
+        no = mock.Mock(side_effect=AssertionError("no se descarga"))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(IN, "_download", no), mock.patch.object(IN, "MAC_READY", False):
+            for sys_, cpu, code in (("darwin", "arm64", "mac"), ("darwin", "x86_64", "system"), ("linux", "x86_64", "system")):
+                with self.subTest(sys_ + cpu), system(sys_, cpu), self.assertRaises(IN.InstallError) as c:
+                    IN.install(os.path.join(d, "motores", "occt"))
+                self.assertEqual(c.exception.code, code)
+            self.assertEqual(os.listdir(d), [])
+        with mock.patch.object(IN, "MAC_READY", True), system("darwin", "arm64"):
+            self.assertEqual((IN.unavailable(), IN.parts()), ("", IN.MAC_PARTS))
+
+    def test_the_mac_pack_opens_and_nothing_gets_out(self):
+        def tgz(path, *items):
+            with tarfile.open(path, "w:gz") as t:
+                for name, link in items:
+                    i = tarfile.TarInfo(name)
+                    if link:
+                        i.type, i.linkname = tarfile.SYMTYPE, link
+                        t.addfile(i)
+                    else:
+                        i.size, i.mode = 2, 0o755
+                        t.addfile(i, io.BytesIO(b"py"))
+        with tempfile.TemporaryDirectory() as d:
+            p, out = os.path.join(d, "p.part"), os.path.join(d, "occt")
+            tgz(p, ("python/bin/python3.13", ""), ("python/bin/python3", "python3.13"))
+            IN._unpack(p, out, lambda: None)
+            with open(os.path.join(out, "python", "bin", "python3"), "rb") as f:
+                self.assertEqual(f.read(), b"py")
+            if os.name != "nt":
+                self.assertTrue(os.access(E.own_python(out), os.X_OK))
+            for bad in (("../fuera", ""), ("python/x", "../../fuera")):
+                tgz(p, bad)
+                with self.assertRaises(IN.InstallError) as c:
+                    IN._unpack(p, out, lambda: None)
+                self.assertEqual(c.exception.code, "changed")
+            self.assertEqual(sorted(os.listdir(d)), ["occt", "p.part"])
+
+    def test_which_python_without_its_own(self):
+        """Los nombres del enlace en cada sistema: el de otra versión de Python no vale."""
+        v = f"{sys.version_info[0]}{sys.version_info[1]}"
+        for name, ok in ((f"OCP.cp{v}-win_amd64.pyd", 1), (f"OCP.cpython-{v}-darwin.so", 1), ("OCP.cpython-399-darwin.so", 0), ("OCP.cp399-win_amd64.pyd", 0)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                os.mkdir(os.path.join(d, "OCP"))
+                open(os.path.join(d, "OCP", name), "w").close()
+                self.assertEqual(E.python_of(d), sys.executable if ok else None)
 
     def test_a_blocked_engine_is_said(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(IN.InstallError) as c:
             os.mkdir(os.path.join(d, "OCP"))
-            os.mkdir(os.path.join(d, "python"))
+            os.makedirs(os.path.dirname(E.own_python(d)))
             with open(E.own_python(d), "wb") as f:
                 f.write(b"esto no es un programa")
             IN._try(d, None)
         self.assertEqual(c.exception.code, "blocked")
+
+
+class PruebaEnMac(unittest.TestCase):
+    def test_by_hand_and_nothing_goes_out(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "motor_forms_mac.yml"), encoding="utf-8") as f:
+            y = f.read()
+        on = y.split("\non:\n")[1].split("\n\n")[0]
+        self.assertEqual(on.strip(), "workflow_dispatch:")
+        self.assertIn("permissions:\n  contents: read\n", y)
+        self.assertNotIn("secrets.", y)
+        self.assertNotIn("write", y)
+
+    def test_without_the_engine_it_stops(self):
+        """Las pruebas que necesitan el motor se saltan si no está: ahí no puede parecer que van bien."""
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "motor_mac.py"), "pruebas", "0", "2", d], capture_output=True,
+                               env={**os.environ, E.ENV: d}, cwd=ROOT)
+        self.assertEqual(r.returncode, 2, r.stderr[-500:])
 
 
 class EnElExe(unittest.TestCase):

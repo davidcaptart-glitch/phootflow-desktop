@@ -167,6 +167,18 @@ class EnElShell(unittest.TestCase):
         self.assertEqual((self.v.why, ui.pages.currentIndex()), ("", 0))
         self.assertTrue(all(s.isEnabled() for s in self.v.shortcuts))
 
+    def test_on_a_mac_it_is_said_before_any_download(self):
+        self.no_engine()
+        ui = self.v.ui
+        with mock.patch.object(IN, "unavailable", lambda: "mac"):
+            self.sh.switch("forms")
+            ui.cover_show()
+            self.assertIn("Mac", ui.c_title.text())
+            self.assertIn("No se descarga nada", ui.c_where.text())
+            self.assertTrue(ui.c_put.isHidden() and ui.c_again.isHidden())
+        ui.cover_show()
+        self.assertFalse(ui.c_put.isHidden())
+
     def test_an_engine_that_does_not_start_is_said(self):
         if self.pk is None:
             self.skipTest("sin motor")

@@ -4,6 +4,7 @@ cambia algo está en `forms_view.FormsView`."""
 from __future__ import annotations
 
 import copy
+import os
 import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
@@ -2049,14 +2050,21 @@ class Ui(QObject):
         self.c_where.setText(tr("Puedes seguir con otra cosa mientras tanto.") if on else
                              tr("Se descargan {} MB de python.org y pypi.org. Instalado ocupa unos 200 MB. No sale nada de tu equipo.")
                              .format(IN.download_mb()))
+        no = "" if bad or on else IN.unavailable()
+        if no:                                         # en un Mac, por ahora: se dice aquí, sin ofrecer una descarga
+            self.c_title.setText(tr("FORMS todavía no funciona en Mac" if no == "mac" else "FORMS no funciona en este equipo"))
+            self.c_text.setText(tr("Falta comprobar en Mac el motor que calcula las piezas. Si tienes piezas guardadas, siguen intactas."
+                                   if no == "mac" else "El motor que calcula las piezas necesita Windows o un Mac con Apple Silicon. Si "
+                                   "tienes piezas guardadas, siguen intactas."))
+            self.c_where.setText(tr("No se descarga nada."))
         self.c_put.setText(tr("Instalar de nuevo" if bad else "Instalar el motor"))
         if on and self.c_prog.isHidden():
             self.c_prog.setValue(0)
         self.c_prog.setVisible(on)
         self.c_stop.setVisible(on)
         self.c_stop.setEnabled(on)
-        self.c_put.setVisible(not on)
-        self.c_again.setVisible(not on)
+        self.c_put.setVisible(not on and not no)
+        self.c_again.setVisible(not on and not no)
         self.c_what.setVisible(self.v.shell is not None and not on)
 
     def cover_step(self, v: float, text: str) -> None:
@@ -2084,5 +2092,6 @@ class Ui(QObject):
         self.v.engine.broken = ""
         self.v.look_engine()
         if self.v.why:
-            self.c_err.setText(tr("Comprobado: sigue sin estar en ") + "%APPDATA%\\PhootFlow\\motores\\occt")
+            self.c_err.setText(tr("Comprobado: sigue sin estar en ") + ("%APPDATA%\\PhootFlow\\motores\\occt" if os.name == "nt" else
+                                                                                  "~/Library/Application Support/PhootFlow/motores/occt"))
             self.c_err.show()

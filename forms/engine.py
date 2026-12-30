@@ -5,6 +5,7 @@ Una línea JSON por mensaje; lo grande va en archivos de la carpeta del trabajo 
 - Un trabajo a la vez. Pasado su tiempo, cancelado o caído, se mata el proceso entero y el siguiente trabajo arranca
   otro; quien llamó recibe un `EngineError` con `code`, nunca una espera sin fin.
 - En Windows va en un «job» del sistema: muere con PhootFlow (aunque PhootFlow se cierre de golpe) y no pasa de `mb`.
+  Fuera de Windows no hay job: si PhootFlow se cierra de golpe, acaba lo que esté calculando y sale; y no hay techo de memoria.
 """
 from __future__ import annotations
 
@@ -67,7 +68,7 @@ def frozen() -> bool:
 
 
 def own_python(packages: str) -> str:
-    return os.path.join(packages, "python", "python.exe")
+    return os.path.join(packages, "python", *(("python.exe",) if os.name == "nt" else ("bin", "python3")))
 
 
 def python_of(packages: str) -> str | None:
@@ -79,11 +80,11 @@ def python_of(packages: str) -> str | None:
     if frozen():
         return None
     try:
-        made = [n for n in os.listdir(os.path.join(packages, "OCP")) if n.startswith("OCP.cp") and n.endswith(".pyd")]
+        made = [n for n in os.listdir(os.path.join(packages, "OCP")) if n.startswith("OCP.cp") and n.endswith((".pyd", ".so"))]
     except OSError:
         made = []
-    tag = f"OCP.cp{sys.version_info[0]}{sys.version_info[1]}-"
-    return sys.executable if not made or any(n.startswith(tag) for n in made) else None
+    v = f"{sys.version_info[0]}{sys.version_info[1]}-"            # OCP.cp313-win_amd64.pyd · OCP.cpython-313-darwin.so
+    return sys.executable if not made or any(n.startswith((f"OCP.cp{v}", f"OCP.cpython-{v}")) for n in made) else None
 
 
 def script() -> str:
