@@ -5,8 +5,9 @@ programas de otros. Saca del archivo **las mismas fichas** que `dxf` de un DXF y
 (`dxf.build`, `dxf.with_units`): unidades —si faltan, se preguntan—, capas, bloques, cotas, límites e informe.
 
 `read(ruta)` → `(croquis, informe)`, como `dxf.read`. Se lee el espacio modelo; lo del papel (las presentaciones) se
-cuenta en las notas. Versiones: AutoCAD 2000, 2004, 2007, 2010, 2013 y 2018 (`VERSIONS`). Con contraseña, dañado, cortado
-o de otra versión: `DwgError` con lo que se puede hacer. La suma de control de cada página se comprueba.
+cuenta en las notas. Los textos (TEXT, MTEXT y los datos de un INSERT, ATTRIB, detrás de él) y el
+bloque que dibuja cada cota salen también en las fichas; la letra de cada estilo, en `informe["styles"]`.
+Versiones: AutoCAD 2000, 2004, 2007, 2010, 2013 y 2018 (`VERSIONS`). Con contraseña, dañado, cortado o de otra versión: `DwgError` con lo que se puede hacer. La suma de control de cada página se comprueba.
 
 Capas de lectura: `_sections` (contenedor: páginas comprimidas) → `_objects` (mapa de objetos) → `Bits` (campos por
 bits) → fichas. Un objeto que no se entiende se cuenta en `skipped` («Elementos dañados») y se sigue.
@@ -417,7 +418,7 @@ class _File:
         self.objects = self.handles = self.vars = self.classes = b""
         try:
             {2000: self._r15, 2007: self._r21}.get(self.version, self._r18)()
-        except (struct.error, IndexError, EOFError, OverflowError):
+        except (struct.error, IndexError, KeyError, EOFError, OverflowError):
             raise _broken("cabecera") from None
 
     # AutoCAD 2000: las secciones van seguidas, sin comprimir
@@ -594,11 +595,12 @@ KINDS = {1: "TEXT", 2: "ATTRIB", 3: "ATTDEF", 4: "BLOCK", 5: "ENDBLK", 6: "SEQEN
          37: "REGION", 38: "3DSOLID", 39: "BODY", 40: "RAY", 41: "XLINE", 43: "OLEFRAME", 44: "MTEXT", 45: "LEADER",
          46: "TOLERANCE", 47: "MLINE", 74: "OLE2FRAME", 77: "LWPOLYLINE", 78: "HATCH", 498: "ACAD_PROXY_ENTITY"}
 DIMS = {20: 6, 21: 0, 22: 1, 23: 5, 24: 2, 25: 4, 26: 3}        # tipo → grupo 70 del DXF
-_QUIET = {"BLOCK", "ENDBLK", "SEQEND", "ATTRIB"}
+_QUIET = {"BLOCK", "ENDBLK", "SEQEND", "ATTRIB"}               # un ATTRIB suelto no: sale con su INSERT
+STYLE = 53
 
 
 class _Obj:
-    __slots__ = ("type", "handle", "d", "h", "s", "reactors", "xdic", "mode", "layer", "hbase", "nolinks")
+    __slots__ = ("type", "handle", "d", "h", "s", "reactors", "xdic", "mode", "layer", "hbase", "nolinks", "extended")
 
 
 class _Drawing:
@@ -606,6 +608,9 @@ class _Drawing:
         self.f, self.v = f, f.version
         self.at = self._map(f.handles)
         self.names: dict[int, str] = {}
+        self.style_names: dict[int, str] = {}
+        self.styles: dict[str, dict] = {}                           # {NOMBRE: {"file", "family"}}, los que usa algún texto
+        self.attribs: list[int] = []                                # los del último INSERT leído
         self.cut = False                                            # falta parte de un bloque o del modelo
         self.slack: list[float] = []                                # curvas guardadas con margen de ajuste
         self.classes = self._classes()
@@ -695,6 +700,7 @@ class _Drawing:
         d = Bits(b[i:i + size])
         o = _Obj()
         o.type = d.OT() if v >= 2010 else d.BS()
+        o.extended = []
         split = size * 8 - hbits if v >= 2010 else d.RL()
         if not 0 < split <= size * 8:
             raise EOFError
@@ -708,7 +714,10 @@ class _Drawing:
             if not n:
                 break
             d.H()
-            d.skip((n & 0xFFFF) * 8)
+            if o.type == STYLE:
+                o.extended.append(d.raw(n & 0xFFFF))
+            else:
+                d.skip((n & 0xFFFF) * 8)
         o.d, o.s = d, d
         if v >= 2007:
             o.s = _strings(d.b, split) or Bits(b"")
@@ -735,26 +744,7 @@ class _Drawing:
         d, v = o.d, self.v
         if d.B():
             d.skip(8 * (d.BLL() if v >= 2010 else d.RL()))
-        o.mode = d.u(2)
-        self._plain(o)
-        o.nolinks = d.B() if v < 2004 else 1
-        color, book = d.BS() & 0xFFFF, False
-        if v >= 2004:
-            if color & 0x2000:
-                d.BL()
-            if color & 0x8000 and not color & 0x4000:
-                d.BL()
-            book = bool(color & 0x4000)
-        d.BD()
-        line, plot = d.u(2), d.u(2)
-        extra = (line == 3) + (plot == 3)                          # referencias que irán detrás de la de la capa
-        if v >= 2007:
-            extra += d.u(2) == 3
-            d.RC()
-        if v >= 2010:
-            extra += d.B() + d.B() + d.B()
-        d.BS()
-        d.RC()
+        book, extra = self._common(o)
         h = o.h
         if o.mode == 0:
             h.H(handle)
@@ -770,6 +760,31 @@ class _Drawing:
             h.H()
         return o
 
+    def _common(self, o: _Obj) -> tuple[bool, int]:
+        """Los campos comunes de una entidad → (lleva color de libro, referencias que irán detrás de la de la capa)."""
+        d, v = o.d, self.v
+        o.mode = d.u(2)
+        self._plain(o)
+        o.nolinks = d.B() if v < 2004 else 1
+        color, book = d.BS() & 0xFFFF, False
+        if v >= 2004:
+            if color & 0x2000:
+                d.BL()
+            if color & 0x8000 and not color & 0x4000:
+                d.BL()
+            book = bool(color & 0x4000)
+        d.BD()
+        line, plot = d.u(2), d.u(2)
+        extra = (line == 3) + (plot == 3)
+        if v >= 2007:
+            extra += d.u(2) == 3
+            d.RC()
+        if v >= 2010:
+            extra += d.B() + d.B() + d.B()
+        d.BS()
+        d.RC()
+        return book, extra
+
     def layer(self, handle: int) -> str:
         if handle not in self.names:
             name = "0"
@@ -782,6 +797,42 @@ class _Drawing:
                 pass
             self.names[handle] = name
         return self.names[handle]
+
+    def style(self, handle: int) -> str:
+        """El nombre de un estilo de texto; "" si no se puede leer. Su letra queda en `styles`, como la da `cadtext.styles`."""
+        if handle not in self.style_names:
+            name = ""
+            try:
+                o = self.obj(handle)
+                if o.type == STYLE:
+                    d = self._plain(o)
+                    name = self._text(o.s)
+                    if self.v < 2007:
+                        d.B(), d.BS(), d.B()
+                    else:                                          # dos campos menos, como en los bloques
+                        d.BS()
+                    d.B(), d.B()
+                    for _ in range(3):
+                        d.BD()
+                    d.RC(), d.BD()
+                    font = {"file": self._text(o.s), "family": ""}
+                    for raw in o.extended:                         # la familia de una TrueType va en los datos añadidos
+                        font["family"] = font["family"] or self._family(raw)
+                    if name:
+                        self.styles[name.upper()] = font
+            except (EOFError, ValueError, KeyError, IndexError):
+                pass
+            self.style_names[handle] = name
+        return self.style_names[handle]
+
+    def _family(self, raw: bytes) -> str:
+        """El primer texto de los datos añadidos."""
+        if len(raw) < 4 or raw[0]:
+            return ""
+        if self.v >= 2007:
+            n = raw[1] | raw[2] << 8
+            return raw[3:3 + 2 * n].decode("utf-16-le", "replace").rstrip("\0")
+        return raw[4:4 + raw[1]].decode("cp1252", "replace").rstrip("\0")
 
     def blocks(self):
         """(identificador, nombre, base, entidades que contiene) de cada bloque; el modelo y el papel también lo son."""
@@ -842,11 +893,12 @@ class _Drawing:
     def name(self, kind: int) -> str:
         return KINDS.get(kind) or ("DIMENSION" if kind in DIMS else self.classes.get(kind, "Objeto de otro programa"))
 
-    def card(self, handle: int, names: dict[int, str]):
+    def card(self, handle: int, names: dict[int, str], attrib: bool = False):
         """(tipo, [(código, valor)…], vértices | None), como `dxf._split`; None si no dibuja nada."""
         o = self.entity(handle)
         kind, d, v = self.name(o.type), o.d, self.v
-        if kind in _QUIET:
+        self.attribs = []
+        if kind in _QUIET and not (attrib and kind == "ATTRIB"):
             return None
         t = [(8, self.layer(o.layer))]
 
@@ -857,7 +909,11 @@ class _Drawing:
         def owned():
             """Los vértices: contados desde 2004; en 2000, del primero al último."""
             if v >= 2004:
-                n = d.BL()
+                return hold(d.BL())
+            return hold(0)
+
+        def hold(n):
+            if v >= 2004:
                 if not 0 <= n <= MAX_OBJECTS:
                     raise ValueError
                 return [o.h.H(handle) for _ in range(n)]
@@ -887,6 +943,8 @@ class _Drawing:
             pt(11, d.BD3())
             t.append((230, d.BD3()[2]))
             t += [(40, d.BD()), (41, d.BD()), (42, d.BD())]
+            if not all(abs(x) < 1e6 for _, x in t[-2:]):            # un ángulo imposible: está dañada
+                raise ValueError("ángulo")
         elif kind == "SPLINE":
             self._spline(d, t, pt)
         elif kind == "LWPOLYLINE":
@@ -901,15 +959,130 @@ class _Drawing:
             if k in (0, 1):
                 d.DD(sx)
             t += [(41, sx), (42, sy), (50, math.degrees(d.BD())), (230, d.BD3()[2])]
-            if d.B() and v >= 2004:
-                d.BL()
+            more = d.B()
+            n = d.BL() if more and v >= 2004 else 0
             if kind == "MINSERT":
                 t += [(70, d.BS()), (71, d.BS()), (44, d.BD()), (45, d.BD())]
                 kind = "INSERT"
             t.append((2, names.get(o.h.H(handle), "")))
+            if more:
+                try:
+                    self.attribs = hold(n)
+                except (EOFError, ValueError, KeyError, IndexError):
+                    self.cut = True                                 # el bloque, sí; sus datos, no
+        elif kind in ("TEXT", "ATTRIB"):
+            block = self._line_text(o, d, t, pt, handle)
+            if block:                                               # de varias líneas: se da como el MTEXT que es
+                hidden = any(c == 70 and x & 1 for c, x in t)
+                return None if hidden else ("MTEXT", block + [q for q in t if q[0] in (7, 8)], None)
+        elif kind == "MTEXT":
+            self._block_text(o, d, t, pt)
+            self._style(o, t, handle)
+        elif kind in ("SOLID", "TRACE"):                            # las puntas de flecha de las cotas
+            d.BT(), d.BD()
+            for code in (10, 11, 12, 13):
+                pt(code, d.RD2())
+            t.append((230, d.BE()[2]))
         elif o.type in DIMS:
             self._dimension(o, d, t, pt)
+            o.h.H(handle)                                           # el estilo de cota
+            name = names.get(o.h.H(handle))
+            if name:
+                t.append((2, name))
         return kind, t, verts
+
+    def _caret(self, r: Bits) -> str:
+        """Un texto como lo escribe el DXF: los signos de control y el propio ^ van con ^ delante."""
+        s = self._text(r)
+        return "".join("^ " if c == "^" else "^" + chr(ord(c) + 64) if c < " " else c for c in s)
+
+    def _style(self, o, t, handle):
+        try:
+            name = self.style(o.h.H(handle))
+        except EOFError:
+            name = ""
+        if name:
+            t.append((7, name))
+
+    def _line_text(self, o, d, t, pt, handle):
+        """TEXT y ATTRIB: lo que vale lo de siempre no se guarda, y `no` dice qué falta."""
+        no = d.RC()
+        if not no & 1:
+            d.RD()
+        p = d.RD2()
+        pt(10, p)
+        if not no & 2:
+            pt(11, (d.DD(p[0]), d.DD(p[1])))
+        t.append((230, d.BE()[2]))
+        d.BT()
+        if not no & 4:
+            t.append((51, math.degrees(d.RD())))
+        if not no & 8:
+            t.append((50, math.degrees(d.RD())))
+        t.append((40, d.RD()))
+        if not no & 16:
+            t.append((41, d.RD()))
+        t.append((1, self._caret(o.s)))
+        attrib, block = o.type == 2, []
+        for bit, code in ((32, 71), (64, 72), (128, 74 if attrib else 73)):
+            if not no & bit:
+                t.append((code, d.BS()))
+        if attrib:
+            if self.v >= 2010:
+                d.RC()
+            if self.v >= 2018 and d.RC() > 1:                       # de varias líneas: lleva dentro un MTEXT entero
+                e = _Obj()
+                e.d, e.s = d, o.s
+                self._common(e)
+                self._block_text(e, d, block, lambda c, q: block.extend(((c, q[0]), (c + 10, q[1]))))
+                self._after_block_text(d)
+                n = d.BS() & 0xFFFF
+                if n:
+                    d.skip(n * 8)
+                    d.BS()
+            t.append((2, self._text(o.s)))
+            d.BS()
+            t.append((70, d.RC()))
+        self._style(o, t, handle)
+        return block
+
+    def _block_text(self, o, d, t, pt):
+        pt(10, d.BD3())
+        t.append((230, d.BD3()[2]))
+        pt(11, d.BD3())
+        t.append((41, d.BD()))
+        if self.v >= 2007:
+            d.BD()
+        t += [(40, d.BD()), (71, d.BS())]
+        d.BS(), d.BD(), d.BD()
+        t.append((1, self._caret(o.s)))
+        d.BS()
+        t.append((44, d.BD()))
+
+    def _after_block_text(self, d):
+        """El resto de un MTEXT de 2018, para llegar a lo que va detrás."""
+        d.B()
+        back = d.BL()
+        if back & 0x11:
+            d.BD()
+            d.BS(), d.BL()
+            if d.RC() & 3:
+                raise ValueError("color con nombre")
+            d.BL()
+        if not d.B():                                               # anotativo: no trae lo que sigue
+            return
+        d.BS(), d.B(), d.BL(), d.BD3(), d.BD3()
+        for _ in range(4):
+            d.BD()
+        kind = d.BS()
+        if kind:
+            n = self._count(d.BL())
+            d.BD(), d.BD()
+            auto = d.B()
+            d.B()
+            if not auto and kind == 2:
+                for _ in range(n):
+                    d.BD()
 
     def _spline(self, d, t, pt):
         scenario, how, closed = d.BL(), 0, False
@@ -1155,13 +1328,18 @@ class _Drawing:
                 if progress and done % 2000 == 0 and progress(done, total) is False:
                     raise D.DxfCancelled()
                 done += 1
-                try:
-                    c = self.card(e, names)
-                except (EOFError, ValueError, KeyError, IndexError, OverflowError):
-                    bad[DAMAGED] = bad.get(DAMAGED, 0) + 1
-                    continue
-                if c:
-                    out.append(c)
+                more = [(e, False)]
+                while more:
+                    h1, attrib = more.pop(0)
+                    try:
+                        c = self.card(h1, names, attrib)
+                    except (EOFError, ValueError, KeyError, IndexError, OverflowError):
+                        bad[DAMAGED] = bad.get(DAMAGED, 0) + 1
+                        continue
+                    if c:
+                        out.append(c)
+                    if not attrib:
+                        more = [(a, True) for a in self.attribs]
             if low == "*model_space":
                 model, found = out, True
             else:
@@ -1326,5 +1504,6 @@ def parse(raw: bytes, units: str | None = None, progress=None, partial: bool = F
             rep["notes"].append("El archivo está dañado en parte: falta algo del dibujo. No sirve para fabricar sin "
                                 "comprobarlo")
         rep["version"] = dr.v
+        rep["styles"] = dr.styles
         return sk, rep
     return D.with_units(code, units, run, "DWG")

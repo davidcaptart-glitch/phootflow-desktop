@@ -29,7 +29,7 @@ class DwgTest(unittest.TestCase):
         d.old_poly([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)], (0.0, 0.5, 0.0))
         d.ellipse((1.0, 2.0), (20.0, 0.0), 0.5)
         d.dim((0.0, 0.0), (100.0, 0.0), (0.0, -10.0), 100.0, "<> mm")
-        d.text()
+        d.other()
         return d
 
     def test_every_version_gives_the_same_drawing(self):
@@ -42,7 +42,7 @@ class DwgTest(unittest.TestCase):
                 self.assertEqual({e["layer"] for e in sk["entities"] if e.get("layer")}, {"0", "Corte ñ", "Taladros"})
                 self.assertEqual(of(sk, "circle")[0]["r"], 5.5)
                 self.assertAlmostEqual(GE.curve(sk, of(sk, "arc")[0]).sweep, math.radians(90))
-                self.assertEqual(rep["skipped"], {"TEXT": 1})
+                self.assertEqual(rep["skipped"], {"LEADER": 1})
                 self.assertEqual([(q["type"], q["value"], q["text"]) for q in sk["dims"]], [("linear", 100.0, "<> mm")])
 
     def test_blocks_grids_and_the_paper(self):
@@ -64,6 +64,72 @@ class DwgTest(unittest.TestCase):
                 self.assertEqual(rep["inserts"], 7)
                 self.assertFalse(of(sk, "line"))
                 self.assertTrue(any("1 elementos en las presentaciones" in n for n in rep["notes"]))
+
+    def cards(self, d):
+        dr = W._Drawing(W._File(d.data()))
+        blocks, model, bad, _ = dr.cards()
+        self.assertEqual((bad, dr.cut), ({}, False))
+        return dr, blocks, model
+
+    def close(self, tags, want):
+        got = dict(tags)
+        for k, x in want.items():
+            if isinstance(x, float):
+                self.assertAlmostEqual(got[k], x)
+            else:
+                self.assertEqual(got.get(k), x, k)
+
+    def test_texts_and_their_letters(self):
+        for v in ALL:
+            with self.subTest(v):
+                d = Dwg(v)
+                d.style("Rótulo", "romans.shx")
+                d.text("Ø 12 año", (1.0, 2.0), 3.5)
+                d.text("a^b", (1.0, 2.0), 5.0, 30.0, (4.0, 2.0), (4, 2), 0.8, 15.0, 2, "Rótulo", "Textos")
+                d.mtext("{\\H2x;Uno}\\Pdos", (5.0, 6.0), 2.5, 40.0, 5, (0.0, 1.0), 1.5, "Rótulo")
+                dr, _, m = self.cards(d)
+                self.assertEqual([c[0] for c in m], ["TEXT", "TEXT", "MTEXT"])
+                self.close(m[0][1], {1: "Ø 12 año", 10: 1.0, 20: 2.0, 40: 3.5, 7: "Standard", 230: 1.0, 8: "0"})
+                self.assertFalse({11, 21, 41, 50, 51, 71, 72, 73} & {c for c, _ in m[0][1]})
+                self.close(m[1][1], {1: "a^ b", 11: 4.0, 21: 2.0, 40: 5.0, 41: 0.8, 50: 30.0, 51: 15.0, 71: 2, 72: 4, 73: 2,
+                                     7: "Rótulo", 8: "Textos"})
+                self.close(m[2][1], {1: "{\\H2x;Uno}\\Pdos", 10: 5.0, 20: 6.0, 40: 2.5, 41: 40.0, 71: 5, 11: 0.0, 21: 1.0,
+                                     44: 1.5, 7: "Rótulo"})
+                self.assertEqual(dr.styles, {"STANDARD": {"file": "arial.ttf", "family": "Arial"},
+                                             "RÓTULO": {"file": "romans.shx", "family": ""}})
+                self.assertEqual(W.parse(d.data())[1]["styles"], dr.styles)
+
+    def test_the_title_block_data_go_next_to_their_insert(self):
+        for v in ALL:
+            with self.subTest(v):
+                d = Dwg(v)
+                d.where = d.block("Cajetín")
+                d.line((0.0, 0.0), (1.0, 0.0))
+                d.where = "*Model_Space"
+                d.insert("Cajetín", (10.0, 0.0), data=[("TITULO", "Placa", (11.0, 1.0), 4.0), ("REV", "B", (12.0, 1.0), 2.0),
+                                                       ("OCULTO", "x", (0.0, 0.0), 2.0, True)])
+                d.insert("Cajetín", (50.0, 0.0))
+                _, _, m = self.cards(d)
+                self.assertEqual([c[0] for c in m], ["INSERT", "ATTRIB", "ATTRIB", "ATTRIB", "INSERT"])
+                self.close(m[1][1], {1: "Placa", 2: "TITULO", 10: 11.0, 20: 1.0, 40: 4.0, 70: 0, 7: "Standard"})
+                self.assertEqual([dict(c[1])[70] for c in m[1:4]], [0, 0, 1])
+
+    def test_a_dimension_says_which_block_draws_it(self):
+        for v in ALL:
+            with self.subTest(v):
+                d = Dwg(v)
+                for k in ("*D1", "*D1b"):
+                    d.where = d.block(k)
+                    d.line((0.0, -10.0), (100.0, -10.0))
+                    d.mtext("100", (50.0, -9.0), anchor=8)
+                    d.solid((0.0, -10.0), (3.0, -9.5), (3.0, -10.5), (3.0, -10.5))
+                d.where = "*Model_Space"
+                d.dim((0.0, 0.0), (100.0, 0.0), (0.0, -10.0), 100.0, block="*D1b")
+                d.dim((0.0, 0.0), (100.0, 0.0), (0.0, -10.0), 100.0)
+                _, blocks, m = self.cards(d)
+                self.assertEqual([dict(c[1]).get(2) for c in m], ["*D1b", None])
+                self.assertEqual([c[0] for c in blocks["*D1b"]["ents"]], ["LINE", "MTEXT", "SOLID"])
+                self.close(blocks["*D1b"]["ents"][2][1], {10: 0.0, 11: 3.0, 21: -9.5, 12: 3.0, 22: -10.5, 13: 3.0})
 
     def test_curves_through_points(self):
         pts = [(0.0, 0.0), (10.0, 30.0), (80.0, 40.0), (100.0, 0.0), (110.0, 30.0)]
@@ -159,10 +225,19 @@ class DwgTest(unittest.TestCase):
         self.assertTrue(any("dañado en parte" in n for n in rep["notes"]))
         self.assertFalse(of(sk, "circle"))
 
+    def test_an_impossible_angle_does_not_hang(self):
+        d = Dwg(2018)
+        d.add(35, lambda b, s: b.BD(0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1e300, 0.0))
+        self.assertEqual(W.parse(d.data())[1]["skipped"], {W.DAMAGED: 1})
+
     def test_broken_files_never_crash(self):
         random.seed(7)
         for v in ALL:
-            good = self.sample(v).data()
+            d = self.sample(v)
+            d.text("Uno", to=(1.0, 1.0), align=(1, 2))
+            d.mtext("Dos")
+            d.insert(d.block("C"), (0.0, 0.0), data=[("T", "Tres", (0.0, 0.0), 1.0)])
+            good = d.data()
             f = W._File(good)
             for _ in range(60):
                 b = bytearray(good)

@@ -9,7 +9,7 @@ import zlib
 from sketch2d import dwg as W
 
 CODE = {n: k for k, n in W.VERSIONS.items()}
-LAYER0, MODEL, PAPER = 0x10, 0x1F, 0x20
+LAYER0, MODEL, PAPER, STANDARD = 0x10, 0x1F, 0x20, 0x11
 
 
 class Out:
@@ -105,6 +105,7 @@ class Dwg:
         self.next = 0x100
         self.blocks = {"*Model_Space": (MODEL, (0, 0), []), "*Paper_Space": (PAPER, (0, 0), [])}
         self.layers = {"0": LAYER0}
+        self.styles = {"Standard": (STANDARD, "arial.ttf", "Arial")}
         self.where = "*Model_Space"
         self.pending, self.loose = [], []                           # lo suelto: los vértices, con su propia cadena
 
@@ -125,7 +126,12 @@ class Dwg:
             d.BS(len(raw))
             d.raw(raw)
 
-    def _store(self, handle, kind, body, refs, strings=None):
+    def style(self, name, file="", family=""):
+        """Un estilo de texto: su archivo de letra y, si es TrueType, su familia."""
+        self.styles[name] = (self.new(), file, family)
+        return name
+
+    def _store(self, handle, kind, body, refs, strings=None, extended=b""):
         """Cabecera común + campos + textos + referencias, con el tamaño y la suma de cada versión."""
         head = Out()
         if self.v >= 2010:
@@ -134,6 +140,10 @@ class Dwg:
             head.BS(kind)
         tail = Out()
         tail.H(handle, 0)
+        if extended:
+            tail.BS(len(extended))
+            tail.H(1)
+            tail.raw(extended)
         tail.BS(0)
         rest = tail.text() + body.text()
         if self.v >= 2007:
@@ -285,21 +295,98 @@ class Dwg:
                 d.BD(*p, 0.0)
         return self.add(36, f, layer)
 
-    def insert(self, name, at, scale=(1.0, 1.0), ang=0.0, grid=None, layer="0", **k):
+    def insert(self, name, at, scale=(1.0, 1.0), ang=0.0, grid=None, layer="0", data=(), **k):
+        """`data`: los datos del bloque (cajetín), cada uno (etiqueta, texto, punto, alto) o con un quinto: oculto."""
+        attrs = [self._attrib(*a, layer=layer) for a in data]
+
         def f(d, s):
             d.BD(*at, 0.0)
             d.bits(0, 2).RD(scale[0])
             d.bits(3, 2).RD(scale[1])
             d.bits(0, 2)
             d.BD(math.radians(ang), 0.0, 0.0, 1.0)
-            d.B(0)
+            d.B(bool(attrs))
+            if attrs and self.v >= 2004:
+                d.BL(len(attrs))
             if grid:
                 d.BS(grid[0])
                 d.BS(grid[1])
                 d.BD(grid[2], grid[3])
-        return self.add(8 if grid else 7, f, layer, refs=[self.blocks[name][0]], **k)
+        refs = [self.blocks[name][0]]
+        if attrs:
+            refs += (attrs if self.v >= 2004 else [attrs[0], attrs[-1]]) + [self.add(6, lambda d, s: None, layer, listed=False)]
+        return self.add(8 if grid else 7, f, layer, refs=refs, **k)
 
-    def dim(self, a, b, at, value, text=""):
+    def _attrib(self, tag, txt, at, h, hidden=False, layer="0"):
+        def f(d, s):
+            self._words(d, s, txt, at, h)
+            if self.v >= 2010:
+                d.bits(0, 8)
+            if self.v >= 2018:
+                d.bits(1, 8)
+            self._text(d, s, tag)
+            d.BS(0)
+            d.bits(1 if hidden else 0, 8)
+            if self.v >= 2007:
+                d.B(0)
+        return self.add(2, f, layer, refs=[STANDARD], listed=False)
+
+    def _words(self, d, s, txt, at, h, ang=0.0, to=None, align=(0, 0), wide=1.0, slant=0.0, turn=0):
+        flat = [True, to is None, not slant, not ang, wide == 1.0, not turn, not align[0], not align[1]]
+        d.bits(sum(1 << i for i, x in enumerate(flat) if x), 8)
+        d.RD(*at)
+        if to:
+            for p, q in zip(at, to):
+                d.bits(0, 2) if p == q else d.bits(3, 2).RD(q)
+        d.B(1, 1)
+        for v in (slant, ang):
+            if v:
+                d.RD(math.radians(v))
+        d.RD(h)
+        if wide != 1.0:
+            d.RD(wide)
+        self._text(d, s, txt)
+        for v in (turn, *align):
+            if v:
+                d.BS(v)
+
+    def text(self, txt="Texto", at=(0.0, 0.0), h=2.5, ang=0.0, to=None, align=(0, 0), wide=1.0, slant=0.0, turn=0,
+             style="Standard", layer="0"):
+        """TEXT: `to` = punto de alineación, `align` = (horizontal, vertical), los ángulos en grados."""
+        return self.add(1, lambda d, s: self._words(d, s, txt, at, h, ang, to, align, wide, slant, turn), layer,
+                        refs=[self.styles[style][0]])
+
+    def mtext(self, txt, at=(0.0, 0.0), h=2.5, width=0.0, anchor=1, axis=(1.0, 0.0), spacing=1.0, style="Standard",
+              layer="0"):
+        """MTEXT, con sus códigos (\\P, \\H…); `anchor` 1–9."""
+        def f(d, s):
+            d.BD(*at, 0.0, 0.0, 0.0, 1.0, *axis, 0.0, width)
+            if self.v >= 2007:
+                d.BD(0.0)
+            d.BD(h)
+            d.BS(anchor)
+            d.BS(1)
+            d.BD(h, h * len(txt))
+            self._text(d, s, txt)
+            d.BS(1)
+            d.BD(spacing)
+            d.B(0)
+            if self.v >= 2004:
+                d.BL(0)
+            if self.v >= 2018:
+                d.B(0)
+        return self.add(44, f, layer, refs=[self.styles[style][0]])
+
+    def solid(self, a, b, c, e, layer="0"):
+        def f(d, s):
+            d.B(1)
+            d.BD(0.0)
+            d.RD(*a, *b, *c, *e)
+            d.B(1)
+        return self.add(31, f, layer)
+
+    def dim(self, a, b, at, value, text="", block=None):
+        """Cota lineal; `block` = el bloque que la dibuja (p. ej. «*D1»)."""
         def f(d, s):
             if self.v >= 2010:
                 d.bits(0, 8)
@@ -318,10 +405,11 @@ class Dwg:
             for p in (a, b, at):
                 d.BD(*p, 0.0)
             d.BD(0.0, 0.0)
-        return self.add(21, f)
+        return self.add(21, f, refs=[0, self.blocks[block][0] if block else 0])
 
-    def text(self):
-        return self.add(1, lambda d, s: d.bits(255, 8))
+    def other(self):
+        """Algo que el lector no trae: una directriz, sin rellenar."""
+        return self.add(45, lambda d, s: d.bits(0, 8))
 
     # ---- archivo
     def _tables(self):
@@ -329,6 +417,23 @@ class Dwg:
             d, s = self._plain(), Out()
             self._text(d, s, name)
             self._store(h, 51, d, Out(), s)
+        for name, (h, file, family) in self.styles.items():
+            d, s = self._plain(), Out()
+            self._text(d, s, name)
+            if self.v < 2007:
+                d.B(0)
+            d.BS(0)
+            if self.v < 2007:
+                d.B(0)
+            d.B(0, 0)
+            d.BD(0.0, 1.0, 0.0)
+            d.bits(0, 8)
+            d.BD(2.5)
+            self._text(d, s, file)
+            self._text(d, s, "")
+            more = b"" if not family else b"\0" + struct.pack("<H", len(family)) + family.encode("utf-16-le") \
+                if self.v >= 2007 else bytes([0, len(family), 0, 30]) + family.encode("cp1252")
+            self._store(h, 53, d, Out(), s, more)
         for name, (h, base, ents) in self.blocks.items():
             d, s = self._plain(), Out()
             self._text(d, s, name)
