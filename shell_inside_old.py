@@ -581,7 +581,7 @@ def take_off(w: QWidget) -> None:
 
 
 ASKS = (QMessageBox, QInputDialog, QProgressDialog, QColorDialog)
-OWN = {"forms", "sculpt", "render", "video", "motion", "music", "podcast"}                       # sus ventanas las viste su sesión, con `wear`
+OWN = {"forms", "sculpt", "render", "video", "motion", "music"}                       # sus ventanas las viste su sesión, con `wear`
 
 
 def ask(w: QWidget) -> None:

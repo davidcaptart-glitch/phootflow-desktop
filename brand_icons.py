@@ -74,7 +74,6 @@ def tones(module: str, env: str = "") -> tuple[str, str, str]:
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
 _GLYPH = {
-    "podcast": '<rect x="18.500" y="8" width="11" height="19" rx="5.500"/><path d="M12.500 22.500a11.500 11.500 0 0 0 23 0M24 34v6M17.500 40h13"/>',
     "music": '<path d="M18 34V12l19-3.500v21"/><circle cx="13.500" cy="34" r="4.500" fill="#fff"/><circle cx="32.500" cy="29.500" r="4.500" fill="#fff"/>',
     "video": '<rect x="9" y="12" width="30" height="24" rx="4"/><path d="M21 19.5v9l7.5-4.5Z" fill="#fff"/>',
     "motion": '<path d="M12 34C16 16 28 14 36 14"/><g fill="#fff"><rect x="7.5" y="31" width="7" height="7" rx="1"/><circle cx="37" cy="14" r="3.6"/>'

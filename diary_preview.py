@@ -44,7 +44,7 @@ def render(r, side: int = SIDE):
         return None
     if r.kind == "session":
         return RW.picture("", r)
-    if r.target in ("video", "podcast"):
+    if r.target in ("video", "ws:podcast"):
         from video import cover
         return cover.image(r.path, side)
     if r.target == "motion":

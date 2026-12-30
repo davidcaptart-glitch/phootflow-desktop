@@ -46,12 +46,12 @@ def on() -> bool:
 
 def has(target: str) -> bool:
     """¿Es algo con interruptor (los módulos VIDEO y MOTION, o los espacios de CINEMATICS), y está encendido?"""
-    return target in live() or target in (*CS.live(), *BC.live())
+    return target in live() or target in (*CS.live(), *BC.live(), *PC.live())
 
 
 def live() -> tuple:
     """Los módulos con interruptor que están encendidos."""
-    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()), *((PC.ENV,) if PC.on() else ()))
+    return (*(ENVS if _on else ()), *((MU.ENV,) if MU.on() else ()))
 
 
 def asleep() -> tuple:
@@ -107,14 +107,14 @@ def put(yes: bool, envs: tuple, tables: tuple, adapters: tuple, lists: tuple = L
 
 
 def rail() -> list[tuple]:
-    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ()), *(PC.RAIL if PC.on() else ())]
+    return [*(RAIL if _on else ()), *(MU.RAIL if MU.on() else ())]
 
 
 def palette(shell) -> list[tuple]:
     """Ctrl+K."""
     out = [("play", "Ir a Music", "modulo compose cancion musica componer piano bateria acordes", lambda: shell.switch(MU.ENV))] if MU.on() else []
     if PC.on():
-        out.append(("play", "Ir a Podcast", "modulo podcast charla entrevista camaras microfonos silencios planos", lambda: shell.switch(PC.ENV)))
+        out.append(("play", "Ir a Podcast", "espacio podcast charla entrevista camaras microfonos silencios planos", lambda: shell.switch(PC.SPACE)))
     if BC.on():
         out.append(("play", "Ir a Broadcast", "modulo directo grabar webcam camaras plato multipantalla emitir streaming", lambda: shell.switch(BC.SPACE)))
     if not _on:
@@ -137,8 +137,6 @@ def from_session(shell) -> bool:
 def build(cfg: str, stack, env: str = ENV):
     if env == ENV:
         from video.view import VideoView as View
-    elif env == PC.ENV:
-        from podcast.view import PodcastView as View
     elif env == MU.ENV:
         from music.view import ComposeView as View
     else:

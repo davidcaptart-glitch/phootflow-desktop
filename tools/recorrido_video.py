@@ -49,8 +49,8 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
     f.set_on(True)
     f.set_environment("PF-VID")
     sh.resize(*map(int, size.split("x")))
-    sh.switch(module)
-    v = sh.made(module)
+    sh.switch("ws:podcast" if talk else module)
+    v = sh._ws_views()["ws:podcast"].film if talk else sh.made(module)
     wait(600)
     menus = []
 

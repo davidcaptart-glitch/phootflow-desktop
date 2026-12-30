@@ -63,7 +63,7 @@ BAR_W, MENU_W, NAME_W = 90, 330, 850
 RADIUS, CUT, SHADE = 14, 13, 26
 ALPHA = 240                       # SURFACE al 94 %: no bajar, el contraste está calculado con esto
 SPACE_BAR = {"jewelry": ("forms", "sculpt", "render", "edits"), "print3d": ("forms", "sculpt", "render"),
-             "cinematics": ("forms", "sculpt", "render", "fashion", "video"), "engineering": ("forms", "render"), "broadcast": ("video",)}   # solo qué se ve en la barra: su ficha no
+             "cinematics": ("forms", "sculpt", "render", "fashion", "video"), "engineering": ("forms", "render"), "broadcast": ("video",), "podcast": ("video",)}   # solo qué se ve en la barra: su ficha no
 #                                   puede nombrar los módulos 3D (mandan en la licencia)
 SOON = ("Video", "Music")         # entornos que aún no existen (D-479)
 PIN_MIN = 1280                    # más estrecha, la barra fijada no reserva sitio (la ventana no podría encoger): sale con la P

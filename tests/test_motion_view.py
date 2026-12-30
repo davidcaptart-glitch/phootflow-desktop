@@ -353,7 +353,7 @@ class Frame(FrameCase):
         self.sh.switch("motion")
         QTest.qWait(120)
         d = v.mc
-        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion", "podcast"])
+        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion"])
         self.assertFalse(any(g.isVisible() for g in (v.left, v.right, v.low, v.bar, v.panel)))
         d.press("move")
         QTest.qWait(80)

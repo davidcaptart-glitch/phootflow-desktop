@@ -1271,9 +1271,9 @@ class VideoView(Room):
         if not (talk or paths) or not hasattr(shell, "switch"):
             self.say("Añade antes los vídeos de las cámaras o el sonido de los micrófonos.")
             return False
-        if not self.save() or not shell.switch("podcast"):
+        if not self.save() or not shell.switch("ws:podcast"):
             return False
-        return shell.podcast.come(pid if talk else "", paths)
+        return shell._ws_views()["ws:podcast"].film.come(pid if talk else "", paths)
 
     def fill_name(self, m: QMenu) -> None:
         """Lo del vídeo entero: su nombre, otro nuevo o los de antes."""

@@ -81,7 +81,7 @@ class Video(FrameCase):
     def test_its_own_environment(self):
         d, f = self.deck(), self.f
         self.assertEqual((f.environment(), f.color("video").lower()), ("PF-VID", "#4fb0ff"))
-        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion", "podcast"])
+        self.assertEqual([k for k, b in f.bar.buttons_.items() if not b.isHidden()], ["video", "motion"])
         f.open_pop("env")
         self.assertTrue(f.env_rows["PF-VID"].isEnabled())
         self.assertNotIn("Video", f.env_rows)                            # ya no es «Próximamente»

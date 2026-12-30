@@ -20,8 +20,8 @@ def run(c) -> None:
     MD.probe = lambda p: (lambda r: dict(r, sound=True) if r["kind"] == "video" else r)(probe(p))      # las dibujadas no llevan sonido: está en la caché
     rows = [(k, who, p) for (k, who), p in zip((("cam", "Ana"), ("cam", "Leo"), ("cam", ""), ("mic", "Ana"), ("mic", "Leo")), got["cams"] + got["mics"])]
     sh = c.start("PF-VID")
-    sh.switch("podcast")
-    v = sh.made("podcast")
+    sh.switch("ws:podcast")
+    v = sh._ws_views()["ws:podcast"].film
     PM.cached(v.cfg, got)
     pump(1)
     c.save("inicio", "Podcast sin nada: elegir cámaras y micrófonos", True)

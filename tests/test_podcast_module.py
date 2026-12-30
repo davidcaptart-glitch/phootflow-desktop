@@ -116,16 +116,20 @@ class Hook(unittest.TestCase):
         self.assertFalse(PC.wanted(self.s))
 
     def test_where_it_shows_is_one_piece_of_data(self):
-        import shell_open as SO
+        from library import link as LK
+        from workspaces import gate, registry as R
         PC.turn(True)
-        self.assertIn("podcast", VS.live())
-        self.assertEqual(SO.DOC_EXT[".pfpodcast"], "podcast")
-        self.assertEqual(PC.environments({"PF-VID": {"nombre": "Video", "modulos": ("video",), "espacios": ()}})["PF-VID"]["modulos"], ("video", "podcast"))
-        with mock.patch.object(PC, "WHERE", "PF-POD"):
-            self.assertEqual(PC.environments({})["PF-POD"], {"nombre": "Podcast", "modulos": ("podcast",), "espacios": ()})
+        self.assertTrue(VS.has("ws:podcast"))
+        self.assertNotIn("podcast", VS.live())                      # ya no es un módulo
+        self.assertEqual((LK.DOC_EXT_ENV[".pfpodcast"], gate.workspace_for_file("a.pfpodcast").id), ("ws:podcast", "podcast"))
+        self.assertEqual(PC.environments({"PF-VID": {"nombre": "Video", "modulos": ("video",), "espacios": ()}})["PF-VID"], {"nombre": "Video", "modulos": ("video",), "espacios": ("podcast",)})
+        import history_ui as HU
+        self.assertIn("ws:podcast", HU.TRACKED)                     # con su historial
         PC.turn(False)
-        self.assertNotIn(".pfpodcast", SO.DOC_EXT)
-        self.assertIn("podcast", VS.asleep())
+        self.assertNotIn("ws:podcast", HU.TRACKED)
+        self.assertNotIn(".pfpodcast", LK.DOC_EXT_ENV)
+        self.assertIsNone(R.get("ws:podcast"))
+        self.assertIn("ws:podcast", VS.asleep())
 
 
 class View(unittest.TestCase):
@@ -159,6 +163,23 @@ class View(unittest.TestCase):
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.No) as q:
             self.assertFalse(self.v.to_montar())
         self.assertEqual(q.call_count, 1)
+
+    def test_the_space_opens_saves_and_renames_its_works(self):
+        from podcast.space import PodcastSpace
+        from podcast.store import STORE
+        PC.turn(True)
+        self.addCleanup(PC.turn, False)
+        STORE.save(self.cfg, self.v.doc)
+        sp = PodcastSpace(self.cfg)
+        self.addCleanup(sp.shutdown)
+        self.assertIsNone(sp.doc)                                   # vacío: sin nombre arriba
+        self.assertTrue(sp.open_path(STORE.path_of(self.cfg, self.v.doc["id"])))
+        self.assertEqual(sp.doc["id"], self.v.doc["id"])
+        sp.set_name("Otra charla")
+        sp.save_now()
+        self.assertEqual(STORE.load(self.cfg, self.v.doc["id"])["name"], "Otra charla")
+        sp.new_doc()
+        self.assertIsNone(sp.doc)
 
     def test_from_video_a_new_talk_with_those_files(self):
         with mock.patch.object(self.v.pod, "setup") as s:

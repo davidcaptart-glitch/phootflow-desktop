@@ -25,4 +25,4 @@ def attach(view) -> None:
     import podcast
     if podcast.on():
         R.load_builtin()
-        AB.bind("podcast", handlers(view), history=RecipeHistory(view))
+        AB.bind("ws:podcast", handlers(view), history=RecipeHistory(view))

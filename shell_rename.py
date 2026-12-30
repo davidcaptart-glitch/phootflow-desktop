@@ -139,7 +139,7 @@ def target(shell):
         return (v.doc if hasattr(v, "doc") else v.s.doc)["name"], v.set_name
     if env == "sculpt":
         return v.model.doc["name"], v.set_name
-    if env in ("render", "video", "motion", "music", "podcast"):
+    if env in ("render", "video", "motion", "music"):
         return v.doc["name"], v.set_name
     return None
 

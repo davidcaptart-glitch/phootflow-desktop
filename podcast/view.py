@@ -25,6 +25,11 @@ class PodcastView(VV.VideoView):
     HEAD = ("El podcast abierto: cambiarle el nombre, otro nuevo o los de antes", "Guardar la charla montada en MP4 (Ctrl+E)")
     ENV, WHAT, TITLE, NAMING = "podcast", "el podcast", "Podcast", "Nombre del podcast"
 
+    def deck(self):
+        """Sus tareas en el marco."""
+        from podcast_frame import PodcastDeck
+        return PodcastDeck
+
     def _attach(self) -> None:
         import podcast_actions as PA
         PA.attach(self)
@@ -75,7 +80,7 @@ class PodcastView(VV.VideoView):
         if hasattr(shell, "open_in"):
             if v is not None and v.doc["id"] == pid and state != "ok":
                 v.open_doc(VV.STORE.load(self.cfg, pid))      # el de allí es el de antes
-            return bool(shell.open_in("video", path, "podcast", True))
+            return bool(shell.open_in("video", path, "ws:podcast", True))
         self.say("✓  La charla está en Montar, en Video.")
         return True
 

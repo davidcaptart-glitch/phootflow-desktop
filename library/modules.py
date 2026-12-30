@@ -712,7 +712,7 @@ class VideoAdapter(RenderAdapter):
 
 class PodcastAdapter(VideoAdapter):
     """Las charlas de PODCAST (`podcast.store`): solo con su interruptor (`podcast.turn`). Las cámaras y los micrófonos «se usan en» ellas."""
-    name, module, editable_in = "podcast", "podcast", "env:podcast"
+    name, module, editable_in = "podcast", "podcast", "ws:podcast"
     folder, ext, doc_type = ("podcast", "proyectos"), ".pfpodcast", "podcast.project"
 
     @staticmethod

@@ -275,7 +275,7 @@ def picture(cfg: str, r: Recent) -> str | bytes | None:
                 return p
         return None
     im = _history_thumb(cfg, r)
-    if im is None and r.target in ("video", "podcast"):
+    if im is None and r.target in ("video", "ws:podcast"):
         from video import cover
         im = cover.jpeg(r.path, 480)
     if im is None and r.target == "motion":
