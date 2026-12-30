@@ -265,7 +265,7 @@ class Graphics(RB.Walk):
             self.shot(self.sh, f"{self.page}_va_a_{type(cur).__name__}")
             self.sh.switch(self.space, quiet=True)
             pump(.3)
-        elif self.look() != look:
+        elif self.look() != look or (pump(.3), self.look() != look)[1]:        # hay avisos que salen un poco después
             row["did"].append("cambia lo que se ve")
         if self.doc() != before:
             row["did"].append("cambia el diseño")
