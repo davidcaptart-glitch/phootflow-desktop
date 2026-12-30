@@ -107,7 +107,7 @@ def fine(ref: np.ndarray, x: np.ndarray, most: int = RATE * 30 // 1000) -> int:
 
 
 # ------------------------------------------------------------------ fuentes
-class _Source:
+class Source:
     def __init__(self, x: np.ndarray):
         self.x, self.lags, self.gain = x, None, 1.0
         k = max(1, -(-len(x) // HOP))
@@ -145,10 +145,10 @@ class _Source:
         return y * self.gain
 
 
-def _open(sources, n: int, tell, close: bool) -> list[_Source]:
+def _open(sources, n: int, tell, close: bool) -> list[Source]:
     out = []
     for x in sources:
-        s = _Source(x)
+        s = Source(x)
         for name in ("power", "clip", "rms"):
             v = getattr(s, name)[:-(-n // HOP) or 1]
             setattr(s, name, np.pad(v, (0, (-(-n // HOP) or 1) - len(v))))
@@ -167,6 +167,13 @@ def _open(sources, n: int, tell, close: bool) -> list[_Source]:
             v = np.pad(np.array(lags), 1, "edge")
             s.lags = np.median(np.stack([v[:-2], v[1:-1], v[2:]]), 0).astype(int)      # sin saltos sueltos
     return out
+
+
+def drop(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _run(sources, out: str, close: bool, plan, progress, cancelled) -> list[float]:
@@ -204,10 +211,7 @@ def _run(sources, out: str, close: bool, plan, progress, cancelled) -> list[floa
                 f.write(y.tobytes())
                 tell()
     except BaseException:
-        try:
-            os.remove(out)
-        except OSError:
-            pass
+        drop(out)
         raise
     return [float(x) for x in share.mean(1)]
 
@@ -221,7 +225,7 @@ def mix(sources, out: str, progress=None, cancelled=None) -> list[float]:
     return _run(sources, out, True, plan, progress, cancelled)
 
 
-def _score(s: _Source) -> np.ndarray:
+def _score(s: Source) -> np.ndarray:
     return np.clip(s.rms / max(s.voice, 1e-9), 0, 1.5) * (1 - np.clip(s.clip * 3, 0, 1))
 
 

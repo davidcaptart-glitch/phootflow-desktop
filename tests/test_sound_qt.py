@@ -3,7 +3,7 @@ import enum
 import unittest
 from unittest import mock
 
-import tests._qt_env  # noqa: F401
+import tests._qt_env as QE
 from sound_core import mic_qt
 
 
@@ -18,9 +18,8 @@ class Working(unittest.TestCase):
         self.assertFalse(mic_qt.working(mock.Mock(error=lambda: Error.OpenError)))
 
     def test_the_real_qt_says_no_error(self):
-        from PySide6.QtCore import QCoreApplication
         from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
-        app = QCoreApplication.instance() or QCoreApplication([])
+        app = QE.app()
         d = QMediaDevices.defaultAudioOutput()
         if d.isNull():
             self.skipTest("sin altavoz")
