@@ -80,6 +80,7 @@ class PanelTabs(QWidget):
 
 # ------------------------------------------------------------------ miniaturas e iconos de capa
 
+@T.picture
 def _glyph_icon(kind: str, size=THUMB) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(QColor(T.SURFACE_3))
@@ -206,7 +207,7 @@ class LayersDelegate(QStyledItemDelegate):
             p.drawLine(QPointF(x + 8, cy + 6), QPointF(x + 11, cy + 3))
             x += 16
         tr = QRect(int(x), r.y() + (r.height() - THUMB) // 2, THUMB, THUMB)
-        thumb = d.get("thumb")
+        thumb = d.get("thumb") or (_glyph_icon(d["glyph"]) if d.get("glyph") else None)      # el dibujo del tipo, con los colores de ahora
         if isinstance(thumb, QPixmap):
             p.fillRect(tr, QColor(T.SURFACE_2))
             t = thumb.scaled(THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -735,6 +736,7 @@ class AdjustPanel(QWidget):
         from PySide6.QtWidgets import QColorDialog
         b = QPushButton(label)
         b.setObjectName("ghost")
+        b.setProperty("ownColors", True)
         b.setStyleSheet(f"QPushButton {{ border-left: 14px solid {self.p.get(key, '#ffffff')}; }}")
 
         def pick():

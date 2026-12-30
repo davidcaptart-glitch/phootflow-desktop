@@ -278,7 +278,7 @@ class LayersDelegate(EUI.LayersDelegate):
         tp = QPainterPath()
         tp.addRoundedRect(tr, 4, 4)
         p.fillPath(tp, QColor(T.either("#202636", "SURFACE_2")))
-        th = d.get("thumb")
+        th = d.get("thumb") or (EUI._glyph_icon(d["glyph"]) if d.get("glyph") else None)
         if isinstance(th, QPixmap) and not th.isNull():
             p.save()
             p.setClipPath(tp)

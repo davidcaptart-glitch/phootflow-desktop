@@ -223,6 +223,7 @@ class ParticleControls(QWidget):
             self.sl[key] = s
         row = QHBoxLayout()
         self.colbtn = QPushButton("Colores…")
+        self.colbtn.setProperty("ownColors", True)
         self.colbtn.clicked.connect(self._colors)
         seed = QPushButton("Otra variación")
         seed.setToolTip("Reparte las partículas de otra manera")
@@ -378,6 +379,7 @@ class GeneratorDialog(QDialog):
     @staticmethod
     def _set_btn(b, col):
         b.setProperty("col", col)
+        b.setProperty("ownColors", True)
         b.setText(col)
         b.setStyleSheet(f"border-left: 16px solid {col};")
 

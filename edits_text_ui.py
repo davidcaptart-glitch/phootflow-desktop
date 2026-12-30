@@ -58,6 +58,7 @@ def _style(box, color: str) -> None:
     bg = T.either(T.SURFACE_2, "INK") if col.lightness() >= 140 else T.either(T.TEXT_STRONG, "WHITE")
     box.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE}; "
                       "border-radius: 6px; padding: 2px; }")
+    box.theme_changed = lambda: _style(box, color)
 
 
 def _edited(view) -> None:

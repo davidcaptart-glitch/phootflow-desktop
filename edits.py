@@ -110,6 +110,7 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
+@T.picture
 def tool_icon(key: str):
     """Iconos de línea de la barra de herramientas (gris normal, blanco la activa)."""
     from PySide6.QtGui import QFont, QIcon, QPainterPath, QPixmap
@@ -1615,6 +1616,7 @@ class EditsView(QWidget):
             sr.changed.connect(lambda k, val, f: self._set_prop(k, int(val), f))
             lay.addWidget(sr)
             self.portrait_w[amt] = sr
+            b.setProperty("ownColors", True)
             self.portrait_col[key] = (b, sr)
         lay.addWidget(self._label("Volumen = dodge and burn guiado: luz en frente, tabique, pómulos y barbilla; "
                                   "sombra bajo el pómulo y a los lados de la nariz. Ojeras: la piel bajo el ojo toma "
@@ -1645,6 +1647,7 @@ class EditsView(QWidget):
         self.bg_soft.changed.connect(lambda k, val, f: self._set_prop("soft", int(val), f))
         crow2 = QHBoxLayout()
         self.bg_pick = _btn("Cuentagotas", "ghost", "Haz clic en el fondo de la foto para elegir su color")
+        self.bg_pick.setProperty("ownColors", True)
         self.bg_pick.clicked.connect(self._start_eyedrop)
         self.bg_auto = _btn("Automático", "ghost", "Color del fondo tomado del borde de la imagen")
         self.bg_auto.clicked.connect(lambda: self._set_prop("key_color", None, True))
@@ -1696,6 +1699,7 @@ class EditsView(QWidget):
         self.txt_size.changed.connect(lambda k, val, f: self._set_prop("size", float(val), f))
         crow = QHBoxLayout()
         self.txt_color = _btn("Color…", "ghost")
+        self.txt_color.setProperty("ownColors", True)
         self.txt_color.clicked.connect(lambda: self._pick_color("color"))
         self.txt_shadow = QCheckBox("Sombra")
         self.txt_shadow.toggled.connect(lambda on: self._set_prop("shadow", bool(on), True))
@@ -1740,6 +1744,7 @@ class EditsView(QWidget):
             lay.addWidget(sr)
             self.rays_w[key] = sr
         self.rays_color = _btn("Color de la luz", "ghost")
+        self.rays_color.setProperty("ownColors", True)
         self.rays_color.clicked.connect(lambda: self._pick_color("color"))
         b = _btn("Otra forma de los haces", "ghost", "Reparte los haces de otra manera")
         b.clicked.connect(lambda: self._set_prop("seed", int((self._layer() or {}).get("seed", 7)) + 1, True))
@@ -1845,6 +1850,7 @@ class EditsView(QWidget):
             cb = None
             if has_color:
                 cb = _btn("Color", "ghost")
+                cb.setProperty("ownColors", True)
                 cb.clicked.connect(lambda _=False, k=k: self._pick_fx_color(k))
                 bl.addWidget(cb)
             box.hide()
@@ -2516,6 +2522,7 @@ class EditsView(QWidget):
         import shell_inside_old as OLD
         color = {"v": self.prefs.get("canvas_color", "#ffffff")}
         bcol = _btn("", "ghost", "Color de fondo del lienzo")
+        bcol.setProperty("ownColors", True)
 
         def paint_btn():
             bcol.setText(color["v"])
@@ -2819,10 +2826,6 @@ class EditsView(QWidget):
             thumb = self._thumbs.get(key)
             if thumb is None:
                 thumb = self._thumbs[key] = UI.image_thumb(l.get("path", ""))
-        if thumb is None:
-            thumb = self._thumbs.get(("glyph", l["kind"]))
-            if thumb is None:
-                thumb = self._thumbs[("glyph", l["kind"])] = UI._glyph_icon(l["kind"])
         if l.get("quad"):
             sub += " · transformada"
         if EE.fx_of(l):
@@ -2834,7 +2837,7 @@ class EditsView(QWidget):
             if l.get("opacity", 100) < 100:
                 sub += f" · {l['opacity']} %"
         return {"id": l["id"], "name": l["name"], "subtitle": sub, "visible": l.get("visible", True),
-                "thumb": thumb, "mask": bool(l.get("mask")), "clip": bool(l.get("clip")),
+                "thumb": thumb, "glyph": l["kind"], "mask": bool(l.get("mask")), "clip": bool(l.get("clip")),
                 "group": l["kind"] == "group", "collapsed": bool(l.get("collapsed")),
                 "indent": bool(l.get("parent"))}
 
