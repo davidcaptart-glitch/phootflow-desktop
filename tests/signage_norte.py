@@ -42,10 +42,10 @@ def art(d, face):
                for th, o, c, n in (((700, 1400), 0, DARK, "Fondo oscuro"), ((135, 200), -120, TEAL, "Franja"), ((80, 100), -190, LIGHT, "Franja fina"))]
         x, al = (1830, "left") if lf else (W - 1830 - 2700, "right")
         return out + [_text(d, "NORTE", x, 170, 2700, 430, DARK, al, name="Logotipo"), _text(d, "Climatización", x, 640, 2700, 190, TEAL, al),
-                      _text(d, "600 123 456", 2120 if lf else W - 2120 - 1500, 1330, 1500, 200, "#FFFFFF", al, name="Teléfono")]
+                      _text(d, "000 000 000", 2120 if lf else W - 2120 - 1500, 1330, 1500, 200, "#FFFFFF", al, name="Teléfono")]
     if face == "rear":
         return [_poly(d, [(0, 1330), (W, 1180), (W, H), (0, H)], DARK, "Fondo oscuro"), _poly(d, [(0, 1250), (W, 1100), (W, 1180), (0, 1330)], TEAL, "Franja"),
-                _text(d, "NORTE", 1010, 735, 700, 165, DARK, name="Logotipo"), _text(d, "600 123 456", 215, 1400, 700, 105, "#FFFFFF", name="Teléfono"),
+                _text(d, "NORTE", 1010, 735, 700, 165, DARK, name="Logotipo"), _text(d, "000 000 000", 215, 1400, 700, 105, "#FFFFFF", name="Teléfono"),
                 _text(d, "norte-clima.example", 1010, 1420, 720, 72, "#FFFFFF", b=False, name="Web")]
     return [_text(d, "NORTE", 475, 1010, 1000, 170, DARK, "center", name="Logotipo")] if face == "front" else []
 
