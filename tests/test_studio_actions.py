@@ -68,6 +68,10 @@ class Ventana(unittest.TestCase):
             AB.run("studio.view.softproof")
             self.assertFalse(v.b_proof.isChecked())
             self.assertIsNone(v._proof)
+            AB.run("studio.edit.sync_selected")
+            self.assertIn("Elige antes en la tira", v.status.text())     # solo está ella: lo dice
+            AB.run("studio.rate.unflag")
+            self.assertIn("No tenía bandera", v.status.text())
             h = AB.history("studio")
             tok = h.token()
             self.assertTrue(AB.run("studio.develop.bw"))

@@ -3666,6 +3666,7 @@ class StudioView(QWidget):
     def paste_settings(self, src=None):
         src = src or self.clip
         if not src:
+            self.status.setText("Copia antes los ajustes de otra foto (Ctrl+Mayús+C).")
             return
         src = dict(src)
         cam = src.pop("_cam", None)
@@ -3697,7 +3698,9 @@ class StudioView(QWidget):
         self.status.setText(f"Ajustes aplicados a {n} foto" + ("." if n == 1 else "s."))
 
     def sync_selected(self):
-        if self.cur:
+        if self.cur and all(it is self.cur for it in self._targets()):
+            self.status.setText("Elige antes en la tira las fotos que quieres dejar como esta (Ctrl o Mayús + clic).")
+        elif self.cur:
             self.copy_settings()
             self.paste_settings()
 
@@ -3756,6 +3759,9 @@ class StudioView(QWidget):
         self._mark(rating=n)
 
     def set_flag(self, f):
+        if not f and self._targets() and not any((it.settings or {}).get("flag") for it in self._targets() if not it.fresh) \
+                and not any(it.fresh or it.settings is None for it in self._targets()):
+            self.status.setText("No tenía bandera.")
         self._mark(flag=f)
 
     # ---------------------------------------------------------- encuesta (S6)

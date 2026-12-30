@@ -195,6 +195,14 @@ class Studio(FrameCase):
         QTest.mouseClick(d.dock.b["full"], Qt.LeftButton)
         self.assertEqual(v.canvas.cmp.mode, "off")
 
+    def test_from_crop_to_another_panel_without_the_mouse_over(self):
+        """Con el dedo o sin foto: el botón pulsado abre su panel, no deja la ventana sin ninguno."""
+        d = self.deck()
+        d.open("crop")
+        d.press("ai")
+        self.assertEqual(d.at, "ai")
+        self.assertTrue(d.panel.isVisible())
+
     def test_nothing_is_cut_at_the_right(self):
         d = self.deck()
         for k, sc in self.v.st_pages.items():

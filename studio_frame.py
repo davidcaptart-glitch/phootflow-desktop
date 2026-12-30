@@ -51,6 +51,7 @@ class StudioDeck(FT.Deck):
     def build(self) -> None:
         v = self.view
         self.blank = None
+        self.asked = ""
         self.back = self.back_part = ""                 # lo que había abierto antes de Recortar
         self.film_on = self.preset = False
         self.presets: dict[str, str] = {}
@@ -446,7 +447,11 @@ class StudioDeck(FT.Deck):
                 v.b_crop.setChecked(False)
             self.open(key)
         else:
-            SL.select_group(v, key)
+            self.asked = key                               # pedido con su botón: se abre ese, también con el dedo (el ratón no está encima)
+            try:
+                SL.select_group(v, key)
+            finally:
+                self.asked = ""
         self.sync()
 
     def choose(self, part: str) -> None:
@@ -476,6 +481,8 @@ class StudioDeck(FT.Deck):
             self.open(key)
 
     def _pressing(self, key: str) -> bool:
+        if self.asked == key:
+            return True
         b = QApplication.focusWidget()
         return self.bt.get(key) is not None and self.bt[key].underMouse() or (isinstance(b, QAbstractButton) and b is self.bt.get(key))
 
