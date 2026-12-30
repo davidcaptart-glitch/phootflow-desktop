@@ -143,6 +143,44 @@ class FromForms(Base):
         got = AN.motor(doc, doc["tracks"][0])
         self.assertEqual((round(got["speed"], 6), got["way"], AN.words(doc, doc["tracks"][0])), (60, -1, "Motor · 60 rpm"))
 
+    def test_joints_limits_trace_and_gap(self):
+        """Lo que dicen Uniones, Límites, Recorrido y Medir de un ensamblaje de FORMS de verdad."""
+        import cinematics.mech_tools as MT
+        gearbox(self.cfg)
+        doc = M.new_project("Medidas")
+        blobs = STORE.blobs(self.cfg, doc["id"])
+        mid, _n = BR.add(doc, blobs, BR.read(self.cfg, next(r for r in BR.rows(self.cfg, "part") if r["name"] == "Reductor")))
+        sc = SD.resolve(doc["scene"], blobs)[0]
+        rows = MT.joints(doc)
+        self.assertEqual(sorted(r["title"] for r in rows), ["Engrane", "Fija", "Fija"])
+        self.assertEqual(sorted(next(r for r in rows if r["teeth"])["teeth"]), [20, 48])
+        self.assertTrue(all(all(r["nodes"]) for r in rows))
+        by = {n["name"]: n["id"] for n in sc["nodes"] if n["mesh"]}
+        lever, stop = X.node_of(doc, mid, X.find(doc, by["Palanca"])[1]), X.node_of(doc, mid, X.find(doc, by["Tope"])[1])
+        self.assertIsNone(MT.trace(doc, sc, lever))                              # sin motor no hay recorrido
+        nid = next(n for n, d in X.movable(doc) if "20" in d["name"])
+        AN.set_motor(doc, nid, 0, 4, 36)                                         # 2,4 vueltas: la palanca, una entera
+        way = MT.trace(doc, sc, lever)
+        r = way["size"][0] / 2
+        self.assertAlmostEqual(way["length"], 2 * 3.14159 * r, delta=r * .1)
+        self.assertLess(way["size"][1], 1e-6)                                    # gira tumbada: no sube
+        self.assertIsNone(MT.trace(doc, sc, stop))
+        a = MT.arrow(doc, sc, doc["tracks"][0], 1)
+        self.assertEqual(a["way"].shape, (40, 3))
+        self.assertEqual(MT.gap(doc, sc, lever, stop)["least"], 0)               # se tocan
+        self.assertEqual(MT.gap(doc, sc, lever, nid, now=1)["why"], "")
+        MT.set_limits(doc, nid, 0, 100)
+        self.assertTrue(MT.is_own(doc, nid))
+        self.assertAlmostEqual(AN.stops(doc, doc["tracks"][0])[1], 100, places=3)
+        self.assertEqual(CL.find(doc, sc)["hits"], [])                           # con el límite puesto ya no llega
+        self.assertGreater(MT.gap(doc, sc, lever, stop)["least"], 1)
+        again = M.normalize(M.to_json(doc))
+        self.assertEqual(MT.limits(again, nid), (0, 100))                        # se guarda con el rodaje
+        BR.update(doc, blobs, mid, BR.read(self.cfg, next(r for r in BR.rows(self.cfg, "part") if r["name"] == "Reductor")))
+        self.assertEqual(MT.limits(doc, nid), (0, 100))                          # y sigue al ponerlo al día
+        MT.set_limits(doc, nid, None, None)
+        self.assertEqual((MT.is_own(doc, nid), MT.limits(doc, nid)), (False, (None, None)))
+
     def test_clashes(self):
         """La palanca choca con el tope, se dice cuándo, y parar ahí lo quita. Los dientes que engranan no cuentan."""
         gearbox(self.cfg)

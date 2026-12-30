@@ -19,6 +19,8 @@ import cinematics.camera as C
 import cinematics.film as X
 import cinematics.clash as CL
 import cinematics.mech as ME
+import cinematics.mech_tools as MT
+import cinematics.mech_view as MP
 import cinematics.model as M
 import cinematics.ops as O
 import cinematics.to_video as TV
@@ -45,10 +47,11 @@ TASKS = [("select", "Elegir", "Elegir objetos y mover la vista"), ("move", "Colo
          ("shots", "Planos", "Los planos del rodaje, en orden"), ("camera", "Cámara", "Cómo se mueve la cámara en este plano, su objetivo y cuánto dura"),
          ("lights", "Luces", "Las luces de la escena"), ("env", "Entorno", "El fondo y la luz de alrededor"), None,
          ("preview", "Vista previa", "Ver el rodaje entero por la cámara"), ("format", "Formato", "La medida del vídeo")]
-SAMPLES = {"clash": ("88",), "motor": ("88 rpm",), "anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
-PANELS = {"clash": "Choques", "motor": "Motor", "anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
-MECH = [("motor", "Motor", "Que una pieza gire o corra y mueva lo que lleva unido"), ("clash", "Choques", "Qué piezas se meten una en otra al moverse, y cuándo"), None]
-PARTS = (("cinema", "Cinema", ("anim", "shots", "camera", "lights", "env", "format")), ("mech", "Mechanics", ("motor", "clash")))      # el selector sale con el primer mecanismo
+SAMPLES = {**MP.SAMPLES, "clash": ("88",), "motor": ("88 rpm",), "anim": ("88",), "shots": ("88",), "camera": ("200 mm",), "lights": ("88",), "format": ("16:9",)}
+PANELS = {**MP.PANELS, "clash": "Choques", "motor": "Motor", "anim": "Movimiento", "shots": "Planos", "camera": "Cámara", "lights": "Luces", "env": "Entorno", "scene": "La escena", "export": "Exportar", "video": "A Video"}
+MECH = [("motor", "Motor", "Que una pieza gire o corra y mueva lo que lleva unido"), ("clash", "Choques", "Qué piezas se meten una en otra al moverse, y cuándo"), *MP.TASKS[2:], None]
+MECH[1:1] = MP.TASKS[:2]
+PARTS = (("cinema", "Cinema", ("anim", "shots", "camera", "lights", "env", "format")), ("mech", "Mechanics", ("motor", "clash", *MP.PANELS)))      # el selector sale con el primer mecanismo
 TO_VIDEO = ("video", "A Video", "Los planos, en orden, al vídeo que montas en Video")
 CARDS = {"still": "camara_quieta", "in": "camara_acercar", "side": "camara_lado", "around": "camara_rodear", "follow": "camara_seguir", "hand": "camara_mano"}
 TIPS = {"still": "La cámara no se mueve", "in": "Se acerca a lo que mira, o se aleja", "side": "Se desliza hacia un lado", "around": "Da la vuelta alrededor",
@@ -111,7 +114,7 @@ class Card(QAbstractButton):
         p.end()
 
 
-class CinemaView(Room):
+class CinemaView(MP.MechPages, Room):
     TASKS, PARTS, SAMPLES, PANELS, STORE, EDITOR, M = [*TASKS[:2], *MECH, *TASKS[2:]], PARTS, SAMPLES, PANELS, STORE, O.Editor, M
     TONE = TONE
     HEAD = ("El rodaje abierto: su nombre, traer algo más, otro nuevo o los de antes", "Exportar el vídeo (Ctrl+E)")
@@ -158,6 +161,11 @@ class CinemaView(Room):
         self.look_soon = QTimer(self, singleShot=True, interval=350)
         self.look_soon.timeout.connect(self._next_thumb)
         self.stage = Stage(self, TONE)
+        self.guard = QWidget(self)
+        self.guard.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.guard.setAttribute(Qt.WA_NoSystemBackground)
+        self.guard.setProperty("assistantAvoid", True)          # = assistant_ui.AVOID
+        self.guard.hide()
         self.stage.cameraChanged.connect(self._camera)
         self.stage.released.connect(self._steered)
         self.stage.selectionChanged.connect(lambda _n, _f: self._sync())
@@ -398,6 +406,7 @@ class CinemaView(Room):
         p.addWidget(self.l_blind)
         p.addWidget(IN.text("Mira si las piezas del mecanismo se meten una en otra. No calcula fuerzas ni si aguantan."))
         p.addStretch(1)
+        self._mech_pages()
         # luces
         p = self._page("lights")
         self.light_box = QVBoxLayout()
@@ -603,7 +612,11 @@ class CinemaView(Room):
 
     def see_all(self) -> None:
         self.set_through(False)
-        self.stage.fit()
+        self.stage.wide = True
+        try:
+            self.stage.fit()
+        finally:
+            self.stage.wide = False
         self.tl.fit()
 
     def lay_picture(self, r: QRect) -> None:
@@ -615,7 +628,16 @@ class CinemaView(Room):
         self.stage.clear = (max(r.x(), self.width() - r.right()) + 4, max(r.y(), self.stage.height() - r.bottom()) + 4)
         self.stage.cube_off = (max(0, self.width() - r.right() - 8), max(0, r.y() - 8))
         self.stage.setVisible(self.has())
+        self._shield()
         self._ask()
+
+    def _shield(self) -> None:
+        """El recuadro de la cámara se pinta dentro del visor: esto, que no se ve ni se toca, le dice a la mascota que ahí no se ponga."""
+        r = self.stage.inset() if self.has() else None
+        if r is not None:
+            self.guard.setGeometry(r.toAlignedRect().translated(self.stage.pos()))
+            self.guard.raise_()
+        self.guard.setVisible(r is not None)
 
     def resizeEvent(self, _e=None):
         super().resizeEvent(_e)
@@ -678,12 +700,14 @@ class CinemaView(Room):
             b.setVisible(k not in away)
         for k, b in self.picks.items():
             b.set_on(k == self.part)
+        self._shield()
         self.pick.setVisible(self.mc is None and bool(self.doc["mechs"]))
         motors = [tr for tr in self.doc["tracks"] if tr["what"] == "motor"]
         self.bt["motor"].set_value(A.say_speed(self.doc, motors[0]) if len(motors) == 1 else str(len(motors) or ""))
         self._ask_clash()
         self.bt["clash"].set_value(str(len(self.clash["hits"])) if self.clash and self.clash["hits"] else "")
-        can = {"clash": bool(motors), "motor": bool(self.doc["mechs"] and self.doc["shots"]), "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some}
+        self.bt["joints"].set_value(str(len(MT.joints(self.doc))) if self.doc["mechs"] else "")
+        can = {**dict.fromkeys(MP.PANELS, bool(self.doc["mechs"])), "clash": bool(motors), "motor": bool(self.doc["mechs"] and self.doc["shots"]), "move": bool(self.picked()), "anim": self.doc["shots"] != [], "camera": s is not None, "shots": some, "preview": bool(self.doc["shots"]), "select": some, "lights": some, "env": some}
         for k, b in self.bt.items():
             b.setEnabled(can.get(k, True))
         self.bt["shots"].set_value(str(len(self.doc["shots"]) or ""))
@@ -923,7 +947,7 @@ class CinemaView(Room):
         for h in hits:
             card = QFrame()
             card.setObjectName("clash")
-            card.setStyleSheet(f"#clash {{ border: 1px solid {T.DANGER}; border-radius: 10px; background: rgba(224, 72, 72, 38); }}")
+            card.setStyleSheet(f"#clash {{ border: 1px solid {T.DANGER}; border-radius: 10px; background: {T.veil(T.DANGER, .15)}; }}")
             v = QVBoxLayout(card)
             v.setContentsMargins(12, 10, 12, 10)
             v.addWidget(IN.text(self.clash_words(h), ""))
@@ -1406,14 +1430,14 @@ class CinemaView(Room):
 
     def _backdrop(self, on: bool) -> None:
         if not self._filling:
-            self.act("Fondo infinito", lambda d: LT.set_backdrop(d["scene"], self.sc, self.blobs) if on else LT.remove_backdrop(d["scene"]))
+            self.act("Fondo infinito", lambda d: BR.set_floor(d["scene"], self.sc, self.blobs) if on else LT.remove_backdrop(d["scene"]))
 
     def _floor_color(self) -> None:
         c = QColorDialog.getColor(QColor("#E8E8E6"), self, "Color del fondo")
         if c.isValid():
             def go(d):
                 if LT.backdrop(d["scene"]) is not None:
-                    LT.set_backdrop(d["scene"], self.sc, self.blobs, c.name())
+                    BR.set_floor(d["scene"], self.sc, self.blobs, c.name())
                 else:
                     self._env(d, bg=c.name())
             self.act("Color del fondo", go)

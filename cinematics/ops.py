@@ -152,6 +152,8 @@ def set_move(doc: dict, sid: str, move: str, target: str = "", way: int = 1) -> 
         raise M.CinemaError("Ese movimiento no existe.")
     s = M.find(doc, sid)
     first = s["keys"][0]
+    if s["move"] == "side" and move != "hand" and len(s["keys"]) == 2:      # el encuadre de partida es el de en medio
+        first = {**first, "view": {**first["view"], "target": [(a + b) / 2 for a, b in zip(first["view"]["target"], s["keys"][1]["view"]["target"])]}}
     if move != "hand":
         s["aim"] = target if move == "follow" else ""
         s["keys"] = [dict(first, t=F(0))]
@@ -170,7 +172,9 @@ def set_move(doc: dict, sid: str, move: str, target: str = "", way: int = 1) -> 
     elif move == "side":
         c = SH.camera(one)
         far = c.axes()[0] * 2 * c.half * doc["w"] / doc["h"] * ASIDE * way
-        stop(s["dur"], lambda c: setattr(c, "target", c.target + far))
+        c.target = c.target - far / 2                                       # medio antes y medio después: lo que se mira no se sale
+        s["keys"][0]["view"] = c.state()
+        stop(s["dur"], lambda c: setattr(c, "target", c.target + far / 2))
     else:
         n = math.ceil(TURN / 45)
         for i in range(1, n + 1):

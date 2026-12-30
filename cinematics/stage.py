@@ -21,6 +21,8 @@ from render3d.viewer import SceneViewer
 
 INSET = (.24, 250, 400)                       # cuánto del hueco ocupa el recuadro de la cámara, y entre qué anchos
 DOT = 8.0
+TIGHT = 1100
+NEAR = .03                                    # cuánto sitio se deja para el recorrido al encajar, en partes de la escena; con `wide`, entero
 
 
 class Stage(SceneViewer):
@@ -30,12 +32,13 @@ class Stage(SceneViewer):
 
     def __init__(self, view, tone: str):
         self.view, self.tone, self.through, self.free = view, tone, False, QRect()
-        self._path, self._path_of = None, None
+        self._path, self._path_of, self.wide = None, None, False
         super().__init__(view)
         self.set_option("grid", False)
         self.set_option("edges", False)
         self.setMinimumSize(80, 60)
         self.setAccessibleName("La escena en 3D")
+        self._red, self._select = set(), self.r.opts["select"]
 
     # ------------------------------------------------------------- lo que se mira
     def upright(self) -> bool:
@@ -96,9 +99,14 @@ class Stage(SceneViewer):
         if way is None or self.free.isNull():
             return super()._fit_views(only)
         lo, hi = self.bbox()
+        room = NEAR * float(np.linalg.norm(hi - lo))                # la cámara puede estar lejísimos: lo que se mira manda
+        way = way if self.wide else np.clip(way, lo - room, hi + room)
         a, b = np.minimum(lo, way.min(axis=0)), np.maximum(hi, way.max(axis=0))
         cam, (w, h) = self.layout3d.cams[self.layout3d.main], (self.width(), self.height())
         r = QRectF(self.free).adjusted(20, 40, -20, -20)
+        small = self.inset()
+        if small is not None and self.free.width() < TIGHT:         # en portátil, a un lado de lo que ve la cámara: no debajo
+            r.setRight(small.left() - 8)
         cam.fit((a, b), max(1, r.width()) / max(1, r.height()))
         cam.dist *= h / max(1, r.height())                        # `fit` cuenta con toda la altura; el hueco es menor
         cam.radius = max(cam.radius, float(np.linalg.norm(hi - lo) / 2))
@@ -137,8 +145,12 @@ class Stage(SceneViewer):
     def _sync(self) -> None:
         dirty = self._sel_dirty
         super()._sync()
-        if dirty and self.sc and self.nodes:
-            self.r.select(SC.children(self.sc, self.nodes), ())
+        red = self.view.red()
+        if red != self._red or dirty and (red or self.sc and self.nodes):      # lo que choca, en rojo; mientras dura, manda sobre lo elegido
+            self._red = red
+            self.r.opts["select"] = T.DANGER if red else self._select
+            self.r.opts["select_k"] = 3.0 if red else 1.0
+            self.r.select(red or (SC.children(self.sc, self.nodes) if self.sc else set()), ())
 
     # ------------------------------------------------------------- pintar
     def _panes(self, w: int, h: int) -> list:
@@ -210,6 +222,7 @@ class Stage(SceneViewer):
             p.setPen(QPen(tone, 2.4, Qt.DashLine, Qt.RoundCap))
             p.drawPath(line)
         self._trail(p, cam, w, h)
+        self.view.paint_mech(p, cam, w, h, tone, self.inset())
         self._pyramid(p, cam, w, h, tone)
         self._cameras(p)
         self._clashes(p, cam, w, h)

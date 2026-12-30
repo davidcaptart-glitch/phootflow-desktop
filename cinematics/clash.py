@@ -140,7 +140,7 @@ def find(doc: dict, sc: dict, stop=lambda: False) -> dict:
 
 def key(doc: dict, serial) -> tuple:
     """Lo que cambia el resultado: los motores, lo que se mueve, los planos y la escena."""
-    return serial, doc["fps"], M.frames(doc), repr([(tr["what"], tr["on"], [{k: v for k, v in q.items() if k != "id"} for q in tr["keys"]]) for tr in doc["tracks"] if tr["what"] != "light"])
+    return serial, [c["sig"] for c in doc["mechs"].values()], doc["fps"], M.frames(doc), repr([(tr["what"], tr["on"], [{k: v for k, v in q.items() if k != "id"} for q in tr["keys"]]) for tr in doc["tracks"] if tr["what"] != "light"])
 
 
 def stop_at(doc: dict, hit: dict) -> None:

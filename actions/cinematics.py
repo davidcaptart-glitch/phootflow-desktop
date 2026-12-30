@@ -20,7 +20,9 @@ MOVES = (("still", "quieta", "fija tripode"), ("in", "acercar", "travelling zoom
          ("follow", "seguir a lo elegido", "mirar objeto"), ("hand", "a mano, por puntos", "recorrido libre"))
 FORMATS = (("wide", "16:9", "Medida: horizontal 16:9", "youtube televisor"), ("tall", "9:16", "Medida: vertical 9:16", "reel story movil"), ("square", "1:1", "Medida: cuadrado 1:1", "instagram"))
 ANIMS = (("turn", "que gire", "rotar vueltas"), ("slide", "que se desplace", "mover lado"), ("lift", "que suba", "bajar elevar"), ("show", "que aparezca", "crecer escala"))
-PANELS = (("clash", "Choques: qué piezas se tocan al moverse", "colision interferencia mechanics mecanismo"), ("motor", "Motor: qué mueve, velocidad y sentido", "mechanics mecanismo engranajes rpm"), ("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
+PANELS = (("joints", "Uniones del mecanismo", "forms juntas mechanics engrane bisagra"), ("limits", "Límites: hasta dónde llega una pieza", "tope mechanics grados"),
+          ("trace", "Recorrido: por dónde pasa una pieza", "trayectoria camino mechanics"), ("measure", "Medir el hueco entre dos piezas", "distancia holgura mechanics"),
+          ("clash", "Choques: qué piezas se tocan al moverse", "colision interferencia mechanics mecanismo"), ("motor", "Motor: qué mueve, velocidad y sentido", "mechanics mecanismo engranajes rpm"), ("anim", "Movimiento de lo elegido", "animar objeto puntos curva"), ("shots", "Planos", "lista orden"), ("camera", "Cámara del plano: movimiento, objetivo, duración y curva", "lente focal desenfoque"),
           ("lights", "Luces", "iluminar encender"), ("env", "Entorno", "fondo ambiente"), ("scene", "Lo que hay en la escena", "objetos traido enlazado"))
 
 ACTIONS = [

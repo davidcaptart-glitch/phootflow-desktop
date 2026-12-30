@@ -10,6 +10,7 @@ import numpy as np
 
 import cinematics.bring as BR
 import cinematics.camera as C
+import cinematics.film as X
 import cinematics.model as M
 import cinematics.ops as O
 from cinematics.store import STORE
@@ -130,12 +131,28 @@ class Camera(Case):
         q = np.array([[x, y, z, 1] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) @ (p @ v).T
         self.assertLess(np.abs(q[:, :2] / q[:, 3:]).max(), 1)
 
+    def test_sideways_keeps_it_in_the_picture(self):
+        """Lo que estaba en medio sigue dentro del encuadre de principio a fin, y repetirlo no lo va corriendo."""
+        goal = np.array([*SH.camera(self.look(0)).target, 1])
+        for _ in range(3):
+            O.set_move(self.doc, self.s["id"], "side")
+        for t in (0, 4):
+            p, v = SH.camera(self.look(t)).matrices(16 / 9)
+            q = p @ v @ goal
+            self.assertAlmostEqual(abs(q[0] / q[3]), .45, places=6)
+
+    def test_blur_takes_more_samples(self):
+        self.assertEqual(X.samples(self.doc, "draft"), X.SAMPLES["draft"])
+        self.s["keys"][0]["fstop"] = 2.0
+        self.assertEqual((X.samples(self.doc, "draft"), X.samples(self.doc, "normal", self.s["id"])), (X.BLUR["draft"], X.BLUR["normal"]))
+
     def test_moves(self):
         a = self.eye(0)
         goal = SH.camera(self.look(0)).target
         for move in M.MOVES:
             O.set_move(self.doc, self.s["id"], move, target=M.objects(self.doc)[0]["id"])
-            self.assertTrue(np.allclose(self.eye(0), a, atol=1e-6), move)          # todos salen de donde estaba
+            at = (self.eye(0) + self.eye(4)) / 2 if move == "side" else self.eye(0)
+            self.assertTrue(np.allclose(at, a, atol=1e-6), move)                   # todos salen de donde estaba; «De lado» pasa por ahí a la mitad
         O.set_move(self.doc, self.s["id"], "in")
         self.assertAlmostEqual(np.linalg.norm(self.eye(4) - goal) / np.linalg.norm(a - goal), .6, 6)
         O.set_move(self.doc, self.s["id"], "in", way=-1)

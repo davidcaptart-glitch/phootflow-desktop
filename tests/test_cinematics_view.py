@@ -464,6 +464,36 @@ class Cinema(FrameCase):
         v.see_clash(hit)
         self.assertEqual([h["b"] for h in v.clashes_now()], [hit["b"]])
         v.tl.grab()
+        self.assertEqual(v.red(), {hit["a"], hit["b"]})                  # las dos, en rojo
+        v.stage.grab()
+        self.assertEqual(v.bt["joints"].value(), "3")
+        for page in ("joints", "limits", "trace", "measure"):
+            d.press(page)
+            self.assertEqual((v.open_page, v.part), (page, "mech"))
+        d.press("joints")
+        v.joint_box.itemAt(0).widget().click()
+        self.assertEqual(len(v.stage.nodes), 2)
+        v.stage.select([nid])
+        d.press("limits")
+        v.rows["lim_hi"].changed.emit(90, True)
+        self.assertEqual((v.l_limit.text(), v.b_limit.isEnabled()), ("Límite puesto en este rodaje.", True))
+        v.undo()
+        self.assertFalse(v.b_limit.isEnabled())
+        d.press("trace")
+        v.stage.select([hit["a"]])
+        self.assertIn("Recorre ", v.l_trace.text())
+        d.press("measure")
+        v.stage.select([hit["a"], hit["b"]])
+        for _ in range(900):
+            if v.gap is not None:
+                break
+            QTest.qWait(20)
+        self.assertEqual(v.l_gap.text(), "Ahora: se tocan")
+        for _ in range(900):
+            if v.clash is not None:
+                break
+            QTest.qWait(20)
+        hit = v.clash["hits"][0]
         d.press("clash")
         self.assertIn("«Palanca» toca «Tope» a 0:00,", v.clash_box.itemAt(0).widget().findChildren(QLabel)[0].text())
         v.stop_at_clash(hit)
@@ -475,6 +505,7 @@ class Cinema(FrameCase):
             QTest.qWait(20)
         self.assertEqual((v.clash["hits"], v.l_clash.text()), ([], "Nada se toca en todo el rodaje."))
         v.undo()
+        v.stage.select([nid])
         v.show_page("motor")
         with mock.patch.object(A, "stops", return_value=(F(6, 5), 90.0)):
             v._fill()

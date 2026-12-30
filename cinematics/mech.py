@@ -134,6 +134,10 @@ class Mech:
                 out.append({"id": "t:" + k, "copy": k, "kind": "turn", "p": p["p"], "d": p["d"], "lo": None, "hi": None})
             elif f["slide"]:
                 out.append({"id": "s:" + k, "copy": k, "kind": "slide", "d": f["slide"][0], "lo": None, "hi": None})
+        for d in out:                                                  # lo que se ha acotado en este rodaje: cierra los topes, nunca los abre
+            lo, hi = self.card.get("own", {}).get(d["id"], (None, None))
+            d["lo"] = max((v for v in (d["lo"], lo) if v is not None), default=None)
+            d["hi"] = min((v for v in (d["hi"], hi) if v is not None), default=None)
         self._drivers = [{**d, "name": self.names.get(d["copy"], "")} for d in out]
         return self._drivers
 

@@ -9,6 +9,7 @@ import copy
 import numpy as np
 
 import cinematics.anim as A
+import cinematics.mech as ME
 import cinematics.model as M
 import cinematics.ops as O
 from render3d import lights as LT
@@ -133,6 +134,22 @@ def _aside(d: dict, blobs: SD.Blobs, mid: str) -> None:
         SC.node(d, root)["matrix"][0][3] += float(a[1][0] - b[0][0] + (b[1][0] - b[0][0]) * .15)
 
 
+ROOM = (2.4, 1.7)                                            # cuánto más ancho y más alto que en RENDER: aquí la cámara se mueve y no puede verle el borde
+
+
+def roomy(d: dict) -> None:
+    """El fondo infinito, con sitio para mover la cámara. El suelo no cambia de altura."""
+    b = LT.backdrop(d)
+    if b is not None and not b.get("roomy"):
+        b["matrix"] = (np.asarray(b["matrix"], float) @ np.diag([ROOM[0], ROOM[1], 1, 1])).tolist()
+        b["roomy"] = True
+
+
+def set_floor(d: dict, sc: dict, blobs: SD.Blobs, color: str | None = None) -> None:
+    LT.set_backdrop(d, sc, blobs, color)
+    roomy(d)
+
+
 def add(doc: dict, blobs: SD.Blobs, got: dict) -> tuple[str, list[str]]:
     """Mete lo leído. Lo primero que llega trae también la luz, el fondo y el primer plano: nunca se ve una escena a oscuras."""
     d, first = doc["scene"], not M.objects(doc)
@@ -155,11 +172,12 @@ def add(doc: dict, blobs: SD.Blobs, got: dict) -> tuple[str, list[str]]:
         source(doc, mid).update(light=True, env=SC.environment(d["env"]))
     if first and not d["lights"] and d["env"] == SC.environment(None):
         LT.apply(d, SD.resolve(d, blobs)[0], blobs, "product")
+    roomy(d)
     sc, _n = SD.resolve(d, blobs)
     if first and doc["name"] == M.UNNAMED:
         doc["name"] = d["models"][mid]["name"]
     if not first and LT.backdrop(d) and LT.backdrop(d).get("model") is None and LT.backdrop_short(sc):
-        LT.set_backdrop(d, sc, blobs)
+        set_floor(d, sc, blobs)
         sc, _n = SD.resolve(d, blobs)
     if not doc["shots"]:
         for take in got.get("takes") or ():
@@ -183,9 +201,9 @@ def update(doc: dict, blobs: SD.Blobs, mid: str, got: dict | None = None) -> lis
     d, s = doc["scene"], source(doc, mid)
     if s.get("kind") != "scene":
         notes = LNK.update(d, blobs, mid, got)
-        doc["mechs"].pop(mid, None)
+        own = doc["mechs"].pop(mid, {}).get("own")                              # los límites de este rodaje siguen
         if got and got.get("mech"):
-            doc["mechs"][mid] = got["mech"]
+            doc["mechs"][mid] = ME.signed({**{k: v for k, v in got["mech"].items() if k != "sig"}, "own": own}) if own else got["mech"]
         return _still_there(doc, notes)
     new = got["scene"]
     if not s.get("light"):

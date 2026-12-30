@@ -445,7 +445,7 @@ void main() {
     if (uLook.w > 0.5) { frag = vec4(col, distance(vPos, uLook.xyz)); return; }
     col = shown(col * uExp);
     if (cap && uHatch != 0.0) col = mix(col, col * 0.62, smoothstep(1.3, 0.5, abs(fract((gl_FragCoord.x + sign(uHatch) * gl_FragCoord.y) / abs(uHatch)) - 0.5) * abs(uHatch)));
-    if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
+    if (uSel > 0.0) col = mix(col, uSelC, min(1.0, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0))));
     frag = vec4(col, alpha * uXray);
 }
 """
@@ -1221,7 +1221,7 @@ class SceneRenderer:
                     p.setUniformValue1i("uMode", 4 if o.get("depth") else 2)
                     p.setUniformValue("uFlat", QVector3D(float(near), float(far), 0.0) if o.get("depth") else c)
                     p.setUniformValue("uInk", QVector3D(*map(float, go)) if o.get("depth") else c)
-                p.setUniformValue1f("uSel", 1.0 if nid in self.selected and nid not in plain and o.get("tint", True) else 0.0)
+                p.setUniformValue1f("uSel", o.get("select_k", 1.0) if nid in self.selected and nid not in plain and o.get("tint", True) else 0.0)
                 self._matrices(m)
                 self._opened(nid, it, mat)
                 self._wall(nid in plain)

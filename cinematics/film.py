@@ -19,6 +19,7 @@ from render3d import scene_doc as SD
 
 QUALITY = {"draft": "Borrador", "normal": "Normal"}
 SAMPLES = {"draft": MO.SAMPLES["draft"], "normal": MO.SAMPLES["normal"]}
+BLUR = {"draft": 48, "normal": 96}                                  # con desenfoque hacen falta más: con pocas, el borde de lo desenfocado sale doble
 
 
 def times(doc: dict, sid: str = "") -> list[F]:
@@ -39,7 +40,7 @@ def _film(run: Q.Run) -> str:
     doc, t = run.doc, run.task
     ts = times(doc, t["sid"])
     size = MO.video_size([doc["w"], doc["h"]])
-    return MO.write_mp4(Q.free_path(t["folder"], t["name"], "mp4"), run.stills(takes(doc, run.sc, ts), len(ts), SAMPLES[t["quality"]], size), len(ts), size, float(M.fps_of(doc)))
+    return MO.write_mp4(Q.free_path(t["folder"], t["name"], "mp4"), run.stills(takes(doc, run.sc, ts), len(ts), samples(doc, t["quality"], t["sid"]), size), len(ts), size, float(M.fps_of(doc)))
 
 
 def _one_shot(run: Q.Run) -> str:
@@ -140,11 +141,17 @@ class Export:
             self.job.wait(timeout)
 
 
+def samples(doc: dict, quality: str, sid: str = "") -> int:
+    """Las muestras de cada fotograma de ese plano, o de todo el rodaje."""
+    blur = any(k["fstop"] for s in doc["shots"] if sid in ("", s["id"]) for k in s["keys"])
+    return (BLUR if blur else SAMPLES)[quality]
+
+
 def left(cfg: str, quality: str, doc: dict, sid: str = "") -> float:
     """Una idea de lo que tarda, en segundos: con lo que costaron los últimos, o lo medido en el equipo de referencia (1080p)."""
     import json
     n = len(times(doc, sid)) * doc["w"] * doc["h"] / (1920 * 1080)
-    each = {"draft": .2, "normal": .9}[quality]
+    each = {"draft": .2, "normal": .9}[quality] * samples(doc, quality, sid) / SAMPLES[quality]
     folder = os.path.join(cfg, "cinematics", "cola")
     try:
         names = sorted(os.listdir(folder), reverse=True)[:8]
@@ -157,7 +164,7 @@ def left(cfg: str, quality: str, doc: dict, sid: str = "") -> float:
             old = M.normalize(d["doc"])
             for t in d["tasks"]:
                 if t["kind"] == "film" and t["done"] and t["quality"] == quality:
-                    return n * t["seconds"] / (len(times(old, t["sid"])) * old["w"] * old["h"] / (1920 * 1080))
+                    return n * t["seconds"] / (len(times(old, t["sid"])) * old["w"] * old["h"] / (1920 * 1080)) * samples(doc, quality, sid) / samples(old, quality, t["sid"])
         except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
             continue
     return n * each
