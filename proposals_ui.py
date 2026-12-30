@@ -270,6 +270,7 @@ def _avatar(name: str, n: int) -> QLabel:
     lb = QLabel((name or "?")[:1].upper())
     lb.setFixedSize(24, 24)
     lb.setAlignment(Qt.AlignCenter)
+    lb.setProperty("ownColors", True)                      # el color de la persona y su tinta: iguales de noche y de día
     lb.setStyleSheet(f"border-radius: 12px; background: {c}; border: 1px solid {c}; color: {_fg(c)}; "
                      "font-size: 11px; font-weight: 700;")
     return lb
@@ -343,7 +344,7 @@ class ProposeSheet(QFrame):
         hh.setContentsMargins(16, 12, 12, 12)
         hh.setSpacing(10)
         ic = QLabel()
-        ic.setPixmap(I.icon("send", 18, "#FF6BB0").pixmap(18, 18))
+        ic.setPixmap(I.pixmap("send", 18, T.either("#FF6BB0", "ACCENT")))
         hh.addWidget(ic)
         self.title = _lbl(tr("Proponer al cliente"), "ppTitle")
         hh.addWidget(self.title)

@@ -65,9 +65,9 @@ def held(key: str, part: float = 0.15) -> bool:
 
 
 def _store():
-    import tempfile
+    import temporales
     from academy import store as AS
-    return AS.Store(tempfile.mkdtemp(prefix="phootflow-ayuda-"))      # vacía: solo lo incluido en PhootFlow
+    return AS.Store(temporales.carpeta("phootflow-ayuda-"))      # vacía: solo lo incluido en PhootFlow
 
 
 def _name(d) -> str:

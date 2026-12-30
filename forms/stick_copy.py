@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import tempfile
 
 import numpy as np
+
+import temporales
 
 from . import doc as D
 from . import importer as IM
@@ -63,7 +64,7 @@ def from_mesh(engine, parts: list[tuple], folder: str, name: str, source: dict, 
         m = RM.reduce(m, TRIS)
     if had > TRIS * 1.2:
         notes.append(f"Se ha simplificado a {len(m['tri']):,} caras: de cerca se nota un poco menos fina que la suya".replace(",", "."))
-    d = tempfile.mkdtemp(prefix="pf_copia_")
+    d = temporales.carpeta("pf_copia_")
     try:
         path = os.path.join(d, "malla.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -71,7 +72,7 @@ def from_mesh(engine, parts: list[tuple], folder: str, name: str, source: dict, 
         r = engine.call("solidify", {"path": path}, SECONDS, progress, cancel)
         return {"shape": "own", "file": _put(r, folder), "name": name, "source": source, "notes": notes, "size": _size(r)}
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        temporales.quitar(d)
 
 
 def _bare(p, t) -> dict:

@@ -110,6 +110,11 @@ class ScanWindow(QWidget):
     arrived = Signal(str)                     # lo que cuenta el hilo de la red, pasado al de la ventana
     done = Signal(str)                        # un escaneo con su modelo ya guardado
 
+    def theme_changed(self) -> None:
+        pal = self.palette()
+        pal.setColor(QPalette.Window, QColor(T.BG))
+        self.setPalette(pal)
+
     def __init__(self, cfg_dir: str, shell=None, parent=None):
         super().__init__(parent, Qt.Window)
         self.cfg, self.shell, self.s = cfg_dir, shell, ST.Store(cfg_dir)
@@ -118,9 +123,7 @@ class ScanWindow(QWidget):
         self.viewer = None
         self._ends = None
         self.setWindowTitle(TITLE)
-        pal = self.palette()
-        pal.setColor(QPalette.Window, QColor(T.BG))
-        self.setPalette(pal)
+        self.theme_changed()
         self.setAutoFillBackground(True)
         self.resize(980, 680)
         v = QVBoxLayout(self)
