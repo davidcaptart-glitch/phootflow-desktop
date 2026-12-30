@@ -249,7 +249,8 @@ def state(doc: dict, c: dict, t: float) -> MV.State:
 
 
 def on_air(c: dict, t) -> bool:
-    return not c["hidden"] and c["start"] <= t < end(c)
+    t = float(t) + 1e-6                                   # al pintar llega como decimal: 0,72 queda un pelo por debajo de 18/25 y faltaba la primera imagen
+    return not c["hidden"] and float(c["start"]) <= t < float(end(c))
 
 
 def world(doc: dict, lid: str, t, moves: bool = True) -> tuple:

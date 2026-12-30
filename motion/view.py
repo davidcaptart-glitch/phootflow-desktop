@@ -773,6 +773,8 @@ class MotionView(Room):
         start = self.player.t if self.player.t < self.player.last() else F(0)
         c = self.act(label, fn, *a, start, **k)
         if c:
+            if self.player.t < c["start"]:                  # el cursor se había quedado entre dos imágenes: que se vea lo que se acaba de poner
+                self.player.seek(c["start"])
             self.tl.choose([c["id"]])
         return c
 
@@ -946,7 +948,11 @@ class MotionView(Room):
         return L.state(link, self.found.get((link["orig"], str(link.get("sheet") or "")), ""))
 
     def look(self) -> None:
-        """Mira si los originales han cambiado (en un hilo; sin releer los que siguen igual)."""
+        """Mira si los originales han cambiado (en un hilo; sin releer los que siguen igual) y si las fotos siguen en su sitio."""
+        gone = [p for p in self._photos().values() if self.ready.get(p) and not os.path.isfile(p)]
+        if gone:
+            self.ready.update(dict.fromkeys(gone))
+            self._notices()
         keys = list(L.linked(self.doc))
         if keys and not any(j[2] == "" for j in self.jobs):
             cfg = self.cfg
@@ -1070,7 +1076,7 @@ class MotionView(Room):
         c = min(cs, key=lambda c: c["start"])
         a, b = (F(v).limit_denominator(1000) for v in MV.spans(c["moves"], float(c["dur"])))
         if self.moment == "in":
-            self.player.play(c["start"], c["start"] + a)
+            self.player.play(c["start"], M.snap(self.doc, c["start"] + a))
         elif self.moment == "out":
             self.player.play(M.end(c) - b, M.end(c))
         else:

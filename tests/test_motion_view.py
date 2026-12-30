@@ -274,6 +274,18 @@ class View(unittest.TestCase):
         self.assertIn("b.png", v.l_notice.text())
         r = v.stage.picture()
         self.assertEqual(v.im.pixelColor(int(r.width() / 2), int(r.height() / 2)).green(), 255)
+        v._said = None
+        v._notices()
+        self.assertNotIn("a.png", v.l_notice.text())
+        os.rename(good, good + ".fuera")                  # se la llevan de su sitio con la animación abierta
+        v.look()
+        self.assertIn("a.png", v.l_notice.text())
+
+    def test_what_is_put_between_two_pictures_is_seen(self):
+        v = self.v
+        v.player.t = F(7, 10)                             # al parar una muestra podía quedar entre dos imágenes
+        v.new_shape("ellipse")
+        self.assertTrue(M.on_air(v.one(), v.player.t))
 
     # ------------------------------------------------------------- lo demás
     def test_the_whole_view_keeps_nothing_hidden(self):

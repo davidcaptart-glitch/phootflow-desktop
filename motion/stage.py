@@ -176,7 +176,7 @@ class Stage(QWidget):
         for t, q in ks:
             now = t == self.v.player.t or self.over == ("key", t)
             s = 8 if now else 6.5
-            p.setPen(QPen(QColor(T.CHROME), 1.6))
+            p.setPen(QPen(QColor(T.INK), 1.6))
             p.setBrush(QColor(self.tone if now else T.WHITE))
             p.drawPolygon(QPolygonF([q + QPointF(0, -s), q + QPointF(s, 0), q + QPointF(0, s), q + QPointF(-s, 0)]))
         p.setBrush(Qt.NoBrush)
@@ -189,7 +189,7 @@ class Stage(QWidget):
             p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
             q = QRectF(r.x() + 12, r.y() + 12, p.fontMetrics().horizontalAdvance(text) + 24, 28)
             p.setPen(Qt.NoPen)
-            p.setBrush(veil(T.CHROME, 210))
+            p.setBrush(veil(T.INK, 210))
             p.drawRoundedRect(q, 14, 14)
             p.setPen(QColor(T.WHITE))
             p.drawText(q, Qt.AlignCenter, text)
@@ -219,6 +219,9 @@ class Stage(QWidget):
         for c, w in ((veil(Qt.black, 150), width + 2), (QColor(color), width)):
             p.setPen(QPen(c, w, style))
             draw()
+
+    def theme_changed(self) -> None:
+        self.board = None
 
     def _checks(self) -> QPixmap:
         """Los cuadros de «aquí no hay nada»."""

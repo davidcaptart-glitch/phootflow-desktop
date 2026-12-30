@@ -235,11 +235,11 @@ class Timeline(QWidget):
         for k in pts:
             path.lineTo(self._spot(c, r, k))
         path.lineTo(r.right(), self._vy(r, pts[-1][1] if pts else 1.0))
-        for col, w in ((QColor(T.CHROME), 4), (QColor(T.WHITE), 1.8)):
+        for col, w in ((QColor(T.INK), 4), (QColor(T.WHITE), 1.8)):
             p.setPen(QPen(col, w))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
-        p.setPen(QPen(QColor(T.CHROME), 1.5))
+        p.setPen(QPen(QColor(T.INK), 1.5))
         p.setBrush(QColor(self.tone))
         for k in pts:
             p.drawEllipse(self._spot(c, r, k), 6, 6)
@@ -306,7 +306,8 @@ class Timeline(QWidget):
             p.setPen(QColor(T.EDGE))
             p.drawLine(QPointF(self.x(s), RULER - 6), QPointF(self.x(s), RULER - 1))
             p.setPen(QColor(T.TEXT_SOFT))
-            p.drawText(QPointF(self.x(s) + 4, 16), clock(s))
+            if self.x(s) + 8 + p.fontMetrics().horizontalAdvance(clock(s)) <= w:      # la que no cabe entera no se escribe a medias
+                p.drawText(QPointF(self.x(s) + 4, 16), clock(s))
             s += step
         lost = {m["id"] for m in self.view.lost}
         if self.big:
@@ -368,7 +369,7 @@ class Timeline(QWidget):
                     self._line(p, c, r)
                     p.restore()
                 if on and r.width() > 60:                 # los puntos de entrada y salida suaves
-                    p.setPen(QPen(QColor(T.CHROME), 1.5))
+                    p.setPen(QPen(QColor(T.INK), 1.5))
                     p.setBrush(QColor(T.WHITE))
                     for q in self.dots(c, r):
                         p.drawEllipse(q, 4.5, 4.5)

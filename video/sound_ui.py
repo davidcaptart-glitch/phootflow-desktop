@@ -450,10 +450,7 @@ class Pages:
     def _clean(self, lay, sec) -> None:
         from video.room import Row
         v = self.v
-        self.b_fix = B.WordButton("Arreglar la voz", "", "", "Quita ruido y graves, iguala y aclara, de una vez", wide=True)
-        _tone(self.b_fix, v.tone())
-        self.b_fix.clicked.connect(lambda _=False: self._fix())
-        lay.addWidget(self.b_fix)
+        self.b_fix = self._button(lay, "Arreglar la voz", lambda _on: self._fix(), "Quita ruido y graves, iguala y aclara, de una vez", check=True)
         self.b_before = self._button(lay, "Oír el antes", self.before, "Para comparar: sin limpiar ni igualar. No cambia nada", check=True)
         self.l_clean = self._soft(lay)
         self.rows = {}
@@ -587,8 +584,8 @@ class Pages:
                 r.set(how[k])
             self.low.setChecked(bool(how["rumble"]))
             on = all(how[k] == x for k, x in SC.FIX.items())
-            self.b_fix.set_on(on)
-            self.b_fix.set_value("puesto" if on else "")
+            self.b_fix.setChecked(on)
+            self.b_fix.setText("Voz arreglada" if on else "Arreglar la voz")
             self.b_none.setEnabled(bool(c.get("clean")))
             m = v.doc["media"][c["media"]]
             q = S.clean_path(v.cfg, m["path"], c["clean"]) if c.get("clean") and m["path"] not in v.lost_paths() else ""

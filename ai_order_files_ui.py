@@ -476,16 +476,33 @@ class LibraryPicker(QDialog):
             r = QImageReader(p)
             r.setAutoTransform(True)
             s = r.size()
-            if not s.isValid():
-                continue
-            if max(s.width(), s.height()) > 240:
-                r.setScaledSize(s.scaled(240, 240, Qt.KeepAspectRatio))
-            img = r.read()
+            if s.isValid():
+                if max(s.width(), s.height()) > 240:
+                    r.setScaledSize(s.scaled(240, 240, Qt.KeepAspectRatio))
+                img = r.read()
+            else:
+                img = self._first_frame(p)
             try:
                 if not img.isNull():
                     self._thumb.emit(gen, i, img)
             except RuntimeError:
                 return
+
+    @staticmethod
+    def _first_frame(path: str) -> QImage:
+        """La primera imagen de un vídeo; vacía si no lo es o no se puede leer."""
+        import video.media as MD
+        import video.player as VP
+        try:
+            if MD.kind_of(path) != "video":
+                return QImage()
+            r = MD.Reader(path)
+            try:
+                return VP.to_qimage(r.at(0)).scaled(240, 240, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            finally:
+                r.close()
+        except Exception:  # noqa: BLE001 - sin miniatura se puede elegir igual
+            return QImage()
 
     def _got(self, gen: int, i: int, img: QImage) -> None:
         if gen == self._gen and i < self.grid.count():

@@ -143,7 +143,7 @@ class Stage(QWidget):
         if vo.state == "counting" and vo.left:               # cuenta atrás, grande y sobre el vídeo
             c, k = r.center(), min(r.width(), r.height()) * .17
             p.setPen(Qt.NoPen)
-            p.setBrush(veil(T.CHROME, 190))
+            p.setBrush(veil(T.INK, 190))
             p.drawEllipse(c, k, k)
             p.setPen(QColor(T.WHITE))
             p.setFont(T.ui_font(T.UI_TITLE, max(20, int(k)), 600))
@@ -168,7 +168,7 @@ class Stage(QWidget):
             p.setBrush(Qt.NoBrush)
             _line(p, self.tone, lambda: p.drawRect(box.adjusted(1, 1, -1, -1)), width=2)
             for q in _corners(box, kind):
-                p.setPen(QPen(QColor(T.CHROME), 1.5))
+                p.setPen(QPen(QColor(T.INK), 1.5))
                 p.setBrush(QColor(T.WHITE))
                 p.drawEllipse(q, 6, 6)
         p.end()

@@ -197,7 +197,7 @@ QPushButton#inMain:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFA
             p.drawImage((TW - s.width()) // 2, (TH - s.height()) // 2, im.scaled(s, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         if self.items[i]["kind"] == "video":
             p.setPen(Qt.NoPen)
-            p.setBrush(veil(T.CHROME, 200))
+            p.setBrush(veil(T.INK, 200))
             p.drawRoundedRect(6, TH - 26, 50, 20, 6, 6)
             p.setPen(QColor(T.WHITE))
             p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
@@ -210,7 +210,7 @@ QPushButton#inMain:disabled {{ background: {T.SURFACE_3}; border-color: {T.SURFA
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(self.tone))
             p.drawEllipse(TW - 32, 6, 26, 26)
-            p.setPen(QColor(T.CHROME))
+            p.setPen(QColor(T.INK))
             p.setFont(T.ui_font(T.UI_TEXT, 13, 700))
             p.drawText(TW - 32, 6, 26, 26, Qt.AlignCenter, str(self.order.index(i) + 1))
         p.end()

@@ -203,7 +203,9 @@ class Lanes(QWidget):
         i = int(self.off / self.scale / step)
         while (x := self.x(i * step)) < w:
             p.setPen(QColor(T.TEXT_SOFT))
-            p.drawText(QPointF(x + 4, 14), clock(i * step) if step < 1 else clock(i * step)[:-2])
+            word = clock(i * step) if step < 1 else clock(i * step)[:-2]
+            if x + 8 + p.fontMetrics().horizontalAdvance(word) <= w:      # la que no cabe entera no se escribe a medias
+                p.drawText(QPointF(x + 4, 14), word)
             p.setPen(QColor(T.EDGE))
             p.drawLine(QPointF(x, 6), QPointF(x, RULER - 4))
             i += 1
@@ -223,10 +225,10 @@ class Lanes(QWidget):
             p.setPen(QPen(QColor(T.ACCENT), 1))
             p.drawLine(QPointF(self.x(self.mark), RULER), QPointF(self.x(self.mark), h))
         x = self.x(self.t)
-        p.setPen(QPen(QColor(T.WHITE), 1.6))
+        p.setPen(QPen(QColor(T.TEXT_STRONG), 1.6))
         p.drawLine(QPointF(x, 6), QPointF(x, h))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.WHITE))
+        p.setBrush(QColor(T.TEXT_STRONG))
         p.drawPolygon(QPolygonF([QPointF(x - 6, 3), QPointF(x + 6, 3), QPointF(x, 12)]))
         p.end()
 
@@ -281,7 +283,7 @@ class Lanes(QWidget):
         s = max(r.left(), HEAD) + 10
         words = " · ".join([M.layer_name(c)] + [MV.KINDS[c["moves"][k]["kind"]] for k in ("in",) if k in c["moves"]])
         p.setFont(T.ui_font(T.UI_TEXT, 13, 600))
-        p.setPen(QColor(T.MUTED if c["hidden"] else T.WHITE))
+        p.setPen(QColor(T.MUTED if c["hidden"] else T.TEXT_STRONG))
         room = r.right() - s - 8
         if room > 24:
             p.drawText(QRectF(s, y, room, h), Qt.AlignVCenter, p.fontMetrics().elidedText(words, Qt.ElideRight, int(room)))
@@ -298,7 +300,7 @@ class Lanes(QWidget):
             t = c["start"] + q["t"]
             on, over = self.key == (c["id"], k, t), self.over == (c["id"], k, t)
             s = KEY + (2 if on or over else 0)
-            p.setPen(QPen(QColor(T.CHROME), 1.6))
+            p.setPen(QPen(QColor(T.INK), 1.6))
             p.setBrush(QColor(self.tone if on else T.WHITE))
             p.drawPolygon(QPolygonF([QPointF(x, m - s), QPointF(x + s, m), QPointF(x, m + s), QPointF(x - s, m)]))
 

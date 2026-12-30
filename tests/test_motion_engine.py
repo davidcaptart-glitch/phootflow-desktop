@@ -291,6 +291,14 @@ class Picture(Base):
         np.testing.assert_allclose(self.box(0), (270, 80, 370, 280), atol=1)
         np.testing.assert_allclose(M.corners(self.doc, c["id"], 0)[0], (370, 80), atol=1e-6)
 
+    def test_the_first_picture_is_there_and_the_last_ends(self):
+        """18/25 llega al pintor como 0,72, un pelo menos: faltaba la primera imagen de lo que no empieza en 0."""
+        for k in range(1, 60):
+            self.doc["layers"].clear()
+            c = self.rect(start=F(k, 25), dur=F(3, 25))
+            seen = [self.box(F(k + i, 25)) is not None for i in (-1, 0, 2, 3)]
+            self.assertEqual(seen, [False, True, True, False], (k, c["start"]))
+
     def test_clear_background(self):
         self.rect()
         a = self.p.rgba(self.doc, 0)

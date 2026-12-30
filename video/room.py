@@ -29,6 +29,7 @@ def _tone(b, tone: str = TONE) -> None:
         b._ink = B.ink_of(tone)
 
 
+@T.picture
 def _step_icon(way: int) -> QPixmap:
     """Una imagen atrás (-1) o adelante (1): triángulo y raya."""
     pm = QPixmap(38, 38)
@@ -529,6 +530,11 @@ QMenu::item {{ padding: 7px 22px; }} QMenu::item:selected {{ background: {T.SURF
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def theme_changed(self) -> None:
+        """De noche a día o al revés: el panel se vuelve a medir, que su hoja acaba de cambiar."""
+        if self.mc is not None:
+            self.mc.soon.start()
 
     def undo(self) -> None:
         if not self.tl.cancel_drag() and not self.stage.cancel_drag():

@@ -114,7 +114,7 @@ class Curve(QWidget):
         for i, (end, q) in enumerate(((a, self._spot(x1, y1)), (b, self._spot(x2, y2)))):
             p.setPen(QPen(QColor(T.TEXT_SOFT), 1))
             p.drawLine(end, q)
-            p.setPen(QPen(QColor(T.CHROME), 1.5))
+            p.setPen(QPen(QColor(T.INK), 1.5))
             p.setBrush(QColor(T.WHITE))
             p.drawEllipse(end, 5, 5)
             p.setBrush(QColor(T.WHITE) if near == i else tone)
