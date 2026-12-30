@@ -324,6 +324,7 @@ class FinderPage(QWidget):
             self.show_athlete("")
 
     @staticmethod
+    @T.picture
     def _badge(text: str):
         pm = QPixmap(30, 30)
         pm.fill(Qt.transparent)

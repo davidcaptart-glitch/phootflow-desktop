@@ -132,12 +132,18 @@ class TextDialog(QDialog):
 _PREV: dict = {}
 
 
+@T.picture
+def _blank(size: int) -> QPixmap:
+    pm = QPixmap(size, size)
+    pm.fill(QColor(T.SURFACE))
+    return pm
+
+
 def face_pixmap(event: dict, g: SG.Grouping, key: str, size: int = FACE_PX) -> QPixmap:
     """Recorte de la cara desde la vista previa de Events. Nada se guarda recortado."""
     sid, name = key.rsplit("#", 1)[0].split(SG.SEP, 1)
     s = next((x for x in event["sessions"] if x["id"] == sid), None)
-    pm = QPixmap(size, size)
-    pm.fill(QColor(T.SURFACE))
+    pm = _blank(size)
     if s is None:
         return pm
     ck = (sid, name)
