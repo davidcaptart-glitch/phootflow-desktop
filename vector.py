@@ -1818,6 +1818,9 @@ class VectorView(QWidget):
                         return
                     VPO.place_in_vector(self, p, wx, wy)
                     continue
+                elif ext in (".dxf", ".dwg"):            # siempre en un documento nuevo: sus medidas y sus capas son las del plano
+                    self.open_path(p)
+                    return
                 elif ext in IMG_EXT:
                     import references_calco as RCA   # una referencia «Solo referencia»: calco, es mía o no
                     how = RCA.guard_drop(self, p, self.cfg_dir, self.path or self.doc.get("name", ""))
@@ -1838,6 +1841,8 @@ class VectorView(QWidget):
                     else:
                         s = 1.0
                     new.append(VM.image(href, 0, 0, iw * s, ih * s, os.path.basename(p)))
+                else:
+                    msgs.append(f"{os.path.basename(p)}: Vector no abre ese tipo de archivo")
             except (OSError, ValueError, SyntaxError) as e:
                 msgs.append(f"{os.path.basename(p)}: {claro(e)}")
         if not new:
@@ -2328,19 +2333,25 @@ class VectorView(QWidget):
         self._tree_built = True
         t.blockSignals(True)
         t.clear()
+        on = SB.tone_of(getattr(self, "vx_tone", "") or T.ACCENT_HOVER)                     # en el marco nuevo, una capa desplegada no va en magenta
+        made = {}
+
+        def icon(name, color=None):                          # cada icono se hace una vez: un plano trae miles de filas iguales
+            k = (name, color)
+            if k not in made:
+                made[k] = I.icon(name, 14, color, on=on)
+            return made[k]
 
         def add(parent_item, n):
             it = QTreeWidgetItem([n.get("name") or VM.TYPE_NAMES.get(n["type"], ""), "", ""])
             it.setData(0, Qt.UserRole, n["id"])
             it.setFlags(it.flags() | Qt.ItemIsEditable)
-            on = SB.tone_of(getattr(self, "vx_tone", "") or T.ACCENT_HOVER)                     # en el marco nuevo, una capa desplegada no va en magenta
-            it.setIcon(0, I.icon("layers" if n.get("layer") else {"group": "group", "rect": "rect",
-                                                                    "ellipse": "ellipse", "polygon": "polygon",
-                                                                    "line": "line", "path": "pen",
-                                                                    "image": "image", "text": "text"}.get(n["type"], "info"), 14, on=on))
-            it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14, on=on))
-            it.setIcon(2, I.icon("lock" if n.get("locked") else "unlock", 14,
-                                 SB.tone_of(VC.ACTIVE) if n.get("locked") else T.FAINT, on=on))
+            it.setIcon(0, icon("layers" if n.get("layer") else {"group": "group", "rect": "rect",
+                                                                "ellipse": "ellipse", "polygon": "polygon",
+                                                                "line": "line", "path": "pen",
+                                                                "image": "image", "text": "text"}.get(n["type"], "info")))
+            it.setIcon(1, icon("eye" if n.get("visible", True) else "eye_off"))
+            it.setIcon(2, icon("lock" if n.get("locked") else "unlock", SB.tone_of(VC.ACTIVE) if n.get("locked") else T.FAINT))
             it.setToolTip(1, "Mostrar / ocultar")
             it.setToolTip(2, "Bloquear / desbloquear")
             if n.get("layer"):

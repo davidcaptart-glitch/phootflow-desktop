@@ -63,7 +63,7 @@ WORD = {it[1]: it[2] for row in ROWS.values() for it in row}
 PAGES = {"layers": ("Capas", ()), "color": ("Color", ("color", "stroke", "width", "gradient", "swatches", "effects")), "contours": ("Contornos", ("contours",)),
          "brushes": ("Pinceles", ("brushes", "paint_brushes")), "symbols": ("Símbolos", ("symbols",)), "transform": ("Transformar", ("transform",)),
          "history": ("Historial del dibujo", ("history",)), "nav": ("Navegador", ("nav",)), "export": ("Exportar por lotes", ("export",)),
-         "dxf": ("DXF", ("dxf",)), "brand": ("Marca", ("brand",)), "refs": ("Referencias", ())}
+         "dxf": ("DXF y DWG", ("dxf",)), "brand": ("Marca", ("brand",)), "refs": ("Referencias", ())}
 HOME = {d: k for k, (_n, ds) in PAGES.items() for d in ds}
 AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("grid", "Cuadrícula"))
 MORE_AIDS = (("snap", "Imán"), ("rulers", "Reglas"), ("guides", "Guías"), ("grid", "Cuadrícula"))

@@ -548,7 +548,7 @@ def add_panels(view, host) -> None:
     host.add_panel("contours", "Contornos", view.contours_panel)
     import vector_technical_dxf_ui as VDU
     view.dxf_panel = VDU.DxfPanel(view)
-    host.add_panel("dxf", "DXF", view.dxf_panel)
+    host.add_panel("dxf", "DXF y DWG", view.dxf_panel)
     import brand_panel as BPN       # el panel «Marca» común de GRAPHICS, FLOW y VECTOR (D-325, D-329)
     view.brand_panel = BPN.BrandPanel(view, "vector", view.cfg_dir)
     host.add_panel("brand", "Marca", view.brand_panel)

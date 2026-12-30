@@ -384,7 +384,7 @@ def add_entities(tx, doc: dict, layer: dict, ents: list[dict]) -> list[str]:
     Mx = to_node_matrix(doc, layer)
     out, points = [], []
     for e in ents:
-        px = VB.transform(copy.deepcopy(e), Mx)
+        px = VB.transform(e, Mx)                     # ya es una copia
         if e["type"] == "point":
             points.append(px)
             continue

@@ -302,6 +302,38 @@ class ViewTest(unittest.TestCase):
         VDU.open_dxf(self.v, self.write("sin.dwg", d.data()))
         self.assertEqual(len(self.asked), 1)
 
+    def test_cancel_while_the_drawing_is_built(self):
+        path = self.v.path
+        old = VX.CHUNK, VDU._Builder._tick
+        VX.CHUNK, VDU._Builder._tick = 1, lambda s, d, t: False
+        try:
+            self.assertFalse(VDU.open_dxf(self.v, self.write("c.dxf", dxf_text(line(0, 0, 5, 0) + line(5, 0, 5, 5)))))
+        finally:
+            VX.CHUNK, VDU._Builder._tick = old
+        self.assertEqual((self.v.path, self.infos), (path, []))
+        self.assertIn("cancelada", self.v.st_msg.text())
+
+    def test_dropping_a_dwg_or_a_dxf_opens_it(self):
+        """Soltado en el lienzo se abre en su documento, también con un dibujo ya empezado, que queda guardado como estaba."""
+        import shell_open as SO
+        import vector_model as VM
+        from tests.dwg_maker import Dwg
+        d = Dwg(2018)
+        d.line((0.0, 0.0), (100.0, 0.0), "Corte")
+        before = self.v.path
+        for name, data in (("suelto.dwg", d.data()), ("suelto.dxf", dxf_text(line(0, 0, 50, 0)))):
+            p = self.write(name, data)
+            self.assertEqual(SO.place_of(p), "vector")
+            self.v._files_dropped([p], None, None)
+            self.assertNotEqual(self.v.path, before)
+            self.assertEqual(self.v.doc["name"], "suelto")
+            self.assertTrue(VTE.technical_layers(self.v.doc))
+            before = self.v.path
+        n = len(VM.layers(self.v.doc))
+        self.v._files_dropped([self.write("nota.txt", "hola")], None, None)      # lo que no abre, lo dice
+        self.assertIn("nota.txt", self.v.st_msg.text())
+        self.assertEqual((self.v.path, len(VM.layers(self.v.doc))), (before, n))
+
     def test_many_entities_open_in_reasonable_time(self):
         import time
         ents = "".join(line(i % 200, i // 200, i % 200 + 1, i // 200) for i in range(20000))

@@ -29,6 +29,7 @@ from textos import claro
 
 SYNC = False                        # pruebas: leer sin hilo
 TITLE = "DXF"
+BIG = 5000                          # elementos a partir de los que el panel no adelanta lo que se guardaría
 
 
 # ------------------------------------------------------------------ estilo (tokens de theme.py)
@@ -170,6 +171,25 @@ class _Reader(QThread):
         self.finished_ok.emit(sk, rep)
 
 
+class _Builder(_Reader):
+    """Monta el documento fuera de la ventana: con cien mil líneas son segundos."""
+
+    def __init__(self, sk: dict, rep: dict, name: str):
+        super().__init__("", None, False)
+        self.sk, self.rep, self.name = sk, rep, name
+
+    def run(self):
+        try:
+            doc = VX.build_document(self.sk, self.rep, self.name, progress=self._tick)
+        except DX.DxfCancelled:
+            self.failed.emit("", False)
+            return
+        except Exception as e:                      # noqa: BLE001
+            self.failed.emit(tr(f"No se pudo montar el dibujo ({type(e).__name__})."), False)
+            return
+        self.finished_ok.emit(doc, None)
+
+
 def _kind(path: str) -> str:
     return "DWG" if VX.is_dwg(path) else "DXF"
 
@@ -177,17 +197,20 @@ def _kind(path: str) -> str:
 def read(view, path: str, units: str | None = None, partial: bool = False):
     """(croquis, informe, error, es_tope). Con ventana de progreso y Cancelar; cancelado = (None, None, "", False)."""
     name = os.path.basename(path)
+    return _wait(view, _Reader(path, units, partial), tr(f"Leyendo «{name}»…"), tr(f"Abrir {_kind(path)}"))
+
+
+def _wait(view, r: _Reader, label: str, title: str):
+    """El trabajo `r` en su hilo, con la ventana de progreso y su Cancelar."""
     if SYNC:
-        r = _Reader(path, units, partial)
         out = {}
         r.finished_ok.connect(lambda sk, rep: out.update(sk=sk, rep=rep))
         r.failed.connect(lambda m, cap: out.update(err=m, cap=cap))
         r.run()
         return out.get("sk"), out.get("rep"), out.get("err"), out.get("cap", False)
-    dlg = QProgressDialog(tr(f"Leyendo «{name}»…"), tr("Cancelar"), 0, 0, view)
-    dlg.setWindowTitle(tr(f"Abrir {_kind(path)}"))
+    dlg = QProgressDialog(label, tr("Cancelar"), 0, 0, view)
+    dlg.setWindowTitle(title)
     dlg.setMinimumDuration(300)
-    r = _Reader(path, units, partial)
     out = {}
     r.progress.connect(lambda d, t: (dlg.setMaximum(max(t, 1)), dlg.setValue(min(d, max(t, 1)))))
     r.finished_ok.connect(lambda sk, rep: out.update(sk=sk, rep=rep))
@@ -249,7 +272,13 @@ def open_dxf(view, path: str | None = None) -> bool:
         miss = "\n".join(f"· {a}: {b}" for a, b in blocks["missing"]) or tr("· nada que se pueda dibujar")
         _info(view, title, tr(f"«{name}» no trae nada que se pueda traer a una capa técnica:\n{miss}"))
         return False
-    doc = VX.build_document(sk, rep, os.path.splitext(name)[0])
+    doc, _, err, _ = _wait(view, _Builder(sk, rep, os.path.splitext(name)[0]), tr(f"Dibujando «{name}»…"), title)
+    if doc is None:
+        if err:
+            _info(view, title, tr(f"No se ha abierto «{name}».\n\n{err}"))
+        else:
+            view.st_msg.setText(tr("Lectura cancelada"))
+        return False
     view.set_document(doc, view._unique_path(doc["name"]))
     view.history.dirty = True
     view.save_now()
@@ -440,6 +469,10 @@ class DxfPanel(QWidget):
         self._clear(self.save_lines)
         doc = getattr(self.view, "doc", None)
         if doc is None:
+            return
+        if sum(len(x.get("children", ())) for x in VTE.technical_layers(doc)) > BIG:      # contarlo todo pararía la ventana unos segundos
+            self.save_lines.addWidget(_label(tr("Es un plano muy grande: lo que irá exacto, aproximado o sin guardar se mira y se dice al guardarlo."), "dxMuted"))
+            self.save_btn.setEnabled(True)
             return
         pv = VX.save_preview(doc, self.cons.isChecked())
         self.preview = pv

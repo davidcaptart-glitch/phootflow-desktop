@@ -139,9 +139,10 @@ def layer_names(sk: dict) -> list[str]:
     return seen or ["0"]
 
 
-def build_document(sk: dict, rep: dict, name: str, tx=None) -> dict:
+def build_document(sk: dict, rep: dict, name: str, tx=None, progress=None) -> dict:
     """Documento nuevo con una capa técnica por capa del DXF, en el orden del archivo. La mesa rodea el dibujo con
-    `MARGIN_MM` de aire; el cero de cada capa es el del DXF (guardar devuelve las mismas cifras)."""
+    `MARGIN_MM` de aire; el cero de cada capa es el del DXF (guardar devuelve las mismas cifras).
+    `progress(hechos, total)` → False para (`DxfCancelled`). Sin Qt: vale en un hilo."""
     import vector_technical_draw as TD
     box = GE.bbox(sk, True) or (0.0, 0.0, 0.0, 0.0)
     px = VTE.PX_PER_MM
@@ -153,16 +154,26 @@ def build_document(sk: dict, rep: dict, name: str, tx=None) -> dict:
     origin = [ab["x"] + (MARGIN_MM - box[0]) * px, ab["y"] + ab["h"] - (MARGIN_MM - box[1]) * px]
     tx = tx or _NoHistory()
     pts_used = SM.used_points(sk)
-    for L in reversed(layer_names(sk)):              # la primera del DXF, arriba en Capas
+    names = list(reversed(layer_names(sk)))          # la primera del DXF, arriba en Capas
+    by = {L: [] for L in names}
+    for e in sk["entities"]:
+        if not (e["type"] == "point" and e["id"] in pts_used):
+            by[e.get("layer") or "0"].append(e)
+    lays = {}
+    for L in names:                                  # primero todas las capas: el índice del dibujo se hace una sola vez
         lid = VTE.new_layer(tx, doc, name=_layer_label(L, _what(rep)), origin=origin)
-        lay = VM.find(doc, lid)[0]
-        lay["dxf_layer"] = L
-        ents = [VB.inline(sk, e) for e in sk["entities"]
-                if (e.get("layer") or "0") == L and not (e["type"] == "point" and e["id"] in pts_used)]
-        TD.add_entities(tx, doc, lay, ents)
-        dims = [dict(d) for d in sk.get("dims", []) if (d.get("layer") or "0") == L]
-        if dims:
-            lay["sketch_meta"]["dims"] = dims
+        lays[L] = next(x for x in VM.layers(doc) if x["id"] == lid)
+        lays[L]["dxf_layer"] = L
+    done, total = 0, sum(len(x) for x in by.values())
+    for L, lay in lays.items():
+        for k in range(0, len(by[L]), CHUNK):
+            part = by[L][k:k + CHUNK]
+            TD.add_entities(tx, doc, lay, [VB.inline(sk, e) for e in part])
+            done += len(part)
+            if progress is not None and progress(done, total) is False:
+                raise DX.DxfCancelled()
+    for d in sk.get("dims", []):
+        lays[d.get("layer") or "0"]["sketch_meta"].setdefault("dims", []).append(dict(d))
     VTE.normalize(doc)
     return doc
 
@@ -173,6 +184,9 @@ def _what(rep: dict) -> str:
 
 def _layer_label(L: str, what: str = "DXF") -> str:
     return L if L and L != "0" else tr(f"Capa 0 del {what}")
+
+
+CHUNK = 2000                       # elementos entre dos avisos de progreso
 
 
 class _NoHistory:

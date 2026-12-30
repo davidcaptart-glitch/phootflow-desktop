@@ -482,7 +482,7 @@ def open_path(shell, path: str) -> bool:
 def open_file(shell) -> bool:
     path, _ = QFileDialog.getOpenFileName(shell, "Abrir un archivo", "",
                                           "Archivos de PhootFlow e imágenes (*.pfvector *.pfflow *.pffashion "
-                                          "*.pftattoo *.phootflow *.json *.svg *.jpg *.jpeg *.png *.tif *.tiff "
+                                          "*.pftattoo *.phootflow *.json *.svg *.dxf *.dwg *.jpg *.jpeg *.png *.tif *.tiff "
                                           "*.webp *.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2);;Todos (*.*)")
     return bool(path) and open_path(shell, path)
 

@@ -382,7 +382,7 @@ def normalize(doc: dict) -> dict:
 def save(doc: dict, path: str) -> str:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))      # de una vez: `dump` va a trocitos y tarda diez veces más
     os.replace(tmp, path)
     return path
 

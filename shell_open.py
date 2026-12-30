@@ -25,7 +25,7 @@ AUTO = "auto"
 LIBRARY = "library"
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 # extensión → módulo que lo edita cuando no hay catálogo de LIBRARY (el mismo criterio que `library.link`)
-DOC_EXT = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion",
+DOC_EXT = {".pfvector": "vector", ".svg": "vector", ".dxf": "vector", ".dwg": "vector", ".pfflow": "flow", ".pffashion": "fashion",
            ".pfscene": "render", ".glb": "render", ".obj": "render",
            ".pfpart": "forms", ".pfweld": "forms", ".pfasm": "forms", ".pfform": "forms", ".step": "forms", ".stp": "forms", ".iges": "forms", ".igs": "forms",
            ".sldprt": "forms", ".x_t": "forms", ".x_b": "forms",
