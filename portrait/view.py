@@ -41,6 +41,7 @@ import backdrops as BD
 import portrait.assistant as AS
 import portrait.delivery as DV
 import portrait.delivery_view as DVW
+import portrait.framing as FRM
 import portrait.lighting as LT
 import portrait.model as RM
 import portrait.privacy_view as PVW
@@ -55,7 +56,7 @@ import ui as UI
 import workspaces.space_help as SHELP
 import workspaces.view_kit as VK
 from workspaces.photo_grid import FADED, Ask, Look, PhotoGrid
-from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current, frame_pixmap
+from workspaces.strip_icons import FitLabel, LazyIcons, blank, fit_to_current
 from workspaces import photo_sessions as PS
 from textos import claro, coma
 
@@ -533,7 +534,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         fr = self.frame
         self.strip = fr.strip("Lista de tomas", add=lambda: self._add_item("shots"), add_tip="Añadir una toma",
                               empty="Aún no hay tomas. Añade con ＋ lo que hay que conseguir.")
-        self.strip_icons = LazyIcons(self.strip, frame_pixmap, blank("studio_photo"))
+        self.strip_icons = LazyIcons(self.strip, FRM.pixmap, blank("studio_photo"))
         self.strip.picked.connect(self.pick_shot)
         self.strip.opened.connect(self._open_shot)
         self.strip.menuAsked.connect(self._shot_menu)
@@ -584,7 +585,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
 
     def _refresh_sides(self) -> None:
         items = [(x["id"], x["title"], ("✓ " if x["status"] == "done" else "") + RM.SHOT_STATUS[x["status"]] +
-                  (f" · {x['ratio']}" if x["ratio"] else ""), x["ratio"])
+                  (f" · {x['ratio']}" if x["ratio"] else ""), f"{x['ratio']}|{x['title']}")
                  for x in (self.doc["shots"] if self.doc else [])]
         self.strip_icons.fill(items, self.current_shot())
         self._refresh_props()

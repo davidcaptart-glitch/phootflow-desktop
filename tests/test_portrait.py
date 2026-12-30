@@ -470,6 +470,22 @@ class TestView(Tmp):
         self.assertEqual(RS.STORE.load(self.cfg, doc["id"])["type"], "boudoir")
 
 
+class TestFraming(unittest.TestCase):
+    """El dibujo de cada toma: el plano sale del título y nunca queda un marco vacío."""
+
+    def test_plan_y_dibujo(self):
+        import portrait.framing as FR
+        import portrait.profiles as RP
+        for title, want in (("Headshot comercial (sonrisa)", "head"), ("Plano medio", "half"), ("Cuerpo entero", "full"), ("Perfil", "profile"),
+                            ("Plano americano", "knee"), ("Todos juntos", "group"), ("Con la pareja", "pair"), ("Detalle de ojos y labios", "eyes"),
+                            ("Primerísimo primer plano", "head"), ("Lo que salga", "half")):
+            self.assertEqual(FR.plan_of(title), want, title)
+        for key in ("4:5|Plano medio", "16:9|Entorno amplio", "|Sin formato", "0:0|Raro"):
+            img = FR.pixmap(key).toImage()
+            colors = {img.pixelColor(x, y).name() for x in range(100, 220, 4) for y in range(20, 160, 4) if img.pixelColor(x, y).alpha() > 200}
+            self.assertGreater(len(colors), 1, key)
+
+
 class TestSelectionView(SelTmp):
     def setUp(self):
         super().setUp()
