@@ -1580,7 +1580,7 @@ class FormsView(SCU.LookMixin, AX.HelperMixin, SW.SweepMixin, LO.LoftMixin, PT.S
         box = []
 
         def end(_g, err):
-            if err is None and box[0] and self._ask(tr("Esta pieza parece tener {}. ¿Los pongo como operaciones, para poder cambiarlos?").format(box[0]) + "\n\n"
+            if err is None and box[0] and self._ask(tr("Esta pieza parece tener {}. ¿Lo pongo como operaciones, para poder cambiarlo?").format(box[0]) + "\n\n"
                                                     + tr(RZ.LEAD) + " " + tr("Se puede deshacer, y también pedirlo después.")):
                 self.recognize()
         self.work(lambda: box.append(RZ.scan(self.engine, self.part, fid, self.s.files, self.cancel)), end, "Mirando la pieza…")

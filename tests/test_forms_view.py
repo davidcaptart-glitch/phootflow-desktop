@@ -764,6 +764,7 @@ class Ventana(unittest.TestCase):
         src = os.path.join(self.cfg, "pieza.step")
         X.export(self.e, P.plate()[0], src)
         w._choose_body = lambda r: (0, "new", False)
+        w._ask = lambda t: False                              # reconocerla se prueba en `test_forms_recognize_view`
         self.assertTrue(w.open_path(src))
         self.idle()
         self.assertEqual((self.types, w.s.doc["name"]), (["import"], "pieza"))
