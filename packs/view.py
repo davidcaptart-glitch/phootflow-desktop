@@ -410,7 +410,9 @@ class PackWindow(QWidget):
         pid = self.photo_piece
         cur = list(self.pack["photos"].get(pid, []))
         if pid == "resumen":
-            cur = [p for p in cur if p != path] if path in cur else (cur + [path])[:4]
+            if path not in cur and len(cur) >= 4:
+                return self._info("El resumen lleva cuatro fotos: quita antes una (tócala otra vez).")
+            cur = [p for p in cur if p != path] if path in cur else cur + [path]
         else:
             cur = [path]
         PE.set_photos(self.pack, pid, cur)

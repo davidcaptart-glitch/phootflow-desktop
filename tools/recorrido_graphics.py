@@ -114,6 +114,17 @@ class Graphics(RB.Walk):
         QDialog.exec = dlg
         QColorDialog.getColor = staticmethod(lambda *a, **k: (me.note("diálogo", "elegir un color"), QColor())[1])
 
+    def look(self) -> bytes:
+        """La ventana entera, sin la mascota ni el foco: en los módulos la barra y los paneles son del marco, no de la vista."""
+        a = getattr(self.sh, "assistant", None)
+        if a is not None and a.isVisible():
+            a.hide()
+        f = QApplication.focusWidget()
+        if f is not None and f.window() is self.sh:
+            f.clearFocus()
+            pump(.02)
+        return self.pixels(self.sh)
+
     @staticmethod
     def pixels(w) -> bytes:
         im = w.grab().toImage()                                # con nombre: sus bits se van con ella

@@ -221,6 +221,18 @@ class TestPackView(unittest.TestCase):
         w.deleteLater()
 
 
+    def test_fifth_photo_in_the_summary_says_why(self):
+        w = PV.PackWindow(os.path.join(self.root, "cfg"), self.doc, self.e["id"])
+        said = []
+        w._info = said.append
+        w.photo_piece = "resumen"
+        four = [f"foto{i}.jpg" for i in range(4)]
+        w.pack["photos"]["resumen"] = list(four)
+        w.choose_photo("otra.jpg")
+        self.assertEqual(w.pack["photos"]["resumen"], four)
+        self.assertIn("cuatro fotos", said[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 
