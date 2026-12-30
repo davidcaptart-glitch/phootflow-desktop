@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QT = ("PySide6.QtSvg", "PySide6.QtMultimedia", "PySide6.QtMultimediaWidgets", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets",
       "PySide6.QtPrintSupport", "PySide6.QtNetwork")
 LIBS = ("manifold3d",)          # un solo módulo compilado, que se carga protegido
-ALL = ("rawpy", "pillow_heif", "mediapipe", "onnxruntime", "psd_tools", "pypdfium2", "pypdfium2_raw")
+ALL = ("rawpy", "pillow_heif", "mediapipe", "onnxruntime", "psd_tools", "pypdfium2", "pypdfium2_raw", "fontTools")
 DATA = (("assets", "assets"), ("forms", "motor_forms/forms"), ("sketch2d", "motor_forms/sketch2d"))    # los dos últimos los lee el Python del motor
 NOT_SHIPPED = ("admin_licencias",)          # la administración de licencias nunca va en el programa
 

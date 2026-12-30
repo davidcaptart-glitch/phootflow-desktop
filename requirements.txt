@@ -6,6 +6,7 @@ numpy>=1.26
 Pillow>=10.3
 psd-tools==1.29.0  # PSD/PSB de Photoshop (MIT); usa attrs
 pypdfium2==5.16.0  # leer PDF y AI (PDFium; BSD-3-Clause / Apache-2.0)
+fonttools==4.69.1  # leer y escribir fuentes en «Letra» de VECTOR (font_files.py, D-540; MIT)
 pillow-heif>=0.18  # HEIC/HIF (iPhone; Sony, Canon y Fuji en HEIF)
 exifread>=3
 certifi>=2024.2

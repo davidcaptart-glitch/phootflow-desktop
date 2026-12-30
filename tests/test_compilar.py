@@ -44,6 +44,16 @@ class Compilar(unittest.TestCase):
         with open(os.path.join(ROOT, "assets", "TERCEROS.md"), encoding="utf-8") as f:
             self.assertIn("manifold3d", f.read())
 
+    def test_la_de_las_fuentes_va_fijada_y_entera(self):
+        """fontTools carga sus tablas por su nombre: PyInstaller no las ve si no se le dice."""
+        with open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8") as f:
+            self.assertRegex(f.read(), r"(?m)^fonttools==\d+\.\d+\.\d+ ")
+        for kind in ("onefile", "onedir"):
+            a = C.args(kind)
+            self.assertEqual(a[a.index("fontTools") - 1], "--collect-all")
+        with open(os.path.join(ROOT, "assets", "TERCEROS.md"), encoding="utf-8") as f:
+            self.assertIn("fontTools", f.read())
+
     def test_el_build_los_usa(self):
         with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as f:
             y = f.read()
