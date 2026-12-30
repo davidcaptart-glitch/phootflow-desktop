@@ -26,6 +26,7 @@ import tattoo.model as TM
 import tattoo.store as TS
 import tattoo.styles as ST
 import tattoo.thumbs as TT
+import theme as T
 import ui as UI
 import vector_live as VL
 import workspaces.view_kit as VK
@@ -110,7 +111,7 @@ class _Head(QFrame):
         h.setContentsMargins(12, 6, 10, 6)
         h.setSpacing(8)
         i = QLabel()
-        i.setPixmap(I.icon(icon, 18).pixmap(18, 18))
+        i.setPixmap(I.pixmap(icon, 18, T.ICON))
         t = QLabel(title)
         t.setObjectName("h1")
         self.meta = QLabel(meta)
