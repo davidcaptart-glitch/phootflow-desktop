@@ -123,6 +123,7 @@ class Camera:
         A.Shell.remember_start = False
         sh = self.sh = A.Shell()
         sh._ent = EN.Entitlements(None)
+        sh._rights_timer.stop()                          # a los 10 minutos relee la licencia, y aquí no hay: solo quedan los 3D y se iba a RENDER
         sh.apply_rights()
         sh.resize(W, H)
         self._unseen(sh)
