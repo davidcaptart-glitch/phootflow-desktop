@@ -598,7 +598,7 @@ class VectorDeck(FT.Deck):
                 else:
                     c.set_tool(self.used.get(key, first))
                 self.task = key
-                if key in ("color", "text"):
+                if key == "color" or key == "text" and not getattr(self.view, "vx_half", False):      # en media pantalla (TATUAJE) taparía el dibujo
                     self.open("color" if key == "color" else "fonts")
         elif key in PAGES:
             self.close() if self.at == key else self.open(key)
