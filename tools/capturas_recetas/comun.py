@@ -1,7 +1,9 @@
 """Lo común a todos los módulos: la entrada, Inicio en sus tres formas, Ajustes, Library, Academy, Historial, Colaboración y tu clave.
 Todo inventado y dibujado."""
 import os
+import time
 import traceback
+from types import SimpleNamespace
 
 ENVIRONMENT, MODULE, LIMIT = "Comun", "Pantallas", 1500
 
@@ -175,8 +177,20 @@ def run(c) -> None:
         for page, what in (("unlock", "Entrar con tu clave"), ("forgot", "He olvidado mi clave")):
             c.over("clave_" + page, what, lambda page=page: UK.KeyDialog(V.Vault(folder, "ana"), "Ana Ribera", page=page, parent=sh).exec(), page == "unlock")
 
+    def account():
+        import cuenta_phootflow as CP
+        import license as LIC
+        import usuario_cuenta_ui as UC
+        folder = os.path.join(c.tmp, "cuenta de prueba")          # un servidor que no existe: no sale nada a la red
+        os.makedirs(folder, exist_ok=True)
+        acc = CP.Account(folder, server="http://127.0.0.1:9")
+        c.over("cuenta_entrar", "Entrar en PhootFlow", lambda: UC.EntryDialog(LIC.Estado(False, "sin_licencia", ""), sh, account=acc, open_url=lambda _u: None).exec(), True)
+        people = [{"id": "ana", "name": "Ana Ribera", "last": time.time()}, {"id": "leo", "name": "Leo Prats", "last": time.time() - 86400}]
+        c.over("cuenta_personas", "Quién va a trabajar", lambda: UC.PeopleDialog(people, "ana", "Ana Ribera", (12, 48_000_000), sh).exec())
+        c.over("cuenta_salir", "Salir con archivos por subir", lambda: UC.LeaveDialog(SimpleNamespace(cfg=folder, offline=False), 12, 48_000_000, sh).exec())
+
     only = os.environ.get("SOLO", "")
     for n, fn in (("inicio", home), ("ajustes", settings), ("library", library), ("academy", academy), ("historial", history), ("espacios", spaces),
-                  ("entrada", entry), ("clave", key)):
+                  ("entrada", entry), ("clave", key), ("cuenta", account)):
         if not only or n in only.split(","):
             part(n, fn)

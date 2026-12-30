@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 
 import cuenta_phootflow as CP
 import cuenta_ui as CU
+import shell_buttons as B
+import shell_inside_old as OLD
 import theme as T
 import usuario as U
 
@@ -90,6 +92,24 @@ class Choice(QPushButton):
             lb.setObjectName(n)
             lb.setAttribute(Qt.WA_TransparentForMouseEvents)
             v.addWidget(lb)
+        self.main = main
+        self._ink()
+
+    def event(self, e):
+        out = super().event(e)
+        if e.type() in (QEvent.Show, QEvent.StyleChange):
+            self._ink()
+        return out
+
+    def _ink(self) -> None:
+        """Las letras del botón lleno: las que se leen sobre su color (blanco de noche y negro de día con el marco nuevo)."""
+        if not getattr(self, "main", False):
+            return
+        tone = OLD.tone(self, "")
+        css = f"color: {B.on_fill(tone) if tone else T.WHITE};"
+        for lb in self.findChildren(QLabel):
+            if lb.styleSheet() != css:
+                lb.setStyleSheet(css)
 
 
 class EntryDialog(QDialog):
