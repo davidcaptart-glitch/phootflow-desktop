@@ -202,7 +202,7 @@ class GemsSide(QWidget):
         if PC.ours(r):
             a = self.m_add.addAction("Hilera por delante", lambda: self.add("row"))
             a.setEnabled(r["base"] in PC.RIGID and not r["groups"])
-            self.m_add.addAction("Donde quieras, en FORMS…", self.v.to_forms)
+            self.m_add.addAction("Donde quieras, en FORMS…", lambda: self.v.to_forms("jstone"))
             return
         a = self.m_add.addAction("Piedra central", lambda: self.add(""))
         a.setEnabled(not r["stone"])
@@ -213,6 +213,7 @@ class GemsSide(QWidget):
         a = self.m_add.addAction("Halo alrededor de la central", lambda: self.add("halo"))
         a.setEnabled(r["stone"] is not None and all(g["kind"] != "halo" for g in r["groups"]))
         a.setToolTip("" if a.isEnabled() else "Va alrededor de una piedra central: ponla antes" if not r["stone"] else "Ya lleva uno")
+        self.m_add.addAction("Donde quieras, en FORMS…", lambda: self.v.to_forms("jstone"))
 
     def add(self, kind: str) -> None:
         if not kind:

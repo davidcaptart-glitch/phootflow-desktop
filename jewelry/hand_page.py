@@ -203,7 +203,8 @@ class HandSide(QWidget):
             add(U.line(text, where, tone[k]))
         self.b_forms = U.act("Abrir en FORMS", v.to_forms)
         self.b_sculpt = U.act("Abrir en SCULPT", v.to_sculpt)
-        add(U.row(self.b_forms, self.b_sculpt))
+        add(self.b_forms)                                      # uno debajo de otro: al lado no caben enteros en el panel
+        add(self.b_sculpt)
         add(U.title("Qué puedes cambiar aquí"))
         add(U.line("Metal y color de las gemas", "Sin problema", T.OK))
         add(U.line("Talla", "Adapta el aro", T.OK) if not PC.ours(r) else U.line("Tu cadena, tu tope o tu mano", "Sin problema", T.OK))

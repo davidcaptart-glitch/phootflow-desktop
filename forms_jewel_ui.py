@@ -232,12 +232,15 @@ class Panel(QWidget):
             b.setMinimumHeight(32)
         self.foot = QWidget()                                  # debajo de lo que se desplaza: siempre a la vista
         self.foot.setObjectName("fmTools")
-        h = QHBoxLayout(self.foot)
-        h.setContentsMargins(0, 2, 4, 2)
+        f = QVBoxLayout(self.foot)
+        f.setContentsMargins(0, 2, 4, 2)
+        f.setSpacing(6)
+        f.addWidget(self.bad)
+        f.addWidget(self.again)
+        h = QHBoxLayout()
         h.addWidget(self.off, 1)
         h.addWidget(self.ok, 1)
-        self.lay.addWidget(self.bad)
-        self.lay.addWidget(self.again)
+        f.addLayout(h)
 
     def picks(self, title: str, items, cols: int, height: int, key: str) -> U.Picks:
         self.lay.addWidget(U.title(tr(title)))

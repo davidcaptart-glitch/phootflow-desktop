@@ -3699,7 +3699,8 @@ sabes, sigue: se cambia cuando quieras.
 A la derecha tienes la talla, el aro, el engaste, la piedra y el metal, todo con su dibujo. El anillo cambia mientras
 mueves cada mando. El peso tarda unos segundos más: lo calcula el motor de FORMS con la pieza de verdad.
 
-Ctrl+Z deshace. En **Seguir a mano**, **En FORMS, con medidas…** la lleva allí y
+Ctrl+Z deshace. En **Seguir a mano**, **Diseño libre: añadir formas y piedras…** la abre para pegarle bolas, corazones u
+otro diseño tuyo y engastar piedras donde toques. **En FORMS, con medidas…** la lleva allí y
 te la devuelve aquí con lo que añadas. En ese mismo menú, **Grabar un nombre o un dibujo…** la abre allí con la herramienta de
 grabar en la mano: toca la cara y escribe. Los colgantes, pendientes y pulseras se hacen con estos mismos pasos.
 

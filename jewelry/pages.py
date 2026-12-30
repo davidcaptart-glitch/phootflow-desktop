@@ -331,6 +331,7 @@ class DesignPage(StagePage):
         self.b_fit = U.act("Encuadrar", view.stage.home, tip="Vuelve a ver la joya entera")
         self.b_forms = VK.button("Seguir a mano", "ghost")
         m = QMenu(self.b_forms)
+        m.addAction("Diseño libre: añadir formas y piedras…", view.free).setToolTip("Pega bolas, corazones u otro diseño tuyo y engasta piedras donde toques, con vuelta a esta misma joya")
         m.addAction("En FORMS, con medidas…", view.to_forms).setToolTip("Con sus medidas y sus gemas, y vuelta a esta misma joya")
         m.addAction("Grabar un nombre o un dibujo…", view.engrave).setToolTip("Abre FORMS con «Grabar y relieve»: toca la cara y escribe")
         m.addAction("En SCULPT, un relieve…", view.to_sculpt).setToolTip("Con las gemas y lo que las sujeta, bloqueados")

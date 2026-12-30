@@ -136,7 +136,7 @@ class Trips:
         if not self.ready():
             return
         d = R.document(v.ring, v.doc["name"] + " (copia)", v.result()["state"][3])
-        if self._save(d) and self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), True):
+        if self._save(d) and self._open("forms", FST.STORE.path_of(v.cfg, d["id"]), True) and tool not in ("jadd", "jstone"):      # esas son de una joya que vuelve
             self._hold(tool)
 
     def _save(self, d: dict) -> bool:

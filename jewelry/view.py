@@ -1270,6 +1270,10 @@ class JewelryView(QWidget):
             if self.run_dialog(d):
                 self.trips.copy_to_forms(tool) if d.loose else self.trips.to_forms(tool)
 
+    def free(self) -> None:
+        """«Diseño libre»: añadir formas y piedras tocando la joya, en FORMS."""
+        self.to_forms("jadd")
+
     def engrave(self) -> None:
         """Un nombre o un dibujo, con «Grabar y relieve» de FORMS ya en la mano."""
         self.to_forms("text3d")

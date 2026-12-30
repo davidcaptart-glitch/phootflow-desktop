@@ -68,6 +68,7 @@ EYE = 3                                       # en el árbol: la columna del ojo
 GROUP = Qt.UserRole + 3                       # en el árbol: el id del grupo de operaciones de la fila
 # (grupo, [(clave, nombre, ayuda, tecla, ¿se pulsa?)])
 GROUPS = (
+    ("Joyería", (("jadd", "Añadir", "Una forma o la copia de otro diseño, pegada a la joya", "", 1), ("jstone", "Piedra", "Toca la joya donde la quieras: se engasta sola. Una, en fila, en círculo o en una zona", "", 1))),
     ("Chapa", (("flange", "Pestaña", "Toca las aristas de una chapa y escribe el largo y el ángulo", "", 1),
                ("bend", "Doblar", "Dobla la chapa por una línea dibujada encima", "", 1),
                ("fold", "Desde un perfil", "Una chapa ya doblada: dibuja su canto con líneas y dale el ancho", "", 1),
@@ -95,7 +96,6 @@ GROUPS = (
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
     ("Gemas", (("gem_one", "Engastar una", "Una gema en la cara que toques, con su asiento", "", 1), ("gem_many", "Engastar varias", "Una hilera en la cara que toques, de un tamaño a otro", "", 1),
                ("gem_size", "Cambiar tamaño", "Toca una gema: su tarjeta sale a la derecha", "", 1), ("gem_off", "Quitar", "Toca una gema: se quita su hilera, con sus asientos", "", 1))),
-    ("Joyería", (("jadd", "Añadir", "Una forma o la copia de otro diseño, pegada a la joya", "", 1), ("jstone", "Piedra", "Toca la joya donde la quieras: se engasta sola. Una, en fila, en círculo o en una zona", "", 1))),
     ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Entre dos caras planas dice también su ángulo, o lo que las separa. Las cotas se cambian en el árbol", "D", 1),
                ("section", "Sección", "Abre la pieza por un plano para verla por dentro. Solo cambia lo que ves", "", 1),
                ("text3d", "Grabar y relieve", "Un texto o un dibujo hundido o en relieve, en la cara que toques", "Shift+X", 1))),
