@@ -707,7 +707,7 @@ class VideoAdapter(RenderAdapter):
     def used(self, doc):
         rows = doc["media"] if isinstance(doc.get("media"), dict) else {}
         got = (rows.get(c["media"]) for c in self._clips(doc) if isinstance(c.get("media"), str))
-        return [m.get("orig") if m.get("kind") == "motion" else m.get("path") for m in got if isinstance(m, dict)]      # de una animación, la de MOTION
+        return [m.get("orig") if m.get("kind") == "motion" or m.get("song") else m.get("path") for m in got if isinstance(m, dict)]      # de una animación, la de MOTION; de una canción, la de MUSIC
 
 
 class MusicAdapter(RenderAdapter):

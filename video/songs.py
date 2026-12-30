@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from fractions import Fraction as F
 
 import music.model as MM
@@ -84,7 +85,7 @@ def state(m: dict) -> str:
         st = os.stat(m["orig"])
         key = (st.st_size, st.st_mtime_ns)
         got = _seen.get(m["orig"])
-        if got is None or got[0] != key:
+        if got is None or got[0] != key or time.time() - st.st_mtime < 2:      # recién guardada: la hora del archivo no distingue dos seguidas
             got = _seen[m["orig"]] = (key, read(m["orig"]))
         return "ok" if sig(got[1]) == m["sig"] else "changed"               # la huella, siempre: puede haber cambiado un archivo que usa
     except (OSError, KeyError, VideoError):

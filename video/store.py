@@ -21,11 +21,14 @@ class _Store(ProjectStore):
     def motion_dir(self, cfg: str, pid: str) -> str:
         return os.path.join(self.project_dir(cfg, pid), "animaciones")
 
+    def song_dir(self, cfg: str, pid: str) -> str:
+        return os.path.join(self.project_dir(cfg, pid), "canciones")
+
     def _own(self, cfg: str, doc: dict) -> dict:
         """Lo guardado con el proyecto se busca en la carpeta de este proyecto, esté donde esté."""
         for m in doc["media"].values():
             if m.get("own"):
-                p = os.path.join((self.motion_dir if m["kind"] == "motion" else self.voice_dir)(cfg, doc["id"]), os.path.basename(str(m["own"])))
+                p = os.path.join((self.motion_dir if m["kind"] == "motion" else self.song_dir if m.get("song") else self.voice_dir)(cfg, doc["id"]), os.path.basename(str(m["own"])))
                 if os.path.isfile(p) or not os.path.isfile(m["path"]):
                     m["path"] = p
         return doc

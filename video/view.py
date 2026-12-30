@@ -317,6 +317,13 @@ class VideoView(Room):
         self.l_sound.setObjectName("vSoft")
         self.l_sound.setWordWrap(True)
         p.addWidget(self.l_sound)
+        self.b_song = QPushButton("Editar en Music")
+        self.b_song.setToolTip("Se abre la canción. Al volver, tú decides si aquí se cambia")
+        self.b_song.clicked.connect(lambda: self.edit_song(self.doc["media"][self.picked()[1]["media"]]["orig"]))
+        p.addWidget(self.b_song)
+        self.b_newer = QPushButton("Actualizar")
+        self.b_newer.clicked.connect(lambda: self.update_songs([self.doc["media"][self.picked()[1]["media"]]["orig"]]))
+        p.addWidget(self.b_newer)
         self.b_line = QPushButton("Punto de volumen en el cursor")
         self.b_line.setToolTip("Con dos o más, el volumen va de uno a otro. También con doble clic sobre la onda, en Sonido")
         self.b_line.clicked.connect(self._point_here)
@@ -592,6 +599,13 @@ class VideoView(Room):
             self.b_flat.setText("Quitar los puntos" if n != 1 else "Quitar el punto")
             p = m["path"] if m else ""
             self.l_sound.setText(self.sounds.failed.get(p) or ("Preparando el sonido…" if p in self.sounds.todo else self._mute(p)))
+            song = bool(m) and any(x is m for x in self.songs())
+            now = self.motions.get(m["orig"], "ok") if song else "ok"
+            self.b_song.setVisible(song and now != "missing")
+            self.b_newer.setVisible(now == "changed")
+            if song and not self.l_sound.text():
+                self.l_sound.setText({"changed": "Ha cambiado en Music. Aquí sigue como estaba.",
+                                      "missing": "La canción ya no está en Music. Aquí se guarda su sonido."}.get(now, ""))
 
     def _mute(self, path: str) -> str:
         import video.sound as S
@@ -702,6 +716,11 @@ class VideoView(Room):
                 self._show_notice(f"«{name}» ha cambiado en Cinematics." if len(shots) == 1 else f"{len(shots)} planos han cambiado en Cinematics.", "Actualizar",
                                   lambda: self.edit_shot(shots[0][0], [s for o, s in shots if o == shots[0][0]]), later=lambda: (self.later.update(shots), self._sync()))
                 return
+            if songs := [o for o in old if o in {m["orig"] for m in self.songs()}]:
+                name = next(m["name"] for m in self.songs() if m["orig"] == songs[0])
+                self._show_notice(f"«{name}» ha cambiado en Music." if len(songs) == 1 else f"{len(songs)} canciones han cambiado en Music.", "Actualizar",
+                                  lambda: self.update_songs(songs), later=lambda: (self.later.update(songs), self._sync()))
+                return
             text = f"«{name}» ha cambiado en Motion." if len(old) == 1 else f"{len(old)} animaciones han cambiado en Motion."
             self._show_notice(text, "Actualizar", lambda: self.update_motion(old), later=lambda: (self.later.update(old), self._sync()))
             return
@@ -775,8 +794,7 @@ class VideoView(Room):
         elif key == "add":
             self.from_disk()
         elif key == "music":
-            ps = QFileDialog.getOpenFileNames(self, "Añadir música", "", f"Sonido ({' '.join('*' + e for e in MD.AUDIO_EXT)})")[0]
-            self.bring(ps[:1])
+            self._music_menu() if self._my_songs() else self._music_file()      # con canciones hechas en MUSIC, se elige
         elif key == "split":
             got = self.act("Partir", O.split, self._cut_at(), self.player.t)
             if got:
@@ -802,7 +820,7 @@ class VideoView(Room):
 
     def add_files(self, paths: list[str], at=None) -> int:
         """Los pone en el vídeo, en su orden, en un solo paso, esperando a leerlos. Desde la ventana, `bring`."""
-        b = Bring(self.cfg, paths)
+        b = Bring(self.cfg, paths, songs=STORE.song_dir(self.cfg, self.doc["id"]))
         b.run()
         return self._put(b, at)
 
@@ -813,15 +831,18 @@ class VideoView(Room):
         paths = [p for p in paths if not p.lower().endswith(".pfmotion")]
         if not paths or self.bringing is not None:
             return
-        b = self.bringing = Bring(self.cfg, paths, self)
+        b = self.bringing = Bring(self.cfg, paths, self, STORE.song_dir(self.cfg, self.doc["id"]))
+        pid = self.doc["id"]
         self.count = (0, len(paths))
         b.step.connect(lambda i, n: (setattr(self, "count", (i, n)), self._notices()))
-        b.finished.connect(lambda: self._brought(b, at, then))
+        b.finished.connect(lambda: self._brought(b, at, then, pid))
         b.start()
         self._notices()
 
-    def _brought(self, b, at, then) -> None:
+    def _brought(self, b, at, then, pid) -> None:
         self.bringing = None
+        if pid != self.doc["id"]:                      # se ha abierto otro vídeo: el sonido de una canción se quedó en la carpeta del suyo
+            b.recs = [r for r in b.recs if not r.get("song")]
         if not b.stop:
             then(b) if then else self._put(b, at)
         self._notices()
@@ -896,6 +917,11 @@ class VideoView(Room):
         if shots:
             import cinematics.to_video as TV
             self.motions.update({(m["orig"], m["shot"]): TV.state(m) for m in shots})
+        if songs := self.songs():
+            import video.songs as SG
+            for m in songs:                            # dos copias de la misma, de días distintos: con una vieja basta para avisar
+                if self.motions.get(m["orig"], "ok") == "ok":
+                    self.motions[m["orig"]] = SG.state(m)
         back, self.editing = self.editing, ""
         if back and self.motions.get(back) == "changed":
             self.update_motion([back])
@@ -907,6 +933,54 @@ class VideoView(Room):
         if recs:
             self.act("Actualizar la animación", lambda d: [O.update_motion(d, r) for r in recs])
             self.look_motions()
+
+    # ------------------------------------------------------------- canciones de MUSIC (`video.songs`)
+    def songs(self) -> list[dict]:
+        """Las fichas de las canciones que se usan, solo si MUSIC está encendido."""
+        import music
+        return [m for m in (self.doc["media"][i] for i in M.used_media(self.doc)) if m.get("song")] if music.on() else []
+
+    def update_songs(self, origs: list[str]) -> None:
+        """Las trae como están ahora, en un solo paso de Ctrl+Z."""
+        def put(b):
+            if b.recs:
+                self.act("Actualizar la canción", lambda d: [O.update_song(d, r) for r in b.recs])
+            self._say_bad(b.bad)
+            self.look_motions()
+        self.player.stop()
+        self.bring(origs, then=put)
+
+    def edit_song(self, orig: str) -> None:
+        shell = self._shell()
+        if shell is None or not os.path.isfile(orig):
+            self.say("La canción ya no está en Music. Aquí se guarda su sonido." if shell else "Para eso hay que abrir Video dentro de PhootFlow.")
+            return
+        self.player.stop()
+        if self.save():
+            shell.open_in("music", orig, "video", True)
+
+    def _my_songs(self) -> list[dict]:
+        import music
+        if not music.on():
+            return []
+        from music.store import STORE as SS
+        return SS.list_projects(self.cfg)[:12]
+
+    def fill_music(self, m: QMenu) -> None:
+        for r in self._my_songs():
+            m.addAction(r["name"].replace("&", "&&"), lambda p=r["path"]: self.bring([p]))
+        m.addSeparator()
+        m.addAction("Un archivo del equipo…", self._music_file)
+
+    def _music_menu(self) -> None:
+        m = QMenu(self)
+        self.fill_music(m)
+        b = self.bt["music"]
+        m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
+
+    def _music_file(self) -> None:
+        ps = QFileDialog.getOpenFileNames(self, "Añadir música", "", f"Sonido ({' '.join('*' + e for e in MD.AUDIO_EXT)})")[0]
+        self.bring(ps[:1])
 
     # ------------------------------------------------------------- planos de CINEMATICS (`cinematics.to_video`)
     def put_shots(self, cards: list[dict]) -> None:
@@ -944,7 +1018,8 @@ class VideoView(Room):
             shell._ws_views()["ws:cinematics"].film.to_video(sids, next((m["quality"] for m in self.shots() if m["shot"] in sids and m.get("quality")), "normal"))
 
     def _old_motions(self) -> list[str]:
-        return [o for o, s in self.motions.items() if s == "changed" and o not in self.later]
+        songs = {m["orig"] for m in self.songs()}
+        return [o for o, s in self.motions.items() if s == "changed" and o not in self.later and (o in songs or isinstance(o, tuple) or not o.lower().endswith(".pfmusic"))]
 
     def _shell(self):
         return next((w for w in (self.window(), *QApplication.topLevelWidgets()) if hasattr(w, "open_in") and hasattr(w, "made")), None)
@@ -1100,6 +1175,8 @@ class VideoView(Room):
         m.exec(b.mapToGlobal(QPoint(0, -m.sizeHint().height() - 8)))
 
     def menu_of(self, key: str):
+        if key == "music":
+            return self.fill_music if self._my_songs() else None
         return {"format": self.fill_format, "add": self.fill_add}.get(key)
 
     def fill_add(self, m: QMenu) -> None:
@@ -1241,6 +1318,8 @@ class VideoView(Room):
             return
         if self.part == "pod" and not self.pod.to_editor(stay=True):
             return
+        if self._old_motions():
+            self.look_motions()
         import export_visible as EV
         import video.interchange as IC
         off = IC.lost(self.doc)

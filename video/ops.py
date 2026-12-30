@@ -143,6 +143,27 @@ def update_motion(doc: dict, rec: dict) -> int:
     return n
 
 
+def update_song(doc: dict, rec: dict) -> int:
+    """La misma canción de MUSIC (`songs.keep`) como está ahora, en todos los sitios donde se puso. Si ahora dura menos, el trozo se recorta; nunca se
+    alarga. Cuántos cambian."""
+    new, n = add_media(doc, rec), 0
+    d, key = doc["media"][new]["duration"], os.path.normcase(rec["orig"])
+    mine = {i for i, m in doc["media"].items() if m.get("song") and i != new and os.path.normcase(m.get("orig") or "") == key}
+    for t in M.tracks(doc, "audio"):
+        for c in t["clips"]:
+            if c["media"] not in mine:
+                continue
+            if d - c["in"] < M.frame_dur(doc):              # empezaba más allá de donde ahora acaba
+                c["in"] = F(0)
+            c["media"], c["dur"] = new, min(c["dur"], _whole(doc, d - c["in"]))
+            for k in ("fade_in", "fade_out"):
+                c[k] = min(c[k], c["dur"])
+            n += 1
+    for mid in mine - set(M.used_media(doc)):               # su archivo se queda: deshacer lo necesita
+        doc["media"].pop(mid)
+    return n
+
+
 def shot_clips(doc: dict, orig: str, shot: str) -> list[dict]:
     """Los trozos que son ese plano de CINEMATICS."""
     key = os.path.normcase(os.path.abspath(orig))

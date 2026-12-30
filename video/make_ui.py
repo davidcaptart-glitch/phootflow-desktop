@@ -23,16 +23,17 @@ TW, TH = 150, 100
 
 
 class Bring(QThread):
-    """Mira los archivos uno a uno sin parar la ventana. Al acabar, `recs` y `bad` (frases)."""
+    """Mira los archivos uno a uno sin parar la ventana. Al acabar, `recs` y `bad` (frases). Con `songs`, la carpeta del proyecto donde se guarda el
+    sonido de las canciones de MUSIC que vengan."""
     step = Signal(int, int)
 
-    def __init__(self, cfg: str, paths: list[str], parent=None):
+    def __init__(self, cfg: str, paths: list[str], parent=None, songs: str = ""):
         super().__init__(parent)
         QTH.stop_at_exit(self)
-        if any(MD.kind_of(p) == "audio" for p in paths):
+        if any(MD.kind_of(p) == "audio" or is_song(p) for p in paths):
             from video import sound_qt as SQ
             SQ.ready()
-        self.cfg, self.paths, self.recs, self.bad, self.stop = cfg, list(paths), [], [], False
+        self.cfg, self.paths, self.songs, self.recs, self.bad, self.stop = cfg, list(paths), songs, [], [], False
 
     def cancel(self) -> None:
         self.stop = True
@@ -47,9 +48,19 @@ class Bring(QThread):
                 return
             self.step.emit(i, len(self.paths))
             try:
-                self.recs.append(look(p, self.cfg, lambda: self.stop))
+                if self.songs and is_song(p):
+                    from video import songs as SG
+                    self.recs.append(SG.keep(self.cfg, self.songs, p, None, lambda: self.stop))
+                else:
+                    self.recs.append(look(p, self.cfg, lambda: self.stop))
             except Exception as e:  # noqa: BLE001 - se dice y lo demás entra
                 self.bad.append(str(e) if isinstance(e, M.VideoError) else f"«{os.path.basename(p)}» no se puede leer.")
+
+
+def is_song(path: str) -> bool:
+    """Una canción de MUSIC, solo si está encendido."""
+    import music
+    return music.on() and path.lower().endswith(".pfmusic")
 
 
 def look(path: str, cfg: str, stop=lambda: False) -> dict:
