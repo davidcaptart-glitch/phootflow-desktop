@@ -1,9 +1,11 @@
 """Tocar la canción (Qt, sin ventana). Un hilo propio va llenando la reserva del altavoz: la ventana puede estar ocupada sin que se corte.
 
-La reserva es de 400 ms (`tools/medir_sonido_music.py`): lo que se cambia mientras suena se oye con ese retraso. No vale para tocar en directo: eso
+La reserva es de 400 ms (`tools/medir_sonido_music.py`). Un cambio se prepara en otro hilo mientras sigue sonando lo de antes, y entra cuando está listo:
+se oye alrededor de medio segundo después. No vale para tocar en directo: eso
 irá en un proceso aparte. La hora (`position`) es la de lo que ya ha salido, no la de lo que se ha preparado."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -18,6 +20,8 @@ from sound_core import RATE
 RESERVE_MS = 400
 BLOCK = RATE // 20
 AHEAD = 1 * RATE                    # lo que se calcula antes de empezar a sonar
+SWAP = RATE * 3 // 20               # cuánto más adelante se prepara un cambio
+TURN = 0.0005                       # s: mientras suena, cada cuánto se reparten el turno los hilos de Python (de fábrica, 5 ms: demasiado)
 EDGE_OUT, EDGE_IN = 144, 48         # muestras: al dar la vuelta un bucle, sin chasquido
 
 
@@ -142,7 +146,8 @@ class Player(QThread):
                 if self.over:
                     return
                 turn, start, loop = self.job
-            sp = None
+            sp, was = None, sys.getswitchinterval()
+            sys.setswitchinterval(min(was, TURN))
             try:
                 sp = self._sound(turn, start, loop)
             except M.MusicError as e:
@@ -152,6 +157,7 @@ class Player(QThread):
                 errores.report(e, accion="music.tocar")
                 self._end(turn, "No se ha podido tocar la canción.")
             finally:
+                sys.setswitchinterval(was)
                 if sp:
                     sp.quiet()
 
@@ -170,10 +176,11 @@ class Player(QThread):
         gone = lambda: self.turn != turn                                  # noqa: E731
         if not mixer.prepare(start, start + AHEAD, gone):
             return None
-        helper = self._help(mixer, start, gone)
+        mixer.read(start, BLOCK)                                          # lo primero, ya hecho antes de abrir el altavoz
+        helper, coming = self._help(mixer, start, gone), None
         sp = self.speaker()
         try:
-            total, sent, silent, hollow = mixer.total(), 0, 0, False
+            total, sent, silent = mixer.total(), 0, 0
             with self.cond:
                 if turn != self.turn:
                     return sp
@@ -183,22 +190,24 @@ class Player(QThread):
                 if free < 0:
                     raise M.MusicError("El altavoz se ha desconectado.")
                 self._clock = (sent, sp.size - free, time.perf_counter())
-                empty = sent > 0 and free >= sp.size
-                if silent and empty:
+                if silent and free >= sp.size:
                     self._end(turn)
                     return sp
-                self.cuts += empty and not hollow and not silent
-                hollow = empty
-                if self.doc is not doc:
+                if coming is None and self.doc is not doc:
                     doc = self.doc
-                    mixer = self.mixer = X.Mixer(doc, self.pcm)
-                    total = mixer.total()
+                    coming = Coming(doc, self.pcm, sent + SWAP, (start, loop), gone)
+                if coming and coming.ready.is_set() and sent >= coming.at:
+                    if coming.failed:
+                        raise coming.failed
+                    mixer = self.mixer = coming.mixer
+                    total, coming = coming.total, None
                     helper = self._help(mixer, where(sent, start, loop), gone, helper)
                 if silent or free < min(BLOCK, sp.size // 4):
                     time.sleep(0.003)
                     continue
                 n = min(BLOCK, free)
                 x = piece(mixer, sent, n, start, loop, self.click)
+                self.cuts += sent > 0 and sp.free() >= sp.size            # justo antes de escribir: si está vacío, se ha oído el corte
                 sent += sp.write(np.rint(np.clip(x, -1, 1) * 32767).astype(np.int16))
                 if not loop and start + sent >= total:
                     silent = 1
@@ -215,6 +224,27 @@ class Player(QThread):
         left = lambda: gone() or off.is_set()                             # noqa: E731
         threading.Thread(target=lambda: mixer.prepare(a, 1 << 60, left) and mixer.prepare(0, a, left), daemon=True).start()
         return off
+
+
+class Coming(threading.Thread):
+    """La canción cambiada, preparándose: sus notas y lo primero que va a sonar desde la muestra `at` (contada desde que se pulsó tocar)."""
+
+    def __init__(self, doc: dict, pcm, at: int, path, gone):
+        super().__init__(daemon=True)
+        self.doc, self.pcm, self.at, self.path, self.gone = doc, pcm, at, path, gone
+        self.total = 0
+        self.mixer, self.failed, self.ready = None, None, threading.Event()
+        self.start()
+
+    def run(self) -> None:
+        try:
+            self.mixer, a = X.Mixer(self.doc, self.pcm), where(self.at, *self.path)
+            self.mixer.prepare(a, a + AHEAD, self.gone)
+            self.total = self.mixer.total()
+            self.mixer.read(a, BLOCK)                                     # con sala hay que calcular su segundo y medio de antes: aquí no corta nada
+        except Exception as e:  # noqa: BLE001 - lo dice el hilo que suena
+            self.failed = e
+        self.ready.set()
 
 
 def where(v: int, start: int, loop) -> int:

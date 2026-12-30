@@ -116,7 +116,6 @@ def loop(speaker, orders: deque, over: threading.Event, cook) -> None:
         if free < 0:
             say(error="El altavoz se ha desconectado.")
             return
-        cuts += sent > 0 and free >= speaker.size
         fresh = []
         while orders:
             d, came = orders.popleft()
@@ -147,7 +146,9 @@ def loop(speaker, orders: deque, over: threading.Event, cook) -> None:
             time.sleep(0.001)
             late.extend(fresh)
             continue
-        sent += speaker.write(limit(hands.read(BLOCK) * 32768))
+        x = limit(hands.read(BLOCK) * 32768)
+        cuts += sent > 0 and speaker.free() >= speaker.size        # justo antes de escribir
+        sent += speaker.write(x)
         for p, came in late + fresh:
             say(heard=p, ms=round((time.perf_counter() - came + (speaker.size - free) / RATE) * 1000, 1), cuts=cuts)
         late.clear()

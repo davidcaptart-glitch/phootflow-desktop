@@ -280,6 +280,28 @@ class Tocar(unittest.TestCase):
         self.until(lambda: self.said[-1] is False and all(s.quieted for s in Fake.all))
         self.assertEqual(self.p.position(), where)
 
+    def test_un_cambio_lento_no_corta_y_entra(self):
+        """Preparar el cambio tarda más que la reserva: sigue sonando lo de antes. Y el contador ve un corte de verdad."""
+        ed = song()
+        self.p.play(ed.doc)
+        self.until(lambda: self.p.position() > 4800)
+        real = X.Mixer.prepare
+
+        def slow(*a, **k):
+            time.sleep(0.6)
+            return real(*a, **k)
+        for t in ed.doc["tracks"]:
+            ed.do("Mudo", O.set_track, t["id"], mute=True)
+        with mock.patch.object(X.Mixer, "prepare", slow):
+            self.p.set_doc(ed.doc)
+            self.until(lambda: self.p.mixer.doc is ed.doc)
+        self.assertEqual(self.p.cuts, 0)
+        n = Fake.all[0].sent
+        self.until(lambda: Fake.all[0].sent > n + 9600)
+        self.assertEqual(np.abs(np.concatenate(Fake.all[0].got)[n + 2400:]).max(), 0)
+        with mock.patch.object(self.p.mixer, "read", lambda a, k: (time.sleep(0.7), np.zeros((k, 2), np.float32))[1]):
+            self.until(lambda: self.p.cuts)
+
     def test_bucle(self):
         d, a, b = song().doc, RATE // 2, RATE
         self.p.play(d, 0, (a, b))

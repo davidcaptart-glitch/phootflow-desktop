@@ -1,5 +1,5 @@
 """Mide el sonido de MUSIC en este equipo: `python tools/medir_sonido_music.py` (≈1 min, sin sonar: todo va a volumen cero).
-Con `cancion`, el reproductor de MUSIC con una canción grande; con `tocar`, el proceso de tocar en directo.
+Con `cancion` (y `sala`), el reproductor de MUSIC con una canción grande; con `tocar`, el proceso de tocar en directo.
 
 Escuchar: ¿se corta con el programa ocupado?   Tocar: ¿cuánto pasa desde la tecla hasta que Windows recibe el sonido?
 El trozo final (tarjeta, altavoz o Bluetooth) no se puede medir sin un micrófono delante: aquí no se cuenta y se dice."""
@@ -147,7 +147,7 @@ def big():
     return d
 
 
-def song(app) -> None:
+def song(app, room: bool = False) -> None:
     """La canción cargada por el reproductor de verdad: 15 s tranquilo y 15 s con el programa ocupado y cambios mientras suena."""
     import music.mix as X
     import music.model as M
@@ -159,6 +159,9 @@ def song(app) -> None:
             super().__init__()
             self.sink.setVolume(0.0)
     d = big()
+    if room:
+        for t in d["tracks"]:
+            t["room"] = 0.2
     print("Notas:", sum(len(p["notes"]) for t in d["tracks"] for p in t["parts"]))
     pl, bad = P.Player(speaker=Mute), []
     pl.failed.connect(bad.append)
@@ -238,8 +241,8 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["tocar"]:
         play(app)
         sys.exit()
-    if sys.argv[1:] == ["cancion"]:
-        song(app)
+    if sys.argv[1:2] == ["cancion"]:
+        song(app, "sala" in sys.argv)
         sys.exit()
     if len(sys.argv) > 1:
         which, value = json.loads(sys.argv[1])
