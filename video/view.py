@@ -497,11 +497,11 @@ class VideoView(Room):
                "format": True, "clip": c is not None,
                "step": i > 0, "color": kind == "video", "sound": bool(m and m["kind"] not in M.SILENT), "record": True,
                "mix": M.frames(self.doc) > 0, "clean": bool(m and m["kind"] not in M.SILENT), "level": M.frames(self.doc) > 0}
-        pod, mine = self.part == "pod", next(ts for k, _w, ts in PARTS if k == self.part)
+        pod, mine = self.part == "pod", next(ts for k, _w, ts in self.PARTS if k == self.part)
         can = {k: x and not pod for k, x in can.items()} | {k: pod and self.pod.can(k) for k in PARTS[2][2]}
-        away = [t for _k, _w, ts in PARTS for t in ts if t not in mine]
+        away = [t for _k, _w, ts in self.PARTS for t in ts if t not in mine]
         for k, b in self.bt.items():
-            b.setEnabled(can[k])
+            b.setEnabled(can.get(k, True))
             b.setVisible(k not in away)
         for k, b in self.picks.items():
             b.set_on(k == self.part)
@@ -515,7 +515,7 @@ class VideoView(Room):
         self.bt["format"].set_value(self.doc["format"])
         self.b_join.setVisible(0 <= i < len(clips) - 1 and O.can_join(self.doc, c["id"], clips[i + 1]["id"]))
         self.bt["sound"].set_value(f"{round(c['volume'] * 100)} %" if can["sound"] else "")
-        if self.open_page and not can[self.open_page] or self.open_page == "text" and kind != "title":
+        if self.open_page and not can.get(self.open_page, True) or self.open_page == "text" and kind != "title":
             self.show_page("")
         for k, b in self.bt.items():
             b.set_on(k == self.open_page)
@@ -649,7 +649,7 @@ class VideoView(Room):
         """Montar, Sonido o Podcast: cambia la barra y la línea de tiempo."""
         if part == self.part:
             return
-        if self.open_page and self.open_page not in [t for k, _w, ts in PARTS if k == part for t in ts] and any(self.open_page in ts for _k, _w, ts in PARTS):
+        if self.open_page and self.open_page not in [t for k, _w, ts in self.PARTS if k == part for t in ts] and any(self.open_page in ts for _k, _w, ts in self.PARTS):
             self.show_page("")
         self.player.stop()
         away = "pod" in (part, self.part)              # la charla y el montaje no duran lo mismo: cada uno, por donde iba
@@ -750,7 +750,7 @@ class VideoView(Room):
     def show_page(self, key: str) -> None:
         was, self.open_page = self.open_page, key
         self.sound.left_page(was, key)
-        part = self.part if any(k == self.part and key in ts for k, _w, ts in PARTS) else next((k for k, _w, ts in PARTS if key in ts), self.part)
+        part = self.part if any(k == self.part and key in ts for k, _w, ts in self.PARTS) else next((k for k, _w, ts in self.PARTS if key in ts), self.part)
         if part != self.part:
             self.set_part(part)
         if key == "record" and was != key:
@@ -759,7 +759,7 @@ class VideoView(Room):
             self._gain()
         self.panel.setVisible(bool(key) and self.mc is None)
         if key:
-            self.p_title.setText(PANELS[key])
+            self.p_title.setText(self.PANELS[key])
             self.stack.setCurrentWidget(self.page[key])
             self.pod.fill()
         if self.mc is not None:
