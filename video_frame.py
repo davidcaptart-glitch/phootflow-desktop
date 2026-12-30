@@ -18,9 +18,10 @@ class VideoDeck(FT.Deck):
     env, rest = "video", "Lo demás de Video"
     look = "video", "PF-VID"                                             # de quién son la letra y el color de sus páginas (`shell_inside`)
     icons = {"add": "anadir", "music": "musica", "text": "texto", "split": "partir_clip", "remove": "quitar", "clip": "trozo", "step": "paso", "color": "color",
-             "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas"}
-    words = ("step", "color", "clean", "level")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
-    overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level")
+             "format": "formato", "sound": "volumen", "record": "grabar", "mix": "pistas_mezcla", "clean": "limpiar_voz", "level": "nivel", "more": "mas",
+             "pcams": "camara", "pmics": "grabar", "ptalk": "personas", "pquiet": "partir_clip", "pshots": "claqueta", "pedit": "al_editor"}
+    words = ("step", "color", "clean", "level", "pmics", "ptalk", "pshots", "pedit")                          # lo que no es una cifra se lee en la ayuda, no junto al dibujo
+    overflow = ("sound", "step", "music", "color", "text", "remove", "clip", "level", "pmics", "ptalk")
 
     def __init__(self, fc, view):
         self.parts, self.names = view.PARTS, view.PANELS
@@ -55,7 +56,15 @@ class VideoDeck(FT.Deck):
         self._undo.append(lambda: [b.set_mode("mouse") for b in self._transport()])
         self.keys = v.put_keys(self.panel)                 # con el panel fuera de la vista, sus teclas siguen valiendo en él
         self.at = v.open_page
-        v.set_part(self.part or v.part)
+        self.set_part(v.part_for(self.part)) if self.parts else v.set_part(v.part)
+
+    def away(self) -> list[str]:
+        """Las de las otras partes; una tarea puede estar en dos."""
+        mine = next((ts for k, _w, ts in self.parts if k == self.part), ())
+        return [t for t in super().away() if t not in mine]
+
+    def part_of(self, key: str) -> str:
+        return self.part if any(k == self.part and key in ts for k, _w, ts in self.parts) else super().part_of(key)
 
     def set_part(self, part: str) -> None:
         super().set_part(part)
@@ -246,17 +255,34 @@ class MotionDeck(VideoDeck):
 
 
 class CinemaDeck(VideoDeck):
-    """CINEMATICS (3D Design), con la misma forma; su visor va por debajo de los grupos."""
-    env, rest = "cinematics", "Lo demás de Cinematics"
-    look = "cinematics", "PF-3D"
-    icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "joints": "uniones", "limits": "limites", "trace": "recorrido", "measure": "medir", "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa",
-             "format": "formato", "video": "a_video", "more": "mas"}
+    """La escena de CINEMATICS y la de ENGINEERING (3D Design), con la misma forma; su visor va por debajo de los grupos. Va dentro de su espacio
+    (`cinematics.space.SceneSpace`): se ve cuando la página de la escena está delante, y «Más» lleva al inicio y dice lo que vendrá."""
+    icons = {"select": "elegir_2d", "move": "mover_3d", "motor": "motor", "clash": "choques", "joints": "uniones", "limits": "limites", "trace": "recorrido", "measure": "medir",
+             "anim": "movimiento", "shots": "claqueta", "camera": "camara", "lights": "luces", "env": "entorno", "preview": "vista_previa", "format": "formato",
+             "video": "a_video", "scene": "escena", "more": "mas"}
     words = ()
-    overflow = ("env", "lights", "format", "video", "preview", "move", "joints", "trace")
+    overflow = ("env", "lights", "format", "video", "preview", "move", "scene", "joints", "trace")
+
+    def __init__(self, fc, view):
+        self.env, self.rest, self.look = "ws:" + view.MODULE, "Lo demás de " + view.TITLE, (view.MODULE, "PF-3D")
+        self.space = next(s for s in fc.shell._ws_views().values() if getattr(s, "film", None) is view)
+        super().__init__(fc, view)
 
     def title(self, key: str) -> str:
         return self.view.page_title(key)
 
-    def has_sel(self) -> bool:
-        """Cinema y Mechanics, cuando hay un mecanismo que mover."""
-        return bool(self.view.doc["mechs"])
+    def alone(self) -> bool:
+        s = self.fc.shell
+        return self.space.window() is s and s.stack.currentWidget() is self.space and self.space.frame.current() == self.space.KEY
+
+    def showing(self) -> bool:
+        return not self.tucked and self.view.isVisible() and (self.alone() or self.view.window() is not self.fc.shell)
+
+    def fill_more(self, m: QMenu) -> None:
+        super().fill_more(m)
+        fr = self.space.frame
+        m.addSeparator()
+        m.addAction(tr("Inicio de {e}").format(e=self.view.TITLE), lambda: fr.go("panel"))
+        for k in fr.keys():
+            if fr.is_locked(k):
+                m.addAction(f"{self.space.mc.name(k)} · " + tr("Próximamente")).setEnabled(False)

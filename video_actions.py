@@ -12,6 +12,7 @@ from actions import bind as AB
 from actions import registry as R
 
 EMPTY = "Aún no hay vídeo: añade fotos o vídeos."
+NO_TALK = "Elige primero las cámaras y los micrófonos de la charla."
 WHY = {"split": "Pon el cursor dentro de un trozo para partirlo.", "remove": "Elige antes lo que quieres quitar.",
        "clip": "Elige antes un trozo.", "step": "Elige un trozo que tenga otro delante.", "color": "Elige antes una foto o un vídeo.",
        "sound": "Elige antes un trozo con sonido o la música.", "clean": "Elige antes la voz o el sonido que quieres limpiar."}
@@ -21,7 +22,10 @@ def handlers(v) -> dict:
     from actions import video as AV
 
     def need(fn):
-        return lambda: fn() if M.frames(v.doc) else v.say(EMPTY)
+        return lambda: fn() if v.has() else v.say(NO_TALK if v.part == "pod" else EMPTY)
+
+    def talk(fn):
+        return lambda: (v.set_part("pod"), fn() if v.pod.has() and v.pod.work is None else v.say(NO_TALK))[1]
 
     def press(key):                                        # si ahora no se puede, se dice qué falta en vez de callar
         return need(lambda: v.press(key) if v.bt[key].isEnabled() else v.say(WHY[key]))
@@ -52,14 +56,16 @@ def handlers(v) -> dict:
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.split": press("split"), "edit.join": need(join), "edit.remove": press("remove"),
         "text.add": lambda: (v.tl.choose(""), v.press("text")),
         "view.play": need(v.player.toggle), "view.previous": need(lambda: v.step(-1)), "view.next": need(lambda: v.step(1)),
-        "view.start": lambda: v.player.seek(0), "view.end": lambda: v.player.seek(M.duration(v.doc)), "view.full": need(lambda: v.full_screen()),
-        "view.zoom_in": lambda: v.tl.zoom(1.4), "view.zoom_out": lambda: v.tl.zoom(1 / 1.4), "view.fit": v.tl.fit,
+        "view.start": lambda: v.player.seek(0), "view.end": lambda: v.player.seek(M.duration(v.seen)), "view.full": need(lambda: v.full_screen()),
+        "view.zoom_in": lambda: v.line_now().zoom(1.4), "view.zoom_out": lambda: v.line_now().zoom(1 / 1.4), "view.fit": lambda: v.line_now().fit(),
         **{"step." + k: need(lambda x=x: step(x)) for k, x, _n, _w in AV.STEPS},
         **{"format." + k: (lambda x=x: v.act("Formato", O.set_format, x)) for k, x, _n, _w in AV.FORMATS},
         **{"panel." + k: page(k) for k, _n, _w in AV.PANELS}, "panel.record": lambda: v.show_page("record"),
         "sound.fix": clean(lambda: v.act("Arreglar la voz", O.set_clean, [v.tl.sel], **SC.FIX)),
         "sound.even": clean(lambda: v.sound.alike() if v.sound.b_alike.isEnabled() else v.say("Hace falta más de un trozo para igualarlos.")),
         **{"level." + k: need(lambda x=x: v.act("Nivel final", O.set_final, x)) for k, x, _n in AV.LEVELS},
+        "podcast.setup": lambda: (v.set_part("pod"), v.pod.setup()), "podcast.accept": talk(lambda: v.pod.accept()), "podcast.accept_all": talk(lambda: v.pod.accept_all()),
+        "podcast.propose": talk(lambda: v.pod.propose()), "podcast.quiet": talk(lambda: v.pod.strike(None)), "podcast.build": talk(lambda: v.pod.to_editor()),
     }
     return {"video." + k: f for k, f in h.items()}
 
@@ -123,7 +129,7 @@ class RecipeHistory:
         """La imagen que se ve, si ya es la del montaje de ahora: se pinta en otro hilo. Si no, `late_thumb` cuando llegue."""
         from history import thumbs as HT
         v = self.view
-        if v.fresh or v.im is None or v.im_of is not v.doc:
+        if v.fresh or v.im is None or v.im_of is not v.seen:
             v.want_thumb = not v.fresh
             return None
         return HT.png(v.im)

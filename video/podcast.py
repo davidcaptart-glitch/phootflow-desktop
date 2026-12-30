@@ -234,7 +234,7 @@ def propose(doc: dict) -> int:
         runs = _breathe(runs, int(LONG * rate), int(BREAK * rate), int(QUICK * rate))
     turn: dict[int, int] = {}
     last, shots = pod["ref"], []
-    for a, b, x in runs:
+    for a, b, x in _apart(doc, runs, ids, int(SHOT * rate)):
         mine = [c for c in pod["cams"] if x >= 0 and c["person"] == ids[x] and covers(doc, c, a, b)]
         opts = mine or [c for c in wide if covers(doc, c, a, b)]
         if opts:
@@ -247,6 +247,36 @@ def propose(doc: dict) -> int:
         shots = _over(shots, dict(s))
     pod["shots"] = _joined(shots)
     return sum(s["state"] == PROPOSED for s in pod["shots"])
+
+
+def _span(doc: dict, cam: dict) -> tuple[int, int]:
+    """Las imágenes de la charla que grabó esa cámara, justas."""
+    n = length(doc)
+    if cam["media"] == _pod(doc)["ref"] or not cam["ok"]:
+        return 0, n if cam["ok"] else 0
+    d, k = float(M.frame_dur(doc)), 1 + cam["drift"]
+    a = max(0, int(np.ceil(-cam["offset"] / k / d)))
+    b = min(n, int((float(doc["media"][cam["media"]]["duration"]) - d - cam["offset"]) / k / d))
+    while a < b and not covers(doc, cam, a, a + 1):
+        a += 1
+    while b > a and not covers(doc, cam, b - 1, b):
+        b -= 1
+    return a, b
+
+
+def _apart(doc: dict, runs: list, ids: list, least: int) -> list:
+    """Quien habla cuando su cámara aún no grababa (o ya no): su turno se parte ahí en vez de perderse entero. Ni un trozo más corto que la mitad de un plano."""
+    out = []
+    for a, b, x in runs:
+        mine = [_span(doc, c) for c in _pod(doc)["cams"] if x >= 0 and c["person"] == ids[x]]
+        got = max(((max(a, i), min(b, j)) for i, j in mine), key=lambda s: s[1] - s[0], default=(a, b))
+        i, j = got
+        i, j = i if i == a else max(i, a + least // 2), j if j == b else min(j, b - least // 2)
+        if j - i < least or (i, j) == (a, b):
+            out.append([a, b, x])
+        else:
+            out += [r for r in ([a, i, -1], [i, j, x], [j, b, -1]) if r[1] > r[0]]
+    return out
 
 
 def _breathe(runs: list, long: int, length_: int, quick: int) -> list:
@@ -397,6 +427,24 @@ def kept(doc: dict) -> list[tuple[int, int]]:
     return out + ([(at, n)] if n > at else [])
 
 
+def _pieces(doc: dict, a: int, b: int) -> list[list]:
+    """[principio, final, cámara] de esa parte. Lo que un silencio quitado deja en un suspiro se lo queda el plano de al lado, si su cámara grababa."""
+    out = [[max(a, s["a"]), min(b, s["b"]), s["cam"], s["b"] - s["a"]] for s in _pod(doc)["shots"] if min(b, s["b"]) > max(a, s["a"])]
+    least = float(M.fps_of(doc)) * SHOT / 2
+    i = 0
+    while i < len(out):
+        p = out[i]
+        if p[1] - p[0] < min(least, p[3]):
+            for k in (i - 1, i + 1):
+                if 0 <= k < len(out) and covers(doc, _cam(doc, out[k][2]), p[0], p[1]):
+                    out[k][0], out[k][1] = min(out[k][0], p[0]), max(out[k][1], p[1])
+                    del out[i]
+                    i -= 1
+                    break
+        i += 1
+    return [p[:3] for p in out]
+
+
 def _mark(doc: dict) -> list:
     return [[c["id"], str(c["start"]), str(c["in"]), str(c["dur"])] for t in doc["tracks"] for c in t["clips"] if c.get("pod")]
 
@@ -422,11 +470,8 @@ def build(doc: dict, sound: str = "") -> int:
     def clip(media, a, b, start, pos):
         return {"id": M.new_id(), "media": media, "in": pos, "dur": (b - a) * d, "start": start * d, "volume": 1.0, "fade_in": M.F(0), "fade_out": M.F(0), "pod": True}
     for a, b in kept(doc):
-        for s in pod["shots"]:
-            i, j = max(a, s["a"]), min(b, s["b"])
-            if j <= i:
-                continue
-            c = _cam(doc, s["cam"])
+        for i, j, cam in _pieces(doc, a, b):
+            c = _cam(doc, cam)
             t = i * d
             pos = t if c["media"] == pod["ref"] else M.near(float(t) + c["offset"] + c["drift"] * float(t))
             clips.append(dict(clip(c["media"], i, j, at + i - a, max(M.F(0), pos)), color=M.clean_color({}), frame={}))
@@ -445,3 +490,52 @@ def build(doc: dict, sound: str = "") -> int:
     M.relayout(doc)
     pod["built"] = _mark(doc)
     return len(clips)
+
+
+def seen(doc: dict) -> dict:
+    """Lo que se ve al trabajar en la charla: los planos de ahora, enteros (con los silencios), sin tocar el proyecto. El sonido, el de la mezcla o el de la
+    cámara de referencia. Comparte lo que no cambia: no se escribe en él."""
+    pod = _pod(doc)
+    shots = pod["shots"] or [{"a": 0, "b": length(doc), "cam": pod["ref"], "state": PROPOSED}]
+    out = dict(doc, tracks=[M.new_track("video")], final=None, podcast=dict(pod, shots=shots, quiet=[]))
+    ref = doc["media"][pod["ref"]]
+    build(out, pod["sound"] if pod["sound"] in doc["media"] else pod["ref"] if ref.get("sound") else "")
+    return out
+
+
+def _cuts(doc: dict) -> list:
+    return sorted((c["media"], c["start"], c["in"], c["dur"]) for t in doc["tracks"] for c in t["clips"] if c.get("pod"))
+
+
+def built(doc: dict) -> str:
+    """«» = no se ha llevado al montaje; «old» = se llevó y la charla ha cambiado desde entonces; «ok»."""
+    pod = _pod(doc)
+    if pod.get("built") is None or not _cuts(doc):
+        return ""
+    out = dict(doc, tracks=[M.new_track("video")], podcast=dict(pod))
+    build(out)
+    return "ok" if _cuts(out) == _cuts(doc) else "old"
+
+
+def rename(doc: dict, person: str, name: str) -> None:
+    name = name.strip()
+    if not name:
+        raise VideoError("Escribe un nombre.")
+    if any(p["name"].casefold() == name.casefold() and p["id"] != person for p in _pod(doc)["people"]):
+        raise VideoError(f"Ya hay alguien que se llama {name}.")
+    for p in _pod(doc)["people"]:
+        if p["id"] == person:
+            p["name"] = name
+
+
+def said(doc: dict) -> list[tuple[str, float]]:
+    """(persona, segundos que habla), y «» = varios a la vez o no se distingue."""
+    pod, d = _pod(doc), float(M.frame_dur(doc))
+    who = [p["id"] for p in pod["people"]] + [""]
+    return [(i, sum(b - a for a, b, x in pod["talk"] if x == i) * d) for i in who]
+
+
+def next_offer(doc: dict, f: int) -> int:
+    """El plano propuesto que toca decidir: el que se ve o el siguiente; si no quedan, desde el principio. −1 = ninguno."""
+    todo = [i for i, s in enumerate(_pod(doc)["shots"]) if s["state"] == PROPOSED]
+    return next((i for i in todo if _pod(doc)["shots"][i]["b"] > f), todo[0] if todo else -1)

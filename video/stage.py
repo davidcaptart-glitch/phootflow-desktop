@@ -130,7 +130,7 @@ class Stage(QWidget):
     # ------------------------------------------------------------- pintar
     def paintEvent(self, _e):
         p = QPainter(self)
-        if not M.frames(self.v.doc):
+        if not self.v.has():
             p.end()
             return
         r = self.picture()

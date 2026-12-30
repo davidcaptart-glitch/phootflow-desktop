@@ -103,6 +103,8 @@ class Timeline(QWidget):
     beside = property(lambda self: self.big)          # en Sonido, el panel va a su lado
 
     def wanted_height(self) -> int:
+        if self.isHidden() and getattr(self.view, "pod", None):                 # en Podcast se ve la de la charla
+            return self.view.pod.line.wanted_height()
         size = BIG if self.big else ROW
         return int(RULER + sum(size[t["kind"]] + GAP for t in self._tracks()) - GAP + 6)
 

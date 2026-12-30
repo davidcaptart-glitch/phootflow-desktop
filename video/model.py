@@ -308,7 +308,8 @@ def media_state(m: dict) -> str:
 
 
 def used_media(doc: dict) -> set[str]:
-    return {c["media"] for t in doc["tracks"] for c in t["clips"] if c.get("media")}
+    pod = doc.get("podcast") or {}
+    return {c["media"] for t in doc["tracks"] for c in t["clips"] if c.get("media")} | {s["media"] for s in [*pod.get("cams", ()), *pod.get("mics", ())]}
 
 
 def missing(doc: dict) -> list[dict]:

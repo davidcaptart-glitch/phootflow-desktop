@@ -50,6 +50,13 @@ ACTIONS = [
     _a("sound.fix", "Arreglar la voz de un clic", effect="document", undo="history", keywords="limpiar ruido graves igualar"),
     _a("sound.even", "Igualar el volumen entre trozos", effect="document", undo="history", keywords="nivelar voces"),
     *[_doc("level." + k, n, keywords="lufs volumen sonoridad exportar") for k, _v, n in LEVELS],
+    # Podcast
+    _a("podcast.setup", "Podcast: elegir cámaras y micrófonos…", kind="panel", effect="document", undo="history", keywords="charla entrevista multicamara sincronizar varias camaras"),
+    _doc("podcast.accept", "Podcast: aceptar el plano propuesto", ("Return",), keywords="camara charla"),
+    _doc("podcast.accept_all", "Podcast: aceptar todos los planos", keywords="camara charla"),
+    _doc("podcast.propose", "Podcast: volver a proponer los planos", keywords="camara charla quien habla"),
+    _doc("podcast.quiet", "Podcast: quitar o recuperar los silencios largos", keywords="pausas cortar charla"),
+    _doc("podcast.build", "Podcast: pasar la charla al Editor", keywords="montar linea de tiempo"),
     # Ver
     _a("view.play", "Reproducir o parar", ("Space",), keywords="play pausa ver"),
     _a("view.previous", "Una imagen atrás", ("Left",), repeat=True, keywords="fotograma"),

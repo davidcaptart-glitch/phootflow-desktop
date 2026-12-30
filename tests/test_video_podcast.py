@@ -82,7 +82,7 @@ class Podcast(unittest.TestCase):
         s = self.pod["shots"]
         self.assertEqual((s[0]["a"], s[-1]["b"]), (0, 1500))
         self.assertTrue(all(a["b"] == b["a"] for a, b in zip(s, s[1:])))
-        self.assertGreaterEqual(min(x["b"] - x["a"] for x in s), 50)
+        self.assertGreaterEqual(min(x["b"] - x["a"] for x in s), 25)          # uno de 1 s, donde su cámara aún no grababa; los demás, 2 s
 
     def test_a_camera_that_was_not_recording_is_not_used(self):
         self.assertFalse(P.covers(self.doc, P._cam(self.doc, "leo"), 0, 50))            # empezó segundo y medio tarde

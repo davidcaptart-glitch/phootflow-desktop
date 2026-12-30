@@ -68,6 +68,7 @@ class Video(FrameCase):
         f.set_environment("PF-VID")
         self.assertTrue(self.sh.switch("video"))
         QTest.qWait(120)
+        self.v.set_part("cut")
         self.v.show_page("")
         self.v.tl.choose(self.v.doc["tracks"][0]["clips"][0]["id"])
         self.v.player.seek(1)

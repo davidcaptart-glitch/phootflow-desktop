@@ -1,6 +1,6 @@
 """Pulsa de verdad todo lo que hay en VIDEO (con su sonido) y en MOTION: cada botón, casilla, lista, regulador y entrada de menú de cada panel.
 
-    python tools/recorrido_video.py video|motion [1366x768] [solo lo que empiece así]
+    python tools/recorrido_video.py video|podcast|motion [1366x768] [solo lo que empiece así]
 
 De cada cosa dice qué ha pasado: el trabajo cambia (y al deshacer queda igual), se abre algo, o se ve distinto. «NADA» = botón muerto; «FALLA» = error."""
 import copy
@@ -40,6 +40,7 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
 
     def told(name, back):
         return staticmethod(lambda *a, **k: (opened.append(name), back)[1])
+    talk, which = which == "podcast", "video" if which == "podcast" else which
     home = os.path.join(tempfile.mkdtemp(), "Paseo por la costa")
     os.makedirs(home)
     clips, song = material(home)
@@ -118,6 +119,12 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         if "FALLA" in out or out == "NADA":
             bad.append(f"{where} › {name}: {out}")
         print(f"  {where:26} {name:44} {out}", flush=True)
+
+    def until(fn, s=240) -> bool:
+        end = time.time() + s
+        while time.time() < end and not fn():
+            wait(50)
+        return bool(fn())
 
     base, sel = {}, {}
 
@@ -207,7 +214,19 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
                 m.aboutToShow.emit()
             judge(where, name[:44], m.actions()[path[-1]].trigger)
 
-    if which == "video":
+    if talk:
+        import video.media as MD
+        import video.podcast_ui as PU
+        from tests import podcast_media as PM
+        got, probe = PM.make(home), MD.probe
+        PM.cached(v.cfg, got)
+        MD.probe = lambda p: (lambda r: dict(r, sound=True) if r["kind"] == "video" else r)(probe(p))      # las dibujadas no llevan sonido: está en la caché
+        v.set_part("pod")
+        v.pod.start([(k, who, p) for (k, who), p in zip((("cam", "Ana"), ("cam", "Leo"), ("cam", ""), ("mic", "Ana"), ("mic", "Leo")), got["cams"] + got["mics"])])
+        end = time.time() + 90
+        while v.pod.work is not None and time.time() < end:
+            wait(50)
+    elif which == "video":
         import motion.ops as MO  # noqa: F401
         import video.model as M
         v.add_files([*clips, song])
@@ -231,7 +250,20 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
     v.redo()
     base.update(doc=copy.deepcopy(v.doc), state=state())
     panel = lambda: v.mc.panel
-    if which == "video":
+    if talk:
+        for page in PU.PAGES:
+            inside(panel, v.PANELS[page], page, "pod")
+        inside(lambda: v.pod.column, "Cámaras (columna)", "", "pod")
+        inside(lambda: v.pod.offer, "Propuesta", "", "pod")
+        inside(lambda: v.line, "Línea de tiempo", "", "pod")
+        inside(lambda: v.mc.bar, "Barra Podcast", "", "pod")
+        menu("Menú Más", lambda: v.mc.press("more"), "", "pod")
+        d = PU.Setup(v, v.pod.rows())
+        for b in d.findChildren(QAbstractButton):
+            if b.isEnabled() and not isinstance(b.parent(), QComboBox) and b is not d.go:
+                judge("Elegir archivos", word(b), lambda b=b: (b.click(), opened.append("la lista cambia") if word(b) == "×" and len(d.items) < 5 else None))
+        judge("Elegir archivos", "Poner a la vez", lambda: (d.done(0), v.pod.start(d.rows()), until(lambda: v.pod.work is None)), undo=False)
+    elif which == "video":
         for where, page, part, who in (("Trozo (foto)", "clip", "cut", "photo"), ("Trozo (vídeo)", "clip", "cut", "video"), ("Texto", "text", "cut", "text"), ("Paso", "step", "cut", "photo"),
                                        ("Color", "color", "cut", "photo"), ("Volumen", "sound", "sound", "song"), ("Grabar", "record", "sound", "song"), ("Pistas", "mix", "sound", "song"),
                                        ("Limpiar", "clean", "sound", "song"), ("Nivel", "level", "sound", "song")):
@@ -258,14 +290,8 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         if not ok:
             bad.append(f"Archivo › {name}: FALLA {more}")
 
-    def until(fn, s=240) -> bool:
-        end = time.time() + s
-        while time.time() < end and not fn():
-            wait(50)
-        return bool(fn())
-
     if "Archivo".startswith(only):
-        reset("", "cut")
+        reset("", "pod" if talk else "cut")
         v.act("Fondo" if which == "motion" else "Nombre", (lambda d: d.update(bg="#204060") or True) if which == "motion" else (lambda d: d.update(name="Un día en la costa") or True))
         now, ext = state(), os.path.splitext(v.path or "")[1]
         check("guardar", v.save(), v.path and os.path.basename(v.path))
@@ -275,9 +301,12 @@ def main(which: str = "video", size: str = "1366x768", only: str = "") -> None:
         check("otro abierto, vacío", not v.has())
         check("volver a abrir el de antes", v.open_path(path) and state() == now)
         wait(600)
+        if talk:
+            check("la charla pasa al montaje para exportar", v.pod.to_editor(True))
         broken = os.path.join(home, "roto" + ext)
         with open(broken, "w") as q:
             q.write("{esto no es un trabajo")
+        now = state()
         check("abrir uno dañado: lo dice y no pasa nada", not v.open_path(broken) and state() == now, v.l_notice.text())
         for how, end in ((("", ".mp4"),) if which == "video" else (("mp4", ".mp4"), ("mov", ".mov"), ("png", ""))):
             out = os.path.join(home, "salida" + how + end)
