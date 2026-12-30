@@ -221,22 +221,61 @@ class Letra(FrameCase):
         self.assertEqual(self.d.part, "draw")
         self.assertIn("no se puede partir", self.d.fonts.say.text())
 
-    def test_desde_graphics_y_vuelta(self):
+    def poster(self, *ids):
         self.sh.switch("graphics")
         QTest.qWait(300)
         g = self.sh.made("graphics")
-        e = {"id": "letra1", "type": "text", "x": 100, "y": 100, "w": 700, "h": 200, "rot": 0, "text": "Regata", "font": "Kanit", "size": 90, "color": "#111111"}
-        g.d["elements"].append(e)
-        g.rebuild([e["id"]])
+        for k, i in enumerate(ids):
+            g.d["elements"].append({"id": i, "type": "text", "x": 100, "y": 100 + 250 * k, "w": 700, "h": 200, "rot": 0, "text": "Regata", "font": "Kanit",
+                                    "size": 90, "color": "#111111"})
+        g.rebuild(list(ids))
         g.commit()
-        self.assertEqual(FLU.from_graphics(g), "")
+        return g, lambda: [x["font"] for x in g.d["elements"] if x["id"] in ids]
+
+    def test_desde_graphics_y_vuelta(self):
+        from actions import bind as AB
+        g, fonts = self.poster("letra1", "letra2")
+        steps = len(g.undo_st)
+        AB.run("graphics.text.new_font")
         QTest.qWait(400)
         self.assertEqual((SO.current(self.sh), self.d.part), ("vector", "font"))
         self.d.font.pages["ffrom"].use()
         self.save("Muelle Cinco")
         QTest.qWait(300)
         self.assertEqual(SO.current(self.sh), "graphics")
-        self.assertEqual(next(x for x in g.d["elements"] if x["id"] == "letra1")["font"], "Muelle Cinco")
+        self.assertEqual(fonts(), ["Muelle Cinco"] * 2)
+        self.assertEqual(len(g.undo_st), steps + 1)
+        g.elements.font_cat = "Mías"
+        g.elements.set_mode("fonts")
+        have = [g.elements.list.item(i).data(Qt.UserRole)["family"] for i in range(g.elements.list.count())]
+        self.assertIn("Muelle Cinco", have)
+        g.undo()
+        self.assertEqual(fonts(), ["Kanit"] * 2, "un solo Ctrl+Z")
+
+    def test_desde_graphics_cancelando_no_cambia_nada(self):
+        g, fonts = self.poster("letra3")
+        before, steps = json.dumps(g.d, sort_keys=True), len(g.undo_st)
+        paths = []
+        for _ in range(2):
+            self.assertTrue(g.new_font())
+            QTest.qWait(300)
+            paths.append(self.v.path)
+            SO.go_back(self.sh, True)                                      # «Volver a Graphics», sin haber guardado
+            QTest.qWait(200)
+            self.assertEqual(SO.current(self.sh), "graphics")
+        self.assertEqual((json.dumps(g.d, sort_keys=True), len(g.undo_st)), (before, steps))
+        self.assertEqual(paths[0], paths[1], "cancelar no va dejando dibujos vacíos")
+
+    def test_sin_vector_en_la_licencia_se_dice_y_no_se_abre_nada(self):
+        from workspaces import gate as WG
+        g, _f = self.poster("letra4")
+        d = os.path.join(g.cfg_dir, "vectores")
+        files = sorted(os.listdir(d))
+        no = mock.Mock(ok=False, message="Entra con PHOOTFLOW Design.")
+        with mock.patch.object(WG, "target_access", return_value=no), mock.patch("graphics.QMessageBox.information") as say:
+            self.assertFalse(g.new_font())
+        self.assertIn("PHOOTFLOW Design", say.call_args[0][2])
+        self.assertEqual((SO.current(self.sh), sorted(os.listdir(d))), ("graphics", files))
 
     def test_de_noche_a_dia(self):
         self.addCleanup(theme_live.switch, theme_live.now() if hasattr(theme_live, "now") else T.NIGHT)

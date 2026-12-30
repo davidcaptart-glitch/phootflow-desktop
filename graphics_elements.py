@@ -232,7 +232,7 @@ class ElementsPanel(QWidget):
         make = QPushButton("Crear una fuente…")
         make.setCursor(Qt.PointingHandCursor)
         make.setToolTip("Se hace en Vector, en «Letra». Al guardarla vuelves aquí con ella puesta en los textos elegidos.")
-        make.clicked.connect(self.make_font)
+        make.clicked.connect(lambda: self.owner.new_font())
         fv.addWidget(make)
         self.win_install = QCheckBox("Instalar también en Windows (Word, Photoshop…)")
         self.win_install.setChecked(bool(self.store.settings().get("instalar_windows", True)))
@@ -643,12 +643,6 @@ class ElementsPanel(QWidget):
         it = self.items_by_key.get(fam)
         if gen == self.gen and it is not None:
             it.setIcon(QIcon(pm))
-
-    def make_font(self):
-        import font_list_ui
-        why = font_list_ui.from_graphics(self.owner)
-        if why:
-            self.info.setText(why)
 
     def add_fonts(self):
         files, _ = QFileDialog.getOpenFileNames(self, "Añadir fuentes", "",

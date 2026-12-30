@@ -151,6 +151,8 @@ ACTIONS = [
     _doc("object.qr", "Código QR…", via="menu", keywords="enlace"),
     _doc("text.add_title", "Añadir título", via="menu", keywords="texto"),
     _doc("text.add_subtitle", "Añadir subtítulo", via="menu", keywords="texto"),
+    _a("text.new_font", "Crear una fuente…", kind="navigate", via="menu", effect="disk",
+       keywords="letra tipografía propia nueva dibujar mezclar vector mías"),
     _doc("text.add_body", "Añadir texto", via="menu", keywords="parrafo"),
     _a("select.none", "No seleccionar nada", via="menu", keywords="deseleccionar"),
     _a("view.snap", "Imán (guías inteligentes)", kind="toggle", via="menu", keywords="ajustar alinear"),

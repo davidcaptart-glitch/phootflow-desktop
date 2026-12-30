@@ -311,10 +311,11 @@ def from_graphics(view) -> str:
         if not (use and fam):
             return
         on = [e for e in view.d.get("elements") or [] if e.get("id") in ids] if view.d.get("id") == doc_id else []
-        for e in on:
-            view.set_prop(e, "font", fam)
         if on:
-            view.rebuild([e["id"] for e in on])                          # también la barra que va junto al texto
+            view.rebuild([e["id"] for e in on])                          # elegidos otra vez: así ponerla en varios es un solo Ctrl+Z
+            for e in on:
+                view.set_prop(e, "font", fam)
+            view.rebuild([e["id"] for e in on])                          # y la barra que va junto al texto
         view.elements.info.setText(tr("«{f}» guardada y puesta en {n} texto(s).").format(f=fam, n=len(on)) if on else
                                    tr("«{f}» guardada: está en «Mías».").format(f=fam))
         view.elements.show_fonts(view.elements.search.text()) if view.elements.mode == "fonts" else None
@@ -326,18 +327,23 @@ def go_away(shell, cfg_dir: str, desde: str, back, label: str, how: str = "new",
     import vector_model as VM
     if not hasattr(shell, "open_in"):
         return tr("No se ha podido abrir Vector.")
-    back.family, back.letter = "", True
+    if hasattr(shell, "_entitlements"):                                   # sin VECTOR en la licencia, se dice aquí y no se crea nada
+        from workspaces import gate as WG
+        acc = WG.target_access("vector", shell._entitlements())
+        if not acc.ok:
+            return tr("Las fuentes se hacen en Vector.") + " " + acc.message
     back.band = {"env": desde, "title": tr("Una fuente para tu texto"), "note": "Al guardarla en «Mías» vuelves con ella puesta en tu texto.", "back": label, "one": True}
     d = os.path.join(cfg_dir, "vectores")
     os.makedirs(d, exist_ok=True)
     name, n = tr("Letra nueva"), 2
-    while os.path.exists(os.path.join(d, name + ".pfvector")):
+    while os.path.exists(os.path.join(d, name + ".pfvector")) and not _blank(os.path.join(d, name + ".pfvector")):      # la de una vez que se canceló, sin estrenar, vale
         name, n = f"{tr('Letra nueva')} {n}", n + 1
     path = os.path.join(d, name + ".pfvector")
     try:
         VM.save(VM.new_document(1080, 1080, name), path)
     except OSError:
         return tr("No se ha podido crear el dibujo: mira si queda sitio en el disco.")
+    back.family, back.path = "", path
     if not shell.open_in("vector", path, desde, back):
         return tr("No se ha podido abrir Vector.")
 
@@ -350,12 +356,22 @@ def go_away(shell, cfg_dir: str, desde: str, back, label: str, how: str = "new",
     return ""
 
 
+def _blank(path: str) -> bool:
+    """Un dibujo sin nada dentro ni letra empezada."""
+    import vector_model as VM
+    try:
+        doc = VM.load(path)
+    except (OSError, ValueError):
+        return False
+    return not doc.get("font") and not any(x.get("children") for x in VM.layers(doc))
+
+
 def go_home(view, family: str) -> bool:
     """Si se vino de otro módulo a hacer esta letra, se vuelve con ella. False = no venía de fuera."""
     import shell_open as SO
     shell = view.window()
     t = SO._trips(shell) if hasattr(shell, "open_in") else []
-    if not t or not getattr(t[-1]["cb"], "letter", False):
+    if not t or not getattr(t[-1]["cb"], "path", "") or not SO._same(t[-1]["cb"].path, view.path or ""):
         return False
     t[-1]["cb"].family = family
     QTimer.singleShot(0, shell, lambda: SO.go_back(shell, True))

@@ -1003,7 +1003,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         menu("Texto", [("Añadir título", "graphics.text.add_title"),
                        ("Añadir subtítulo", "graphics.text.add_subtitle"),
                        ("Añadir texto", "graphics.text.add_body"), None,
-                       ("Crear contornos", "graphics.text.outline")])
+                       ("Crear contornos", "graphics.text.outline"),
+                       ("Crear una fuente…", "graphics.text.new_font")])
         menu("Seleccionar", [("Todo", "graphics.edit.select_all"), ("Nada", "graphics.select.none")])
         vw = menu("Ver", [("Encajar la página", "graphics.view.fit"),
                           ("Tamaño real (100 %)", "graphics.view.actual"), None,
@@ -1238,6 +1239,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.object.text_behind": lambda: self.person_front(0.0),
             "graphics.object.pop_out": lambda: self.person_front(None),
             "graphics.object.front_remove": self.person_front_remove,
+            "graphics.text.new_font": self.new_font,
             "graphics.text.photo_fill": self.text_photo_fill,
             "graphics.text.photo_out": self.text_photo_out,
             "graphics.text.wave": lambda: self.text_wave(True),
@@ -1321,6 +1323,15 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         host = getattr(self, "open_in", None) and self or self.window()
         self.packs_dlg = PV.from_graphics(self.cfg_dir, self, host if hasattr(host, "open_in") else None)
         return self.packs_dlg
+
+    def new_font(self):
+        """«Crear una fuente…»: se hace en VECTOR y se vuelve con ella puesta en los textos elegidos. False = no se ha podido, y se dice."""
+        import font_list_ui
+        why = font_list_ui.from_graphics(self)
+        if why:
+            self.elements.info.setText(why)
+            QMessageBox.information(self, "Crear una fuente", why)
+        return not why
 
     def to_garment(self):
         """Archivo › «Llevar a una prenda…»: guarda el diseño y lo lleva a Fashion como arte enlazado (la página a
