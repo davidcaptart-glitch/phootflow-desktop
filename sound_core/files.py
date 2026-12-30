@@ -10,6 +10,7 @@ import numpy as np
 from sound_core import RATE
 
 CACHE_MB = 4000
+READ = "2"                  # cambia si cambia la forma de leer: lo de antes se vuelve a sacar (1 → 2: lo de un solo canal salía 3 dB más bajo)
 PEAKS = 100                 # picos por segundo de la onda
 
 
@@ -25,7 +26,7 @@ def cache_dir(cfg: str) -> str:
 
 def cache_path(cfg: str, path: str) -> str:
     """Dónde va el sonido de ese archivo. Si el archivo cambia, es otro. Vacío = se ha mirado y no tiene sonido."""
-    return os.path.join(cache_dir(cfg), name_of(path) + ".pcm")
+    return os.path.join(cache_dir(cfg), stem(path) + ".pcm")
 
 
 def name_of(path: str) -> str:
@@ -35,9 +36,14 @@ def name_of(path: str) -> str:
     return hashlib.sha256(k.encode("utf-8")).hexdigest()[:32]
 
 
+def stem(path: str) -> str:
+    """El principio del nombre de lo que se saca del sonido de ese archivo: también cambia si cambia la forma de leerlo."""
+    return f"r{READ}-{name_of(path)}"
+
+
 def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB, d: str = "") -> None:
-    """Quita lo que hace más que no se usa, hasta caber. Es caché: se vuelve a sacar del archivo."""
-    d = d or cache_dir(cfg)
+    """Quita lo que hace más que no se usa, hasta caber, y lo leído de una forma anterior. Es caché: se vuelve a sacar del archivo."""
+    sound, d = not d, d or cache_dir(cfg)
     keep = {os.path.normcase(p) for p in keep}
     files = []
     for n in os.listdir(d):
@@ -49,8 +55,9 @@ def prune(cfg: str, keep=(), limit_mb: float = CACHE_MB, d: str = "") -> None:
         files.append((max(st.st_mtime, st.st_atime), st.st_size, p))
     total = sum(f[1] for f in files)
     for _w, size, p in sorted(files):
-        if total <= limit_mb * 1e6:
-            break
+        old = sound and not os.path.basename(p).startswith(f"r{READ}-")
+        if total <= limit_mb * 1e6 and not old:
+            continue
         if os.path.normcase(p) not in keep:
             try:
                 os.remove(p)

@@ -17,6 +17,7 @@ import video.light as L
 import video.model as M
 import video.paint as P
 import video.sound as S
+from sound_core.speaker import Speaker
 
 
 def to_qimage(a) -> QImage:
@@ -258,16 +259,22 @@ class Copies(QThread):
             self.changed.emit()
 
 
+SLOW = 700                   # ms
+
+
 class Player(QObject):
     """La hora del vídeo y ponerlo en marcha."""
     moved = Signal(object)
     state = Signal(bool)
+    silent = Signal(str)                              # no hay sonido, y por qué: una vez
 
     def __init__(self, cfg: str, get_doc, parent=None):
         super().__init__(parent)
         self.cfg, self.get_doc = cfg, get_doc
         self.t, self.playing = F(0), False
-        self.sink = self.out = None
+        self.sp = None                                # el altavoz (`sound_core.speaker`), o None = se ve sin oírse
+        self.on_since = None                          # cuándo ha empezado a sonar; hasta entonces manda el reloj
+        self.said = ""
         self.mix = S.Mixer.cached(cfg)
         self.clock, self.tick = QElapsedTimer(), QTimer(self)
         self.tick.setInterval(8)
@@ -280,9 +287,10 @@ class Player(QObject):
         """El instante que se está oyendo, sin redondear a una imagen."""
         if not self.playing:
             return self.t
-        if self.sink is None:
-            return self.start + F(self.clock.elapsed(), 1000)
-        return self.start + F(max(0, self.sent - (self.sink.bufferSize() - self.sink.bytesFree()) // 4), S.RATE)
+        if self.on_since is not None:
+            return self.on_since + F(self.sp.played(), S.RATE)
+        wait = 0 if self.sp is None else SLOW         # abrirlo es un momento: la imagen lo espera, pero no más
+        return self.start + F(max(0, self.clock.elapsed() - wait), 1000)
 
     def seek(self, t) -> None:
         doc = self.get_doc()
@@ -320,40 +328,40 @@ class Player(QObject):
 
     # ------------------------------------------------------------- por dentro
     def _go(self) -> None:
-        from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
-        from sound_core.mic_qt import working
-        self.playing, self.a0, self.sent, self.start = True, S.at(self.t), 0, self.t
-        self.sink = None
-        dev = QMediaDevices.defaultAudioOutput()
-        fmt = QAudioFormat()
-        fmt.setSampleRate(S.RATE)
-        fmt.setChannelCount(2)
-        fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
-        if not dev.isNull() and dev.isFormatSupported(fmt) and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
-            self.sink = QAudioSink(dev, fmt, self)
-            self.sink.setBufferSize(S.RATE * 4 // 5)            # 0,2 s
-            self.out = self.sink.start()
-            if self.out is None or not working(self.sink):
-                self.sink = None
+        self.playing, self.start, self.on_since, self.sp = True, self.t, None, None
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self.sp = Speaker(200)
         self.clock.start()
         self.tick.start()
-        self._feed()
 
     def _halt(self) -> None:
         self.playing = False
         self.tick.stop()
-        if self.sink is not None:
-            self.sink.stop()
-            self.sink.deleteLater()
-            self.sink = self.out = None
+        if self.sp is not None:
+            self.sp.stop()
+        self.sp = self.on_since = None
 
     def _feed(self) -> None:
-        if self.sink is None:
+        sp = self.sp
+        if sp is None:
             return
-        n = self.sink.bytesFree() // 4
+        n = sp.free()
+        if n < 0:                                     # no se ha abierto o se ha desconectado: se sigue viendo, por el reloj
+            self.start, why = self.now(), sp.why
+            self.sp = self.on_since = None
+            self.clock.restart()
+            if why != self.said:
+                self.said = why
+                self.silent.emit(why)
+            return
+        if sp.state != "on":
+            return
+        if self.on_since is None:
+            self.on_since, self.said = self.now(), ""
+            self.a0, self.sent = S.at(self.on_since), 0
         if n >= 480:
-            b = bytes(n * 4) if self.quiet else self.mix.render(self.get_doc(), self.a0 + self.sent, n, self.gain).tobytes()
-            self.sent += self.out.write(b) // 4
+            b = bytes(n * 4) if self.quiet else self.mix.render(self.get_doc(), self.a0 + self.sent, n, self.gain)
+            self.sent += sp.write(b)
 
     def _step(self) -> None:
         self._feed()

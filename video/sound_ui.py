@@ -240,6 +240,7 @@ class Pages:
         self.beat = QTimer(view)
         self.beat.setInterval(50)
         self.beat.timeout.connect(self._meters)
+        view.player.silent.connect(view.say)
         view.player.state.connect(lambda on: self.beat.start() if on else self._still())
 
     def _button(self, lay, text: str, fn, tip: str = "", check: bool = False) -> QPushButton:

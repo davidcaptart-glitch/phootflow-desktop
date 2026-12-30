@@ -15,7 +15,7 @@ import sound_core.clean as SC
 import sound_core.levels as SL
 import video.model as M
 from sound_core import RATE
-from sound_core.files import CACHE_MB, PEAKS, cache_dir, cache_path, name_of, peaks, prune  # noqa: F401  (viven allí: los usa también MUSIC)
+from sound_core.files import CACHE_MB, PEAKS, cache_dir, cache_path, name_of, peaks, prune, stem  # noqa: F401  (viven allí: los usa también MUSIC)
 from sound_core.levels import limit  # noqa: F401
 
 def at(t) -> int:
@@ -54,7 +54,7 @@ def to_clean(doc: dict) -> list[tuple[dict, dict]]:
 
 def clean_path(cfg: str, path: str, how: dict) -> str:
     """Dónde va la copia limpia de ese archivo con esos ajustes. Es caché: el archivo no se toca."""
-    return os.path.join(cache_dir(cfg), f"{name_of(path)}-{SC.key(how)}.pcm")
+    return os.path.join(cache_dir(cfg), f"{stem(path)}-{SC.key(how)}.pcm")
 
 
 def make_clean(cfg: str, path: str, how: dict, progress=None, cancelled=None) -> str:

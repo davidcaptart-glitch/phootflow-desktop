@@ -14,6 +14,9 @@ def working(s) -> bool:
 def devices() -> list[tuple[str, str]]:
     """(id, nombre), el del sistema primero."""
     from PySide6.QtMultimedia import QMediaDevices
+    from sound_core.speaker import wait_ready
+    if not wait_ready(3):
+        return []
     first = bytes(QMediaDevices.defaultAudioInput().id())
     got = [(bytes(d.id()).decode("utf-8", "replace"), d.description(), bytes(d.id()) != first) for d in QMediaDevices.audioInputs()]
     return [(a, b) for a, b, _c in sorted(got, key=lambda x: x[2])]
@@ -42,6 +45,9 @@ class Mic:
 
     def open(self, give, failed) -> None:
         from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
+        from sound_core.speaker import STUCK, wait_ready
+        if not wait_ready(3):
+            raise MicError(STUCK)
         SF = QAudioFormat.SampleFormat
         d = next((x for x in QMediaDevices.audioInputs() if bytes(x.id()).decode("utf-8", "replace") == self.dev), None)
         if d is None:
