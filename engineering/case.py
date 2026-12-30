@@ -15,6 +15,9 @@ ENTORNO = {"t_min": ("la temperatura más baja", "°C"), "t_max": ("la temperatu
            "t_sun": ("lo que la calienta el sol por encima del aire", "°C"), "wind": ("el viento", "Pa"), "snow": ("la nieve", "Pa"),
            "water": ("el agua que se queda encima", "l"), "ice": ("el hielo pegado", "kg")}
 # `entorno["combos"]` = [{on, with: [claves de ENTORNO]}]: los peores casos que se calculan juntos. Los propone el programa y la persona los marca o los quita.
+# El acabado. Solo protege: ninguno suma resistencia. `look` = el acabado de RENDER con el que se ve; es un enlace y de él no se saca ninguna propiedad.
+FINISH = {"thickness": ("el grueso del acabado", "µm"), "t_max": ("la temperatura que aguanta el acabado", "°C")}
+FINISHES = ("", "pintura", "lacado", "cincado", "galvanizado", "anodizado", "lijado")
 PLACES = ("", "interior", "exterior", "fabrica", "mar", "frio", "vehiculo")
 
 
@@ -55,9 +58,11 @@ def _combo(x: dict) -> dict:
 
 def clean(c) -> dict:
     c = copy.deepcopy(c) if isinstance(c, dict) else {}
-    m, e = (c.get(k) if isinstance(c.get(k), dict) else {} for k in ("material", "entorno"))
+    m, e, f = (c.get(k) if isinstance(c.get(k), dict) else {} for k in ("material", "entorno", "finish"))
     return {**c, "v": max(VERSION, c["v"]) if type(c.get("v")) is int else VERSION, "part": str(c.get("part") or ""),
-            "material": {**m, "name": str(m.get("name") or ""), "values": _data(m.get("values"), MATERIAL)},
+            "material": {**m, "name": str(m.get("name") or ""), "state": str(m.get("state") or "").strip(), "values": _data(m.get("values"), MATERIAL)},
+            "finish": {**f, "kind": f.get("kind") if f.get("kind") in FINISHES else "", "color": str(f.get("color") or ""), "look": str(f.get("look") or ""),
+                       "values": _data(f.get("values"), FINISH)},
             "holds": [h for h in c.get("holds") or [] if isinstance(h, dict)] if isinstance(c.get("holds"), list) else [],
             "forces": [f for f in c.get("forces") or [] if isinstance(f, dict)] if isinstance(c.get("forces"), list) else [],
             "entorno": {**e, "place": e.get("place") if e.get("place") in PLACES else "", "zone": str(e.get("zone") or "").strip(), "values": _data(e.get("values"), ENTORNO),
@@ -65,13 +70,22 @@ def clean(c) -> dict:
 
 
 def put(c: dict, group: str, key: str, v, source: str = "", ok: bool = False) -> dict:
-    """Otro caso con esa cifra. Cambiar el valor quita la confirmación de antes. `group`: «material» o «entorno»."""
-    table = {"material": MATERIAL, "entorno": ENTORNO}[group]
+    """Otro caso con esa cifra. Cambiar el valor quita la confirmación de antes. `group`: «material», «entorno» o «finish»."""
+    table = {"material": MATERIAL, "entorno": ENTORNO, "finish": FINISH}[group]
     if key not in table:
         raise KeyError(key)
     c = clean(c)
     c[group]["values"][key] = {**c[group]["values"][key], **datum(v, table[key][1], source, ok)}
     return clean(c)
+
+
+def choose(c: dict, name: str, state: str = "") -> dict:
+    """Otro caso con ese material y su estado («6061», «T6»). El límite cambia con el tratamiento: al cambiar cualquiera de los dos hay que confirmar todo otra vez."""
+    c = clean(c)
+    m = c["material"]
+    if (m["name"], m["state"]) != (name, state.strip()):
+        m.update(name=name, state=state.strip(), values={k: {**x, "ok": False} if k in MATERIAL else x for k, x in m["values"].items()})
+    return c
 
 
 def value(c: dict, group: str, key: str) -> float | None:
@@ -95,9 +109,14 @@ def missing(c: dict) -> list[str]:
 
 
 def unused(c: dict) -> list[str]:
-    """Lo que la persona ha puesto del sitio y el cálculo todavía no tiene en cuenta: el informe lo dice."""
+    """Lo que la persona ha puesto del sitio y del acabado y el cálculo todavía no tiene en cuenta: el informe lo dice."""
     e = c["entorno"]
     said = [name for k, (name, _u) in ENTORNO.items() if e["values"][k]["v"] is not None]
     if not said and (e["place"] or e["zone"]):
         said = ["dónde va a estar"]
-    return [f"Este cálculo no tiene en cuenta {w}." for w in said]
+    f = c["finish"]
+    out = [f"Este cálculo no tiene en cuenta {w}." for w in said]
+    if f["kind"]:
+        out.append("El acabado no suma resistencia, y este cálculo no tiene en cuenta el material que quita." if f["kind"] == "lijado" else
+                   "El acabado protege, pero no suma resistencia. Este cálculo no tiene en cuenta su grueso.")
+    return out

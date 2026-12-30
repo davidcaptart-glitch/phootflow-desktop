@@ -41,6 +41,23 @@ class Case(unittest.TestCase):
         self.assertEqual(C.unused(c), ["Este cálculo no tiene en cuenta la temperatura más alta."])
         self.assertEqual(C.missing(c), [])
 
+    def test_the_treatment_changes_the_limit(self):
+        c = C.choose(full(), "Aluminio 6061", "T6")
+        self.assertEqual(len(C.missing(c)), 3)                                        # lo confirmado era de otro material
+        c = C.put(c, "material", "limit", 240, "Ficha del fabricante", True)
+        self.assertEqual(C.value(C.choose(c, "Aluminio 6061", " T6"), "material", "limit"), 240)
+        self.assertIsNone(C.value(C.choose(c, "Aluminio 6061", "O"), "material", "limit"))
+
+    def test_the_finish_never_adds_strength(self):
+        c = full()
+        was = c["material"]
+        c["finish"].update(kind="pintura", color="#101010", look="render:mate")
+        c = C.put(c, "finish", "thickness", 80, "Lo ha escrito la persona", True)
+        self.assertEqual((C.value(c, "finish", "thickness"), c["finish"]["look"]), (80, "render:mate"))
+        self.assertEqual(c["material"], was)
+        self.assertEqual(C.missing(c), [])
+        self.assertIn("no suma resistencia", C.unused(c)[0])
+
     def test_the_worst_cases_together(self):
         c = full()
         c["entorno"]["combos"] = [{"on": True, "with": ["snow", "t_min"], "x": 1}, {"on": "sí", "with": "nada"}, 3]
