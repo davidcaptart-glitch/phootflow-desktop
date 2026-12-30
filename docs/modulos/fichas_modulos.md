@@ -41,7 +41,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué entra | · Lo que ya hay en los módulos y las carpetas que añadas. |
 | Qué sale | · Nada nuevo: abre cada archivo en su módulo. |
 | Si vienes de… | · **Adobe Bridge**: Ver y buscar todo, pero ordenado por clientes y proyectos y con dónde se usa cada archivo.<br>· **El catálogo de Lightroom**: Lo mismo para todo lo que hace PhootFlow, no solo las fotos. |
-| Palabras | encontrar, buscar, busco, donde esta, donde guarde, donde tengo, todo lo de, todo lo que he hecho, archivos del cliente, organizar mis archivos, donde se usa, donde he usado, recuperar originales, recuperar los originales, biblioteca, library, bridge, en las que salga, en las que sale, buscar las fotos, buscar fotos |
+| Palabras | todas las cosas de, todo lo de un cliente, encontrar, buscar, busco, donde esta, donde guarde, donde tengo, todo lo de, todo lo que he hecho, archivos del cliente, organizar mis archivos, donde se usa, donde he usado, recuperar originales, recuperar los originales, biblioteca, library, bridge, en las que salga, en las que sale, buscar las fotos, buscar fotos |
 | De dónde sale | CLAUDE.md · library/, library_ui.py |
 
 ## Events
@@ -89,7 +89,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Una imagen de píxeles: JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.<br>· El trabajo con sus capas, que se vuelve a abrir. |
 | Sigue con | · **Graphics**: Poner la imagen montada en un diseño.<br>· **Flow**: Llevarla a un álbum o un catálogo.<br>· **Studio**: Volver a revelar luz y color. |
 | Si vienes de… | · **Photoshop**: Capas, máscaras, grupos, pincel, tampón, licuar y quitar objetos, en tu PC.<br>· **GIMP o Photopea**: Trabajo por capas de píxeles, con herramientas de montaje, fondo y piel ya preparadas.<br>· **Facetune o apps de retrato**: El retoque de piel, ojos y dientes, pero en capas que puedes ajustar. |
-| Palabras | retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, otro fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, montar una imagen, por capas, capas, capa, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, mezclar fotos, mezclar dos fotos, juntar dos fotos, pintar sobre la foto, pintar encima, pintar sobre, recortar y pegar, recortar a, pegar a, en otra foto, pixel, pixeles, rayos de luz, retrato, cara, ojos, texto sobre, poner texto, pintar, mezclar, efectos, en la misma foto, cambiar el cielo, otro cielo |
+| Palabras | texto encima de la foto, encima de la foto, retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, otro fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, montar una imagen, por capas, capas, capa, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, mezclar fotos, mezclar dos fotos, juntar dos fotos, pintar sobre la foto, pintar encima, pintar sobre, recortar y pegar, recortar a, pegar a, en otra foto, pixel, pixeles, rayos de luz, retrato, cara, ojos, texto sobre, poner texto, pintar, mezclar, efectos, en la misma foto, cambiar el cielo, otro cielo |
 | De dónde sale | CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py, edits_vector.py |
 
 ## Graphics
@@ -105,7 +105,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · PNG, JPG, WebP, PDF de imprenta (con sangrado y marcas), SVG.<br>· Vídeo MP4, GIF o WebP animado. |
 | Sigue con | · **Flow**: Reunir varios diseños en un documento de páginas.<br>· **Fashion**: Llevar el diseño a una prenda.<br>· **Vector**: Afinar un logo o una ilustración. |
 | Si vienes de… | · **Canva**: Plantillas, kit de marca, elementos, fuentes y animación, sin depender de internet para diseñar.<br>· **Photoshop o Illustrator para piezas sueltas**: Lo mismo de forma más rápida, con plantillas y tamaños de cada red. |
-| Palabras | canva, invitacion, invitaciones, cartel, carteles, flyer, flyers, folleto, poster, tarjeta de visita, tarjetas de visita, tarjeta, tarjetas, post, posts, publicacion, instagram, stories, story, historia, historias, carrusel, un carrusel, redes, redes sociales, facebook, tiktok, linkedin, plantilla, plantillas, banner, menu, diploma, certificado, felicitacion, postal, recordatorio, recordatorios, kit de marca, animar, animacion, gif, diseno, disenar, diseno grafico, codigo qr, qr, etiqueta, etiquetas, pegatina, pegatinas, anuncio, miniatura de youtube, portada de youtube, poner texto, entradas, cartel del evento, texto sobre, poner el logo, poner mi logo, collage |
+| Palabras | portada para un video, youtube, canva, invitacion, invitaciones, cartel, carteles, flyer, flyers, folleto, poster, tarjeta de visita, tarjetas de visita, tarjeta, tarjetas, post, posts, publicacion, instagram, stories, story, historia, historias, carrusel, un carrusel, redes, redes sociales, facebook, tiktok, linkedin, plantilla, plantillas, banner, menu, diploma, certificado, felicitacion, postal, recordatorio, recordatorios, kit de marca, animar, animacion, gif, diseno, disenar, diseno grafico, codigo qr, qr, etiqueta, etiquetas, pegatina, pegatinas, anuncio, miniatura de youtube, portada de youtube, poner texto, entradas, cartel del evento, texto sobre, poner el logo, poner mi logo, collage |
 | De dónde sale | CLAUDE.md · graphics.py, graphics_templates.py, graphics_magic.py, graphics_elements.py |
 
 ## Vector
@@ -169,7 +169,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · STEP para otros programas de CAD y talleres.<br>· STL y 3MF para imprimir en 3D. |
 | Sigue con | · **Render**: Sacar una imagen realista o un giro de 360° de la pieza, con sus materiales.<br>· **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
 | Si vienes de… | · **SketchUp**: Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla.<br>· **Fusion 360 o FreeCAD**: Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis. |
-| Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
+| Palabras | que encaje con, encaje con otra, cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, dar volumen, darle volumen, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
 | De dónde sale | CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md |
 
 ## Sculpt
@@ -185,7 +185,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · GLB, OBJ y 3MF para otros programas 3D, con el color.<br>· STL, solo la forma. |
 | Sigue con | · **Render**: Poner la figura en una escena con luz y sacar imágenes.<br>· **Vector**: Cambiar el dibujo del que sale la figura.<br>· **Library**: Tener la figura y lo exportado con su proyecto. |
 | Si vienes de… | · **ZBrush o Blender**: Los pinceles básicos de esculpir, unidos a tus dibujos de Vector, con subdividir y remallar; sin esqueletos ni animación. |
-| Palabras | esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
+| Palabras | plastilina, como si fuera barro, modelar la cabeza, esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
 | De dónde sale | CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md |
 
 ## Render
@@ -201,7 +201,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | Qué sale | · Imágenes PNG, también con fondo transparente, JPG y TIFF.<br>· Giro de 360° en fotos o vídeo, y vídeo entre cámaras. |
 | Sigue con | · **Graphics**: Poner la imagen en un anuncio o en un post.<br>· **Edits**: Retocar la imagen por capas.<br>· **Flow**: Llevarla a un catálogo. |
 | Si vienes de… | · **KeyShot o Blender Cycles**: Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas. |
-| Palabras | en una escena, giro de 360, 360 grados, imagen del producto, render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
+| Palabras | foto realista, solo tengo en 3d, con buena luz, pieza de metal, en una escena, giro de 360, 360 grados, imagen del producto, render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
 | De dónde sale | CLAUDE.md · render_view.py, render3d/ |
 
 ## Los espacios de foto

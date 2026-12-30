@@ -48,7 +48,7 @@
     {"program": "Facetune o apps de retrato", "text": "El retoque de piel, ojos y dientes, pero en capas que puedes ajustar."}
   ],
   "compare": {"works_with": "Capas de píxeles", "for": "Retocar, pintar y hacer montajes", "like": "Photoshop"},
-  "signals": [
+  "signals": [ ["texto encima de la foto", 3], ["encima de la foto", 2],
     ["retocar", 2.5], ["retoque", 2.5], ["retoca", 2.5], ["photoshop", 3], ["photopea", 3],
     ["gimp", 2.5], ["facetune", 3], ["piel", 3], ["granos", 2.5], ["granitos", 2.5],
     ["acne", 3], ["espinillas", 3], ["arrugas", 2.5], ["ojeras", 3], ["imperfecciones", 3],

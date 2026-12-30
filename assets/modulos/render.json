@@ -40,7 +40,7 @@
   "coming_from": [
     {"program": "KeyShot o Blender Cycles", "text": "Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas."}
   ],
-  "signals": [ ["en una escena", 3.5], ["giro de 360", 4], ["360 grados", 3.5], ["imagen del producto", 3],
+  "signals": [ ["foto realista", 3.5], ["solo tengo en 3d", 3.5], ["con buena luz", 2.5], ["pieza de metal", 2], ["en una escena", 3.5], ["giro de 360", 4], ["360 grados", 3.5], ["imagen del producto", 3],
     ["render", 3], ["renderizar", 3], ["renderizado", 3], ["fotorrealista", 3], ["imagen realista", 2.5],
     ["keyshot", 3], ["cycles", 3], ["escena 3d", 2.5], ["hdri", 3], ["acabado de madera", 2],
     ["materiales", 1]
