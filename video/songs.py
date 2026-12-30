@@ -52,7 +52,7 @@ def read(path: str) -> dict:
 
 def keep(cfg: str, folder: str, path: str, progress=None, cancelled=None) -> dict:
     """Guarda en `folder` el sonido de la canción de `path` como está ahora. Devuelve su ficha para `ops.add_media`. Tarda: en un hilo que no sea
-    el de la ventana (`sound_core.read_qt.ready` antes, en ella). Lanza `VideoError`, o `sound_core.read_qt.Cancelled` si se para."""
+    el de la ventana. Lanza `VideoError`, o `sound_core.read_qt.Cancelled` si se para."""
     import music.export as E
     import music.mix as X
     from sound_core import RATE

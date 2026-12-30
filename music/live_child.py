@@ -107,6 +107,24 @@ class Cook(threading.Thread):
             Y.tone(*self.asked.popleft())
 
 
+class Near:
+    """El altavoz común, llenado desde aquí mismo: `sound_core.speaker.Speaker` va en otro hilo, y con 40 ms de reserva cada espera cuenta."""
+
+    def __init__(self, mute: bool = False):
+        from sound_core.speaker import _Sink
+        self.dev = _Sink(RESERVE_MS)
+        self.size = self.dev.size
+        if mute:
+            self.dev.sink.setVolume(0.0)
+
+    def free(self) -> int:
+        """Muestras que caben; −1 = se ha desconectado."""
+        return self.dev.free() if self.dev.fine() else -1
+
+    def write(self, x: np.ndarray) -> int:
+        return self.dev.write(x.tobytes())
+
+
 def loop(speaker, orders: deque, over: threading.Event, cook) -> None:
     """Llena la reserva del altavoz y atiende las órdenes entre bloque y bloque (5 ms)."""
     hands, waiting, late, cuts, sent = Hands(), {}, [], 0, 0
@@ -157,12 +175,11 @@ def loop(speaker, orders: deque, over: threading.Event, cook) -> None:
 def main() -> int:
     from PySide6.QtCore import QCoreApplication, QThread
 
-    from music.model import MusicError
-    from music.player import Speaker
-    from sound_core.read_qt import ready
+    from sound_core.files import SoundError
+    from sound_core.speaker import wait_ready
     app = QCoreApplication([])
-    ready()
-    say(open=1)
+    if wait_ready():                            # si no arranca, no se dice nada: `live.Live` cierra este proceso y prueba otra vez
+        say(open=1)
     orders, over, cook = deque(), threading.Event(), Cook()
     cook.start()
     mute = "--mudo" in sys.argv
@@ -171,11 +188,9 @@ def main() -> int:
         def run(self):
             sp = None
             try:
-                sp = Speaker(RESERVE_MS)
-                if mute:
-                    sp.sink.setVolume(0.0)
+                sp = Near(mute)
                 loop(sp, orders, over, cook)
-            except MusicError as e:
+            except SoundError as e:
                 say(error=str(e))
             except Exception as e:  # noqa: BLE001 - el otro lado lo dice
                 import traceback
@@ -183,7 +198,7 @@ def main() -> int:
                 say(error=f"No se ha podido tocar ({type(e).__name__}).")
             finally:
                 if sp:
-                    sp.quiet()
+                    sp.dev.close()
                 over.set()
 
     def listen():

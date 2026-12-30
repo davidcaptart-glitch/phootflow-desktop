@@ -5,6 +5,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -251,6 +252,9 @@ class Fake:
         self.sent += len(x)
         return len(x)
 
+    def wait(self, _gone):
+        return True
+
     def quiet(self):
         self.quieted = True
 
@@ -345,15 +349,32 @@ class Tocar(unittest.TestCase):
 
 
 class Altavoz(unittest.TestCase):
-    def test_el_error_se_mira_por_su_nombre(self):
-        """Con PySide6 6.12, `sink.error() == QAudio.Error.NoError` da falso sin haber ningún error: la canción no arrancaba."""
-        from PySide6.QtCore import QCoreApplication
-        from PySide6.QtMultimedia import QAudioSink
-        app = QCoreApplication.instance() or QCoreApplication([])
-        sp = P.Speaker.__new__(P.Speaker)
-        sp.sink = QAudioSink()
-        self.assertFalse(sp._bad())
-        del app
+    def test_atascado_no_para_la_ventana(self):
+        """Windows deja a veces el sonido esperando para siempre: tocar y parar no esperan, y si no se abre, se dice."""
+        from unittest import mock
+
+        from PySide6.QtWidgets import QApplication
+
+        import sound_core.speaker as SS
+        app = QApplication.instance() or QApplication([])
+        free = threading.Event()
+        self.addCleanup(free.set)
+        with mock.patch.object(SS, "PATIENCE", 0.3):
+            p, bad = P.Player(speaker=lambda: SS.Speaker(400, lambda _ms: free.wait())), []
+            p.failed.connect(bad.append)
+            d = song().doc
+            t = time.perf_counter()
+            p.play(d)
+            p.stop()
+            p.play(d)
+            self.assertLess(time.perf_counter() - t, 0.5)
+            while not bad and time.perf_counter() - t < 15:
+                app.processEvents()
+                time.sleep(0.005)
+            self.assertEqual((bad, p.on), ([SS.STUCK], False))
+            t = time.perf_counter()
+            p.finish()
+            self.assertLess(time.perf_counter() - t, 1)
 
 
 if __name__ == "__main__":

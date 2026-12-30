@@ -16,6 +16,8 @@ import music.mix as X
 import music.model as M
 import qt_threads as QTH
 from sound_core import RATE
+from sound_core.files import SoundError
+from sound_core.speaker import Speaker
 
 RESERVE_MS = 400
 BLOCK = RATE // 20
@@ -25,47 +27,11 @@ TURN = 0.0005                       # s: mientras suena, cada cuánto se reparte
 EDGE_OUT, EDGE_IN = 144, 48         # muestras: al dar la vuelta un bucle, sin chasquido
 
 
-class Speaker:
-    """El altavoz del equipo. En las pruebas, uno simulado con lo mismo: `size`, `free`, `write`, `quiet`."""
-
-    def __init__(self, ms: int = RESERVE_MS):
-        from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
-        dev = QMediaDevices.defaultAudioOutput()
-        f = QAudioFormat()
-        f.setSampleRate(RATE)
-        f.setChannelCount(2)
-        f.setSampleFormat(QAudioFormat.SampleFormat.Int16)
-        if dev.isNull():
-            raise M.MusicError("No hay ningún altavoz ni auriculares conectados.")
-        self.sink = QAudioSink(dev, f)
-        self.sink.setBufferSize(RATE * ms // 1000 * 4)
-        self.out = self.sink.start()
-        if self.out is None or self._bad():
-            raise M.MusicError("El altavoz no responde. Puede que otro programa lo tenga cogido.")
-        self.size = self.sink.bufferSize() // 4
-
-    def free(self) -> int:
-        """Muestras que caben; −1 = se ha desconectado."""
-        return -1 if self._bad() else self.sink.bytesFree() // 4
-
-    def _bad(self) -> bool:
-        """Por el nombre: según la versión de Qt, `error()` es de `QAudio` o de `QtAudio`, y comparados dan distinto."""
-        return self.sink.error().name not in ("NoError", "UnderrunError")
-
-    def write(self, x: np.ndarray) -> int:
-        return self.out.write(x.tobytes()) // 4
-
-    def quiet(self) -> None:
-        self.sink.setVolume(0.0)
-        time.sleep(0.012)                   # baja antes de cortar: sin chasquido
-        self.sink.reset()
-
-
 class Player(QThread):
     playing = Signal(bool)
     failed = Signal(str)
 
-    def __init__(self, parent=None, pcm=None, speaker=Speaker):
+    def __init__(self, parent=None, pcm=None, speaker=lambda: Speaker(RESERVE_MS)):
         super().__init__(parent)
         QTH.stop_at_exit(self)
         self.pcm, self.speaker = pcm, speaker
@@ -89,9 +55,6 @@ class Player(QThread):
         if loop and start >= loop[1]:
             start = loop[0]
         if not self.isRunning():
-            from sound_core.read_qt import ready
-            if self.speaker is Speaker:
-                ready()
             self.start(QThread.Priority.TimeCriticalPriority)
         with self.cond:
             self.turn += 1
@@ -150,7 +113,7 @@ class Player(QThread):
             sys.setswitchinterval(min(was, TURN))
             try:
                 sp = self._sound(turn, start, loop)
-            except M.MusicError as e:
+            except (M.MusicError, SoundError) as e:
                 self._end(turn, str(e))
             except Exception as e:  # noqa: BLE001 - un fallo aquí para la música, no el programa
                 import errores
@@ -181,8 +144,10 @@ class Player(QThread):
             return None
         mixer.read(start, BLOCK)                                          # lo primero, ya hecho antes de abrir el altavoz
         helper, coming = self._help(mixer, start, gone), None
-        sp = self.speaker()
+        sp = self.speaker()                                               # se abre en su hilo: aunque Windows se atasque, ni la ventana ni este esperan sin fin
         try:
+            if not sp.wait(gone):
+                return sp
             total, sent, silent = mixer.total(), 0, 0
             with self.cond:
                 if turn != self.turn:

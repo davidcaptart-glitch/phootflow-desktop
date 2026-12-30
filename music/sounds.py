@@ -11,7 +11,7 @@ EXTS = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".aif", ".aiff", ".wma"
 
 
 def take_in(cfg: str, path: str, progress=None, cancelled=None) -> dict:
-    """La ficha, con lo que dura de verdad. Espera a leerlo entero: en un hilo que no sea el de la ventana (`sound_core.read_qt.ready` antes, en ella)."""
+    """La ficha, con lo que dura de verdad. Espera a leerlo entero: en un hilo que no sea el de la ventana."""
     import sound_core.read_qt as SQ
     from sound_core.files import SoundError
     if not os.path.isfile(path):

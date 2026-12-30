@@ -154,16 +154,18 @@ def song(app, room: bool = False) -> None:
     import music.ops as O
     import music.player as P
 
-    class Mute(P.Speaker):
-        def __init__(self):
-            super().__init__()
-            self.sink.setVolume(0.0)
+    import sound_core.speaker as SS
+
+    def quiet(ms):
+        s = SS._Sink(ms)
+        s.sink.setVolume(0.0)
+        return s
     d = big()
     if room:
         for t in d["tracks"]:
             t["room"] = 0.2
     print("Notas:", sum(len(p["notes"]) for t in d["tracks"] for p in t["parts"]))
-    pl, bad = P.Player(speaker=Mute), []
+    pl, bad = P.Player(speaker=lambda: SS.Speaker(P.RESERVE_MS, quiet)), []
     pl.failed.connect(bad.append)
     for busy in (False, True):
         t0, was = time.perf_counter(), pl.cuts

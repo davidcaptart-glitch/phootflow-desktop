@@ -184,6 +184,9 @@ class Fake:
         self.sent += len(x)
         return len(x)
 
+    def wait(self, _gone):
+        return True
+
 
 class Directo(unittest.TestCase):
     def test_manos(self):
@@ -277,10 +280,8 @@ for l in sys.stdin:
 class SonidoReal(unittest.TestCase):
     def tocar(self, app, cfg, d):
         import music.player as P
-        from sound_core.read_qt import ready
         sp = Fake()
         sp.quiet = lambda: None
-        ready()
         p = P.Player(pcm=X.files(cfg), speaker=lambda: sp)
         bad = []
         p.failed.connect(bad.append)
@@ -335,8 +336,7 @@ class SonidoReal(unittest.TestCase):
             gc.collect()                                        # suelta la caché, para poder borrarla
             with wave.open(out) as w:
                 x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
-            # el lector de Qt reparte un solo canal entre los dos lados con 3 dB menos en cada uno (también en Video)
-            self.assertAlmostEqual(np.abs(x).max(), 0.5 * X.HEADROOM / 2 ** 0.5, delta=0.01)
+            self.assertAlmostEqual(np.abs(x).max(), 0.5 * X.HEADROOM, delta=0.01)       # un solo canal: los dos lados, a su nivel
             k = np.arange(len(x))
             self.assertAlmostEqual((k * x[:, 0] ** 2).sum() / (x[:, 0] ** 2).sum() / RATE, 2.0, delta=0.01)      # el centro, a 1 + 1 s
             f = np.abs(np.fft.rfft(x[:, 0]))
