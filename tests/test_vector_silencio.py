@@ -54,6 +54,10 @@ class Silencio(unittest.TestCase):
         self.quiet(lambda: self.c.reorder("front"), "delante de todo")
         self.quiet(lambda: self.v._reorder_tree("forward"), "delante de todo")
 
+    def test_already_a_path(self):
+        self.c.convert_to_path()
+        self.quiet(self.c.convert_to_path, "ya es un trazado")
+
     def test_align_reference(self):
         self.quiet(lambda: self.v._align_ref(1), "a la mesa")
         self.assertEqual(self.c.align_to, "artboard")

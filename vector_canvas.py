@@ -742,7 +742,9 @@ class VectorCanvas(QWidget):
             for n in VO.leaves(self.doc, self.sel):
                 VO.convert_to_path(tx, n)
         if self._picked():
-            self.do("Convertir en trazado", fn)
+            _r, did = self._changed_by("Convertir en trazado", fn)
+            if not did:
+                self.message.emit("Lo elegido ya es un trazado")
 
     def boolean(self, op: str) -> None:
         import vector_bool as VB
