@@ -94,6 +94,12 @@ class Teacher:
                           "source": "guess" if s.vague else "said"})
         if s.cannot:
             facts.append({"key": "deliver", "label": "Lo que no hago", "value": s.cannot, "source": "said"})
+        if s.ask == "date" and not self.asked:                 # sin fecha no sirve: se pregunta, nada más
+            self.asked = True
+            facts[1]["value"] = s.texts[0]
+            facts.append({"key": "date", "label": "Fecha", "value": "", "source": "missing"})
+            q = {"id": "date", "text": RQ.ASK_DATE, "options": []}
+            return self.call("brief", "", facts=facts, questions=[q])
         if s.vague and not self.asked:
             self.asked = True
             facts.append({"key": "where", "label": "Dónde se verá", "value": "", "source": "missing"})

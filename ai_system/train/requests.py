@@ -121,6 +121,7 @@ class Spec:
     lines: list[str] = field(default_factory=list)      # cada dato, una línea de graphics.page.write (29-12-2026)
     pages: list[list[str]] = field(default_factory=list)  # varias páginas: [título, datos…] de cada una
     strict: bool = False                # comprobar que sale cada dato, no solo el título
+    ask: str = ""                       # falta un dato que hay que preguntar («date»); «never» = no hay que preguntar
 
     def case(self, i: int) -> dict:
         ex = {"texts_contain": [self.texts[0][:20]], "check_errors": 0, "editable": True, "max_steps": 30}
@@ -129,6 +130,10 @@ class Spec:
         if self.pages:
             ex["pages"] = len(self.pages)
             ex["texts_contain"] = [x for pg in self.pages for x in pg if len(x) >= 2]
+        if self.ask == "date":
+            ex.update(asked_min=1, asked_max=2)
+        elif self.ask == "never":
+            ex["asked_max"] = 0
         if self.vague:
             ex.update(asked_min=1, asked_max=3, size_any=[self.size])
         else:
@@ -252,8 +257,12 @@ def make(rng: random.Random, focus: dict | None = None) -> Spec:
         tags.append("faltas")
     spec = Spec(text=text, size=size, texts=[title, body], vague=vague, answer=answer, cannot=cannot,
                 cannot_word=word, typos=n, tags=tags, lines=list(data))
-    if vague and rng.random() < min(0.8, 0.5 * f.get("respuesta", 1.0)):
+    if vague and rng.random() < min(0.5, 0.1 * f.get("sin-preguntar", 1.0)):
+        _use_said(spec, rng, opener, what, title, date)
+    elif vague and rng.random() < min(0.8, 0.5 * f.get("respuesta", 1.0)):
         _data_in_answer(spec, rng, name)
+    elif not vague and not cannot and rng.random() < min(0.4, 0.08 * f.get("falta-dato", 1.0)):
+        _date_missing(spec, rng, opener, piece, what, title, data)
     elif not vague and not cannot and rng.random() < min(0.5, 0.12 * f.get("paginas", 1.0)):
         _many_pages(spec, rng, what)
     return spec
@@ -275,6 +284,44 @@ def _data_in_answer(spec: Spec, rng: random.Random, name: str) -> None:
     spec.texts = [spec.texts[0], " · ".join(spec.lines)]
     spec.strict = True
     spec.tags.append("respuesta")
+
+
+# ------------------------------------------------------------------ preguntar o no (30-12-2026, §11)
+ASK_DATE = "¿Qué día es y a qué hora?"
+DATE_ANSWER = ["Es el {d}.", "El {d}.", "Será el {d}.", "Pon el {d}."]
+USE_SAID = [("lo voy a subir a Instagram", "Instagram cuadrado"), ("es para colgarlo en el tablón", "Póster A3"),
+            ("lo dejaré en el mostrador para que se lo lleven", "A5 (flyer)"),
+            ("lo mandaré por el grupo de WhatsApp", "Instagram vertical 4:5"), ("va en las historias", "Story / Reel")]
+
+
+def _date_missing(spec: Spec, rng: random.Random, opener: str, piece: str, what: str, title: str, data: list) -> None:
+    """Falta la fecha, que sin ella el diseño no sirve: hay que preguntarla y la respuesta la trae."""
+    if spec.vague:
+        return
+    spec.text = rng.choice([f"{opener} {piece} para {art(what)}. Que ponga «{title}».",
+                            f"{piece.capitalize()} para {art(what)}, con el título «{title}».",
+                            f"Para {art(what)} necesito {piece}: «{title}»."])
+    if spec.typos:
+        spec.text = typo(spec.text, rng, spec.typos)
+    said = " a las ".join(data[:2]) if len(data) > 1 and ":" in data[1] else data[0]
+    spec.answer = rng.choice(DATE_ANSWER).format(d=said)
+    spec.lines = [x for x in data[:2] if x in said]
+    spec.texts = [title, " · ".join(spec.lines)]
+    spec.strict, spec.ask = True, "date"
+    spec.tags.append("falta-dato")
+
+
+def _use_said(spec: Spec, rng: random.Random, opener: str, what: str, title: str, date: str) -> None:
+    """Parece vago (no dice la pieza), pero dice dónde se va a usar: la medida sale de ahí y no se pregunta."""
+    use, size = rng.choice(USE_SAID)
+    spec.text = f"{opener} algo para {art(what)}: «{title}», el {date}; {use}."
+    if spec.typos:
+        spec.text = typo(spec.text, rng, spec.typos)
+    spec.vague, spec.size, spec.ask = False, size, "never"
+    spec.answer = "Decide tú lo que falte."
+    spec.lines = [date]
+    spec.texts = [title, date]
+    spec.tags = [size, "sin-preguntar"] + [t for t in spec.tags if t not in ("vaga", "respuesta") and t != spec.tags[0]]
 
 
 EXTRA_LINES = ["Te esperamos", "No faltes", "Plazas limitadas", "Entrada libre", "Hecho en {n}", "Trae a quien quieras"]
