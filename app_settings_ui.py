@@ -240,7 +240,7 @@ def select(items, current=None, width: int = 230) -> QComboBox:
     c = Select()
     c.setObjectName("ajSelect")
     c.setFixedWidth(width)
-    c.setProperty("inWide", 230)                 # a 1366, uno más ancho sacaba de la pantalla los botones de su sección
+    c.setProperty("inWide", 216)                 # a 1366, uno más ancho sacaba de la pantalla los botones de su sección
     for data, text in items:
         c.addItem(text, data)
     if current is not None:

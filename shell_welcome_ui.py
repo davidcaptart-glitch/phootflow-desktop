@@ -154,6 +154,15 @@ def _pic(name: str, size: int, dim: bool = False) -> QLabel:
     return lb
 
 
+class _Column(QScrollArea):
+    """Una columna que solo se desplaza hacia abajo: lo de dentro mide justo su ancho."""
+
+    def resizeEvent(self, e):       # noqa: N802
+        super().resizeEvent(e)
+        if self.widget() is not None:
+            self.widget().setFixedWidth(self.viewport().width())
+
+
 class _Click(QFrame):
     """Un marco que se pulsa entero (tarjeta, fila)."""
     clicked = Signal()
@@ -615,7 +624,6 @@ class WelcomeScreen(QWidget):
         side = QWidget()
         side.setObjectName("wcSide")
         side.setAttribute(Qt.WA_StyledBackground, True)
-        side.setFixedWidth(300)
         s = QVBoxLayout(side)
         s.setContentsMargins(18, 24, 18, 18)
         s.setSpacing(10)
@@ -634,7 +642,13 @@ class WelcomeScreen(QWidget):
             for t in self.tutorials[:3]:
                 s.addWidget(self._tutorial_row(t))
         s.addStretch(1)
-        h.addWidget(side)
+        roll = _Column()                             # con el dedo no cabe entera: se desplaza, en vez de montarse unas líneas en otras
+        roll.setWidgetResizable(True)
+        roll.setFrameShape(QFrame.NoFrame)
+        roll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        roll.setFixedWidth(300)
+        roll.setWidget(side)
+        h.addWidget(roll)
         return page
 
     # -------------------------------------------------------- B · lista

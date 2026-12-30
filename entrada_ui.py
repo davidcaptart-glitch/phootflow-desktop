@@ -854,7 +854,7 @@ class EntryScreen(QWidget):
         right = QVBoxLayout()
         right.setSpacing(4)
         right.addSpacing(8)
-        right.addWidget(_label("Lo que se descarga · trabaja en este equipo, sin enviar tus fotos", "enSection"))
+        right.addWidget(_label("Lo que se descarga · trabaja en este equipo, sin enviar tus fotos", "enSection", True))
         self.pack_checks, self.pack_state = {}, {}
         for pid, title, desc, _ms in ED.PACKS:
             f = QFrame()
@@ -878,7 +878,7 @@ class EntryScreen(QWidget):
         self.dl_btn = QPushButton()
         self.dl_btn.clicked.connect(self.download_checked)
         dr.addWidget(self.dl_btn)
-        dr.addWidget(_label("Nada baja hasta que pulses aquí. Puedes dejarlo para luego.", "enHint"), 1)
+        dr.addWidget(_label("Nada baja hasta que pulses aquí. Puedes dejarlo para luego.", "enHint", True), 1)
         right.addLayout(dr)
         right.addStretch(1)
         body.addLayout(right, 1)

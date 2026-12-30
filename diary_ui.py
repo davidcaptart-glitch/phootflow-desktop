@@ -110,6 +110,23 @@ class _Paint(RWU.Paint):
         super().paint(p, o, i)
 
 
+class _Foot(QWidget):
+    """El pie de la vista previa: alto fijo (al cambiar de trabajo la imagen no salta), y el que pidan sus botones con el dedo."""
+
+    def __init__(self, col):
+        super().__init__()
+        self.col = col
+        self.setFixedHeight(120)
+
+    def event(self, e):
+        out = super().event(e)
+        if e.type() in (QEvent.LayoutRequest, QEvent.Show):
+            h = max(120, self.col.minimumSize().height())
+            if h != self.height():
+                self.setFixedHeight(h)
+        return out
+
+
 class _Big(QWidget):
     """La vista previa: llena la caja si casi no se corta; si no, entera."""
 
@@ -304,10 +321,9 @@ class DiaryPage(QWidget):
             b.setObjectName("dyBtn")
         c.addStretch(1)
         h.addLayout(c)
-        foot = QWidget()                                      # alto fijo: al cambiar de trabajo la imagen no salta
+        foot = _Foot(c)
         foot.setLayout(h)
         h.setContentsMargins(0, 0, 0, 0)
-        foot.setFixedHeight(120)
         v.addWidget(foot)
         return w
 

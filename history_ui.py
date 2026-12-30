@@ -352,7 +352,8 @@ class HistoryStrip(QFrame):
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
         v.addWidget(self.scroll, 1)
-        bot = QHBoxLayout()
+        self.top, self.bot = top, QHBoxLayout()
+        bot = self.bot
         self.k_old = QLabel("")
         self.k_old.setObjectName("hsK")
         bot.addWidget(self.k_old)
@@ -366,6 +367,24 @@ class HistoryStrip(QFrame):
         self.space.clicked.connect(lambda: SL.open_settings("storage", "history_file"))
         bot.addWidget(self.space)
         v.addLayout(bot)
+        self.short = False
+
+    def resizeEvent(self, e):       # noqa: N802
+        """En una pantalla baja, el espacio del archivo sube a la fila de arriba: las miniaturas salían cortadas, sin su nombre."""
+        super().resizeEvent(e)
+        short = self.height() < 216
+        if short == self.short:
+            return
+        self.short = short
+        (self.bot if short else self.top).removeWidget(self.space)
+        if short:
+            self.top.insertWidget(self.top.count() - 4, self.space)
+        else:
+            self.bot.addWidget(self.space)
+        for w in (self.k_old, self.k_now):              # «Hoy» y «Ahora»: ya lo dicen el grupo y las horas
+            w.setVisible(not short)
+        self.layout().setContentsMargins(16, 6 if short else 12, 16, 4 if short else 10)
+        self.layout().setSpacing(4 if short else 10)
 
     # -------------------------------------------------- datos
     def tracker(self):
