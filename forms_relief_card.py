@@ -119,6 +119,7 @@ def fixes(m: dict, info: dict, w: dict, least: float | None) -> list[tuple[str, 
 
 
 # ------------------------------------------------------------------ dibujitos de los botones
+@T.picture
 def _icon(name: str, on: bool) -> QIcon:
     from forms_canvas import ACCENT
     px = QPixmap(108, 56)

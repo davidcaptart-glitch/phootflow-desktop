@@ -335,7 +335,8 @@ class Layer:
 
 
 # ------------------------------------------------------------------ la tarjeta
-def _pic(points: list | None, color: str, side: int = 44) -> QLabel:
+@T.picture
+def _shape(points: list | None, color: str, side: int) -> QPixmap:
     """El dibujo pequeño de la forma o del recorrido."""
     pm = QPixmap(side * 2, side * 2)
     pm.setDevicePixelRatio(2)
@@ -354,12 +355,17 @@ def _pic(points: list | None, color: str, side: int = 44) -> QLabel:
                 (path.moveTo if i == 0 else path.lineTo)(x, side - y)
             p.drawPath(path)
         p.end()
+    return pm
+
+
+def _pic(points: list | None, color: str, side: int = 44) -> QLabel:
     w = QLabel()
-    w.setPixmap(pm)
+    w.setPixmap(_shape(points, color, side))
     w.setFixedSize(side, side)
     return w
 
 
+@T.picture
 def _elbow(sharp: bool) -> QPixmap:
     """Un trozo de barra que dobla: redonda o en pico."""
     w, h = 132, 76

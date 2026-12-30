@@ -255,6 +255,7 @@ class Layer(SW.Layer):
 
 
 # ------------------------------------------------------------------ la tarjeta
+@T.picture
 def _vase(kind: str, w: int = 132, h: int = 76) -> QPixmap:
     """El dibujo de cada manera de pasar: suave, recta o retorcida."""
     pm = QPixmap(w * 2, h * 2)

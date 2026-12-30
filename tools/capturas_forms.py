@@ -41,11 +41,14 @@ class Shots(CS.Shots):
                     self.st.wait(ms)
                     if d.windowFlags() & Qt.FramelessWindowHint:                  # tapa la ventana y trae su velo: se pone donde está, sin barra de Windows
                         sh, real = self.st.sh, self.st.sh.grab
-                        full = real()
-                        p = QPainter(full)
-                        p.drawPixmap(d.mapToGlobal(QPoint(0, 0)) - sh.mapToGlobal(QPoint(0, 0)), d.grab())
-                        p.end()
-                        sh.grab = lambda pm=full: pm
+
+                        def both(sh=sh, real=real, d=d):
+                            full = real()
+                            p = QPainter(full)
+                            p.drawPixmap(d.mapToGlobal(QPoint(0, 0)) - sh.mapToGlobal(QPoint(0, 0)), d.grab())
+                            p.end()
+                            return full
+                        sh.grab = both
                         try:
                             self.save(*self.want)
                         finally:

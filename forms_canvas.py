@@ -37,6 +37,7 @@ from textos import claro
 
 ACCENT = BI.ACCENT["forms"]
 MARK = SBU.tone_of(ACCENT)              # para dibujar sobre el 3D: de día, su tono oscuro
+TONES = {"mark": lambda: MARK, "warn": lambda: T.WARN}       # los colores del programa que van en un material de la escena
 AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
 DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
 ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
@@ -149,6 +150,17 @@ class FormsViewer(SceneViewer):
         self.set_option("z_up", True)
         RI.dress(self)
 
+    def theme_changed(self) -> None:
+        """De noche a día con la pieza abierta: el fondo, la cuadrícula y lo elegido."""
+        RI.dress(self)
+        self.set_option("select", MARK)
+        for m in (self.sc or {}).get("materials", {}).values():
+            if m.get("tone"):                                  # las vistas previas; el color de la pieza, nunca
+                m["color"] = SC.material(color=TONES[m["tone"]]())["color"]
+        self._stills.clear()
+        self._halos()
+        self._dirty = True
+
     COPY = ""                                 # delante del id de una copia, en un ensamblaje
 
     # --- lo que se enseña
@@ -175,7 +187,7 @@ class FormsViewer(SceneViewer):
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
         for k, (pos, nrm, tri) in (G.refs(r, "ghosts") if r else {}).items():
-            mat = SC.add_material(sc, SC.material(color=T.WARN, opacity=0.28, alpha="blend"))
+            mat = SC.add_material(sc, SC.material(color=T.WARN, tone="warn", opacity=0.28, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
         for i, g in enumerate(self.gems if self.shown else ()):
             pos, nrm, tri = GC.mesh(g)
@@ -607,7 +619,7 @@ class FormsViewer(SceneViewer):
             new = {k for k, f in enumerate(s.faces) if any(n.startswith(fid + "/") for n in f["names"])}
             tri = s.tri[np.isin(s.face, sorted(new))]
             if len(tri):
-                mat = SC.add_material(self.sc, SC.material(color=MARK, opacity=0.32, alpha="blend"))
+                mat = SC.add_material(self.sc, SC.material(color=MARK, tone="mark", opacity=0.32, alpha="blend"))
                 SC.add_object(self.sc, SC.prim(s.pos, tri, s.nrm, mat=mat), "Pestaña", G.ZUP, oid="ghost-promise")
                 self.promised = [ln for e, ln in zip(s.edges, s.lines) if new & set(e["faces"])]
                 p = s.pos[tri.reshape(-1)]
@@ -659,7 +671,7 @@ class FormsViewer(SceneViewer):
         had = len(self.sc["nodes"])
         self._no_ghost()
         if m is not None:
-            mat = SC.add_material(self.sc, SC.material(color=self.color if own else T.WARN, opacity=0.7 if own else 0.45, alpha="blend"))
+            mat = SC.add_material(self.sc, SC.material(color=self.color if own else T.WARN, tone="" if own else "warn", opacity=0.7 if own else 0.45, alpha="blend"))
             self.typed_own = own
             pos, nrm = np.asarray(m[0], float), np.asarray(m[1], float)      # un pelo por fuera: encima justo de la pieza saldría a rayas
             pos = pos + nrm * 8e-4 * float(np.linalg.norm(np.ptp(pos, axis=0)))
@@ -687,7 +699,7 @@ class FormsViewer(SceneViewer):
         self._push = G.Push(self.shown.faces[got[0]], got[1], self._step(x, y, got[1]))
         pos, tri = self.shown.prism(got[0])
         self._clear_preview()
-        mat = SC.add_material(self.sc, SC.material(color=MARK))
+        mat = SC.add_material(self.sc, SC.material(color=MARK, tone="mark"))
         SC.add_object(self.sc, SC.prim(pos, tri, mat=mat, face=np.zeros(len(tri), int)), "Vista previa", oid="previa")
         self._move_preview()
         self.select([], [(self.shown.oid, 0, got[0])])

@@ -25,7 +25,16 @@ NONE = "\0"                                                     # varios colores
 
 
 def dot(c: str, size: int = 12) -> QIcon:
-    """El cuadradito de color de una fila; hueco si no lleva ninguno."""
+    """El cuadradito de color de una fila; hueco si no lleva ninguno. El color es de la pieza: solo el hueco cambia con el aspecto."""
+    return _dot(c, size) if c else _hollow(size)
+
+
+@T.picture
+def _hollow(size: int) -> QIcon:
+    return _dot("", size)
+
+
+def _dot(c: str, size: int) -> QIcon:
     pm = QPixmap(36, 36)                                      # como los demás iconos del árbol: 18 px, con aire alrededor
     pm.setDevicePixelRatio(2)
     pm.fill(Qt.transparent)

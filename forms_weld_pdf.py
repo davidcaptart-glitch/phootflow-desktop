@@ -101,7 +101,7 @@ class _Page:
                     self.font(3.6, True)
                     self.text(x, self.y + 1, 6, 5, c, INK, Qt.AlignCenter)
                 else:
-                    self.font(3.5 if color == INK else 2.9, bold)
+                    self.font(2.9 if bold else 3.5, bold)
                     self.text(x, self.y, w - 2, 7, c, color, (Qt.AlignRight if right else Qt.AlignLeft) | Qt.AlignVCenter)
                 x += w
             self.y += 7

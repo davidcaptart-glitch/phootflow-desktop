@@ -37,6 +37,7 @@ def _flat(s: dict) -> list[tuple]:
     return [(o[0] + p[0] * x[0] - p[1] * x[1], o[1] + p[0] * x[1] + p[1] * x[0]) for e in s["outline"] for p in e["p"][:-1]]
 
 
+@T.picture
 def _look(kind: str, w: int = 132, h: int = 66) -> QPixmap:
     """El dibujo de cada pareja: la primera en gris y la segunda en verde."""
     from forms_canvas import MARK as ACCENT

@@ -74,6 +74,7 @@ class Layer:
 
 
 # ------------------------------------------------------------------ la tarjeta
+@T.picture
 def plate_look(m: dict, w: int = 248, h: int = 74) -> QPixmap:
     """La plaquita, dibujada: los agujeros con su número y el pasador."""
     from forms_canvas import MARK as ACCENT

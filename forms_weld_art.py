@@ -2,8 +2,6 @@
 reparto en barras. Todo pintado a mano con los colores de `theme.py`."""
 from __future__ import annotations
 
-from functools import lru_cache
-
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QToolTip, QWidget
@@ -27,6 +25,7 @@ def _pix(w: int, h: int):
     return pm, p
 
 
+@T.picture
 def section(profile: dict, side: int = 26, color: str = T.TEXT_STRONG) -> QPixmap:
     """La sección tal como es, encajada; una pared muy fina se engorda para que se vea."""
     s = W.section(profile)
@@ -52,7 +51,7 @@ def _poly(p, pts, color) -> None:
     p.drawPolygon(QPolygonF([QPointF(*q) for q in pts]))
 
 
-@lru_cache(64)
+@T.picture
 def art(what: str) -> QPixmap:
     """`what`: miter, a, b, butt, cope · gusset, cap, foot · fillet, bead_butt."""
     pm, p = _pix(56, 42)

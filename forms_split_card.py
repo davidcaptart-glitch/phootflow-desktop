@@ -318,6 +318,7 @@ def my_printer(v) -> dict:
 
 
 # ------------------------------------------------------------------ la tarjeta
+@T.picture
 def _joint(kind: str, w: int = 132, h: int = 76) -> QPixmap:
     """El dibujo de cada encaje: los dos trozos, a punto de juntarse."""
     from forms_canvas import MARK as ACCENT

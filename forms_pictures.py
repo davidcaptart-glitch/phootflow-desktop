@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import time
+import weakref
 
 from PySide6.QtCore import QObject, QSize, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
@@ -62,6 +63,8 @@ def solid(engine, cfg: str, row: dict) -> dict:
         recipe = A._recipe(D.first(doc), doc["params"])
         seen = recipe
     base = os.path.join(cfg, "forms", "miniaturas", hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:32])
+    if T.THEME["id"] != T.NIGHT:                              # el dibujo lleva el fondo del aspecto: cada uno, el suyo
+        base += "-" + T.THEME["id"]
     try:
         with open(base + ".json", encoding="utf-8") as f:
             size = json.load(f)["size"]
@@ -98,6 +101,16 @@ def plain(pm: QPixmap) -> QIcon:
     return ic
 
 
+def _weak(p):
+    """Avisa a `p` mientras exista, sin retenerlo."""
+    ref = weakref.ref(p)
+
+    def fn(*_a) -> None:
+        if (x := ref()) is not None:
+            x.retone()
+    return fn
+
+
 class Pictures(QObject):
     """Los dibujos que hagan falta, de uno en uno. `ready(id, {size, pixmap})`; `pixmap` nulo si no se puede dibujar."""
     ready = Signal(str, object)
@@ -111,6 +124,9 @@ class Pictures(QObject):
         self._wait: list[dict] = []
         self._on = self._over = False
         self._gl = None
+        self._last: list[dict] = []
+        self._tone = 0                                         # cuántas veces ha cambiado el aspecto
+        T.on_change(_weak(self))
 
     @staticmethod
     def key(row: dict) -> tuple:
@@ -121,18 +137,30 @@ class Pictures(QObject):
 
     def want(self, rows: list[dict]) -> None:
         """Los que se ven ahora; los que se pidieron antes y ya no se ven se dejan."""
+        self._last = list(rows)
         self._wait = [r for r in rows if r["state"] != "newer" and self.key(r) not in self.got]
         self._next()
+
+    def retone(self) -> None:
+        """Otro aspecto: los que se ven, con su fondo."""
+        self.got.clear()
+        self._tone += 1
+        if not self._over:
+            self.want(self._last)
 
     def _next(self) -> None:
         if self._on or self._over or not self._wait:
             return
         row = self._wait.pop(0)
-        self._on = True
+        self._on, tone = True, self._tone
 
         def end(got, err):
             self._on = False
             if self._over:
+                return
+            if tone != self._tone:                             # cambió mientras se dibujaba: se repite
+                self._wait = [r for r in self._last if r["state"] != "newer" and self.key(r) not in self.got]
+                self._next()
                 return
             pm = QPixmap()
             if err is None:

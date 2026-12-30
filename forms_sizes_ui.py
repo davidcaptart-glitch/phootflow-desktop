@@ -120,7 +120,6 @@ class SizesDialog(QDialog):
         for i, name in ((0, "inTitle"), (1, "inSoft")):
             lay.itemAt(i).widget().setObjectName(name)
         self.say.setObjectName("inSoft")
-        IN.dress(self, "forms", fc.shade("forms"), fc.mode or "mouse")
         text, high = T.ui_css(T.UI_TEXT), 48 if fc.mode == "touch" else 40
         self.table.verticalHeader().setDefaultSectionSize(high)
         self.setStyleSheet(self.styleSheet() + f"""
@@ -130,6 +129,7 @@ QTableWidget#fmSizes QLineEdit {{ border-radius: 0; min-height: 0; padding: 0 8p
 QTableWidget#fmSizes::item:selected {{ background: {T.SURFACE_3}; color: {RI.STRONG}; }}
 QDialog {{ background: {T.SURFACE}; }}
 """)
+        IN.dress(self, "forms", fc.shade("forms"), fc.mode or "mouse")       # lo último: al cambiar el aspecto se rehace desde esta hoja
 
     # --- la tabla
     def ids(self) -> list[str]:
@@ -174,6 +174,8 @@ QDialog {{ background: {T.SURFACE}; }}
 
     def _wrote(self, it) -> None:
         sid, name = self.ids()[it.row()], self.cols[it.column()]
+        if name == "out" or name == "ops":                     # no se escriben: solo ha cambiado su color
+            return
         self.say.setText("")
         try:
             if name is None:
