@@ -65,6 +65,19 @@ def set_track(doc: dict, tid: str, **kw) -> None:
     M.find_track(doc, tid).update(kw)
 
 
+def set_audio(doc: dict, pid: str, **kw) -> None:
+    """Un trozo de sonido: volume, y fade_in y fade_out en muestras. Los dos fundidos nunca se cruzan: cede el otro."""
+    _t, p = M.find_part(doc, pid)
+    if "media" not in p or not kw.keys() <= {"volume", "fade_in", "fade_out"}:
+        raise TypeError(f"Eso no es de un trozo de sonido: {kw}")
+    if "volume" in kw:
+        p["volume"] = min(M.MAX_VOLUME, max(0.0, float(kw["volume"])))
+    for k, other in (("fade_in", "fade_out"), ("fade_out", "fade_in")):
+        if k in kw:
+            p[k] = min(p["dur"], max(0, int(kw[k])))
+            p[other] = min(p[other], p["dur"] - p[k])
+
+
 # ------------------------------------------------------------------ trozos
 def _put(doc: dict, t: dict, p: dict) -> None:
     """El trozo en su pista, si cabe: dos nunca se pisan."""

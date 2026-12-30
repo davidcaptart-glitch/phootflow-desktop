@@ -296,6 +296,16 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         p.addWidget(self._slider("volume", "Volumen", 0, 2, 1, .01, db, track("volume"), "Volumen"))
         p.addWidget(self._slider("pan", "Lado", -1, 1, 0, .01, side, track("pan"), "Izquierda o derecha"))
         p.addWidget(self._slider("room", "Sala", 0, 1, 0, .01, _pct, track("room"), "Sala"))
+        self.w_audio = QWidget()                                   # el trozo de sonido elegido
+        g = QVBoxLayout(self.w_audio)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.addWidget(IN.section("El trozo elegido"))
+        one = lambda k, by=1: lambda d, v: O.set_audio(d, self.tl.sel, **{k: v * by})      # noqa: E731
+        secs = lambda v: f"{v:.1f} s".replace(".", ",") if v else "no"      # noqa: E731
+        g.addWidget(self._slider("p_volume", "Volumen", 0, 2, 1, .01, db, one("volume"), "Volumen del trozo"))
+        g.addWidget(self._slider("p_in", "Entra poco a poco", 0, 8, 0, .1, secs, one("fade_in", RATE), "Entrar poco a poco"))
+        g.addWidget(self._slider("p_out", "Se apaga poco a poco", 0, 8, 0, .1, secs, one("fade_out", RATE), "Apagarse poco a poco"))
+        p.addWidget(self.w_audio)
         self.b_up, self.b_down = IN.button("Subirla", lambda: self.shift_track(-1)), IN.button("Bajarla", lambda: self.shift_track(1))
         self._pair(p, self.b_up, self.b_down)
         self.b_more = IN.button("Añadir otra pista…", lambda: self.add_menu(self.b_more.mapToGlobal(self.b_more.rect().bottomLeft())))
@@ -419,6 +429,8 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         self.l_long = self._page_text(p, "")
         self.b_hear = IN.button("Escucharla entera", self.hear_all)
         p.addWidget(self.b_hear)
+        self.b_level = IN.button("Igualar el volumen", self.level, tip="Sube o baja todas las pistas a la vez, hasta el de las canciones de partida. Se deshace")
+        p.addWidget(self.b_level)
         p.addWidget(IN.section("Calidad"))
         self.seg_bits = IN.Segments((("24", "Estudio, 24 bits"), ("16", "CD, 16 bits")), "24")
         self.seg_bits.changed.connect(lambda k: setattr(self, "bits", SPLITS[k]))
@@ -590,6 +602,14 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
             self.notes.follow()
             self._instrument()
         self._sync()
+        if kind in ("part", "edge"):
+            self._show_part()
+
+    def _show_part(self) -> None:
+        """Las notas del trozo elegido, a la vista: si abajo se está viendo otro sitio, va a su principio."""
+        p, n = self.the_part(), self.notes
+        if p and n.width() > 200 and not (n.x(p["start"]) < n.width() - 80 and n.x(M.part_end(self.doc, p)) > n.head + 40):
+            n.scroll(p["start"] * n.scale)
 
     def look_at(self, pid: str) -> None:
         """Doble clic en un trozo: sus notas, de cerca."""
@@ -737,7 +757,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
     # ------------------------------------------------------------- pistas
     def new_track(self, instrument: str) -> None:
-        t = self.act("Añadir una pista", O.add_track, instrument=instrument, name=Y.instrument(instrument).name)
+        t = self.act("Añadir una pista", O.add_track, instrument=instrument, name=Y.instrument(instrument).name, volume=MS.START.get(instrument, .7))
         if t:
             self.choose(("head", t["id"]))
             self.show_page("loops")
@@ -788,7 +808,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         """Dónde se pone lo ya hecho."""
         b, n = M.bar(self.doc), M.length(self.doc)
         if self.where == "all":
-            return 0, n or 8 * b
+            return 0, max([n, *(-(-(c["start"] + c["len"]) // b) * b for c in self.doc["chords"])]) or 8 * b
         if self.where == "section":
             s = next((s for s in self.doc["sections"] if s["id"] == self.tl.section or not self.tl.section and s["start"] <= self.tl.t < s["start"] + s["len"]), None)
             if s:
@@ -808,6 +828,10 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         if p:
             self.tl.sel = p["id"]
             self._sync()
+            self._show_part()
+            gap = next((i for i in range(a, a + n, M.bar(self.doc)) if not any(c["start"] < i + M.bar(self.doc) and i < c["start"] + c["len"] for c in self.doc["chords"])), None)
+            if lid in LP.TUNES and gap is not None:
+                self.say(f"En el compás {gap // M.bar(self.doc) + 1} no hay acorde: ahí no suena.", "Poner acordes", lambda: (self.seek(gap), self.show_page("chords")))
 
     def keep_loop(self) -> None:
         p = self.the_part()
@@ -1033,7 +1057,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
     def blank(self) -> None:
         def go(d):
             O.set_song(d, key="Do")
-            t = O.add_track(d, instrument="piano", name="Piano")
+            t = O.add_track(d, instrument="piano", name="Piano", volume=.7)
             O.add_part(d, t["id"], 0, 4 * M.bar(d))
         self.act("Empezar en blanco", go)
         self._opened()
@@ -1134,6 +1158,7 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
 
     def open_doc(self, doc: dict) -> None:
         self.player.stop()
+        self._said = None                                         # lo que se dijo era de la otra canción
         self.ed = O.Editor(doc)
         self.ed.on_change.append(self._changed)
         self.player.seek(0)
@@ -1273,7 +1298,10 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
         if key == "play" and was != key:
             self._open_live()
         if key == "chords" and was != key:
+            b, n = M.bar(self.doc), M.length(self.doc)
             self.notes.chord = self.bar_now()
+            if self.notes.chord >= n:                             # al final de todo: el primer compás que aún no tiene
+                self.notes.chord = next((i for i in range(0, n, b) if not any(c["start"] <= i < c["start"] + c["len"] for c in self.doc["chords"])), self.notes.chord)
             self.notes.show_step(self.notes.chord)
         if was == "play" and key != "play":
             if self.taking is not None:
@@ -1375,6 +1403,11 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
                 x.setChecked(k == t.get("instrument"))
             for k in ("volume", "pan", "room"):
                 self.rows[k].set(t[k])
+            q = self.the_part()
+            self.w_audio.setVisible(bool(q and "media" in q))
+            if q and "media" in q:
+                for k, v in (("p_volume", q["volume"]), ("p_in", q["fade_in"] / RATE), ("p_out", q["fade_out"] / RATE)):
+                    self.rows[k].set(v)
             i = self.doc["tracks"].index(t)
             self.b_up.setEnabled(i > 0)
             self.b_down.setEnabled(i < len(self.doc["tracks"]) - 1)
@@ -1485,6 +1518,12 @@ QLabel#mHead {{ {T.ui_css(T.UI_TITLE)} font-size: 17px; font-weight: 600; }}"""
     def _fill_export(self, b: int) -> None:
         self.l_long.setText(f"Dura {clock(M.at(self.doc, M.length(self.doc)) / RATE)}.")
         self.b_save.setEnabled(self.job is None)
+
+    def level(self) -> None:
+        if self.act("Igualar el volumen", MS.level, self.pcm):
+            self.say("✓  Volumen igualado. La mezcla entre pistas sigue igual.")
+        else:
+            self.say("Aún no suena nada: no hay volumen que igualar.")
 
     def hear_all(self) -> None:
         self.play(0, ())

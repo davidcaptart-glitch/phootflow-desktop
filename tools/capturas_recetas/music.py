@@ -109,6 +109,10 @@ def run(c) -> None:
     c.save("exportar", "La canción a WAV", True)
     v.show_page("")
     c.over("menu_mas", "Lo que se usa menos y las canciones de antes", lambda: v.mc.press("more"))
+    t = next(t for t in v.doc["tracks"] if t["kind"] == "audio")
+    v.choose(("part", t["parts"][0]["id"], t["id"]))
+    page("track", "trozo_de_sonido", "Un trozo de sonido: su volumen, y que entre o se apague poco a poco", True)
+    v.show_page("")
     p = next(iter(v.doc["media"].values()))["path"]
     os.rename(p, p + ".fuera")
     v._sync()

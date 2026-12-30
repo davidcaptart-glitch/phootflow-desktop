@@ -254,6 +254,53 @@ class Compose(FrameCase):
         v.undo()
         self.assertFalse(v.b_follow.isVisible())
 
+    def test_from_nothing_the_song_is_not_left_half_done(self):
+        """Lo que atascaba al hacer una canción de cero."""
+        v = self.room("")
+        v.say("✓  Guardado: otra.wav", "Abrir la carpeta")
+        v.open_doc(M.new_project())
+        self.assertIsNone(v._said)                                           # lo de la canción anterior no se queda
+        v.blank()
+        b = M.bar(v.doc)
+        for at in (0, 4):
+            v.notes.chord = at * b
+            v.put_progression((1, 5, 6, 4))
+        v.seg_where.changed.emit("all")
+        v.put_loop("beats")
+        self.assertEqual(v.the_part()["len"], 8 * b)                         # «Toda» llega hasta el último acorde
+        self.assertLess(v.the_track()["volume"], 1)
+        v.new_track("synth")
+        v.show_page("")
+        v.act("Parte", O.set_section, 0, 12 * b, "Verso")
+        v.seek(12 * b)
+        v.show_page("chords")
+        self.assertEqual(v.notes.chord, 8 * b)                               # el primer compás sin acorde, no el final
+        v.put_loop("pad")
+        self.assertIn("compás 9 no hay acorde", v.l_notice.text())
+        v._said[2]()
+        self.assertEqual((v.open_page, v.notes.chord), ("chords", 8 * b))
+        v.act("Sonido", lambda d: O.add_audio(d, O.add_track(d, "audio", name="Voz")["id"], 0, {"path": "C:/x.wav", "name": "x.wav", "size": 1, "mtime": 0, "duration": 96000}))
+        t = v.doc["tracks"][-1]
+        v.choose(("part", t["parts"][0]["id"], t["id"]))
+        v.show_page("track")
+        pump(5)
+        self.assertTrue(v.w_audio.isVisible())
+        v.rows["p_in"].changed.emit(1.0, True)
+        self.assertEqual(M.find_part(v.doc, t["parts"][0]["id"])[1]["fade_in"], 48000)
+        v.undo()
+        self.assertEqual(M.find_part(v.doc, t["parts"][0]["id"])[1]["fade_in"], 0)
+        v.choose(("head", v.doc["tracks"][0]["id"]))
+        self.assertFalse(v.w_audio.isVisibleTo(v.page["track"]))
+        v.act("Quitar", O.remove_track, t["id"])
+        v.export()
+        pump(3)
+        was = [x["volume"] for x in v.doc["tracks"]]
+        QTest.mouseClick(v.b_level, Qt.LeftButton)
+        self.assertNotEqual([x["volume"] for x in v.doc["tracks"]], was)
+        v.undo()
+        self.assertEqual([x["volume"] for x in v.doc["tracks"]], was)
+        v._said = None
+
     def test_panels_fit_with_mouse_pen_and_finger(self):
         v = self.room()
         v.put_chord("Mi")                                                    # con el botón de los acompañamientos a la vista

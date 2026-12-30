@@ -16,6 +16,7 @@ import sound_core.files as SF
 import sound_core.levels as SL
 from sound_core import RATE
 
+EDGE = (48, 144)                     # muestras: un sonido cortado entra y sale en 1 y 3 ms, sin chasquido
 HEADROOM = 0.7                      # sitio para que varias pistas sumen sin que el limitador trabaje siempre
 
 
@@ -154,6 +155,12 @@ class Mixer:
     def __init__(self, doc: dict, pcm=None):
         self.doc, self.pcm = doc, pcm or (lambda m: None)
         self.on = [(t, _Voices(doc, t) if t["kind"] == "notes" else None) for t in heard(doc)]
+        self.joined = set()                                         # (trozo, 0 principio | 1 final) que siguen en otro: partido por ahí, no se oye
+        for t, _v in self.on:
+            ps = t["parts"] if t["kind"] == "audio" else []
+            for p, q in zip(ps, ps[1:]):
+                if p["media"] == q["media"] and p["in"] + p["dur"] == q["in"] and M.at(doc, p["start"]) + p["dur"] == M.at(doc, q["start"]) and p["volume"] == q["volume"]:
+                    self.joined |= {(p["id"], 1), (q["id"], 0)}
         self.master = SL.Master(self.mix)
         self.wet = any(t["room"] > 0 for t, _v in self.on)
         self._blocks: OrderedDict = OrderedDict()                   # bloque → (sin sala, lo que va a la sala, picos por pista)
@@ -174,10 +181,11 @@ class Mixer:
             if not len(part):
                 continue
             k = np.arange(x0 - s, x0 - s + len(part), dtype=np.float32)
-            if p["fade_in"]:
-                part *= np.clip(k / p["fade_in"], 0, 1)[:, None]
-            if p["fade_out"]:
-                part *= np.clip((p["dur"] - k) / p["fade_out"], 0, 1)[:, None]
+            up, down = (max(p[f], 0 if (p["id"], i) in self.joined else EDGE[i]) for i, f in enumerate(("fade_in", "fade_out")))
+            if up and k[0] < up:
+                part *= np.clip(k / up, 0, 1)[:, None]
+            if down and k[-1] > p["dur"] - down:
+                part *= np.clip((p["dur"] - k) / down, 0, 1)[:, None]
             out[x0 - a:x0 - a + len(part)] += part
             any_ = True
         return any_
