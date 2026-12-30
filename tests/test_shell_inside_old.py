@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QListWidget, QMenu, QMessageBox,  # noqa: E402
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -91,6 +92,7 @@ class Pantalla(unittest.TestCase):
             v.addWidget(w)
         self.d.show()
         pump()
+        QTest.qWait(150)                                      # con otras ventanas abiertas antes, la primera foto salía a medio pintar
         self.plain = self.state()
 
     def test_the_icon_of_a_chip_box_is_ink_when_on(self):

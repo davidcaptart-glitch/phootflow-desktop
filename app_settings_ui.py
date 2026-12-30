@@ -221,7 +221,11 @@ class Seg(QFrame):
 
 
 class Select(QComboBox):
-    """Desplegable con la flecha «▾» de las maquetas a la derecha."""
+    """Desplegable con la flecha «▾» de las maquetas a la derecha. Un texto largo se corta con «…»: en la lista se lee entero."""
+
+    def initStyleOption(self, o):       # noqa: N802
+        super().initStyleOption(o)
+        o.currentText = self.fontMetrics().elidedText(o.currentText, Qt.ElideRight, self.width() - 40)
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -236,6 +240,7 @@ def select(items, current=None, width: int = 230) -> QComboBox:
     c = Select()
     c.setObjectName("ajSelect")
     c.setFixedWidth(width)
+    c.setProperty("inWide", 230)                 # a 1366, uno más ancho sacaba de la pantalla los botones de su sección
     for data, text in items:
         c.addItem(text, data)
     if current is not None:
@@ -1614,7 +1619,7 @@ class SettingsScreen(QWidget):
         g = p.group("Espacios")
         b = button("Ver todos los espacios…")
         b.clicked.connect(self._show_spaces)
-        self.r_pins = g.add("Espacios fijados", "", b, key="pins")
+        self.r_pins = g.add("Espacios añadidos", "", b, key="pins")
         g = p.group("Al abrir una carpeta")
         for key, (title, desc, fn) in zip(("profiles", "rules", "memory"), (
                                 ("Perfiles de trabajo", "Destino y ajustes guardados que se aplican al abrir",
@@ -1635,7 +1640,7 @@ class SettingsScreen(QWidget):
             names = [SS.nice_name(pid) for pid in pins]
         except Exception:
             names = []
-        self.r_pins.desc.setText(", ".join(names) if names else "Ninguno: fíjalos desde «Ver todos los espacios…»")
+        self.r_pins.desc.setText(", ".join(names) if names else "Ninguno: añádelos desde «Ver todos los espacios…»")
         self.r_pins.desc.show()
 
     def _show_spaces(self) -> None:

@@ -32,7 +32,7 @@ SECTIONS = (
     ("color", "Color", "Espacio de trabajo, de salida y prueba de color"),
     ("forms", "Forms", "Cómo se ven las roscas en 3D"),
     ("account", "Cuenta y licencia", "Tu licencia y este equipo"),
-    ("modules", "Módulos y espacios", "Espacios fijados, perfiles y reglas"),
+    ("modules", "Módulos y espacios", "Espacios añadidos, perfiles y reglas"),
     ("keys", "Atajos de teclado", "Ver y buscar teclas"),
 )
 TITLES = {k: t for k, t, _ in SECTIONS}
@@ -51,7 +51,7 @@ SUBTITLES = {
     "color": "Cómo trata STUDIO el color, de la cámara al archivo",
     "forms": "Cómo se ven las piezas en FORMS mientras trabajas",
     "account": "Tu licencia en este equipo",
-    "modules": "Espacios fijados, perfiles de trabajo y reglas de carpetas",
+    "modules": "Espacios añadidos, perfiles de trabajo y reglas de carpetas",
     "keys": "Las teclas de cada módulo, del registro común de acciones",
 }
 
@@ -97,7 +97,7 @@ HELP = {
     "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas. La cuenta "
                 "PhootFlow sirve para compartir, trabajar en equipo y entrar sin clave; no hace falta para editar. "
                 "La contraseña, el doble factor y la baja se gestionan en la web de tu cuenta.", []),
-    "modules": ("Módulos y espacios", "Los espacios que fijas salen primero en el selector de arriba. Un perfil o una "
+    "modules": ("Módulos y espacios", "Los espacios que añades salen primero en el selector de arriba. Un perfil o una "
                 "regla nunca abre lo que tu licencia no incluye.",
                 [("events", "¿Cómo editar esta sesión?")]),
     "keys": ("Atajos", "Las teclas salen del registro común: son las mismas de Ctrl+K y de la ayuda de cada módulo. "

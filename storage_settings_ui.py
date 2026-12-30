@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 import threading
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QPushButton, QVBoxLayout, QWidget)
+                               QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 import theme as T
 from storage import setup as SU
@@ -50,6 +50,7 @@ class Card(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumHeight(86)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)       # las tres, igual de altas
         v = self.v = QVBoxLayout(self)
         v.setContentsMargins(12, 10, 12, 10)
         top = QHBoxLayout()
@@ -73,6 +74,15 @@ class Card(QPushButton):
 
     def resizeEvent(self, e):       # noqa: N802 — un botón no mide lo que lleva dentro: su alto es el del texto con ese ancho
         super().resizeEvent(e)
+        self._tall()
+
+    def event(self, e):             # y con la letra del marco nuevo, el suyo
+        out = super().event(e)
+        if e.type() in (QEvent.LayoutRequest, QEvent.Show) and hasattr(self, "v"):
+            self._tall()
+        return out
+
+    def _tall(self) -> None:
         z = max(86, self.v.heightForWidth(self.width()) + 4)
         if z != self.minimumHeight():
             self.setMinimumHeight(z)

@@ -431,7 +431,7 @@ class _Keeper(QObject):
                 c.lineEdit().setTextMargins(7, 0, 0, 0)
             if isinstance(c, (QAbstractSpinBox, QComboBox)) and c not in self.narrow and c.maximumWidth() < min(c.sizeHint().width(), 260):
                 self.narrow[c] = c.minimumWidth(), c.maximumWidth()          # «29/03/202»: la fecha no cabía en su ancho de antes
-                c.setFixedWidth(c.sizeHint().width())
+                c.setFixedWidth(min(c.sizeHint().width(), c.property("inWide") or 9999))
             if isinstance(c, QDateTimeEdit) and c not in self.narrow:         # el margen de su número (`pads`) no lo cuenta Qt al medirse
                 self.narrow[c] = c.minimumWidth(), c.maximumWidth()
                 c.setMinimumWidth(c.sizeHint().width() + 16)
