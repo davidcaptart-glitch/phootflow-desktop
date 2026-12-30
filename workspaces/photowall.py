@@ -150,6 +150,8 @@ class _Fit(QObject):
         lst.viewport().installEventFilter(self)
         lst.model().rowsInserted.connect(lambda *_: self.soon.start())
         lst.model().rowsRemoved.connect(lambda *_: self.soon.start())
+        self.align = QTimer(self, singleShot=True, interval=120, timeout=lst.scheduleDelayedItemsLayout)
+        lst.model().dataChanged.connect(lambda *_: self.align.start())             # cada miniatura que llega cambia la medida de lo suyo y torcía la fila
         lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
     def eventFilter(self, _o, e) -> bool:
@@ -166,6 +168,7 @@ class _Fit(QObject):
         if cell != self.lst.gridSize():
             self.lst.setIconSize(QSize(w - 18, round((w - 18) * self.ratio)))
             self.lst.setGridSize(cell)
+        self.align.start()
 
 
 def fit_icons(lst: QListWidget, low: int = 190, ratio: float = .67, foot: int = 44, high: int = 420) -> None:

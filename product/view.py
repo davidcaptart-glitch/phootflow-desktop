@@ -407,7 +407,7 @@ class ProductView(QWidget, WorkMixin):
             it.setData(WL.NOTE, p["sku"] or "Sin referencia")
             it.setData(WL.TAG, "Sin fotos" if not n else "1 foto" if n == 1 else f"{n} fotos")
             it.setData(PATH, path)
-            it.setData(WL.PAPER, theme.SURFACE)
+            it.setData(WL.PAPER, "SURFACE")
             pm = self.big.get(path) if path else None
             if pm is not None:
                 it.setData(WL.PIC, pm)

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QLabel, QListWidget, QSizePolicy, QStyle, QStyledI
 
 import theme as T
 
-NOTE, PIC, TAG, PAPER = (Qt.UserRole + n for n in (1, 2, 3, 4))         # segunda línea · dibujo en grande · a la derecha · color del papel (blanco)
+NOTE, PIC, TAG, PAPER = (Qt.UserRole + n for n in (1, 2, 3, 4))         # segunda línea · dibujo en grande · a la derecha · color del papel (blanco), o su nombre en `theme` si es el de la pantalla («SURFACE»)
 SIDE = 720                                                              # px del dibujo guardado para verlo en grande
 LOW = 230                                                               # lo menos que mide una hoja; con más dibujos, se desplaza
 FOOT = 58                                                               # nombre y medida
@@ -32,7 +32,7 @@ class _Sheet(QStyledItemDelegate):
         paper = r.adjusted(8, 8, -8, -FOOT)
         pic = i.data(PIC)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(i.data(PAPER) or T.WHITE) if isinstance(pic, QPixmap) and not pic.isNull() else QColor(T.SURFACE))
+        p.setBrush(QColor(getattr(T, i.data(PAPER) or "WHITE", i.data(PAPER))) if isinstance(pic, QPixmap) and not pic.isNull() else QColor(T.SURFACE))
         p.drawRoundedRect(paper, 6, 6)
         if isinstance(pic, QPixmap) and not pic.isNull():
             room = paper.adjusted(10, 10, -10, -10)
