@@ -62,3 +62,25 @@ No es repetición, aunque lo parezca: los pinceles de Sculpt (mueven una superfi
 5. **Quitar el fondo, escribir vídeo y DXF**, al tocar cada uno.
 
 Regla: de uno en uno, y ninguno se da por unido hasta comprobar que el resultado sale igual.
+
+## 6. Ideas añadidas (D-575), de un documento que trajo David
+
+1. **Una puerta por motor.** Cada motor tiene una lista corta de lo que recibe y lo que devuelve; los módulos entran por ahí y nunca por la
+   ventana de otro. Hoy hay 96 casos de módulo que usa una ventana de otro y 13 de motor que llama a una ventana. Una prueba cuenta los que
+   quedan y no deja que suban; bajan al tocar cada motor.
+2. **Cadenas de trabajo.** Un recorrido entero se guarda: diseño → prenda → foto → vídeo. Si cambia el principio, se dice qué pasos hay
+   que rehacer y se rehacen al pedirlo. La cadena dice el orden; Recursos lo ejecuta. Se apoya en los enlaces (D-560), las recetas de Academy
+   y los encargos de la IA por varios módulos: no es otro sistema.
+3. **Tiempo y movimiento comunes.** Cinematics y Motion llevan cada uno sus fotogramas clave y su línea de tiempo, y Video la suya. Una
+   sola cuenta del tiempo y de las curvas de movimiento para los tres, la música y los personajes. Es una parte del motor de Vídeo, no un
+   motor nuevo; las pantallas siguen siendo distintas.
+4. **Geometría común.** La cuenta de curvas está en diez archivos. `sketch2d` y `vector_geom` son la referencia.
+5. **Cubierta común de los documentos.** Cada módulo conserva su formato, pero todos dicen igual qué son, con qué versión del motor se
+   hicieron, de qué dependen y quién depende de ellos. Es lo que hace falta para «un trabajo antiguo no cambia».
+6. **Resultados patrón.** Por motor, unas entradas fijas inventadas con su resultado guardado: se comparan antes y después de unir. En
+   Sonido y Música, además: tiempos exactos, sin cortes y misma canción al abrirla y al exportarla.
+7. **Medir lo que se usa de verdad**, no solo lo que está escrito: al abrir y usar cada módulo con ejemplos inventados, en este equipo.
+
+Descartado: partir Music en cinco módulos (en contra del encargo 28 y de D-546), dejar fuera el motor de Archivos y enlaces, poner Bodas,
+Deporte o Retrato en Style (son de Photography), llamar a Motion «el editor de vídeo» (es Video › Montar), separar Color, Texto y
+Recursos a la vez como motores y como servicios, y catorce documentos nuevos.
