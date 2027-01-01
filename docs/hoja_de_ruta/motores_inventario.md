@@ -72,8 +72,8 @@ Regla: de uno en uno, y ninguno se da por unido hasta comprobar que el resultado
    que rehacer y se rehacen al pedirlo. La cadena dice el orden; Recursos lo ejecuta. Se apoya en los enlaces (D-560), las recetas de Academy
    y los encargos de la IA por varios módulos: no es otro sistema.
 3. **Tiempo y movimiento comunes.** Cinematics y Motion llevan cada uno sus fotogramas clave y su línea de tiempo, y Video la suya. Una
-   sola cuenta del tiempo y de las curvas de movimiento para los tres, la música y los personajes. Es una parte del motor de Vídeo, no un
-   motor nuevo; las pantallas siguen siendo distintas.
+   sola cuenta del tiempo y de las curvas de movimiento para los tres, la música y los personajes. Núcleo de la base, no parte de
+   Vídeo (corregido en D-576): también lo usan el 3D y los personajes. Las pantallas siguen siendo distintas.
 4. **Geometría común.** La cuenta de curvas está en diez archivos. `sketch2d` y `vector_geom` son la referencia.
 5. **Cubierta común de los documentos.** Cada módulo conserva su formato, pero todos dicen igual qué son, con qué versión del motor se
    hicieron, de qué dependen y quién depende de ellos. Es lo que hace falta para «un trabajo antiguo no cambia».
@@ -84,3 +84,23 @@ Regla: de uno en uno, y ninguno se da por unido hasta comprobar que el resultado
 Descartado: partir Music en cinco módulos (en contra del encargo 28 y de D-546), dejar fuera el motor de Archivos y enlaces, poner Bodas,
 Deporte o Retrato en Style (son de Photography), llamar a Motion «el editor de vídeo» (es Video › Montar), separar Color, Texto y
 Recursos a la vez como motores y como servicios, y catorce documentos nuevos.
+
+## 7. Los tres niveles (D-576)
+
+| Nivel | Qué hay |
+|---|---|
+| 3. Lo que ve la persona | Entornos, módulos y espacios |
+| 2. Motores que crean | Fotografía, Gráfico y vector, 3D, Vídeo, Música, Sonido y voz, Producción |
+| 1. Base para todos | Recursos, Archivos y enlaces, Color, Texto, IA; y tres núcleos: **Geometría**, **Movimiento** y **Cadenas de trabajo** |
+
+**Regla:** cada nivel usa los de abajo, nunca los de arriba. Entre motores del nivel 2, solo por su puerta. La IA maneja los de arriba por el
+registro de acciones, sin depender de ellos. Hoy no se cumple del todo: Archivos llama a motores que crean en unos 60 sitios (Library
+los necesita para leer documentos); lo correcto es que cada motor le diga cómo se leen los suyos.
+
+Los núcleos son piezas pequeñas, no motores 13, 14 y 15: no tienen pantalla ni documento propio.
+- **Geometría:** de `sketch2d` y `vector_geom`. Las operaciones de sólidos siguen en el 3D.
+- **Movimiento:** tiempo, fotogramas clave, curvas de movimiento y esqueletos. Simular para que parezca real (Cinematics) y calcular para
+  saber si aguanta (Engineering) comparten el tiempo, nunca los resultados ni los avisos.
+- **Cadenas:** dice qué va detrás de qué y qué hay que rehacer; lo ejecuta Recursos.
+
+Gráfico y vector sigue siendo un solo motor con dos puertas: separarlos del todo repetiría trazados, color y texto.
