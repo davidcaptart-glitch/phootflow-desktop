@@ -119,6 +119,8 @@ completa ni el orden entre sesiones.
 | `rendimiento.operacion` | `accion` o `tipo` de trabajo, `ms` (tramo), `tramo` de tamaño |
 | `rendimiento.memoria` | `pico_gb` (tramo: `<2, <4, <8, <16, ≥16`), `entorno` |
 | `rendimiento.fallo` | `accion`, `clase` (`excepcion`, `tiempo`, `memoria`), **sin pila ni mensaje** (eso es del registro de errores) |
+| `rendimiento.equipo` (D-579) | `grafica` (modelo), `grafica_gb`, `memoria_gb` y `nucleos` (en tramos), `sistema` (Windows/Mac y versión mayor). Nunca número de serie, nombre del equipo, usuario ni dirección de red |
+| `rendimiento.trabajo` (D-579) | `motor`, `accion`, `duracion` y `tamano` (en tramos), `trozos`, `a_la_vez`, `resultado` (`bien`, `memoria`, `cancelado`). Sin nombres ni contenido |
 
 ### 3.6 Investigación (`investigacion`)
 
